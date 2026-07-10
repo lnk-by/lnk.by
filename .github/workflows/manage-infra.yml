@@ -138,9 +138,11 @@ jobs:
         run: |
           id=$(aws cognito-idp list-user-pools --max-results 50 --query "UserPools[?Name=='$USER_POOL_NAME'].Id" --output text)
           [[ -n "$id" ]] && aws cognito-idp delete-user-pool --user-pool-id "$id"
-          if gh variable list --env "${{ github.event.inputs.environment }}" --json name --jq '.[].name' | egrep '^AWS_USER_POOL_ID$'; then
-            gh variable delete AWS_USER_POOL_ID --env "${{ github.event.inputs.environment }}"
-          fi
+          for VAR in AWS_USER_POOL_ID AWS_APP_CLIENT_ID; do
+            if gh variable list --env "${{ github.event.inputs.environment }}" --json name --jq '.[].name' | egrep "^${VAR}\$"; then
+              gh variable delete "$VAR" --env "${{ github.event.inputs.environment }}"
+            fi
+          done
 
 
       # S3 Bucket
@@ -155,7 +157,7 @@ jobs:
 
       # PostgreSQL schema
       - name: Drop DB Schema
-        if: ${{ inputs.manage_schema == true && contains(inputs.operation, 'Remove') }}
+        if: ${{ inputs.manage_schema == true && inputs.rds_data != '' && contains(inputs.operation, 'Remove') }}
         run: |
           endpoint=$(aws rds describe-db-instances \
             --db-instance-identifier "$DB_IDENTIFIER" \
@@ -166,7 +168,7 @@ jobs:
 
       # RDS PostgreSQL
       - name: Drop RDS instance
-        if: ${{ inputs.manage_db == true && contains(inputs.operation, 'Remove') }}
+        if: ${{ inputs.manage_db == true && inputs.rds_data != '' && contains(inputs.operation, 'Remove') }}
         run: |
           aws rds delete-db-instance --db-instance-identifier "$DB_IDENTIFIER" --skip-final-snapshot
           echo "Waiting for DB instance '$DB_IDENTIFIER' to be deleted..."
@@ -191,8 +193,7 @@ jobs:
       - name: Create User pool
         if: ${{ inputs.user_pool != '' && contains(inputs.operation, 'Deploy') }}
         run: |
-          USER_POOL_JSON=$(aws cognito-idp create-user-pool --pool-name "$USER_POOL_NAME")
-          USER_POOL_ID=$(echo "$USER_POOL_JSON" | grep '"Id":' | cut -d '"' -f4)
+          USER_POOL_ID=$(aws cognito-idp create-user-pool --pool-name "$USER_POOL_NAME" --query 'UserPool.Id' --output text)
 
           USER_POOL_CLIENT_ID=$(aws cognito-idp create-user-pool-client \
           --user-pool-id "$USER_POOL_ID" \
@@ -204,16 +205,15 @@ jobs:
 
           echo "Created User Pool with ID $USER_POOL_ID"
           echo "Created User Pool Client with ID $USER_POOL_CLIENT_ID"
+          echo "USER_POOL_ID=$USER_POOL_ID" >> "$GITHUB_ENV"
+          echo "USER_POOL_CLIENT_ID=$USER_POOL_CLIENT_ID" >> "$GITHUB_ENV"
           gh variable set AWS_APP_CLIENT_ID --env "${{ github.event.inputs.environment }}" --body "$USER_POOL_CLIENT_ID"
           gh variable set AWS_USER_POOL_ID --env "${{ github.event.inputs.environment }}" --body "$USER_POOL_ID"
 
       # API Gateway
       - name: Create API Gateway
-        if: ${{ inputs.api_gateway != '' && contains(inputs.operation, 'Deploy') }}
+        if: ${{ inputs.api_gateway != '' && inputs.user_pool != '' && contains(inputs.operation, 'Deploy') }}
         run: |
-            USER_POOL_ID=$(aws cognito-idp list-user-pools --max-results 50 --query "UserPools[?Name=='$USER_POOL_NAME'].Id" --output text)
-            APP_CLIENT_ID=$(aws cognito-idp list-user-pool-clients --user-pool-id "$USER_POOL_ID" --query 'UserPoolClients[0].ClientId' --output text)
-
             API_ID=$(aws apigatewayv2 create-api --name "$HTTP_API_NAME" --protocol-type HTTP --query 'ApiId' --output text)
 
             AUTHORIZER_ID=$(aws apigatewayv2 create-authorizer \
@@ -221,7 +221,7 @@ jobs:
             --authorizer-type JWT \
             --name CognitoAuthorizer \
             --identity-source '$request.header.Authorization' \
-            --jwt-configuration "Issuer=https://cognito-idp.${AWS_REGION}.amazonaws.com/${USER_POOL_ID},Audience=${APP_CLIENT_ID}" \
+            --jwt-configuration "Issuer=https://cognito-idp.${AWS_REGION}.amazonaws.com/${USER_POOL_ID},Audience=${USER_POOL_CLIENT_ID}" \
             --query 'AuthorizerId' \
             --output text)
 
@@ -235,7 +235,6 @@ jobs:
       - name: Ensure S3 VPC Endpoint exists
         if: ${{ inputs.s3_bucket != '' && contains(inputs.operation, 'Deploy') }}
         run: |
-            echo "just test"
             set -e
             SERVICE="com.amazonaws.${AWS_REGION}.s3"
 
@@ -323,7 +322,7 @@ jobs:
 
       # RDS PostgreSQL
       - name: Deploy RDS instance
-        if: ${{ inputs.manage_db == true && contains(inputs.operation, 'Deploy') }}
+        if: ${{ inputs.manage_db == true && inputs.rds_data != '' && contains(inputs.operation, 'Deploy') }}
         run: |
             aws rds create-db-instance \
               --db-instance-identifier "$DB_IDENTIFIER" \
@@ -353,7 +352,7 @@ jobs:
 
       # PostgreSQL schema
       - name: Deploy DB Schema
-        if: ${{ inputs.manage_schema == true && contains(inputs.operation, 'Deploy') }}
+        if: ${{ inputs.manage_schema == true && inputs.rds_data != '' && contains(inputs.operation, 'Deploy') }}
         run: |
           endpoint=$(aws rds describe-db-instances \
             --db-instance-identifier "$DB_IDENTIFIER" \

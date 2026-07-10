@@ -81,7 +81,8 @@
 
         document.getElementById('signupBtn').addEventListener('click', () => {
             labelSecretField.textContent = 'Password:';
-            const clientId = envConfig[apiSelector.options[apiSelector.selectedIndex].text].clientId;
+            const clientId = getClientId();
+            if (!clientId) return;
             sendCognitoRequest('SignUp', {
                 Username: emailInput.value,
                 Password: secretField.value,
@@ -92,7 +93,8 @@
 
         document.getElementById('confirmBtn').addEventListener('click', () => {
             labelSecretField.textContent = 'Confirmation Code:';
-            const clientId = envConfig[apiSelector.options[apiSelector.selectedIndex].text].clientId;
+            const clientId = getClientId();
+            if (!clientId) return;
             sendCognitoRequest('ConfirmSignUp', {
                 Username: emailInput.value,
                 ConfirmationCode: confirmCodeField.value,
@@ -102,7 +104,8 @@
 
         document.getElementById('resendBtn').addEventListener('click', () => {
             labelSecretField.textContent = '(Code field ignored)';
-            const clientId = envConfig[apiSelector.options[apiSelector.selectedIndex].text].clientId;
+            const clientId = getClientId();
+            if (!clientId) return;
             sendCognitoRequest('ResendConfirmationCode', {
                 Username: emailInput.value,
                 ClientId: clientId
@@ -111,7 +114,8 @@
 
         document.getElementById('loginBtn').addEventListener('click', () => {
             labelSecretField.textContent = 'Password:';
-            const clientId = envConfig[apiSelector.options[apiSelector.selectedIndex].text].clientId;
+            const clientId = getClientId();
+            if (!clientId) return;
             sendCognitoRequest('InitiateAuth', {
                 AuthFlow: 'USER_PASSWORD_AUTH',
                 AuthParameters: {
@@ -142,7 +146,8 @@
         });        
 
         document.getElementById('showForgotPasswordLink').addEventListener('click', () => {
-            const clientId = envConfig[apiSelector.options[apiSelector.selectedIndex].text].clientId;
+            const clientId = getClientId();
+            if (!clientId) return;
             sendCognitoRequest('ForgotPassword', {
                 Username: emailInput.value,
                 ClientId: clientId
@@ -160,7 +165,8 @@
 
         document.getElementById('newPasswordBtn').addEventListener('click', () => {
             labelSecretField2.textContent = 'New Password:';
-            const clientId = envConfig[apiSelector.options[apiSelector.selectedIndex].text].clientId;
+            const clientId = getClientId();
+            if (!clientId) return;
             sendCognitoRequest('ConfirmForgotPassword', {
                 ClientId: clientId,
                 Username: emailInput.value,
@@ -182,9 +188,23 @@
             sendShowListRequest(`${api}/${entity}`);
         });
 
+        function getClientId() {
+            if (!envConfig) {
+                status.textContent = 'Configuration is still loading, please try again.';
+                return null;
+            }
+            const env = apiSelector.options[apiSelector.selectedIndex].text;
+            if (!envConfig[env]) {
+                status.textContent = `Cognito is not available for environment "${env}".`;
+                return null;
+            }
+            return envConfig[env].clientId;
+        }
+
         async function sendCognitoRequest(action, payload) {
+            if (!envConfig) { status.textContent = 'Configuration is still loading, please try again.'; return; }
             const environment = apiSelector.options[apiSelector.selectedIndex].text;
-            const clientId = envConfig[environment].clientId;
+            if (!envConfig[environment]) { status.textContent = `Cognito is not available for environment "${environment}".`; return; }
             const region = envConfig[environment].region;
             const url = `https://cognito-idp.${region}.amazonaws.com/`;
 

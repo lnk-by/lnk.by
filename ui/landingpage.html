@@ -38,7 +38,6 @@
     <p id="resultLabel"></p>
     <a id="resultLink" href="#" target="_blank"></a>
     <a href="./auth.html">Sign Up / Log In</a>
-    <a href="./auth.html">Sign Up / Log In</a>
   </div>
 
   <script src="./general.js"></script>
@@ -79,7 +78,7 @@
         templateSelector.innerHTML = '';
         templates.forEach((tpl, index) => {
           const option = document.createElement('option');
-          option.value = index;
+          option.value = tpl.name;
           option.textContent = tpl.name;
           templateSelector.appendChild(option);
         });
@@ -118,7 +117,7 @@
           headers: headers,
           body: JSON.stringify({ 
             name: document.getElementById("nameInput").value,
-            template: document.getElementById("templateSelector").options[document.getElementById("templateSelector").value].text,
+            template: document.getElementById("templateSelector").value,
             style: document.getElementById("themeSelector").value,
             configuration: JSON.parse(document.getElementById("configurationInput").value)
           })
@@ -130,7 +129,7 @@
         const data = await response.json();
         resultLabel.textContent = `Landing page ${data.id} is created`
         const resultLink = document.getElementById("resultLink");
-        resultLink.href = `${window.location.origin}/landingpages/templates/${templateSelector.options[templateSelector.selectedIndex].text}.html?conf=../conf/${data.id}.json&style=${themeSelector.value}`;
+        resultLink.href = `${window.location.origin}/landingpages/templates/${templateSelector.value}.html?conf=../conf/${data.id}.json&style=${themeSelector.value}`;
         resultLink.textContent = resultLink.href;
       } catch (err) {
         resultLabel.textContent = "Error: " + err.message + " " + apiEndpoint;
@@ -138,10 +137,9 @@
     });
 
     function fillDetails() {
-      const index = templateSelector.value;
-      if (!templates[index]) return;
-
-      const selected = templates[index];
+      const name = templateSelector.value;
+      const selected = templates.find(t => t.name === name);
+      if (!selected) return;
 
       // Populate themeSelector
       themeSelector.innerHTML = '';
