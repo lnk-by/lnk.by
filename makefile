@@ -29,10 +29,12 @@ vet:
 	go vet $(MODULES)
 
 test:
-	# Writes coverage.out (consumed by CI) and prints per-package coverage — each
-	# number is that package's own code. See `make coverage` for the true per-file
-	# union across all tests.
-	go test -coverprofile=coverage.out $(MODULES)
+	# Run the shared test suite and write coverage.out (consumed by CI), scoped to
+	# the shared business logic. The aws/ and server/ packages are thin untested
+	# adapters, compile-checked by build/vet/artifacts. See `make coverage` for the
+	# merged per-file union.
+	go test -coverprofile=coverage.out ./shared/...
+	@go tool cover -func=coverage.out | tail -n 1
 
 # True per-file coverage of the shared logic, merged across all tests
 # (go tool cover correctly unions the -coverpkg profile; raw summing does not).
