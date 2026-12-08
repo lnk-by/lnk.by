@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service/organization"
@@ -49,6 +50,9 @@ func TestCRUDL(t *testing.T) {
 		assert.Equal(t, utils.StatusActive, created.Status)
 
 		retrieved := service.Retrieve(t, RetrieveSQL, created.ID.String())
+		assert.False(t, retrieved.CreatedAt.IsZero())
+		assert.False(t, retrieved.UpdatedAt.IsZero())
+		retrieved.CreatedAt, retrieved.UpdatedAt = time.Time{}, time.Time{} // DB-managed; normalize for comparison
 		assert.Equal(t, created, retrieved)
 
 		id := retrieved.ID
@@ -65,6 +69,7 @@ func TestCRUDL(t *testing.T) {
 		// listing as the customer itself returns the org's members (just itself here)
 		listed := service.List(t, ListSQL, &id, 0, 10)
 		assert.Len(t, listed, 1)
+		listed[0].CreatedAt, listed[0].UpdatedAt = time.Time{}, time.Time{}
 		assert.Equal(t, updated, listed[0])
 
 		service.Delete(t, DeleteSQL, id.String())
