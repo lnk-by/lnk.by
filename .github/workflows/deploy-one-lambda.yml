@@ -90,15 +90,9 @@ on:
         required: true
       AWS_SECRET_ACCESS_KEY:
         required: true
-      DB_URL:
-        required: true
-      DB_USER:
-        required: true
       DB_PASSWORD:
         required: true
       MAXMIND_LICENSE_KEY:
-        required: true
-      S3_BUCKET:
         required: true
 
 run-name: >
