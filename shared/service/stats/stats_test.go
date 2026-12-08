@@ -1,0 +1,85 @@
+package stats
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/test/db"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var countTables = []string{"total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+
+func TestMain(m *testing.M) {
+	os.Exit(
+		func() int {
+			stop := db.Start(context.Background())
+			defer stop()
+
+			return m.Run()
+		}(),
+	)
+}
+
+// ---- pure logic ----
+
+func TestEventValidate(t *testing.T) {
+	assert.Error(t, (&Event{}).Validate())
+	assert.NoError(t, (&Event{Key: "k"}).Validate())
+}
+
+func TestB2I(t *testing.T) {
+	assert.Equal(t, 1, b2i(true))
+	assert.Equal(t, 0, b2i(false))
+}
+
+func TestGeoFactory(t *testing.T) {
+	known := geoFactory(func(ctx context.Context, ip string) string { return "US" })
+	assert.Contains(t, known(context.Background(), Event{IP: "1.2.3.4"}), "C_US")
+
+	unknown := geoFactory(func(ctx context.Context, ip string) string { return "" })
+	assert.Contains(t, unknown(context.Background(), Event{}), "C_UNKNOWN")
+}
+
+func TestUpdateUserAgentBasedStatistics(t *testing.T) {
+	chrome := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+	sql := updateUserAgentBasedStatistics(context.Background(), Event{UserAgent: chrome})
+	assert.Contains(t, sql, "browser_chrome = browser_chrome + 1")
+	assert.Contains(t, sql, "device_desktop = device_desktop + 1")
+	assert.Contains(t, sql, "os_windows = os_windows + 1")
+}
+
+// ---- DB-backed ----
+
+func TestProcess(t *testing.T) {
+	db.WithTables(t, countTables, func() {
+		const key = "statskey"
+
+		// counter rows have no FK to shorturl, so seeding them directly is enough
+		e := &Event{Key: key}
+		for _, sql := range []service.CreateSQL[*Event]{CreateTotalSQL, CreateDailySQL, CreateHourlySQL, CreateUserAgentSQL, CreateCountrySQL} {
+			_, err := service.CreateRecord(context.Background(), sql, e, 0)
+			require.NoError(t, err)
+		}
+
+		now := time.Now()
+		err := Process(context.Background(), Event{
+			Key:       key,
+			IP:        "8.8.8.8", // no maxmind db loaded in tests -> counted as UNKNOWN
+			UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36",
+			Timestamp: now,
+		})
+		require.NoError(t, err)
+
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT total FROM total_count WHERE key=$1", key))
+		dayCol := fmt.Sprintf("day%03d", now.YearDay())
+		assert.Equal(t, 1, db.ScanInt(t, fmt.Sprintf("SELECT %s FROM daily_count WHERE key=$1", dayCol), key))
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT c_unknown FROM country_count WHERE key=$1", key))
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT browser_chrome FROM useragent_count WHERE key=$1", key))
+	})
+}

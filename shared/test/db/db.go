@@ -104,6 +104,15 @@ func truncateTable(t *testing.T, table string) {
 	assert.NoError(t, err)
 }
 
+// ScanInt runs a single-row, single-column query and returns the int result.
+// Handy for asserting database state directly in tests.
+func ScanInt(t *testing.T, sql string, args ...any) int {
+	var n int
+	err := conn.QueryRow(t.Context(), sql, args...).Scan(&n)
+	assert.NoError(t, err)
+	return n
+}
+
 func WithTable(t *testing.T, table string, f func()) {
 	WithTables(t, []string{table}, f)
 }
