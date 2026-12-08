@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"testing"
 
@@ -19,11 +20,27 @@ func panicErr(message string, err error) {
 	panic(fmt.Errorf("%s: %w", message, err))
 }
 
+// freePort asks the OS for an available TCP port. There is a small race between
+// closing the listener and embedded Postgres binding the port, but it is good
+// enough for tests and lets packages run in parallel without a shared fixed port.
+func freePort() int {
+	l, err := net.Listen("tcp", "localhost:0")
+	if err != nil {
+		panicErr("failed to find a free port", err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
 func Start(ctx context.Context) func() {
 	tempDir, err := os.MkdirTemp("", "pgdata-*")
 	if err != nil {
 		panicErr("failed to create temp dir", err)
 	}
+
+	// Pick a free port so multiple test packages can run concurrently (go test ./...)
+	// without colliding on a shared fixed port.
+	port := freePort()
 
 	// Start embedded Postgres
 	postgres := embeddedpostgres.NewDatabase(
@@ -31,14 +48,14 @@ func Start(ctx context.Context) func() {
 			Username("test").
 			Password("test").
 			RuntimePath(tempDir).
-			Port(9876),
+			Port(uint32(port)),
 	)
 
 	if err := postgres.Start(); err != nil {
 		panicErr("failed to start embedded Postgres", err)
 	}
 
-	dbUrl := "postgres://test:test@localhost:9876/postgres?sslmode=disable"
+	dbUrl := fmt.Sprintf("postgres://test:test@localhost:%d/postgres?sslmode=disable", port)
 
 	// Connect using pgx
 	conn, err = pgx.Connect(ctx, dbUrl)
@@ -88,8 +105,20 @@ func truncateTable(t *testing.T, table string) {
 }
 
 func WithTable(t *testing.T, table string, f func()) {
-	truncateTable(t, table)
-	defer truncateTable(t, table)
+	WithTables(t, []string{table}, f)
+}
+
+// WithTables truncates each named table before and after f runs. Use it when a
+// test needs fixtures across more than one table (e.g. a customer that owns a
+// campaign, or an organization a customer belongs to).
+func WithTables(t *testing.T, tables []string, f func()) {
+	truncate := func() {
+		for _, table := range tables {
+			truncateTable(t, table)
+		}
+	}
+	truncate()
+	defer truncate()
 
 	f()
 }

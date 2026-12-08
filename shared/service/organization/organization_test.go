@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/test/db"
 	"github.com/lnk.by/shared/test/service"
 	"github.com/lnk.by/shared/utils"
@@ -25,7 +26,7 @@ func TestMain(m *testing.M) {
 
 func TestListEmpty(t *testing.T) {
 	db.WithTable(t, "organization", func() {
-		organizations := service.List(t, ListSQL, 0, 10)
+		organizations := service.List(t, ListSQL, nil, 0, 10)
 		assert.Equal(t, 0, len(organizations))
 	})
 }
@@ -33,10 +34,10 @@ func TestListEmpty(t *testing.T) {
 func TestCRUDL(t *testing.T) {
 	name := "HornsAndHooves"
 	name2 := "HoovesAndHorns"
-	adam := Organization{Name: name}
 
-	db.WithTable(t, "organization", func() {
-		created := service.Create(t, CreateSQL, &adam)
+	db.WithTables(t, []string{"customer", "organization"}, func() {
+		org := Organization{Name: name}
+		created := service.Create(t, CreateSQL, &org)
 		assert.Equal(t, name, created.Name)
 		assert.Equal(t, utils.StatusActive, created.Status)
 
@@ -52,13 +53,20 @@ func TestCRUDL(t *testing.T) {
 		assert.Equal(t, name2, updated.Name)
 		assert.Equal(t, utils.StatusActive, updated.Status)
 
-		listed := service.List(t, ListSQL, 0, 10)
+		// An organization is listed via a customer that belongs to it, so add a member.
+		member := service.Create(t, customer.CreateSQL, &customer.Customer{
+			Email: "member@example.com", Name: "Member", OrganizationID: &id,
+		})
+
+		listed := service.List(t, ListSQL, &member.ID, 0, 10)
 		assert.Len(t, listed, 1)
 		assert.Equal(t, updated, listed[0])
 
+		// delete the member before the organization it references (FK)
+		service.Delete(t, customer.DeleteSQL, member.ID.String())
 		service.Delete(t, DeleteSQL, id.String())
 
-		listed = service.List(t, ListSQL, 0, 10)
+		listed = service.List(t, ListSQL, &member.ID, 0, 10)
 		assert.Len(t, listed, 0)
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service"
 	"github.com/stretchr/testify/assert"
 )
@@ -36,8 +37,8 @@ func Delete[K any, T service.Identifiable[K]](t *testing.T, deleteSQL service.De
 	assert.Len(t, body, 0)
 }
 
-func List[K any, T service.Retrievable[K]](t *testing.T, listSQL service.ListSQL[T], offset int, limit int) []T {
-	status, body := service.List(t.Context(), listSQL, nil, offset, limit, func(t T) (T, error) { return t, nil })
+func List[K any, T service.Retrievable[K]](t *testing.T, listSQL service.ListSQL[T], userID *uuid.UUID, offset int, limit int) []T {
+	status, body := service.List(t.Context(), listSQL, userID, offset, limit, func(t T) (T, error) { return t, nil })
 	assert.Equal(t, http.StatusOK, status)
 
 	return unmarshal[[]T](t, body)
