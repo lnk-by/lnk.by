@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/gofrs/uuid"
-	"github.com/lnk.by/aws/s3client"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
@@ -88,7 +87,7 @@ func StoreConfiguration(ctx context.Context, page *LandingPage) error {
 }
 
 func DeleteConfiguration(ctx context.Context, id uuid.UUID) error {
-	return s3client.Delete(ctx, getConfigurationPath(id))
+	return store.Delete(ctx, getConfigurationPath(id))
 }
 
 func getConfigurationPath(id uuid.UUID) string {

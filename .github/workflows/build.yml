@@ -33,7 +33,7 @@ jobs:
         cat coverage.txt >> $GITHUB_STEP_SUMMARY
 
     - name: Build binaries
-      run: make build
+      run: make artifacts
 
     - name: Archive binaries
       uses: actions/upload-artifact@v4

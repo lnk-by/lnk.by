@@ -3,7 +3,8 @@
 #   make            full check: build -> vet -> test (fails on the first error)
 #   make build      compile every package
 #   make vet        run go vet
-#   make test       run all tests with a coverage summary
+#   make test       run all tests with per-package coverage
+#   make coverage   true per-file coverage of the shared logic (merged, incl. go func total)
 #   make artifacts  cross-compile deployment binaries (all lambdas + server) into bin/
 #   make clean      remove bin/ and coverage.out
 
@@ -16,7 +17,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: all build vet test artifacts clean
+.PHONY: all build vet test coverage artifacts clean
 
 # Like `mvn clean install`: stops at the first build, vet, or test failure.
 all: build vet test
@@ -28,8 +29,16 @@ vet:
 	go vet $(MODULES)
 
 test:
+	# Writes coverage.out (consumed by CI) and prints per-package coverage — each
+	# number is that package's own code. See `make coverage` for the true per-file
+	# union across all tests.
 	go test -coverprofile=coverage.out $(MODULES)
-	@go tool cover -func=coverage.out | tail -n 1
+
+# True per-file coverage of the shared logic, merged across all tests
+# (go tool cover correctly unions the -coverpkg profile; raw summing does not).
+coverage:
+	@go test -coverpkg=github.com/lnk.by/shared/... -coverprofile=coverage.out $(MODULES) >/dev/null 2>&1
+	@go tool cover -func=coverage.out
 
 artifacts:
 	mkdir -p $(BINS_DIR)

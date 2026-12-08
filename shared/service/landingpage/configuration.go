@@ -3,12 +3,10 @@ package landingpage
 import (
 	"context"
 	"encoding/json"
-
-	"github.com/lnk.by/aws/s3client"
 )
 
 func ReadConfiguration(ctx context.Context, path string, v any) error {
-	content, err := s3client.GetString(ctx, path)
+	content, err := store.GetString(ctx, path)
 	if err != nil {
 		return err
 	}
@@ -24,6 +22,6 @@ func WriteConfiguration(ctx context.Context, path string, v any) error {
 	if err != nil {
 		return err
 	}
-	err = s3client.PutString(ctx, path, string(bytes))
+	err = store.PutString(ctx, path, string(bytes))
 	return err
 }

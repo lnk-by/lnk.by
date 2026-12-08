@@ -1,0 +1,203 @@
+package landingpage
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"testing"
+
+	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/test/db"
+	"github.com/lnk.by/shared/utils"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestMain(m *testing.M) {
+	os.Exit(
+		func() int {
+			stop := db.Start(context.Background())
+			defer stop()
+
+			return m.Run()
+		}(),
+	)
+}
+
+// fakeStore is an in-memory Store for tests.
+type fakeStore struct {
+	data                            map[string]string
+	list                            []string
+	getErr, putErr, delErr, listErr error
+}
+
+func newFakeStore() *fakeStore { return &fakeStore{data: map[string]string{}} }
+
+func (f *fakeStore) GetString(ctx context.Context, path string) (string, error) {
+	if f.getErr != nil {
+		return "", f.getErr
+	}
+	v, ok := f.data[path]
+	if !ok {
+		return "", fmt.Errorf("object %q not found", path)
+	}
+	return v, nil
+}
+
+func (f *fakeStore) PutString(ctx context.Context, path string, content string) error {
+	if f.putErr != nil {
+		return f.putErr
+	}
+	f.data[path] = content
+	return nil
+}
+
+func (f *fakeStore) Delete(ctx context.Context, path string) error {
+	if f.delErr != nil {
+		return f.delErr
+	}
+	delete(f.data, path)
+	return nil
+}
+
+func (f *fakeStore) List(ctx context.Context, prefix string, extension string) ([]string, error) {
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.list, nil
+}
+
+func withStore(t *testing.T, s Store) {
+	prev := SetStore(s)
+	t.Cleanup(func() { SetStore(prev) })
+}
+
+// ---- pure logic ----
+
+func TestValidate(t *testing.T) {
+	assert.ErrorIs(t, (&LandingPage{}).Validate(), service.ErrNameRequired)
+	assert.ErrorIs(t, (&LandingPage{Name: "X", ID: service.UUID()}).Validate(), service.ErrIDManagedByServer)
+	assert.Error(t, (&LandingPage{Name: "X"}).Validate()) // template required
+	assert.NoError(t, (&LandingPage{Name: "X", Template: "t"}).Validate())
+}
+
+func TestGenerate(t *testing.T) {
+	p := &LandingPage{}
+	p.Generate()
+	assert.NotEqual(t, uuid.Nil, p.ID)
+	assert.Equal(t, utils.StatusActive, p.Status)
+
+	preset := &LandingPage{Status: utils.StatusCancelled}
+	preset.Generate()
+	assert.Equal(t, utils.StatusCancelled, preset.Status)
+}
+
+func TestParseIDAndWithID(t *testing.T) {
+	id := service.UUID()
+	p := &LandingPage{}
+
+	parsed, err := p.ParseID(id.String())
+	require.NoError(t, err)
+	assert.Equal(t, id, parsed)
+
+	_, err = p.ParseID("not-a-uuid")
+	assert.Error(t, err)
+
+	p.WithID(id)
+	assert.Equal(t, id, p.ID)
+}
+
+func TestPaths(t *testing.T) {
+	id := service.UUID()
+	assert.Equal(t, "landingpages/conf/"+id.String()+".json", getConfigurationPath(id))
+	assert.Equal(t, "landingpages/templates/simple.json", getFilePath("simple", "json"))
+}
+
+// ---- configuration (fake store) ----
+
+func TestConfigurationRoundTrip(t *testing.T) {
+	withStore(t, newFakeStore())
+	id := service.UUID()
+
+	require.NoError(t, StoreConfiguration(context.Background(), &LandingPage{ID: id, Configuration: map[string]interface{}{"k": "v"}}))
+
+	got, err := SetConfiguration(context.Background(), &LandingPage{ID: id})
+	require.NoError(t, err)
+	assert.Equal(t, "v", got.Configuration["k"])
+
+	require.NoError(t, DeleteConfiguration(context.Background(), id))
+	_, err = SetConfiguration(context.Background(), &LandingPage{ID: id})
+	assert.Error(t, err) // gone after delete
+}
+
+// ---- templates (fake store) ----
+
+func TestRetrieveLandingPageTemplate(t *testing.T) {
+	fake := newFakeStore()
+	fake.data[getFilePath("simple", "json")] = `{"title":"Hello"}`
+	fake.list = []string{"landingpages/templates/black.css", "landingpages/templates/white.css"}
+	withStore(t, fake)
+
+	tpl, err := RetrieveLandingPageTemplate(context.Background(), "simple")
+	require.NoError(t, err)
+	assert.Equal(t, "simple", tpl.Name)
+	assert.Equal(t, "Hello", tpl.Configuration["title"])
+	assert.Equal(t, fake.list, tpl.Style)
+}
+
+func TestRetrieveLandingPageTemplateGetError(t *testing.T) {
+	fake := newFakeStore()
+	fake.getErr = errors.New("no such key")
+	withStore(t, fake)
+
+	_, err := RetrieveLandingPageTemplate(context.Background(), "missing")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "loading template")
+}
+
+// ---- CreateLandingPage (DB + fake store) ----
+
+func TestCreateLandingPage(t *testing.T) {
+	fake := newFakeStore()
+	withStore(t, fake)
+
+	db.WithTable(t, "landingpage", func() {
+		body := `{"name":"Promo","template":"simple","style":"black.css","configuration":{"title":"Hi"}}`
+		page, err := CreateLandingPage(context.Background(), body, nil)
+		require.NoError(t, err)
+
+		assert.Equal(t, "Promo", page.Name)
+		assert.NotEqual(t, uuid.Nil, page.ID)
+		assert.Equal(t, utils.StatusActive, page.Status)
+
+		// the configuration JSON was written to the store
+		stored, ok := fake.data[getConfigurationPath(page.ID)]
+		require.True(t, ok)
+		assert.Contains(t, stored, "title")
+
+		// the row is retrievable from the DB
+		got, err := service.Retrieve(context.Background(), RetrieveSQL, page.ID.String(), func(p *LandingPage) (*LandingPage, error) { return p, nil })
+		require.NoError(t, err)
+		assert.Equal(t, "Promo", got.Name)
+	})
+}
+
+func TestCreateLandingPageValidationError(t *testing.T) {
+	withStore(t, newFakeStore())
+	_, err := CreateLandingPage(context.Background(), `{"template":"simple"}`, nil) // no name
+	assert.ErrorIs(t, err, service.ErrValidation)
+}
+
+func TestCreateLandingPageStoreFailure(t *testing.T) {
+	fake := newFakeStore()
+	fake.putErr = errors.New("s3 unavailable")
+	withStore(t, fake)
+
+	db.WithTable(t, "landingpage", func() {
+		_, err := CreateLandingPage(context.Background(), `{"name":"X","template":"t"}`, nil)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "storing configuration")
+	})
+}
