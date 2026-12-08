@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
@@ -18,6 +20,14 @@ var conn *pgx.Conn
 
 func panicErr(message string, err error) {
 	panic(fmt.Errorf("%s: %w", message, err))
+}
+
+// schemaPath resolves a SQL file under shared/db/ relative to THIS source file
+// (via runtime.Caller), so it works regardless of the test's working directory
+// — tests at any package depth can call Start.
+func schemaPath(name string) string {
+	_, thisFile, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(thisFile), "..", "..", "db", name)
 }
 
 // freePort asks the OS for an available TCP port. There is a small race between
@@ -67,7 +77,7 @@ func Start(ctx context.Context) func() {
 	}
 
 	// Run create.sql
-	if err := runSQLFile(ctx, conn, "../../db/create.sql"); err != nil {
+	if err := runSQLFile(ctx, conn, schemaPath("create.sql")); err != nil {
 		if stopErr := postgres.Stop(); stopErr != nil {
 			err = errors.Join(err, stopErr)
 		}
@@ -80,7 +90,7 @@ func Start(ctx context.Context) func() {
 
 	return func() {
 		// Run drop.sql for cleanup
-		if err := runSQLFile(ctx, conn, "../../db/drop.sql"); err != nil {
+		if err := runSQLFile(ctx, conn, schemaPath("drop.sql")); err != nil {
 			fmt.Printf("Warning: Failed to run drop.sql: %v\n", err)
 		}
 
