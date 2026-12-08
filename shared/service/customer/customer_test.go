@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/test/db"
 	"github.com/lnk.by/shared/test/service"
 	"github.com/lnk.by/shared/utils"
@@ -25,7 +26,7 @@ func TestMain(m *testing.M) {
 
 func TestListEmpty(t *testing.T) {
 	db.WithTable(t, "customer", func() {
-		customers := service.List(t, ListSQL, 0, 10)
+		customers := service.List(t, ListSQL, nil, 0, 10)
 		assert.Equal(t, 0, len(customers))
 	})
 }
@@ -34,13 +35,17 @@ func TestCRUDL(t *testing.T) {
 	email := "adam@human.net"
 	email2 := "adam@robot.net"
 	name := "Adam"
-	adam := Customer{Email: email, Name: name}
 
-	db.WithTable(t, "customer", func() {
+	db.WithTables(t, []string{"customer", "organization"}, func() {
+		// ListSQL returns customers that share the caller's organization, so the
+		// customer under test must belong to an organization.
+		org := service.Create(t, organization.CreateSQL, &organization.Organization{Name: "Acme"})
+		adam := Customer{Email: email, Name: name, OrganizationID: &org.ID}
+
 		created := service.Create(t, CreateSQL, &adam)
 		assert.Equal(t, email, created.Email)
 		assert.Equal(t, name, created.Name)
-		assert.Nil(t, created.OrganizationID)
+		assert.Equal(t, &org.ID, created.OrganizationID)
 		assert.Equal(t, utils.StatusActive, created.Status)
 
 		retrieved := service.Retrieve(t, RetrieveSQL, created.ID.String())
@@ -54,16 +59,17 @@ func TestCRUDL(t *testing.T) {
 		assert.Equal(t, id, updated.ID)
 		assert.Equal(t, email2, updated.Email)
 		assert.Equal(t, name, updated.Name)
-		assert.Nil(t, updated.OrganizationID)
+		assert.Equal(t, &org.ID, updated.OrganizationID)
 		assert.Equal(t, utils.StatusActive, updated.Status)
 
-		listed := service.List(t, ListSQL, 0, 10)
+		// listing as the customer itself returns the org's members (just itself here)
+		listed := service.List(t, ListSQL, &id, 0, 10)
 		assert.Len(t, listed, 1)
 		assert.Equal(t, updated, listed[0])
 
 		service.Delete(t, DeleteSQL, id.String())
 
-		listed = service.List(t, ListSQL, 0, 10)
+		listed = service.List(t, ListSQL, &id, 0, 10)
 		assert.Len(t, listed, 0)
 	})
 }
