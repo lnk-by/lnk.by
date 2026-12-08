@@ -26,6 +26,7 @@ import (
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
+	"github.com/lnk.by/shared/transport"
 )
 
 const (
@@ -72,16 +73,16 @@ func listAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql servi
 	userID := service.GetUUIDFromAuthorization(c.GetHeader("Authorization"))
 	offset, err := parseQueryInt(c, "offset", 0)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid offest"})
+		respond(c, http.StatusBadRequest, nil, err)
 		return
 	}
 	limit, err := parseQueryInt(c, "limit", math.MaxInt32)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid limit"})
+		respond(c, http.StatusBadRequest, nil, err)
 		return
 	}
-	status, body := service.List(c.Request.Context(), sql, userID, offset, limit, transformer)
-	respondWithJSON(c, status, body)
+	value, err := service.List(c.Request.Context(), sql, userID, offset, limit, transformer)
+	respond(c, http.StatusOK, value, err)
 }
 
 func parseQueryInt(c *gin.Context, key string, defaultValue int) (int, error) {
@@ -92,7 +93,7 @@ func parseQueryInt(c *gin.Context, key string, defaultValue int) (int, error) {
 
 	val, err := strconv.Atoi(valStr)
 	if err != nil {
-		return 0, fmt.Errorf("faild to parse value %q: must be an integer", key)
+		return 0, fmt.Errorf("%w: %q is not an integer for %q", service.ErrInvalidInput, valStr, key)
 	}
 
 	return val, nil
@@ -103,13 +104,13 @@ func retrieve[K any, T service.Retrievable[K]](c *gin.Context, sql service.Retri
 }
 
 func retrieveAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql service.RetrieveSQL[T], transformer func(t T) (T, error)) {
-	status, body := service.Retrieve(c.Request.Context(), sql, c.Param("id"), transformer)
-	respondWithJSON(c, status, body)
+	value, err := service.Retrieve(c.Request.Context(), sql, c.Param("id"), transformer)
+	respond(c, http.StatusOK, value, err)
 }
 
 func create[T service.Creatable](c *gin.Context, sql service.CreateSQL[T]) {
-	status, body := service.CreateFromReqBody(c.Request.Context(), sql, c.Request.Body)
-	respondWithJSON(c, status, body)
+	value, err := service.CreateFromReqBody(c.Request.Context(), sql, c.Request.Body)
+	respond(c, http.StatusCreated, value, err)
 }
 
 func update[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T]) {
@@ -117,43 +118,46 @@ func update[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL
 }
 
 func updateAndFinalize[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T], finalizer func(id K, t T) error) {
-	status, body := service.UpdateFromReqBody(c.Request.Context(), sql, c.Param("id"), c.Request.Body, finalizer)
-	respondWithJSON(c, status, body)
+	value, err := service.UpdateFromReqBody(c.Request.Context(), sql, c.Param("id"), c.Request.Body, finalizer)
+	respond(c, http.StatusOK, value, err)
 }
 func deleteEntity[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T]) {
 	deleteEntityAndFinalize(c, sql, func(id K) error { return nil })
 }
 
 func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], finalizer func(id K) error) {
-	status, body := service.Delete(c.Request.Context(), sql, c.Param("id"), finalizer)
-	respondWithJSON(c, status, body)
+	err := service.Delete(c.Request.Context(), sql, c.Param("id"), finalizer)
+	respond(c, http.StatusNoContent, nil, err)
 }
 
-func respondWithJSON(c *gin.Context, statusCode int, jsonStr string) {
+func respond(c *gin.Context, successStatus int, value any, err error) {
+	if err != nil {
+		slog.Warn("request failed", "error", err)
+	}
+	status, body := transport.Respond(successStatus, value, err)
 	c.Header(contentTypeHeader, contentTypeJSON)
 	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
-	c.String(statusCode, jsonStr)
+	c.String(status, body)
 }
 
 func createLandingPage(c *gin.Context) {
 	content, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		respondWithJSON(c, http.StatusInternalServerError, fmt.Sprintf("{\"error\": %s}", fmt.Errorf("failed to read request body: %w", err)))
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	status, body := landingpage.CreateLandingPage(c.Request.Context(), string(content), nil)
-	respondWithJSON(c, status, body)
-
+	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), nil)
+	respond(c, http.StatusCreated, page, err)
 }
 
 func createShortURL(c *gin.Context) {
 	requestBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
-		respondWithJSON(c, http.StatusInternalServerError, fmt.Sprintf("{\"error\": %s}", fmt.Errorf("failed to read request body: %w", err)))
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	status, responseBody := shorturl.CreateShortURL(c.Request.Context(), requestBody, nil)
-	respondWithJSON(c, status, responseBody)
+	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, nil)
+	respond(c, http.StatusCreated, url, err)
 }
 
 var (
@@ -196,9 +200,9 @@ func redirect(c *gin.Context) {
 	now := time.Now()
 	day := fmt.Sprintf("day%03d", now.YearDay())
 	hour := fmt.Sprintf("hour%02d", now.Hour())
-	status, url, errStr := service.RetrieveValueAndMarshalError(c.Request.Context(), shorturl.RetrieveValidSQL, key, day, hour)
-	if errStr != "" {
-		respondWithJSON(c, status, errStr)
+	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, day, hour)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
 		return
 	}
 

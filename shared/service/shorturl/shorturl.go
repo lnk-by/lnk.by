@@ -3,9 +3,9 @@ package shorturl
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
-	"net/http"
 	"os"
 	"time"
 
@@ -104,10 +104,10 @@ var (
 	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit FROM shorturl WHERE status='active' AND customer_id=$1 OFFSET $2 LIMIT $3"
 )
 
-func CreateShortURL(ctx context.Context, requestBody []byte, userID *uuid.UUID) (int, string) {
+func CreateShortURL(ctx context.Context, requestBody []byte, userID *uuid.UUID) (*ShortURL, error) {
 	url, err := service.Parse[*ShortURL](ctx, requestBody)
 	if err != nil {
-		return service.Failed(http.StatusBadRequest, err)
+		return nil, err
 	}
 	if url.CustomerID == nil {
 		url.CustomerID = userID
@@ -122,19 +122,20 @@ func CreateShortURL(ctx context.Context, requestBody []byte, userID *uuid.UUID) 
 		url.HourlyLimit = math.MaxInt32
 	}
 
-	status, body := service.CreateRecord(ctx, CreateSQL, url, 0)
+	created, err := service.CreateRecord(ctx, CreateSQL, url, 0)
+	if err != nil {
+		return nil, err
+	}
 
-	if status < http.StatusMultipleChoices {
-		e := stats.Event{Key: url.Key}
-		createSQLs := []service.CreateSQL[*stats.Event]{stats.CreateTotalSQL, stats.CreateDailySQL, stats.CreateHourlySQL, stats.CreateUserAgentSQL, stats.CreateCountrySQL}
-		for _, sql := range createSQLs {
-			status, body := service.CreateRecord(ctx, sql, &e, 0)
-			if status >= http.StatusBadRequest {
-				return status, body
-			}
+	e := stats.Event{Key: created.Key}
+	createSQLs := []service.CreateSQL[*stats.Event]{stats.CreateTotalSQL, stats.CreateDailySQL, stats.CreateHourlySQL, stats.CreateUserAgentSQL, stats.CreateCountrySQL}
+	for _, sql := range createSQLs {
+		if _, err := service.CreateRecord(ctx, sql, &e, 0); err != nil {
+			return nil, fmt.Errorf("failed to initialize stats counters for %q: %w", created.Key, err)
 		}
 	}
-	return status, body
+
+	return created, nil
 }
 
 func GetLimitExceededMessage(url *ShortURL) (string, int) {

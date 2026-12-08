@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
 	"reflect"
 	"strings"
 
@@ -28,28 +27,23 @@ type UpdateSQL[T any] string
 type DeleteSQL[T any] string
 type ListSQL[T any] string
 
-type failure struct {
-	Error string `json:"error"`
-}
+// Domain error sentinels. The service layer returns these (wrapped) instead of
+// HTTP status codes; transports map them to a status via transport.StatusFor.
+var (
+	ErrInvalidInput = errors.New("invalid input")
+	ErrValidation   = errors.New("validation failed")
+	ErrNotFound     = errors.New("not found")
+	ErrConflict     = errors.New("conflict")
 
-func failed(status int, err error) (int, string) {
-	jsonBytes, err := json.Marshal(failure{Error: err.Error()})
-	if err != nil {
-		return status, http.StatusText(status)
-	}
+	ErrNameRequired      = errors.New("name is required")
+	ErrIDManagedByServer = errors.New("ID is managed by the server")
+)
 
-	return status, string(jsonBytes)
-}
-
-func Failed(status int, err error) (int, string) {
-	return failed(status, err)
-}
-
-func withConn[T any](ctx context.Context, f func(conn *pgxpool.Conn) (int, T, error)) (int, T, error) {
+func withConn[T any](ctx context.Context, f func(conn *pgxpool.Conn) (T, error)) (T, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		var zero T
-		return http.StatusInternalServerError, zero, fmt.Errorf("failed to get DB connection: %w", err)
+		return zero, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 
@@ -70,10 +64,11 @@ type retriable interface {
 	MaxAttempts() int
 }
 
-func CreateFromReqBody[T Creatable](ctx context.Context, createSQL CreateSQL[T], body io.ReadCloser) (int, string) {
+func CreateFromReqBody[T Creatable](ctx context.Context, createSQL CreateSQL[T], body io.ReadCloser) (T, error) {
 	content, err := io.ReadAll(body)
 	if err != nil {
-		return failed(http.StatusInternalServerError, fmt.Errorf("failed to read request body: %w", err))
+		var zero T
+		return zero, fmt.Errorf("failed to read request body: %w", err)
 	}
 	return Create(ctx, createSQL, content)
 }
@@ -81,32 +76,29 @@ func CreateFromReqBody[T Creatable](ctx context.Context, createSQL CreateSQL[T],
 func Parse[T Creatable](ctx context.Context, content []byte) (T, error) {
 	t := inst[T]()
 	if err := json.Unmarshal(content, t); err != nil {
-		return t, fmt.Errorf("failed to unmarshal %T from JSON: %w", t, err)
+		return t, fmt.Errorf("%w: failed to unmarshal %T from JSON: %w", ErrInvalidInput, t, err)
 	}
 	if err := t.Validate(); err != nil {
-		return t, fmt.Errorf("failed to validate %T: %w", t, err)
+		return t, fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 	return t, nil
 }
 
-func Create[T Creatable](ctx context.Context, createSQL CreateSQL[T], content []byte) (int, string) {
-	t := inst[T]()
-	if err := json.Unmarshal(content, t); err != nil {
-		return failed(http.StatusBadRequest, fmt.Errorf("failed to unmarshal %T from JSON: %w", t, err))
-	}
-	if err := t.Validate(); err != nil {
-		return failed(http.StatusBadRequest, fmt.Errorf("failed to validate %T: %w", t, err))
+func Create[T Creatable](ctx context.Context, createSQL CreateSQL[T], content []byte) (T, error) {
+	t, err := Parse[T](ctx, content)
+	if err != nil {
+		return t, err
 	}
 	return CreateRecord(ctx, createSQL, t, 0)
 }
 
-func CreateRecord[T Creatable](ctx context.Context, createSQL CreateSQL[T], t T, generateFromIteration int) (int, string) {
+func CreateRecord[T Creatable](ctx context.Context, createSQL CreateSQL[T], t T, generateFromIteration int) (T, error) {
 	maxAttempts := 1
 	if t, ok := any(t).(retriable); ok {
 		maxAttempts = t.MaxAttempts()
 	}
 
-	return marshal(withConn(ctx, func(conn *pgxpool.Conn) (int, T, error) {
+	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
 		for i := 0; i < maxAttempts; i++ {
 			if i >= generateFromIteration {
 				t.Generate()
@@ -115,14 +107,14 @@ func CreateRecord[T Creatable](ctx context.Context, createSQL CreateSQL[T], t T,
 				if isDuplicateKeyError(err) {
 					continue // try again
 				}
-				return http.StatusInternalServerError, t, fmt.Errorf("failed to insert %T %v: %w", t, t, err)
+				return t, fmt.Errorf("failed to insert %T %v: %w", t, t, err)
 			}
 
-			return http.StatusCreated, t, nil
+			return t, nil
 		}
 
-		return http.StatusConflict, t, fmt.Errorf("failed to create unique identifier for %T", t)
-	}))
+		return t, fmt.Errorf("%w: failed to create unique identifier for %T", ErrConflict, t)
+	})
 }
 
 func isDuplicateKeyError(err error) bool {
@@ -143,43 +135,25 @@ func inst[T any]() T {
 	return reflect.New(reflect.TypeFor[T]().Elem()).Interface().(T)
 }
 
-func Retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], id string, transformer func(t T) (T, error)) (int, string) {
-	return marshal(retrieve(ctx, retrieveSQL, id, transformer))
+func Retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], id string, transformer func(t T) (T, error)) (T, error) {
+	return retrieve(ctx, retrieveSQL, id, transformer)
 }
 
-func marshal[T any](status int, t T, err error) (int, string) {
-	if err != nil {
-		return failed(status, err)
-	}
-
-	var jsonBytes []byte
-	if !reflect.ValueOf(t).IsNil() {
-		jsonBytes, err = json.Marshal(t)
-		if err != nil {
-			return failed(http.StatusInternalServerError, fmt.Errorf("failed to marshal the %T %v: %w", t, t, err))
-		}
-	}
-	return status, string(jsonBytes)
+// RetrieveValue retrieves a record without a transformer. The optional args are
+// substituted into the SQL via fmt.Sprintf (used by the redirect to inject the
+// per-day/per-hour counter column names).
+func RetrieveValue[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, args ...string) (T, error) {
+	return retrieve(ctx, retrieveSQL, idString, func(t T) (T, error) { return t, nil }, args...)
 }
 
-func RetrieveValueAndMarshalError[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, args ...string) (int, T, string) {
-	status, value, err := retrieve(ctx, retrieveSQL, idString, func(t T) (T, error) { return t, nil }, args...)
-	if err != nil {
-		_, strErr := failed(status, err)
-		return status, value, strErr
-	}
-
-	return status, value, ""
-}
-
-func retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, transformer func(t T) (T, error), args ...string) (int, T, error) {
+func retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, transformer func(t T) (T, error), args ...string) (T, error) {
 	t := inst[T]()
 	id, err := t.ParseID(idString)
 	if err != nil {
-		return http.StatusNotFound, t, fmt.Errorf("failed to parse %T ID: %v: %w", t, idString, err)
+		return t, fmt.Errorf("%w: failed to parse %T ID %v: %w", ErrNotFound, t, idString, err)
 	}
 
-	return withConn(ctx, func(conn *pgxpool.Conn) (int, T, error) {
+	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
 		var sql string
 		if len(args) > 0 {
 			anyArgs := make([]any, len(args))
@@ -193,18 +167,18 @@ func retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL Retrieve
 		if err := conn.QueryRow(ctx, sql, id).Scan(t.FieldsPtrs()...); err != nil {
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
-				return http.StatusNotFound, t, fmt.Errorf("failed to retrieve the %T with id '%v': %w", t, id, err)
+				return t, fmt.Errorf("%w: %T with id %v: %w", ErrNotFound, t, id, err)
 			case errors.Is(err, pgx.ErrTooManyRows):
-				return http.StatusConflict, t, fmt.Errorf("failed to retrieve the %T with id '%v': %w", t, id, err)
+				return t, fmt.Errorf("%w: %T with id %v: %w", ErrConflict, t, id, err)
 			default:
-				return http.StatusInternalServerError, t, fmt.Errorf("failed to retrieve the %T with id '%v': %w", t, id, err)
+				return t, fmt.Errorf("failed to retrieve %T with id %v: %w", t, id, err)
 			}
 		}
 		t, err = transformer(t)
 		if err != nil {
-			return http.StatusInternalServerError, t, fmt.Errorf("failed to transform row value %T: %w", t, err)
+			return t, fmt.Errorf("failed to transform row value %T: %w", t, err)
 		}
-		return http.StatusOK, t, nil
+		return t, nil
 	})
 }
 
@@ -214,82 +188,82 @@ type Updatable[K any] interface {
 	WithID(K)
 }
 
-func UpdateFromReqBody[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, body io.ReadCloser, finalizer func(id K, t T) error) (int, string) {
+func UpdateFromReqBody[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, body io.ReadCloser, finalizer func(id K, t T) error) (T, error) {
 	content, err := io.ReadAll(body)
 	if err != nil {
-		return failed(http.StatusInternalServerError, fmt.Errorf("failed to read request body: %w", err))
+		var zero T
+		return zero, fmt.Errorf("failed to read request body: %w", err)
 	}
 	return Update(ctx, updateSQL, idString, content, finalizer)
 }
 
-func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, content []byte, finalizer func(id K, t T) error) (int, string) {
+func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, content []byte, finalizer func(id K, t T) error) (T, error) {
 	t := inst[T]()
 	if err := json.Unmarshal(content, t); err != nil {
-		return failed(http.StatusBadRequest, fmt.Errorf("failed to unmarshal %T from JSON: %w", t, err))
+		return t, fmt.Errorf("%w: failed to unmarshal %T from JSON: %w", ErrInvalidInput, t, err)
 	}
 	if err := t.Validate(); err != nil {
-		return failed(http.StatusBadRequest, fmt.Errorf("failed to validate %T: %w", t, err))
+		return t, fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 
 	id, err := t.ParseID(idString)
 	if err != nil {
-		return failed(http.StatusNotFound, fmt.Errorf("failed to parse %T ID: %v: %w", t, idString, err))
+		return t, fmt.Errorf("%w: failed to parse %T ID %v: %w", ErrNotFound, t, idString, err)
 	}
 
 	t.WithID(id)
 
-	return marshal(withConn(ctx, func(conn *pgxpool.Conn) (int, T, error) {
+	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
 		commandTag, err := conn.Exec(ctx, string(updateSQL), t.FieldsVals()...)
 		switch {
 		case err != nil:
-			return http.StatusInternalServerError, t, fmt.Errorf("failed to update %T %v: %w", t, t, err)
+			return t, fmt.Errorf("failed to update %T %v: %w", t, t, err)
 		case commandTag.RowsAffected() == 0:
-			return http.StatusNotFound, t, fmt.Errorf("failed to update %T %v: %w", t, t, pgx.ErrNoRows)
-		case commandTag.RowsAffected() > 1: // TODO is it too late?
-			return http.StatusConflict, t, fmt.Errorf("failed to update %T %v: %w", t, t, pgx.ErrTooManyRows)
+			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrNotFound, t, t, pgx.ErrNoRows)
+		case commandTag.RowsAffected() > 1:
+			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrConflict, t, t, pgx.ErrTooManyRows)
 		}
 
 		if err = finalizer(id, t); err != nil {
-			return http.StatusInternalServerError, t, fmt.Errorf("failed to finilize updating of %T with id %v: %w", t, id, err)
+			return t, fmt.Errorf("failed to finalize updating of %T with id %v: %w", t, id, err)
 		}
 
-		return http.StatusOK, t, nil
-	}))
+		return t, nil
+	})
 }
 
-func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, finalizer func(id K) error) (int, string) {
+func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, finalizer func(id K) error) error {
 	var t T
-	id, err := t.ParseID(idString) // it it OK if t is nil
+	id, err := t.ParseID(idString) // it is OK if t is nil
 	if err != nil {
-		return failed(http.StatusNotFound, fmt.Errorf("failed to parse %T ID: %v: %w", t, idString, err))
+		return fmt.Errorf("%w: failed to parse %T ID %v: %w", ErrNotFound, t, idString, err)
 	}
 
-	return marshal(withConn(ctx, func(conn *pgxpool.Conn) (int, T, error) {
+	_, err = withConn(ctx, func(conn *pgxpool.Conn) (struct{}, error) {
 		commandTag, err := conn.Exec(ctx, string(deleteSQL), id)
 		switch {
 		case err != nil:
-			return http.StatusInternalServerError, t, fmt.Errorf("failed to delete %T with id %v: %w", t, id, err)
+			return struct{}{}, fmt.Errorf("failed to delete %T with id %v: %w", t, id, err)
 		case commandTag.RowsAffected() == 0:
-			return http.StatusNotFound, t, fmt.Errorf("failed to delete %T with id %v: %w", t, id, pgx.ErrNoRows)
-		case commandTag.RowsAffected() > 1: // TODO is it too late?
-			return http.StatusNotFound, t, fmt.Errorf("failed to delete %T with id %v: %w", t, id, pgx.ErrTooManyRows)
+			return struct{}{}, fmt.Errorf("%w: failed to delete %T with id %v: %w", ErrNotFound, t, id, pgx.ErrNoRows)
+		case commandTag.RowsAffected() > 1:
+			return struct{}{}, fmt.Errorf("%w: failed to delete %T with id %v: %w", ErrConflict, t, id, pgx.ErrTooManyRows)
 		}
 
 		if err = finalizer(id); err != nil {
-			return http.StatusInternalServerError, t, fmt.Errorf("failed to finilize deletion of %T with id %v: %w", t, id, err)
+			return struct{}{}, fmt.Errorf("failed to finalize deletion of %T with id %v: %w", t, id, err)
 		}
 
-		return http.StatusNoContent, t, nil
-	}))
+		return struct{}{}, nil
+	})
+	return err
 }
 
-func List[K any, T Retrievable[K]](ctx context.Context, listSQL ListSQL[T], userID *uuid.UUID, offset int, limit int, transformer func(t T) (T, error)) (int, string) {
-	return marshal(withConn(ctx, func(conn *pgxpool.Conn) (int, []T, error) {
-		sql := string(listSQL)
-
-		rows, err := conn.Query(ctx, sql, userID, offset, limit)
+func List[K any, T Retrievable[K]](ctx context.Context, listSQL ListSQL[T], userID *uuid.UUID, offset int, limit int, transformer func(t T) (T, error)) ([]T, error) {
+	return withConn(ctx, func(conn *pgxpool.Conn) ([]T, error) {
+		rows, err := conn.Query(ctx, string(listSQL), userID, offset, limit)
 		if err != nil {
-			return http.StatusInternalServerError, nil, fmt.Errorf("failed to execute list query for %T: %w", new(T), err)
+			return nil, fmt.Errorf("failed to execute list query for %T: %w", new(T), err)
 		}
 		defer rows.Close()
 
@@ -297,17 +271,17 @@ func List[K any, T Retrievable[K]](ctx context.Context, listSQL ListSQL[T], user
 		for rows.Next() {
 			t := inst[T]()
 			if err := rows.Scan(t.FieldsPtrs()...); err != nil {
-				return http.StatusInternalServerError, ts, fmt.Errorf("failed to scan row to build the %T: %w", t, err)
+				return ts, fmt.Errorf("failed to scan row to build the %T: %w", t, err)
 			}
 			t, err = transformer(t)
 			if err != nil {
-				return http.StatusInternalServerError, ts, fmt.Errorf("failed to transform row value %T: %w", t, err)
+				return ts, fmt.Errorf("failed to transform row value %T: %w", t, err)
 			}
 			ts = append(ts, t)
 		}
 
-		return http.StatusOK, ts, nil
-	}))
+		return ts, nil
+	})
 }
 
 func UUID() uuid.UUID {
@@ -358,8 +332,3 @@ func getClaimsFromAuthorization(authHeader string) map[string]interface{} {
 	}
 	return claims
 }
-
-var (
-	ErrNameRequired      = errors.New("name is required")
-	ErrIDManagedByServer = errors.New("ID is managed by the server")
-)

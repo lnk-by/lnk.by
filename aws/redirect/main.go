@@ -14,6 +14,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
+	"github.com/lnk.by/shared/transport"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -39,9 +40,14 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	day := fmt.Sprintf("day%03d", now.YearDay())
 	hour := fmt.Sprintf("hour%02d", now.Hour())
 
-	status, url, errStr := service.RetrieveValueAndMarshalError(ctx, shorturl.RetrieveValidSQL, key, day, hour)
-	if errStr != "" {
-		return events.APIGatewayV2HTTPResponse{StatusCode: status, Body: errStr}, nil
+	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, day, hour)
+	if err != nil {
+		status, body := transport.Respond(http.StatusOK, nil, err)
+		return events.APIGatewayV2HTTPResponse{
+			StatusCode: status,
+			Headers:    map[string]string{"Content-Type": "application/json"},
+			Body:       body,
+		}, nil
 	}
 	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url); limitExceeded != "" {
 		headers := map[string]string{"Content-Type": "application/json"}

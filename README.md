@@ -1,3 +1,59 @@
 # lnk.by
 
 Multi-cloud URL tracking system in Go.
+
+The code is a Go workspace (`go.work`) with several modules: `shared` (business
+logic), `aws` (Lambda handlers), and `server` (a standalone HTTP server that runs
+the same logic). Build and test commands operate across all of them.
+
+## Prerequisites
+
+- **Go 1.25 or newer** (the module `go` directive pins `1.25.12`; the toolchain
+  fetches it automatically).
+- Nothing else is required to build or test. The integration tests start their own
+  throwaway PostgreSQL via [`embedded-postgres`](https://github.com/fergusstrange/embedded-postgres),
+  so no database setup is needed.
+
+## Build and test
+
+A `makefile` wraps the common tasks. The default target runs the full check and
+**stops at the first build, vet, or test failure**:
+
+```sh
+make            # build -> vet -> test (like `mvn clean install`)
+make clean all  # same, but clean bin/ and coverage.out first
+```
+
+Individual targets:
+
+```sh
+make build      # compile every package
+make vet        # go vet across all modules
+make test       # run all tests and print a coverage summary
+make artifacts  # cross-compile deployment binaries (all lambdas + server) into bin/
+make clean      # remove bin/ and coverage.out
+```
+
+The equivalent plain `go` commands (useful in CI or without `make`):
+
+```sh
+go build ./shared/... ./aws/... ./server/...
+go vet   ./shared/... ./aws/... ./server/...
+go test  ./shared/... ./aws/... ./server/...
+```
+
+> This is a multi-module workspace, so a bare `go test ./...` from the repo root
+> only sees the root module — list the module paths as shown above.
+
+Useful test flags: `-count=1` (bypass the cache), `-v` (verbose), `-cover`.
+
+## Running the server locally
+
+The standalone server reads its configuration from `server/.env` and serves on
+`:8080`. It needs a reachable PostgreSQL (set `DB_URL`, `DB_USER`, `DB_PASSWORD`),
+and must be started from the `server/` directory so it finds `./.env` and the
+static assets it serves via relative paths.
+
+```sh
+cd server && go run .
+```

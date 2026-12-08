@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"net/http"
 
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/gofrs/uuid"
@@ -24,10 +23,8 @@ func createCustomerFromUser(ctx context.Context, event events.CognitoEventUserPo
 		Status: utils.StatusActive,
 	}
 
-	status, message := service.CreateRecord(ctx, customer.CreateSQL, &c, 1)
-
-	if status != http.StatusCreated {
-		return event, fmt.Errorf("failed to create customer for user id: %s, name: %s, email: %s, error: %s", id, event.UserName, email, message)
+	if _, err := service.CreateRecord(ctx, customer.CreateSQL, &c, 1); err != nil {
+		return event, fmt.Errorf("failed to create customer for user id: %s, name: %s, email: %s: %w", id, event.UserName, email, err)
 	}
 
 	return event, nil

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/aws/s3client"
@@ -96,23 +95,22 @@ func getConfigurationPath(id uuid.UUID) string {
 	return fmt.Sprintf("landingpages/conf/%s.json", id)
 }
 
-func CreateLandingPage(ctx context.Context, body string, userID *uuid.UUID) (int, string) {
+func CreateLandingPage(ctx context.Context, body string, userID *uuid.UUID) (*LandingPage, error) {
 	page, err := service.Parse[*LandingPage](ctx, []byte(body))
 	if err != nil {
-		return service.Failed(http.StatusBadRequest, err)
+		return nil, err
 	}
 	if page.CustomerID == nil {
 		page.CustomerID = userID
 	}
-	status, body := service.CreateRecord(ctx, CreateSQL, page, 0)
-	if status >= http.StatusMultipleChoices {
-		return http.StatusInternalServerError, body
-	}
-
-	err = WriteConfiguration(ctx, getConfigurationPath(page.ID), page.Configuration)
+	created, err := service.CreateRecord(ctx, CreateSQL, page, 0)
 	if err != nil {
-		return service.Failed(http.StatusInternalServerError, fmt.Errorf("storing configuration: %w", err))
+		return nil, err
 	}
 
-	return http.StatusCreated, body
+	if err := WriteConfiguration(ctx, getConfigurationPath(created.ID), created.Configuration); err != nil {
+		return nil, fmt.Errorf("storing configuration: %w", err)
+	}
+
+	return created, nil
 }
