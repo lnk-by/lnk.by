@@ -28,7 +28,10 @@ vet:
 	go vet $(MODULES)
 
 test:
-	go test -coverprofile=coverage.out $(MODULES)
+	# -coverpkg credits cross-package coverage (e.g. the entity tests exercising
+	# the generic crud.go), so the number reflects true union coverage of the
+	# shared business logic rather than each package's own tests only.
+	go test -coverpkg=github.com/lnk.by/shared/... -coverprofile=coverage.out $(MODULES)
 	@go tool cover -func=coverage.out | tail -n 1
 
 artifacts:
