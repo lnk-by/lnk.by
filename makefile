@@ -29,10 +29,10 @@ vet:
 	go vet $(MODULES)
 
 test:
-	# Per-package coverage: each number is that package's own code (the readable,
-	# honest view). crud.go's own number looks low because it is exercised by the
-	# entity tests in other packages; see `make coverage` for true per-file numbers.
-	go test -cover $(MODULES)
+	# Writes coverage.out (consumed by CI) and prints per-package coverage — each
+	# number is that package's own code. See `make coverage` for the true per-file
+	# union across all tests.
+	go test -coverprofile=coverage.out $(MODULES)
 
 # True per-file coverage of the shared logic, merged across all tests
 # (go tool cover correctly unions the -coverpkg profile; raw summing does not).
