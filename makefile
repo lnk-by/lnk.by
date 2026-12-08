@@ -1,63 +1,44 @@
-# Root Makefile for building, testing, and deploying Go Lambda functions
+# Root Makefile: build, vet, and test the whole Go workspace.
+#
+#   make            full check: build -> vet -> test (fails on the first error)
+#   make build      compile every package
+#   make vet        run go vet
+#   make test       run all tests with a coverage summary
+#   make artifacts  cross-compile deployment binaries (all lambdas + server) into bin/
+#   make clean      remove bin/ and coverage.out
 
-BINS_DIR=bin
-GOOS=linux
-GOARCH=amd64
+MODULES = ./shared/... ./aws/... ./server/...
 
-LAMBDA_TARGETS = \
-	aws/campaign/create \
-	aws/campaign/delete \
-	aws/campaign/list \
-	aws/campaign/retrieve \
-	aws/campaign/update \
-	aws/customer/create \
-	aws/customer/delete \
-	aws/customer/list \
-	aws/customer/retrieve \
-	aws/customer/update \
-	aws/organization/create \
-	aws/organization/delete \
-	aws/organization/list \
-	aws/organization/retrieve \
-	aws/organization/update \
-	aws/redirect \
-	aws/shorturl/create \
-	aws/shorturl/delete \
-	aws/shorturl/list \
-	aws/shorturl/retrieve \
-	aws/shorturl/update
+BINS_DIR = bin
+GOOS ?= linux
+GOARCH ?= amd64
 
-SUBMODULES = \
-	shared \
-	aws \
-	server
+# Every aws/.../main.go is a deployable lambda.
+LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-all: test build
+.PHONY: all build vet test artifacts clean
 
-test:
-	@echo "mode: set" > coverage.out
-	@for module in $(SUBMODULES); do \
-		echo "Running tests in $$module..."; \
-		go test -coverprofile=coverage_tmp.out ./$$module/... || true; \
-		if [ -f coverage_tmp.out ]; then \
-			tail -n +2 coverage_tmp.out >> coverage.out; \
-			rm coverage_tmp.out; \
-		fi \
-	done
-	@echo "Generating coverage report..."
-	@go tool cover -func=coverage.out || true
+# Like `mvn clean install`: stops at the first build, vet, or test failure.
+all: build vet test
 
 build:
+	go build $(MODULES)
+
+vet:
+	go vet $(MODULES)
+
+test:
+	go test -coverprofile=coverage.out $(MODULES)
+	@go tool cover -func=coverage.out | tail -n 1
+
+artifacts:
 	mkdir -p $(BINS_DIR)
-	@for target in $(LAMBDA_TARGETS); do \
-		out_name=$$(echo $$target | sed 's|/|_|g'); \
-		echo "Building $$target -> $(BINS_DIR)/$$out_name"; \
-		GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/$$out_name ./$$target; \
+	@for dir in $(LAMBDA_DIRS); do \
+		out=$$(echo $$dir | sed 's|/|_|g'); \
+		echo "Building $$dir -> $(BINS_DIR)/$$out"; \
+		GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/$$out ./$$dir || exit 1; \
 	done
-	GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/server server/main.go
+	GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/server ./server
 
 clean:
 	rm -rf $(BINS_DIR) coverage.out
-
-.PHONY: all test build clean
-
