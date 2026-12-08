@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-
-	"github.com/lnk.by/aws/s3client"
 )
 
 type LandingPageTemplate struct {
@@ -21,7 +19,7 @@ func RetrieveLandingPageTemplate(ctx context.Context, name string) (LandingPageT
 
 	template.Name = name
 
-	conf, err := s3client.GetString(ctx, getFilePath(name, "json"))
+	conf, err := store.GetString(ctx, getFilePath(name, "json"))
 	if err != nil {
 		return template, fmt.Errorf("loading template %q config: %w", name, err)
 	}
@@ -30,7 +28,7 @@ func RetrieveLandingPageTemplate(ctx context.Context, name string) (LandingPageT
 		return template, fmt.Errorf("parsing template %q config: %w", name, err)
 	}
 
-	styles, err := s3client.List(ctx, Path, "css")
+	styles, err := store.List(ctx, Path, "css")
 	if err != nil {
 		return template, fmt.Errorf("listing styles for template %q: %w", name, err)
 	}
