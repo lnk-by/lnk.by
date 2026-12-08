@@ -13,6 +13,9 @@ import (
 
 func retrieveLandingPageTemplate(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
 	template, err := landingpage.RetrieveLandingPageTemplate(ctx, request.PathParameters["name"])
+	if err != nil {
+		return events.APIGatewayV2HTTPResponse{StatusCode: http.StatusInternalServerError, Body: err.Error(), Headers: adapter.StandardHeaders}, nil
+	}
 	bytes, err := json.Marshal(template)
 	if err != nil {
 		return events.APIGatewayV2HTTPResponse{StatusCode: http.StatusInternalServerError, Body: err.Error(), Headers: adapter.StandardHeaders}, nil

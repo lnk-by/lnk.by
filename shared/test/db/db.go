@@ -38,7 +38,7 @@ func freePort() int {
 	if err != nil {
 		panicErr("failed to find a free port", err)
 	}
-	defer l.Close()
+	defer func() { _ = l.Close() }()
 	return l.Addr().(*net.TCPAddr).Port
 }
 

@@ -41,3 +41,26 @@ jobs:
         name: binaries
         path: bin/*
 
+  lint:
+    runs-on: ubuntu-latest
+    environment: 'PRODUCTION'
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: ${{ vars.GO_VERSION }}
+
+    - name: Install golangci-lint
+      run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+    - name: Lint all modules
+      run: |
+        for m in shared aws server; do
+          echo "== linting $m =="
+          ( cd "$m" && golangci-lint run ./... )
+        done
+

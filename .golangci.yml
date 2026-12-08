@@ -1,0 +1,11 @@
+version: "2"
+
+# Default linters: errcheck, govet, ineffassign, staticcheck, unused.
+linters:
+  default: standard
+  exclusions:
+    rules:
+      # QF1001 "apply De Morgan's law": the negated-OR form reads more clearly here.
+      - linters:
+          - staticcheck
+        text: QF1001
