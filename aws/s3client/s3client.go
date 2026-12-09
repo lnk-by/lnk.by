@@ -53,7 +53,7 @@ func GetString(ctx context.Context, path string) (string, error) {
 		}
 		return "", fmt.Errorf("failed to get object: %w", err)
 	}
-	defer output.Body.Close()
+	defer func() { _ = output.Body.Close() }()
 
 	data, err := io.ReadAll(output.Body)
 	if err != nil {

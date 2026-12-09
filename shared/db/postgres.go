@@ -121,7 +121,7 @@ func BulkUpdateWithID[T any](
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	for _, receiver := range receivers {
 		_, err = tx.Exec(ctx, receiver(ctx, t), id) // `$1` will be replaced with `id`
