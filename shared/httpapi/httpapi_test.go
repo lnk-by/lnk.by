@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/httpapi"
@@ -353,6 +354,36 @@ func TestShortURLStats(t *testing.T) {
 		bobOrg := createOrg(t, bob, "BobCorp")
 		status, _ = do(t, http.MethodGet, "/shorturls/"+key+"/stats", bob, bobOrg, nil)
 		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
+
+// TestRedirectHourlyLimitUsesUTC guards against the day/hour timezone bug: the redirect's
+// limit check must select the same hour/day counter column that stats.Process increments
+// (UTC). We force a non-UTC local zone so that a handler using local time would read a
+// different (empty) column and fail to enforce the hourly limit.
+func TestRedirectHourlyLimitUsesUTC(t *testing.T) {
+	orig := time.Local
+	time.Local = time.FixedZone("TEST+05", 5*3600) // diverges from UTC on hour/day
+	defer func() { time.Local = orig }()
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		status, su := do(t, http.MethodPost, "/shorturls", "", "", map[string]any{"target": "http://example.com", "hourlyLimit": 1})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		get := func() int {
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+			require.NoError(t, err)
+			noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			resp, err := noFollow.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			return resp.StatusCode
+		}
+
+		assert.Equal(t, http.StatusFound, get())           // 1st hit is within the hourly limit
+		assert.Equal(t, http.StatusTooManyRequests, get()) // 2nd hit exceeds it — same column, UTC
 	})
 }
 

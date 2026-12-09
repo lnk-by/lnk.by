@@ -887,7 +887,10 @@ func jsonErrorHandler(c *gin.Context) {
 
 func redirect(c *gin.Context) {
 	key := c.Param("id")
-	now := time.Now()
+	// UTC, to match stats.Process (which derives the day/hour counter columns from the
+	// UTC event timestamp). Using local time here would check a different column than
+	// the one the increment writes, breaking per-day/per-hour limits on non-UTC servers.
+	now := time.Now().UTC()
 	day := fmt.Sprintf("day%03d", now.YearDay())
 	hour := fmt.Sprintf("hour%02d", now.Hour())
 	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, day, hour)
