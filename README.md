@@ -95,3 +95,56 @@ Send that token as `Authorization: Bearer <accessToken>` and you are scoped to t
 user. The `ui/auth.html` page uses this automatically when "localhost" is selected —
 enter an email and click Login. Tokens are HS256-signed with `DEV_AUTH_SECRET`
 (a well-known default if unset); dev mode must never run in production.
+
+### Authorization & organizations (multi-tenancy)
+
+Access is organization-scoped. A user (`customer`) reaches resources **through an
+organization it is a member of**; membership carries a role (`admin`/`member`).
+Platform-level `superadmin` lives in its own table and bypasses org scoping. The full
+design is in [`docs/AUTHZ.md`](docs/AUTHZ.md). Two things matter when calling the API:
+
+- **`X-Org-Id` header** selects the *active organization* for a request. Org-scoped
+  endpoints (campaigns, short URLs, landing pages, …) require it — a user may belong to
+  several orgs, so the server won't guess. Omitting it yields `403`.
+- **`SUPERADMIN_EMAILS`** (comma-separated) bootstraps the genesis superadmin: a user
+  registering with a listed email is granted `superadmin` (only an operator can set the
+  env var, so no one can self-promote).
+
+Walk the whole flow locally against a throwaway database (keeps any existing data safe):
+
+```sh
+# 1. throwaway DB with the schema
+export PGPASSWORD=postgres
+psql -h localhost -U postgres -c "CREATE DATABASE lnkby_demo TEMPLATE template0;" postgres
+psql -h localhost -U postgres -d lnkby_demo -f shared/db/create.sql
+
+# 2. run the server in dev mode against it
+cd server
+DB_URL=postgres://postgres:postgres@localhost:5432/lnkby_demo \
+DB_USER=postgres DB_PASSWORD=postgres \
+AUTH_MODE=dev DEV_AUTH_SECRET=demo-secret \
+SUPERADMIN_EMAILS=root@acme.test \
+go run .
+```
+
+```sh
+# in another shell
+B=http://localhost:8080
+
+# register (returns a token; the new user has 0 organizations)
+TOKEN=$(curl -s -X POST $B/dev/login -d '{"email":"alice@acme.test"}' | jq -r .accessToken)
+
+# create your organization (you become its admin) and capture its id
+OID=$(curl -s -X POST $B/organizations -H "Authorization: Bearer $TOKEN" -d '{"name":"Acme"}' | jq -r .id)
+
+# list your organizations (the client's 0 / 1 / many landing decision)
+curl -s $B/organizations -H "Authorization: Bearer $TOKEN"
+
+# create and list resources in that org — note the X-Org-Id header
+curl -s -X POST $B/campaigns -H "Authorization: Bearer $TOKEN" -H "X-Org-Id: $OID" -d '{"name":"Launch"}'
+curl -s      $B/campaigns -H "Authorization: Bearer $TOKEN" -H "X-Org-Id: $OID"
+```
+
+Expected behaviour: a campaign request **without** `X-Org-Id` returns `403`; a second
+user cannot see or touch the first org's resources; an anonymous request returns `401`;
+and a user who registered with a `SUPERADMIN_EMAILS` address sees across all orgs.

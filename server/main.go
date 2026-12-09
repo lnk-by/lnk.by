@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 	"github.com/lnk.by/shared/auth"
+	"github.com/lnk.by/shared/authz"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/campaign"
@@ -29,6 +29,7 @@ import (
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
+	"github.com/lnk.by/shared/service/tenant"
 	"github.com/lnk.by/shared/transport"
 )
 
@@ -45,6 +46,8 @@ const contentTypeJSON = "application/json"
 const allowAnyOrigin = "*"
 
 const principalContextKey = "principal"
+const authzContextKey = "authz"
+const orgIDHeader = "X-Org-Id"
 
 // authenticator validates incoming requests. Configured from AUTH_MODE at startup.
 var authenticator auth.Authenticator
@@ -78,6 +81,78 @@ func principalOf(c *gin.Context) *auth.Principal {
 	return auth.Anonymous
 }
 
+// authzMiddleware resolves the per-request authorization context: it enriches the
+// principal with its platform roles and, when an X-Org-Id header is present, loads
+// the caller's membership role in that org. It never rejects — gating is enforced
+// per-route by requireUser / requireActiveOrg.
+func authzMiddleware(c *gin.Context) {
+	ac, err := authz.Resolve(c.Request.Context(), principalOf(c), orgIDFromHeader(c))
+	if err != nil {
+		slog.Error("failed to resolve authorization context", "error", err)
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "authorization error"})
+		return
+	}
+	c.Set(authzContextKey, ac)
+	c.Next()
+}
+
+func orgIDFromHeader(c *gin.Context) *uuid.UUID {
+	return service.ToUUID(strings.TrimSpace(c.GetHeader(orgIDHeader)))
+}
+
+// authzOf returns the resolved authorization context for the request.
+func authzOf(c *gin.Context) *authz.Context {
+	if v, ok := c.Get(authzContextKey); ok {
+		if ac, ok := v.(*authz.Context); ok {
+			return ac
+		}
+	}
+	return &authz.Context{Principal: principalOf(c)}
+}
+
+// abort writes a JSON error with an exact HTTP status (bypassing the domain-error
+// status mapping in respond, which would collapse auth failures to 400).
+func abort(c *gin.Context, status int, msg string) {
+	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+	c.AbortWithStatusJSON(status, gin.H{"error": msg})
+}
+
+// requireUser aborts with 401 unless the caller is authenticated.
+func requireUser(c *gin.Context) bool {
+	if principalOf(c).IsAnonymous() {
+		abort(c, http.StatusUnauthorized, "authentication required")
+		return false
+	}
+	return true
+}
+
+// requireActiveOrg aborts with 403 unless the caller is a superadmin or a verified
+// member of the active org (X-Org-Id). It is the gate that guarantees a
+// non-superadmin never reaches an org-scoped handler with a nil (bypassing) scope.
+func requireActiveOrg(c *gin.Context) bool {
+	if !requireUser(c) {
+		return false
+	}
+	ac := authzOf(c)
+	if ac.IsSuperadmin() || ac.HasActiveOrg() {
+		return true
+	}
+	abort(c, http.StatusForbidden, "a valid "+orgIDHeader+" (membership) is required")
+	return false
+}
+
+// requireSuperadmin aborts with 403 unless the caller is a platform superadmin.
+func requireSuperadmin(c *gin.Context) bool {
+	if !requireUser(c) {
+		return false
+	}
+	if !authzOf(c).IsSuperadmin() {
+		abort(c, http.StatusForbidden, "superadmin required")
+		return false
+	}
+	return true
+}
+
 func initDbConnection() error {
 	if err := godotenv.Load(); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -102,12 +177,11 @@ func initDbConnection() error {
 	return nil
 }
 
-func list[K any, T service.Retrievable[K]](c *gin.Context, sql service.ListSQL[T]) {
-	listAndTransform(c, sql, func(t T) (T, error) { return t, nil })
+func list[K any, T service.Retrievable[K]](c *gin.Context, sql service.ListSQL[T], scope *uuid.UUID) {
+	listAndTransform(c, sql, scope, func(t T) (T, error) { return t, nil })
 }
 
-func listAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql service.ListSQL[T], transformer func(t T) (T, error)) {
-	userID := principalOf(c).UserID()
+func listAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql service.ListSQL[T], scope *uuid.UUID, transformer func(t T) (T, error)) {
 	offset, err := parseQueryInt(c, "offset", 0)
 	if err != nil {
 		respond(c, http.StatusBadRequest, nil, err)
@@ -118,7 +192,7 @@ func listAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql servi
 		respond(c, http.StatusBadRequest, nil, err)
 		return
 	}
-	value, err := service.List(c.Request.Context(), sql, userID, offset, limit, transformer)
+	value, err := service.List(c.Request.Context(), sql, scope, offset, limit, transformer)
 	respond(c, http.StatusOK, value, err)
 }
 
@@ -136,13 +210,30 @@ func parseQueryInt(c *gin.Context, key string, defaultValue int) (int, error) {
 	return val, nil
 }
 
-func retrieve[K any, T service.Retrievable[K]](c *gin.Context, sql service.RetrieveSQL[T]) {
-	retrieveAndTransform(c, sql, func(t T) (T, error) { return t, nil })
+func retrieve[K any, T service.Retrievable[K]](c *gin.Context, sql service.RetrieveSQL[T], scope *uuid.UUID) {
+	retrieveAndTransform(c, sql, scope, func(t T) (T, error) { return t, nil })
 }
 
-func retrieveAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql service.RetrieveSQL[T], transformer func(t T) (T, error)) {
-	value, err := service.Retrieve(c.Request.Context(), sql, c.Param("id"), transformer)
+func retrieveAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql service.RetrieveSQL[T], scope *uuid.UUID, transformer func(t T) (T, error)) {
+	value, err := service.Retrieve(c.Request.Context(), sql, c.Param("id"), scope, transformer)
 	respond(c, http.StatusOK, value, err)
+}
+
+func update[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T], scope *uuid.UUID) {
+	updateAndFinalize(c, sql, scope, func(id K, t T) error { return nil })
+}
+
+func updateAndFinalize[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T], scope *uuid.UUID, finalizer func(id K, t T) error) {
+	value, err := service.UpdateFromReqBody(c.Request.Context(), sql, c.Param("id"), c.Request.Body, scope, finalizer)
+	respond(c, http.StatusOK, value, err)
+}
+func deleteEntity[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID) {
+	deleteEntityAndFinalize(c, sql, scope, func(id K) error { return nil })
+}
+
+func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID, finalizer func(id K) error) {
+	err := service.Delete(c.Request.Context(), sql, c.Param("id"), scope, finalizer)
+	respond(c, http.StatusNoContent, nil, err)
 }
 
 func create[T service.Creatable](c *gin.Context, sql service.CreateSQL[T]) {
@@ -150,21 +241,19 @@ func create[T service.Creatable](c *gin.Context, sql service.CreateSQL[T]) {
 	respond(c, http.StatusCreated, value, err)
 }
 
-func update[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T]) {
-	updateAndFinalize(c, sql, func(id K, t T) error { return nil })
-}
-
-func updateAndFinalize[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T], finalizer func(id K, t T) error) {
-	value, err := service.UpdateFromReqBody(c.Request.Context(), sql, c.Param("id"), c.Request.Body, finalizer)
-	respond(c, http.StatusOK, value, err)
-}
-func deleteEntity[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T]) {
-	deleteEntityAndFinalize(c, sql, func(id K) error { return nil })
-}
-
-func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], finalizer func(id K) error) {
-	err := service.Delete(c.Request.Context(), sql, c.Param("id"), finalizer)
-	respond(c, http.StatusNoContent, nil, err)
+// createOwned stamps the active org and the creating user onto the new resource,
+// overriding any client-supplied owner fields.
+func createOwned[T interface {
+	service.Creatable
+	service.OrgOwned
+}](c *gin.Context, sql service.CreateSQL[T]) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	value, err := service.CreateOwned(c.Request.Context(), sql, body, authzOf(c).OwnerOrg(), principalOf(c).UserID())
+	respond(c, http.StatusCreated, value, err)
 }
 
 func respond(c *gin.Context, successStatus int, value any, err error) {
@@ -183,7 +272,7 @@ func createLandingPage(c *gin.Context) {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), principalOf(c).UserID())
+	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), authzOf(c).OwnerOrg(), principalOf(c).UserID())
 	respond(c, http.StatusCreated, page, err)
 }
 
@@ -193,8 +282,22 @@ func createShortURL(c *gin.Context) {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, principalOf(c).UserID())
+	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, authzOf(c).OwnerOrg(), principalOf(c).UserID())
 	respond(c, http.StatusCreated, url, err)
+}
+
+// createOrganization is the "0 memberships → create mine" path: any authenticated
+// user may create an org and becomes its admin (org + membership in one transaction).
+func createOrganization(c *gin.Context) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Name == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: name is required", service.ErrValidation))
+		return
+	}
+	org, err := tenant.CreateOrganizationWithOwner(c.Request.Context(), body.Name, principalOf(c).ID)
+	respond(c, http.StatusCreated, org, err)
 }
 
 // devLogin is mounted only in AUTH_MODE=dev. It finds-or-creates a local customer
@@ -240,11 +343,7 @@ func findOrCreateCustomer(ctx context.Context, email, name string) (uuid.UUID, e
 		return uuid.Nil, fmt.Errorf("lookup customer by email: %w", err)
 	}
 
-	if name == "" {
-		name = email
-	}
-	payload, _ := json.Marshal(map[string]string{"email": email, "name": name})
-	created, err := service.Create(ctx, customer.CreateSQL, payload)
+	created, err := tenant.RegisterCustomer(ctx, email, name, auth.IsSuperadminEmail(email))
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -331,7 +430,7 @@ func run() error {
 	}
 
 	router := gin.Default()
-	router.Use(gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware)
+	router.Use(gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware)
 
 	if os.Getenv("AUTH_MODE") == "dev" {
 		slog.Warn("AUTH_MODE=dev enabled — INSECURE local login at POST /dev/login")
@@ -339,50 +438,151 @@ func run() error {
 	}
 	router.RemoveExtraSlash = true
 
-	router.POST("/customers", func(c *gin.Context) { create(c, customer.CreateSQL) })
-	router.PUT("/customers/:id", func(c *gin.Context) { update(c, customer.UpdateSQL) })
-	router.GET("/customers", func(c *gin.Context) { list(c, customer.ListSQL) })
-	router.GET("/customers/:id", func(c *gin.Context) { retrieve(c, customer.RetrieveSQL) })
-	router.DELETE("/customers/:id", func(c *gin.Context) { deleteEntity(c, customer.DeleteSQL) })
+	// Customers (users) are scoped to self; creating/listing arbitrary customers is
+	// platform-admin tooling (real signup is Cognito / dev login).
+	router.POST("/customers", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			create(c, customer.CreateSQL)
+		}
+	})
+	router.PUT("/customers/:id", func(c *gin.Context) {
+		if requireUser(c) {
+			update(c, customer.UpdateSQL, authzOf(c).SelfScope())
+		}
+	})
+	router.GET("/customers", func(c *gin.Context) {
+		if requireUser(c) {
+			list(c, customer.ListSQL, authzOf(c).SelfScope())
+		}
+	})
+	router.GET("/customers/:id", func(c *gin.Context) {
+		if requireUser(c) {
+			retrieve(c, customer.RetrieveSQL, authzOf(c).SelfScope())
+		}
+	})
+	router.DELETE("/customers/:id", func(c *gin.Context) {
+		if requireUser(c) {
+			deleteEntity(c, customer.DeleteSQL, authzOf(c).SelfScope())
+		}
+	})
 
-	router.POST("/organizations", func(c *gin.Context) { create(c, organization.CreateSQL) })
-	router.PUT("/organizations/:id", func(c *gin.Context) { update(c, organization.UpdateSQL) })
-	router.GET("/organizations", func(c *gin.Context) { list(c, organization.ListSQL) })
-	router.GET("/organizations/:id", func(c *gin.Context) { retrieve(c, organization.RetrieveSQL) })
-	router.DELETE("/organizations/:id", func(c *gin.Context) { deleteEntity(c, organization.DeleteSQL) })
+	// Organizations are scoped by membership. Creating one makes the caller its admin;
+	// read/list need any membership; update/delete need admin (enforced in the SQL).
+	router.POST("/organizations", func(c *gin.Context) {
+		if requireUser(c) {
+			createOrganization(c)
+		}
+	})
+	router.PUT("/organizations/:id", func(c *gin.Context) {
+		if requireUser(c) {
+			update(c, organization.UpdateSQL, authzOf(c).SelfScope())
+		}
+	})
+	router.GET("/organizations", func(c *gin.Context) {
+		if requireUser(c) {
+			list(c, organization.ListSQL, authzOf(c).SelfScope())
+		}
+	})
+	router.GET("/organizations/:id", func(c *gin.Context) {
+		if requireUser(c) {
+			retrieve(c, organization.RetrieveSQL, authzOf(c).SelfScope())
+		}
+	})
+	router.DELETE("/organizations/:id", func(c *gin.Context) {
+		if requireUser(c) {
+			deleteEntity(c, organization.DeleteSQL, authzOf(c).SelfScope())
+		}
+	})
 
-	router.POST("/campaigns", func(c *gin.Context) { create(c, campaign.CreateSQL) })
-	router.PUT("/campaigns/:id", func(c *gin.Context) { update(c, campaign.UpdateSQL) })
-	router.GET("/campaigns", func(c *gin.Context) { list(c, campaign.ListSQL) })
-	router.GET("/campaigns/:id", func(c *gin.Context) { retrieve(c, campaign.RetrieveSQL) })
-	router.DELETE("/campaigns/:id", func(c *gin.Context) { deleteEntity(c, campaign.DeleteSQL) })
+	// Campaigns are org-owned: any member of the active org has full CRUD.
+	router.POST("/campaigns", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			createOwned(c, campaign.CreateSQL)
+		}
+	})
+	router.PUT("/campaigns/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			update(c, campaign.UpdateSQL, authzOf(c).OrgScope())
+		}
+	})
+	router.GET("/campaigns", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			list(c, campaign.ListSQL, authzOf(c).OrgScope())
+		}
+	})
+	router.GET("/campaigns/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			retrieve(c, campaign.RetrieveSQL, authzOf(c).OrgScope())
+		}
+	})
+	router.DELETE("/campaigns/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deleteEntity(c, campaign.DeleteSQL, authzOf(c).OrgScope())
+		}
+	})
 
+	// Creating a short URL is public (anonymous quick-shorten → ownerless link); an
+	// authenticated caller's link is stamped with the active org. Managing short URLs
+	// (list / get / update / delete) is org-scoped.
 	router.POST("/shorturls", func(c *gin.Context) { createShortURL(c) })
-	router.PUT("/shorturls/:id", func(c *gin.Context) { update(c, shorturl.UpdateSQL) })
-	router.GET("/shorturls", func(c *gin.Context) { list(c, shorturl.ListSQL) })
-	router.GET("/shorturls/:id", func(c *gin.Context) { retrieve(c, shorturl.RetrieveSQL) })
-	router.DELETE("/shorturls/:id", func(c *gin.Context) { deleteEntity(c, shorturl.DeleteSQL) })
+	router.PUT("/shorturls/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			update(c, shorturl.UpdateSQL, authzOf(c).OrgScope())
+		}
+	})
+	router.GET("/shorturls", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			list(c, shorturl.ListSQL, authzOf(c).OrgScope())
+		}
+	})
+	router.GET("/shorturls/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			retrieve(c, shorturl.RetrieveSQL, authzOf(c).OrgScope())
+		}
+	})
+	router.DELETE("/shorturls/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deleteEntity(c, shorturl.DeleteSQL, authzOf(c).OrgScope())
+		}
+	})
 
-	router.POST("/landingpages", func(c *gin.Context) { createLandingPage(c) })
+	// Landing pages are org-owned, like campaigns.
+	router.POST("/landingpages", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			createLandingPage(c)
+		}
+	})
 	router.PUT("/landingpages/:id", func(c *gin.Context) {
-		updateAndFinalize(c, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
+		if !requireActiveOrg(c) {
+			return
+		}
+		updateAndFinalize(c, landingpage.UpdateSQL, authzOf(c).OrgScope(), func(id uuid.UUID, p *landingpage.LandingPage) error {
 			_, err := landingpage.SetConfiguration(c.Request.Context(), p)
 			return err
 		})
 	})
 	router.GET("/landingpages", func(c *gin.Context) {
-		listAndTransform(c, landingpage.ListSQL,
+		if !requireActiveOrg(c) {
+			return
+		}
+		listAndTransform(c, landingpage.ListSQL, authzOf(c).OrgScope(),
 			func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
 				return landingpage.SetConfiguration(c.Request.Context(), p)
 			})
 	})
 	router.GET("/landingpages/:id", func(c *gin.Context) {
-		retrieveAndTransform(c, landingpage.RetrieveSQL, func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		retrieveAndTransform(c, landingpage.RetrieveSQL, authzOf(c).OrgScope(), func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
 			return landingpage.SetConfiguration(c.Request.Context(), p)
 		})
 	})
 	router.DELETE("/landingpages/:id", func(c *gin.Context) {
-		deleteEntityAndFinalize(c, landingpage.DeleteSQL, func(id uuid.UUID) error { return landingpage.DeleteConfiguration(c.Request.Context(), id) })
+		if !requireActiveOrg(c) {
+			return
+		}
+		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteConfiguration(c.Request.Context(), id) })
 	})
 
 	router.GET("/go/:id", redirect)

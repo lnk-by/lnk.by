@@ -4,7 +4,24 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strings"
 )
+
+// IsSuperadminEmail reports whether email is listed in SUPERADMIN_EMAILS
+// (comma-separated, case-insensitive). This is the genesis bootstrap: only an
+// operator can set the env var, so a user cannot self-promote by registering.
+func IsSuperadminEmail(email string) bool {
+	want := strings.ToLower(strings.TrimSpace(email))
+	if want == "" {
+		return false
+	}
+	for _, e := range strings.Split(os.Getenv("SUPERADMIN_EMAILS"), ",") {
+		if strings.ToLower(strings.TrimSpace(e)) == want {
+			return true
+		}
+	}
+	return false
+}
 
 // FromEnv builds the Authenticator selected by the AUTH_MODE environment variable:
 //

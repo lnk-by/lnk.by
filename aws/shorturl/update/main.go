@@ -10,7 +10,7 @@ import (
 )
 
 func updateShortURL(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.Update(ctx, request, shorturl.UpdateSQL, service.IdParam), nil
+	return adapter.Update(ctx, request, shorturl.UpdateSQL, service.IdParam, adapter.ScopeOrg), nil
 }
 
 func main() {

@@ -37,9 +37,9 @@ func (e *testThing) WithID(id uuid.UUID)                 { e.ID = id }
 
 var (
 	thingCreateSQL   CreateSQL[*testThing]   = "INSERT INTO test_thing (id, name) VALUES ($1, $2)"
-	thingRetrieveSQL RetrieveSQL[*testThing] = "SELECT id, name FROM test_thing WHERE id = $1"
-	thingUpdateSQL   UpdateSQL[*testThing]   = "UPDATE test_thing SET name = $2 WHERE id = $1"
-	thingDeleteSQL   DeleteSQL[*testThing]   = "DELETE FROM test_thing WHERE id = $1"
+	thingRetrieveSQL RetrieveSQL[*testThing] = "SELECT id, name FROM test_thing WHERE id = $1 AND ($2::uuid IS NULL OR id = $2)"
+	thingUpdateSQL   UpdateSQL[*testThing]   = "UPDATE test_thing SET name = $2 WHERE id = $1 AND ($3::uuid IS NULL OR id = $3)"
+	thingDeleteSQL   DeleteSQL[*testThing]   = "DELETE FROM test_thing WHERE id = $1 AND ($2::uuid IS NULL OR id = $2)"
 	thingListSQL     ListSQL[*testThing]     = "SELECT id, name FROM test_thing WHERE ($1::uuid IS NULL OR id = $1) OFFSET $2 LIMIT $3"
 )
 
@@ -84,11 +84,11 @@ func TestCRUDGeneric(t *testing.T) {
 	assert.Equal(t, "alpha", created.Name)
 	assert.NotEqual(t, uuid.Nil, created.ID)
 
-	got, err := Retrieve(ctx, thingRetrieveSQL, created.ID.String(), identity)
+	got, err := Retrieve(ctx, thingRetrieveSQL, created.ID.String(), nil, identity)
 	require.NoError(t, err)
 	assert.Equal(t, "alpha", got.Name)
 
-	updated, err := Update(ctx, thingUpdateSQL, created.ID.String(), []byte(`{"name":"beta"}`), func(id uuid.UUID, e *testThing) error { return nil })
+	updated, err := Update(ctx, thingUpdateSQL, created.ID.String(), []byte(`{"name":"beta"}`), nil, func(id uuid.UUID, e *testThing) error { return nil })
 	require.NoError(t, err)
 	assert.Equal(t, "beta", updated.Name)
 
@@ -97,7 +97,7 @@ func TestCRUDGeneric(t *testing.T) {
 	require.Len(t, list, 1)
 	assert.Equal(t, "beta", list[0].Name)
 
-	require.NoError(t, Delete(ctx, thingDeleteSQL, created.ID.String(), func(id uuid.UUID) error { return nil }))
+	require.NoError(t, Delete(ctx, thingDeleteSQL, created.ID.String(), nil, func(id uuid.UUID) error { return nil }))
 
 	list, err = List(ctx, thingListSQL, nil, 0, 10, identity)
 	require.NoError(t, err)
@@ -118,20 +118,20 @@ func TestCreateValidationAndInput(t *testing.T) {
 func TestRetrieveErrors(t *testing.T) {
 	ctx := context.Background()
 
-	_, err := Retrieve(ctx, thingRetrieveSQL, uuid.Must(uuid.NewV4()).String(), identity)
+	_, err := Retrieve(ctx, thingRetrieveSQL, uuid.Must(uuid.NewV4()).String(), nil, identity)
 	assert.ErrorIs(t, err, ErrNotFound) // no rows
 
-	_, err = Retrieve(ctx, thingRetrieveSQL, "not-a-uuid", identity)
+	_, err = Retrieve(ctx, thingRetrieveSQL, "not-a-uuid", nil, identity)
 	assert.ErrorIs(t, err, ErrNotFound) // ParseID failure
 }
 
 func TestUpdateDeleteNotFound(t *testing.T) {
 	ctx := context.Background()
 
-	_, err := Update(ctx, thingUpdateSQL, uuid.Must(uuid.NewV4()).String(), []byte(`{"name":"x"}`), func(id uuid.UUID, e *testThing) error { return nil })
+	_, err := Update(ctx, thingUpdateSQL, uuid.Must(uuid.NewV4()).String(), []byte(`{"name":"x"}`), nil, func(id uuid.UUID, e *testThing) error { return nil })
 	assert.ErrorIs(t, err, ErrNotFound)
 
-	err = Delete(ctx, thingDeleteSQL, uuid.Must(uuid.NewV4()).String(), func(id uuid.UUID) error { return nil })
+	err = Delete(ctx, thingDeleteSQL, uuid.Must(uuid.NewV4()).String(), nil, func(id uuid.UUID) error { return nil })
 	assert.ErrorIs(t, err, ErrNotFound)
 }
 

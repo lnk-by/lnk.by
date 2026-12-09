@@ -30,6 +30,13 @@ func (p *LandingPage) FieldsVals() []any {
 	return []any{p.ID, p.Name, p.Template, p.Style, p.OrganizationID, p.CustomerID, p.Status}
 }
 
+// SetOwner stamps the server-side owner (active org + creating user) on create,
+// overriding any client-supplied values. customer_id is created_by metadata only.
+func (p *LandingPage) SetOwner(orgID, customerID *uuid.UUID) {
+	p.OrganizationID = orgID
+	p.CustomerID = customerID
+}
+
 func (p *LandingPage) ParseID(idString string) (uuid.UUID, error) {
 	return uuid.FromString(idString)
 }
@@ -59,18 +66,18 @@ func (p *LandingPage) Generate() {
 	}
 }
 
+// The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope:
+// callers bind the active org (a nil scope, for superadmin, disables the filter).
 var (
 	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7)"
-	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active'"
-	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template=$3, style=$4, customer_id=$5, organization_id = $6, status = $7 WHERE id = $1"
-	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1"
-	// Right now select all landing pages that belong to the same organization together with the currently logged in customer.
-	ListSQL service.ListSQL[*LandingPage] = `
-		SELECT p.id, p.name, p.template, p.style, p.organization_id, p.customer_id, p.status, p.created_at, p.updated_at
-		FROM landingpage p
-		JOIN customer me ON me.id = $1
-		WHERE p.status = 'active'
-		AND (p.customer_id = me.id OR p.organization_id = me.organization_id)
+	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = $7 WHERE id = $1 AND ($8::uuid IS NULL OR organization_id = $8)"
+	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
+	ListSQL     service.ListSQL[*LandingPage]     = `
+		SELECT id, name, template, style, organization_id, customer_id, status, created_at, updated_at
+		FROM landingpage
+		WHERE status = 'active'
+		AND ($1::uuid IS NULL OR organization_id = $1)
 		AND now() BETWEEN valid_from AND valid_until
 		OFFSET $2 LIMIT $3
 	`
@@ -95,14 +102,12 @@ func getConfigurationPath(id uuid.UUID) string {
 	return fmt.Sprintf("landingpages/conf/%s.json", id)
 }
 
-func CreateLandingPage(ctx context.Context, body string, userID *uuid.UUID) (*LandingPage, error) {
+func CreateLandingPage(ctx context.Context, body string, orgID, userID *uuid.UUID) (*LandingPage, error) {
 	page, err := service.Parse[*LandingPage](ctx, []byte(body))
 	if err != nil {
 		return nil, err
 	}
-	if page.CustomerID == nil {
-		page.CustomerID = userID
-	}
+	page.SetOwner(orgID, userID)
 	created, err := service.CreateRecord(ctx, CreateSQL, page, 0)
 	if err != nil {
 		return nil, err

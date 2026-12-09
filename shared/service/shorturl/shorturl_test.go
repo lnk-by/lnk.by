@@ -116,7 +116,7 @@ func TestGetLimitExceededMessage(t *testing.T) {
 
 func TestCreateShortURLGenerated(t *testing.T) {
 	db.WithTables(t, statsTables, func() {
-		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil)
+		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil, nil)
 		require.NoError(t, err)
 
 		assert.NotEmpty(t, url.Key)
@@ -127,7 +127,7 @@ func TestCreateShortURLGenerated(t *testing.T) {
 		assert.Equal(t, math.MaxInt32, url.DailyLimit)
 		assert.Equal(t, math.MaxInt32, url.HourlyLimit)
 
-		got, err := service.Retrieve(context.Background(), RetrieveSQL, url.Key, func(u *ShortURL) (*ShortURL, error) { return u, nil })
+		got, err := service.Retrieve(context.Background(), RetrieveSQL, url.Key, nil, func(u *ShortURL) (*ShortURL, error) { return u, nil })
 		require.NoError(t, err)
 		assert.Equal(t, "http://example.com", got.Target)
 	})
@@ -135,7 +135,7 @@ func TestCreateShortURLGenerated(t *testing.T) {
 
 func TestCreateShortURLCustomKey(t *testing.T) {
 	db.WithTables(t, statsTables, func() {
-		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com","key":"mykey"}`), nil)
+		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com","key":"mykey"}`), nil, nil)
 		require.NoError(t, err)
 		assert.Equal(t, "mykey", url.Key)
 	})
@@ -147,7 +147,7 @@ func TestCreateShortURLDefaultsCustomerID(t *testing.T) {
 		owner, err := service.Create(context.Background(), customer.CreateSQL, []byte(`{"email":"owner@example.com","name":"Owner"}`))
 		require.NoError(t, err)
 
-		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), &owner.ID)
+		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil, &owner.ID)
 		require.NoError(t, err)
 		require.NotNil(t, url.CustomerID)
 		assert.Equal(t, owner.ID, *url.CustomerID)
@@ -156,13 +156,13 @@ func TestCreateShortURLDefaultsCustomerID(t *testing.T) {
 
 func TestCreateShortURLValidationError(t *testing.T) {
 	// missing target fails validation before touching the DB
-	_, err := CreateShortURL(context.Background(), []byte(`{"key":"nokey"}`), nil)
+	_, err := CreateShortURL(context.Background(), []byte(`{"key":"nokey"}`), nil, nil)
 	assert.ErrorIs(t, err, service.ErrValidation)
 }
 
 func TestCreateShortURLSeedsStatsForRedirect(t *testing.T) {
 	db.WithTables(t, statsTables, func() {
-		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil)
+		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil, nil)
 		require.NoError(t, err)
 
 		// RetrieveValidSQL (the redirect query) inner-joins the counter tables,

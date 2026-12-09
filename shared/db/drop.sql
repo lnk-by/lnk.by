@@ -1,20 +1,30 @@
-DROP INDEX IF EXISTS idx_campaign_customer;
+DROP INDEX IF EXISTS idx_membership_customer;
 
-DROP INDEX IF EXISTS idx_shorturl_customer;
+DROP INDEX IF EXISTS idx_membership_org;
+
+DROP INDEX IF EXISTS idx_campaign_customer;
 
 DROP INDEX IF EXISTS idx_campaign_org;
 
+DROP INDEX IF EXISTS idx_shorturl_customer;
+
+DROP INDEX IF EXISTS idx_shorturl_org;
+
 DROP INDEX IF EXISTS idx_shorturl_campaign;
 
-DROP TABLE IF EXISTS idx_landingpage_org;
+DROP INDEX IF EXISTS idx_landingpage_org;
 
-DROP TABLE IF EXISTS idx_landingpage_customer;
+DROP INDEX IF EXISTS idx_landingpage_customer;
 
 DROP TABLE IF EXISTS shorturl;
 
 DROP TABLE IF EXISTS landingpage;
 
 DROP TABLE IF EXISTS campaign;
+
+DROP TABLE IF EXISTS membership;
+
+DROP TABLE IF EXISTS platform_role;
 
 DROP TABLE IF EXISTS customer;
 

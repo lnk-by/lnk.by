@@ -48,10 +48,14 @@ func (o *Organization) Generate() {
 	}
 }
 
+// Organizations are scoped by membership (callers bind the principal id; superadmin
+// binds nil to bypass). Read/list require any membership; update/delete require the
+// 'admin' role. CreateSQL is used inside the create-org transaction (see the server),
+// which also inserts the creator's admin membership.
 var (
 	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)"
-	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, created_at, updated_at FROM organization WHERE id = $1 AND status='active'"
-	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status=$3 WHERE id = $1"
-	DeleteSQL   service.DeleteSQL[*Organization]   = "DELETE FROM organization WHERE id = $1"
-	ListSQL     service.ListSQL[*Organization]     = "SELECT o.id, o.name, o.status, o.created_at, o.updated_at FROM organization o JOIN customer c ON c.organization_id=o.id WHERE o.status='active' AND c.id=$1 OFFSET $2 LIMIT $3"
+	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, created_at, updated_at FROM organization WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2))"
+	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status = $3 WHERE id = $1 AND ($4::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $4 AND role = 'admin'))"
+	DeleteSQL   service.DeleteSQL[*Organization]   = "DELETE FROM organization WHERE id = $1 AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2 AND role = 'admin'))"
+	ListSQL     service.ListSQL[*Organization]     = "SELECT id, name, status, created_at, updated_at FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $1)) OFFSET $2 LIMIT $3"
 )

@@ -9,7 +9,7 @@ import (
 )
 
 func createCampaign(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.Create(ctx, request, campaign.CreateSQL), nil
+	return adapter.CreateOwned(ctx, request, campaign.CreateSQL), nil
 }
 
 func main() {

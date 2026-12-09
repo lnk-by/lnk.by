@@ -54,10 +54,19 @@ func (c *Campaign) Generate() {
 	}
 }
 
+// The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope:
+// callers bind the active org (a nil scope, for superadmin, disables the filter).
 var (
 	CreateSQL   service.CreateSQL[*Campaign]   = "INSERT INTO campaign (id, name, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5)"
-	RetrieveSQL service.RetrieveSQL[*Campaign] = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE id = $1 AND status='active' AND now() BETWEEN valid_from AND valid_until"
-	UpdateSQL   service.UpdateSQL[*Campaign]   = "UPDATE campaign SET name = $2, organization_id = $3, customer_id = $4, status = $5 WHERE id = $1"
-	DeleteSQL   service.DeleteSQL[*Campaign]   = "DELETE FROM campaign WHERE id = $1"
-	ListSQL     service.ListSQL[*Campaign]     = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE status='active' AND customer_id=$1 OFFSET $2 LIMIT $3"
+	RetrieveSQL service.RetrieveSQL[*Campaign] = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE id = $1 AND status='active' AND now() BETWEEN valid_from AND valid_until AND ($2::uuid IS NULL OR organization_id = $2)"
+	UpdateSQL   service.UpdateSQL[*Campaign]   = "UPDATE campaign SET name = $2, organization_id = $3, customer_id = $4, status = $5 WHERE id = $1 AND ($6::uuid IS NULL OR organization_id = $6)"
+	DeleteSQL   service.DeleteSQL[*Campaign]   = "DELETE FROM campaign WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
+	ListSQL     service.ListSQL[*Campaign]     = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
+
+// SetOwner stamps the server-side owner (active org + creating user) on create,
+// overriding any client-supplied values. customer_id is created_by metadata only.
+func (c *Campaign) SetOwner(orgID, customerID *uuid.UUID) {
+	c.OrganizationID = orgID
+	c.CustomerID = customerID
+}

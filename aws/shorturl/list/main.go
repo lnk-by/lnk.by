@@ -9,7 +9,7 @@ import (
 )
 
 func listShortURLs(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.List(ctx, request, shorturl.ListSQL), nil
+	return adapter.List(ctx, request, shorturl.ListSQL, adapter.ScopeOrg), nil
 }
 
 func main() {

@@ -10,7 +10,7 @@ import (
 )
 
 func listLandingPages(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.ListAndTransform(ctx, request, landingpage.ListSQL, func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
+	return adapter.ListAndTransform(ctx, request, landingpage.ListSQL, adapter.ScopeOrg, func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
 		return landingpage.SetConfiguration(ctx, p)
 	}), nil
 }

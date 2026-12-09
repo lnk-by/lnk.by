@@ -165,7 +165,7 @@ func TestCreateLandingPage(t *testing.T) {
 
 	db.WithTable(t, "landingpage", func() {
 		body := `{"name":"Promo","template":"simple","style":"black.css","configuration":{"title":"Hi"}}`
-		page, err := CreateLandingPage(context.Background(), body, nil)
+		page, err := CreateLandingPage(context.Background(), body, nil, nil)
 		require.NoError(t, err)
 
 		assert.Equal(t, "Promo", page.Name)
@@ -178,7 +178,7 @@ func TestCreateLandingPage(t *testing.T) {
 		assert.Contains(t, stored, "title")
 
 		// the row is retrievable from the DB
-		got, err := service.Retrieve(context.Background(), RetrieveSQL, page.ID.String(), func(p *LandingPage) (*LandingPage, error) { return p, nil })
+		got, err := service.Retrieve(context.Background(), RetrieveSQL, page.ID.String(), nil, func(p *LandingPage) (*LandingPage, error) { return p, nil })
 		require.NoError(t, err)
 		assert.Equal(t, "Promo", got.Name)
 	})
@@ -186,7 +186,7 @@ func TestCreateLandingPage(t *testing.T) {
 
 func TestCreateLandingPageValidationError(t *testing.T) {
 	withStore(t, newFakeStore())
-	_, err := CreateLandingPage(context.Background(), `{"template":"simple"}`, nil) // no name
+	_, err := CreateLandingPage(context.Background(), `{"template":"simple"}`, nil, nil) // no name
 	assert.ErrorIs(t, err, service.ErrValidation)
 }
 
@@ -196,7 +196,7 @@ func TestCreateLandingPageStoreFailure(t *testing.T) {
 	withStore(t, fake)
 
 	db.WithTable(t, "landingpage", func() {
-		_, err := CreateLandingPage(context.Background(), `{"name":"X","template":"t"}`, nil)
+		_, err := CreateLandingPage(context.Background(), `{"name":"X","template":"t"}`, nil, nil)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "storing configuration")
 	})
