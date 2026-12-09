@@ -204,7 +204,8 @@
 
         // isLocalDev reports whether the "localhost" API is selected (no Cognito).
         function isLocalDev() {
-            return apiSelector.options[apiSelector.selectedIndex].text === 'localhost';
+            const opt = apiSelector.options[apiSelector.selectedIndex];
+            return !!opt && opt.text === 'localhost';
         }
 
         // showLoggedIn reveals the authenticated UI (shared by Cognito and dev login).
