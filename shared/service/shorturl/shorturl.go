@@ -47,6 +47,10 @@ func (u *ShortURL) SetOwner(orgID, customerID *uuid.UUID) {
 	u.CustomerID = customerID
 }
 
+func (u *ShortURL) Owner() (orgID, customerID *uuid.UUID) {
+	return u.OrganizationID, u.CustomerID
+}
+
 var generator *service.Generator
 
 func init() {

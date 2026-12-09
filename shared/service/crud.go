@@ -59,9 +59,11 @@ type Creatable interface {
 
 // OrgOwned is implemented by resources that belong to an organization. The server
 // stamps the owner (active org + creating user) on create, overriding any
-// client-supplied values. customer_id is created_by metadata only.
+// client-supplied values. customer_id is created_by metadata only. On update the owner
+// is preserved from the existing row (see UpdateOwned) rather than trusted from the body.
 type OrgOwned interface {
 	SetOwner(orgID, customerID *uuid.UUID)
+	Owner() (orgID, customerID *uuid.UUID)
 }
 
 type retriable interface {
@@ -263,6 +265,52 @@ func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], 
 // Delete removes the record scoped by the authorization predicate. scope is bound
 // as $2 in deleteSQL's optional-filter clause; a nil scope (superadmin) disables
 // the filter. Out-of-scope rows report ErrNotFound rather than being deleted.
+// UpdateOwned applies a content update to an org-owned resource while PRESERVING its
+// owner (organization_id + customer_id) from the existing row — so a partial body cannot
+// move the resource to another org or orphan it. It first retrieves the existing row
+// (scoped), re-stamps that owner onto the parsed update, then writes.
+func UpdateOwned[K any, T interface {
+	Retrievable[K]
+	Updatable[K]
+	OrgOwned
+}](ctx context.Context, retrieveSQL RetrieveSQL[T], updateSQL UpdateSQL[T], idString string, content []byte, scope *uuid.UUID, finalizer func(id K, t T) error) (T, error) {
+	existing, err := Retrieve[K, T](ctx, retrieveSQL, idString, scope, func(t T) (T, error) { return t, nil })
+	if err != nil {
+		return existing, err
+	}
+	orgID, customerID := existing.Owner()
+
+	t := inst[T]()
+	if err := json.Unmarshal(content, t); err != nil {
+		return t, fmt.Errorf("%w: failed to unmarshal %T from JSON: %w", ErrInvalidInput, t, err)
+	}
+	if err := t.Validate(); err != nil {
+		return t, fmt.Errorf("%w: %w", ErrValidation, err)
+	}
+	id, err := t.ParseID(idString)
+	if err != nil {
+		return t, fmt.Errorf("%w: failed to parse %T ID %v: %w", ErrNotFound, t, idString, err)
+	}
+	t.WithID(id)
+	t.SetOwner(orgID, customerID) // preserve the existing owner; never trust the body
+
+	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
+		commandTag, err := conn.Exec(ctx, string(updateSQL), append(t.FieldsVals(), scope)...)
+		switch {
+		case err != nil:
+			return t, fmt.Errorf("failed to update %T %v: %w", t, t, err)
+		case commandTag.RowsAffected() == 0:
+			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrNotFound, t, t, pgx.ErrNoRows)
+		case commandTag.RowsAffected() > 1:
+			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrConflict, t, t, pgx.ErrTooManyRows)
+		}
+		if err = finalizer(id, t); err != nil {
+			return t, fmt.Errorf("failed to finalize updating of %T with id %v: %w", t, id, err)
+		}
+		return t, nil
+	})
+}
+
 func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, scope *uuid.UUID, finalizer func(id K) error) error {
 	var t T
 	id, err := t.ParseID(idString) // it is OK if t is nil

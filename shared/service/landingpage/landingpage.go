@@ -37,6 +37,10 @@ func (p *LandingPage) SetOwner(orgID, customerID *uuid.UUID) {
 	p.CustomerID = customerID
 }
 
+func (p *LandingPage) Owner() (orgID, customerID *uuid.UUID) {
+	return p.OrganizationID, p.CustomerID
+}
+
 func (p *LandingPage) ParseID(idString string) (uuid.UUID, error) {
 	return uuid.FromString(idString)
 }

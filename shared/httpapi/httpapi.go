@@ -136,7 +136,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	router.PUT("/campaigns/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			update(c, campaign.UpdateSQL, authzOf(c).OrgScope())
+			updateOwned(c, campaign.RetrieveSQL, campaign.UpdateSQL)
 		}
 	})
 	router.GET("/campaigns", func(c *gin.Context) {
@@ -161,7 +161,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.POST("/shorturls", createShortURL)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			update(c, shorturl.UpdateSQL, authzOf(c).OrgScope())
+			updateOwned(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
 		}
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
@@ -190,7 +190,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		updateAndFinalize(c, landingpage.UpdateSQL, authzOf(c).OrgScope(), func(id uuid.UUID, p *landingpage.LandingPage) error {
+		updateOwnedAndFinalize(c, landingpage.RetrieveSQL, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
 			_, err := landingpage.SetConfiguration(c.Request.Context(), p)
 			return err
 		})
@@ -484,6 +484,30 @@ func retrieveAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql s
 
 func update[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T], scope *uuid.UUID) {
 	updateAndFinalize(c, sql, scope, func(id K, t T) error { return nil })
+}
+
+// updateOwned updates an org-owned resource while preserving its owner (org + created_by)
+// from the existing row, so a partial body cannot move or orphan it.
+func updateOwned[K any, T interface {
+	service.Retrievable[K]
+	service.Updatable[K]
+	service.OrgOwned
+}](c *gin.Context, retrieveSQL service.RetrieveSQL[T], updateSQL service.UpdateSQL[T]) {
+	updateOwnedAndFinalize(c, retrieveSQL, updateSQL, func(id K, t T) error { return nil })
+}
+
+func updateOwnedAndFinalize[K any, T interface {
+	service.Retrievable[K]
+	service.Updatable[K]
+	service.OrgOwned
+}](c *gin.Context, retrieveSQL service.RetrieveSQL[T], updateSQL service.UpdateSQL[T], finalizer func(id K, t T) error) {
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	value, err := service.UpdateOwned(c.Request.Context(), retrieveSQL, updateSQL, c.Param("id"), body, authzOf(c).OrgScope(), finalizer)
+	respond(c, http.StatusOK, value, err)
 }
 
 func updateAndFinalize[K any, T service.Updatable[K]](c *gin.Context, sql service.UpdateSQL[T], scope *uuid.UUID, finalizer func(id K, t T) error) {
