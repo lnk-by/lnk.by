@@ -70,3 +70,7 @@ func (c *Campaign) SetOwner(orgID, customerID *uuid.UUID) {
 	c.OrganizationID = orgID
 	c.CustomerID = customerID
 }
+
+func (c *Campaign) Owner() (orgID, customerID *uuid.UUID) {
+	return c.OrganizationID, c.CustomerID
+}

@@ -26,8 +26,8 @@ func TestSuperadminBypass(t *testing.T) {
 
 	assert.True(t, ac.IsSuperadmin())
 	assert.True(t, ac.IsOrgAdmin())
-	assert.Nil(t, ac.OrgScope())      // bypass
-	assert.Nil(t, ac.SelfScope())     // bypass
+	assert.Nil(t, ac.OrgScope())         // bypass
+	assert.Nil(t, ac.SelfScope())        // bypass
 	assert.Equal(t, &org, ac.OwnerOrg()) // still stamps the selected org
 }
 
