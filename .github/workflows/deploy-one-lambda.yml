@@ -12,49 +12,23 @@ on:
           - STAGING
           - PRODUCTION
       lambda_name:
-        description: "Lambda Name (e.g. aws/campaign/create or aws/redirect)"
+        description: "Lambda Name (e.g. aws/api or aws/redirect)"
         required: true
         type: choice
         options:
-          - aws/organization/create
-          - aws/organization/retrieve
-          - aws/organization/update
-          - aws/organization/delete
-          - aws/organization/list
-          - aws/customer/create
-          - aws/customer/retrieve
-          - aws/customer/update
-          - aws/customer/delete
-          - aws/customer/list
-          - aws/campaign/create
-          - aws/campaign/retrieve
-          - aws/campaign/update
-          - aws/campaign/delete
-          - aws/campaign/list
-          - aws/shorturl/create
-          - aws/shorturl/retrieve
-          - aws/shorturl/update
-          - aws/shorturl/delete
-          - aws/shorturl/list
-          - aws/landingpage/create
-          - aws/landingpage/retrieve
-          - aws/landingpage/update
-          - aws/landingpage/delete
-          - aws/landingpage/list
-          - aws/template/retrieve
-          - aws/template/list
+          - aws/api
           - aws/redirect
-          - aws/cors
           - aws/user/created
           - aws/stats/record
+          - aws/template/retrieve
+          - aws/template/list
 
       manage:
-        description: "What to manage: selected lambda or corresponding CORS OPTIONS"
+        description: "What to manage (kept for compatibility; always Lambda)"
         required: true
         type: choice
         options:
           - Lambda
-          - CORS
 
       operation:
         description: "Select operation: Deploy or Remove"
@@ -70,7 +44,7 @@ on:
         required: true
         type: string
       lambda_name:
-        description: "Lambda Name (e.g. aws/campaign/create or aws/redirect)"
+        description: "Lambda Name (e.g. aws/api or aws/redirect)"
         required: true
         type: string
       operation:
@@ -133,11 +107,7 @@ jobs:
 
     - name: Compute out_name
       run: |
-        if [[ "${{ inputs.manage }}" == "Lambda" ]]; then
-          lambda_path=${{ inputs.lambda_name }}
-        else
-          lambda_path=aws/cors
-        fi 
+        lambda_path=${{ inputs.lambda_name }}
         echo "lambda_path=${lambda_path}" >> "$GITHUB_ENV"
         echo "out_name=$(echo "${lambda_path}" | sed 's|/|_|g')" >> "$GITHUB_ENV"
 
@@ -156,6 +126,15 @@ jobs:
 
         # Determine HTTP method based on action
         case "$action" in
+          api)
+            # The API lambda is a catch-all ($default) proxy; the router authenticates
+            # per-route (there are public endpoints), so no gateway authorizer is attached.
+            method=""
+            suffix=""
+            route='$default'
+            authorize=false
+            invocation=http
+            ;;
           create)
             method="POST"
             suffix=""
@@ -203,11 +182,6 @@ jobs:
             suffix=""
             ;;
         esac
-
-        if [[ "${{ inputs.manage }}" == "CORS" || "$lambda_path" == "aws/cors" ]]; then
-          method="OPTIONS"
-          authorize=false
-        fi
 
         echo "action=$action" >> "$GITHUB_ENV"
         echo "route=$route" >> "$GITHUB_ENV"
@@ -341,6 +315,12 @@ jobs:
 
         LAMBDA_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/LAMBDA_MANAGER"
 
+        # The API lambda runs the whole router (gin + all services), so give it more memory.
+        memory=128
+        if [[ "$out_name" == "aws_api" ]]; then
+          memory=256
+        fi
+
         aws lambda create-function \
           --function-name "$out_name" \
           --runtime provided.al2 \
@@ -348,7 +328,7 @@ jobs:
           --handler "bootstrap" \
           --zip-file "fileb://${out_name}.zip" \
           --timeout 15 \
-          --memory-size 128
+          --memory-size "$memory"
 
         echo "Waiting for Lambda to become active..."
         while true; do
@@ -369,10 +349,16 @@ jobs:
         done
 
         echo "🔧 Configuring environment..."
-        echo "Configurating lambda: Variables={DB_URL=$DB_URL,DB_USER=$DB_USER,DB_PASSWORD=$DB_PASSWORD,S3_BUCKET=$S3_BUCKET}"
+        env_vars="DB_URL=$DB_URL,DB_USER=$DB_USER,DB_PASSWORD=$DB_PASSWORD,S3_BUCKET=$S3_BUCKET"
+        # The API lambda authenticates in-process (the router), so it needs JWT verification
+        # config (Cognito JWKS). Access tokens have no "aud", so JWT_AUDIENCE is left unset.
+        if [[ "$out_name" == "aws_api" ]]; then
+          env_vars="${env_vars},AUTH_MODE=jwt,JWT_JWKS_URL=https://cognito-idp.${AWS_REGION}.amazonaws.com/${AWS_USER_POOL_ID}/.well-known/jwks.json,JWT_ISSUER=https://cognito-idp.${AWS_REGION}.amazonaws.com/${AWS_USER_POOL_ID}"
+        fi
+        echo "Configurating lambda: Variables={$env_vars}"
         aws lambda update-function-configuration \
           --function-name "$out_name" \
-          --environment "Variables={DB_URL=$DB_URL,DB_USER=$DB_USER,DB_PASSWORD=$DB_PASSWORD,S3_BUCKET=$S3_BUCKET}"
+          --environment "Variables={$env_vars}"
 
         echo "🔧 Configuring VPC..."
         VPC_ID=$(aws ec2 describe-vpcs --filters "Name=isDefault,Values=true" --query 'Vpcs[0].VpcId' --output text)
@@ -396,23 +382,27 @@ jobs:
         out_name="${out_name}"
         echo "route=$route"
 
-        permission_id="permission$(echo $route | sed 's|/||g')"
-
-        echo "🔧 Adding Lambda permission for $method$route$permission_suffix..."
-        permission_suffix=''
-        if [[ "$suffix" != "" ]]; then
-          permission_suffix='/*'
-          permission_id="${permission_id}_all"
-        fi
-        # the same route can be duplicate, so we prevent build failure by ignoring the command failure
-        source_arn="arn:aws:execute-api:$AWS_REGION:$AWS_ACCOUNT_ID:$AWS_API_ID/*/$method$route$permission_suffix"
-        if [[ "${{ inputs.manage }}" == "CORS" && "${{ inputs.do_build }}" == "false" ]]; then
-          echo "safely run add-permission"
-          aws lambda add-permission --function-name "$out_name" --statement-id "$permission_id" --action lambda:InvokeFunction --principal apigateway.amazonaws.com --source-arn "$source_arn" || true
+        # The API lambda registers as a $default catch-all proxy; other lambdas keep their
+        # specific "METHOD /route[/{id}]" key.
+        if [[ "$action" == "api" ]]; then
+          route_key='$default'
+          source_arn="arn:aws:execute-api:$AWS_REGION:$AWS_ACCOUNT_ID:$AWS_API_ID/*/*"
+          permission_id="permission_api_default"
         else
-          echo "directly run add-permission"
-          aws lambda add-permission --function-name "$out_name" --statement-id "$permission_id" --action lambda:InvokeFunction --principal apigateway.amazonaws.com --source-arn "$source_arn"
+          route_key="$method $route$suffix"
+          permission_id="permission$(echo $route | sed 's|/||g')"
+          permission_suffix=''
+          if [[ "$suffix" != "" ]]; then
+            permission_suffix='/*'
+            permission_id="${permission_id}_all"
+          fi
+          source_arn="arn:aws:execute-api:$AWS_REGION:$AWS_ACCOUNT_ID:$AWS_API_ID/*/$method$route$permission_suffix"
         fi
+
+        echo "🔧 Adding Lambda permission for route '$route_key' (source_arn=$source_arn)..."
+        # the same route can be duplicate across runs, so we tolerate an existing permission
+        aws lambda add-permission --function-name "$out_name" --statement-id "$permission_id" --action lambda:InvokeFunction --principal apigateway.amazonaws.com --source-arn "$source_arn" || true
+
         echo "🔧 Creating API Gateway integration..."
         integration_id=$(aws apigatewayv2 create-integration \
           --api-id "$AWS_API_ID" \
@@ -422,24 +412,16 @@ jobs:
           --query 'IntegrationId' \
           --output text)
 
-        echo "🔧 Creating route parts for integration $integration_id, $method $route$suffix..."
-        existing_route=$(aws apigatewayv2 get-routes --api-id "$AWS_API_ID" --query "Items[?RouteKey=='$method $route$suffix']" --output text)
+        echo "🔧 Creating route '$route_key' for integration $integration_id..."
+        existing_route=$(aws apigatewayv2 get-routes --api-id "$AWS_API_ID" --query "Items[?RouteKey=='$route_key']" --output text)
         if [[ -z "$existing_route" ]]; then
-          echo "🔧 Creating API Gateway route $method $route$suffix for integration $integration_id"
-          # the same route can be shared among several lambda functions that are mapped to different HTTP method, so we ignore failure of this command
-          if [[ "${{ inputs.manage }}" == "CORS" && "${{ inputs.do_build }}" == "false" ]]; then
-            echo "🔧 safely run create-route"
-            aws apigatewayv2 create-route --api-id "$AWS_API_ID" --route-key "$method $route$suffix" --target "integrations/$integration_id" || true
-          else
-            echo "🔧 directly run create-route"
-            route_id=$(aws apigatewayv2 create-route --api-id "$AWS_API_ID" --route-key "$method $route$suffix" --target "integrations/$integration_id" --output json | jq -r '.RouteId')
-            if [[ "$authorize" == "true" ]]; then
-              echo "🔧 route $route_id is created. Updating autorizer $AWS_AUTHORIZER_ID for this route"
-              aws apigatewayv2 update-route --api-id "$AWS_API_ID" --authorization-type JWT --authorizer-id "$AWS_AUTHORIZER_ID" --route-id "$route_id"
-            fi
+          route_id=$(aws apigatewayv2 create-route --api-id "$AWS_API_ID" --route-key "$route_key" --target "integrations/$integration_id" --output json | jq -r '.RouteId')
+          if [[ "$authorize" == "true" ]]; then
+            echo "🔧 Attaching authorizer $AWS_AUTHORIZER_ID to route $route_id"
+            aws apigatewayv2 update-route --api-id "$AWS_API_ID" --authorization-type JWT --authorizer-id "$AWS_AUTHORIZER_ID" --route-id "$route_id"
           fi
         else
-          echo "🔧 API Gateway route $method $route$suffix for integration $integration_id already exists"
+          echo "🔧 API Gateway route '$route_key' already exists"
         fi
 
         echo "🔧 Deploying API..."

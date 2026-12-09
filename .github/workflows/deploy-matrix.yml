@@ -1,5 +1,10 @@
 name: 🗄️ Manage Application
 
+# Transport unification: the former per-entity×per-action CRUD lambdas are collapsed into
+# a single API lambda (aws/api) that runs the shared router (shared/httpapi) behind an
+# API-Gateway $default proxy route. The hot redirect path stays its own lambda. CORS is
+# handled by the router, so there is no separate cors lambda / CORS job anymore.
+
 on:
   workflow_dispatch:
     inputs:
@@ -11,52 +16,34 @@ on:
           - "⚙️ development"
           - "🧪 staging"
           - "🔥 production"
-      entity:
-        description: "🧩 Select entity to deploy"
-        required: true
-        type: choice
-        options:
-          - nothing
-          - customer
-          - campaign
-          - organization
-          - shorturl
-          - landingpage
-          - template
-          - all
 
-      action:
-        description: "⚙️ Select CRUD action to deploy"
-        required: true
-        type: choice
-        options:
-          - nothing
-          - create
-          - list
-          - retrieve
-          - update
-          - delete
-          - all
-
-      deploy_redirect:
-        description: "🔀 Manage redirect lambda?"
+      deploy_api:
+        description: "🧩 API lambda (all CRUD + invitations + members + superadmins)"
         required: false
         type: boolean
         default: false
-
+      deploy_redirect:
+        description: "🔀 Redirect lambda"
+        required: false
+        type: boolean
+        default: false
       deploy_user_customer:
-        description: "🙍‍♀️ Manage user-to-customer lambda?"
+        description: "🙍‍♀️ User-to-customer (Cognito trigger) lambda"
         required: false
         type: boolean
         default: false
       deploy_stats:
-        description: "📊 Manage stats lambda?"
+        description: "📊 Stats lambda"
         required: false
         type: boolean
         default: false
-
+      deploy_template:
+        description: "🧾 Template lambdas (list + retrieve)"
+        required: false
+        type: boolean
+        default: false
       deploy_web:
-        description: "🌐 Manage web enabled static content"
+        description: "🌐 Web / static content"
         required: false
         type: boolean
         default: false
@@ -69,7 +56,7 @@ on:
           - 🚀 Deploy
           - 🗑️ Remove
 
-run-name: "${{ github.event.inputs.operation }}(${{ github.event.inputs.environment }}): 🗂️:${{ github.event.inputs.entity }},	🛠️:${{ github.event.inputs.action }}, 	🔀:${{ github.event.inputs.deploy_redirect }}, 🙍‍♀️:${{ github.event.inputs.deploy_user_customer }}, 📊:${{ github.event.inputs.deploy_stats }},🌐:${{ github.event.inputs.deploy_web }}"
+run-name: "${{ github.event.inputs.operation }}(${{ github.event.inputs.environment }}): 🧩:${{ github.event.inputs.deploy_api }}, 🔀:${{ github.event.inputs.deploy_redirect }}, 🙍‍♀️:${{ github.event.inputs.deploy_user_customer }}, 📊:${{ github.event.inputs.deploy_stats }}, 🧾:${{ github.event.inputs.deploy_template }}, 🌐:${{ github.event.inputs.deploy_web }}"
 
 jobs:
   prepare-env:
@@ -84,6 +71,7 @@ jobs:
           clean=$(echo "$raw" | cut -d' ' -f2 | tr '[:lower:]' '[:upper:]')
           echo "clean_env=$clean"
           echo "clean_env=$clean" >> $GITHUB_OUTPUT
+
   deploy-matrix:
     needs: prepare-env
     runs-on: ubuntu-latest
@@ -91,90 +79,32 @@ jobs:
 
     outputs:
       lambda_names: ${{ steps.set-targets.outputs.lambda_names }}
-      cors_lambda_names: ${{ steps.set-targets.outputs.cors_lambda_names }}
 
     steps:
     - name: Determine targets
       id: set-targets
       run: |
         targets=""
-        cors_targets=""
+        [[ "${{ inputs.deploy_api }}" == "true" ]]           && targets+="aws/api "
+        [[ "${{ inputs.deploy_redirect }}" == "true" ]]      && targets+="aws/redirect "
+        [[ "${{ inputs.deploy_user_customer }}" == "true" ]] && targets+="aws/user/created "
+        [[ "${{ inputs.deploy_stats }}" == "true" ]]         && targets+="aws/stats/record "
+        [[ "${{ inputs.deploy_template }}" == "true" ]]      && targets+="aws/template/list aws/template/retrieve "
 
-        echo "entity: ${{ inputs.entity }}, action: ${{ inputs.action }}"
-        if [[ "${{ inputs.entity }}" != "nothing" && "${{ inputs.action }}" != "nothing" ]]; then
-          if [[ "${{ inputs.entity }}" == "all" ]]; then
-            for e in customer campaign organization shorturl landingpage template; do
-              if [[ "${{ inputs.action }}" == "all" ]]; then
-                if [[ "${e}" == "template" ]]; then
-                  actions="list retrieve"
-                else
-                  actions="create list retrieve update delete"
-                fi
-                for a in $actions; do
-                  targets+="aws/${e}/${a} "
-                done
-              else
-                targets+="aws/${e}/${{ inputs.action }} "
-              fi
-            done
-          else
-            if [[ "${{ inputs.action }}" == "all" ]]; then
-              if [[ "${{ inputs.entity }}" == "template" ]]; then
-                actions="list retrieve"
-              else
-                actions="create list retrieve update delete"
-              fi
-              for a in $actions; do
-                targets+="aws/${{ inputs.entity }}/${a} "
-              done
-            else
-              targets+="aws/${{ inputs.entity }}/${{ inputs.action }} "
-            fi
-          fi
-        fi
-        cors_targets=$targets
-
-        if [[ "$targets" != "" ]]; then
-          targets+="aws/cors "
-          cors_targets=$targets
-        fi
-        if [[ "${{ inputs.deploy_redirect }}" == "true" ]]; then
-          targets+="aws/redirect "
-        fi
-        if [[ "${{ inputs.deploy_user_customer }}" == "true" ]]; then
-          targets+="aws/user/created "
-        fi
-        if [[ "${{ inputs.deploy_stats }}" == "true" ]]; then
-          targets+="aws/stats/record "
-        fi
-
-        echo "cors_targets=$cors_targets"
         echo "targets=$targets"
         deploy_web="${{ github.event.inputs.deploy_web }}"
         if [[ -z "$targets" && "$deploy_web" != "true" ]]; then
           echo "❌ Neither lambdas nor web content is specified"
           exit 1
         fi
-        # Convert array to JSON array with jq, remove whitespace
-        if [ -z "$cors_targets" ]; then
-          cors_json='[]'
-        else
-          cors_json=`echo $cors_targets | sed 's/ $//' | sed 's/ /","/g' | sed 's/^/["/' | sed 's/$/"]/'`
-        fi
+
         if [ -z "$targets" ]; then
           json='[]'
         else
           json=`echo $targets | sed 's/ $//' | sed 's/ /","/g' | sed 's/^/["/' | sed 's/$/"]/'`
         fi
 
-        echo "cors_json=$cors_json"
         echo "json=$json"
-        echo "cors_targets=$cors_targets"
-        echo "targets=$targets"
-
-        # Write clean output without leading spaces
-        echo "cors_lambda_names=$cors_json" >> $GITHUB_OUTPUT
-        echo "cors_targets=$cors_targets" >> $GITHUB_OUTPUT
         echo "lambda_names=$json" >> $GITHUB_OUTPUT
         echo "targets=$targets" >> $GITHUB_OUTPUT
 
@@ -221,8 +151,9 @@ jobs:
         mkdir artifacts
         for lambda in $targets; do
           out_name=$(echo "$lambda" | sed 's|/|_|g')
-          echo "compiling ./${lambda}/main.go" 
+          echo "compiling ./${lambda}/main.go"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bootstrap "./${lambda}/main.go"
+          # stats processes geoip; the redirect fires it, so only stats needs the DB bundled
           if [ "$out_name" = "aws_stats_record" ]; then
             zip -j "artifacts/${out_name}.zip" bootstrap mmdb/GeoLite2-Country.mmdb
           else
@@ -253,29 +184,6 @@ jobs:
       operation: ${{ inputs.operation }}
       do_build: "false"
       manage: "Lambda"
-      environment: ${{ needs.prepare-env.outputs.clean_env }}
-    secrets:
-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
-      MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
-
-  call-deploy-cors:
-    needs:
-      - deploy-matrix
-      - call-deploy-lambda
-      - prepare-env
-    if: needs.deploy-matrix.outputs.cors_lambda_names != '[]'
-    strategy:
-      matrix:
-        lambda_name: ${{ fromJson(needs.deploy-matrix.outputs.cors_lambda_names) }}
-      max-parallel: 3
-    uses: ./.github/workflows/deploy-one-lambda.yml
-    with:
-      lambda_name: ${{ matrix.lambda_name }}
-      operation: ${{ inputs.operation }}
-      do_build: "false"
-      manage: "CORS"
       environment: ${{ needs.prepare-env.outputs.clean_env }}
     secrets:
       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
