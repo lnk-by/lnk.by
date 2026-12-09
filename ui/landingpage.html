@@ -1,162 +1,129 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Landing page</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>lnk.by · landing page</title>
   <link rel="stylesheet" href="test.css">
-
-  <style>
-    .hidden { display: none; }
-    label, select, input, textarea, button { display: block; margin: 10px 0; }
-  </style>  
+  <style>.hidden { display: none; }</style>
 </head>
 <body>
-  <div class="container">
-    <h1>Make Pages to land Again</h1>
-    <form id="landingpageForm">
-      <select id="apiSelector"></select>
+  <div class="topbar">
+    <span class="brand"><span class="dot"></span> lnk.by</span>
+    <div class="spacer"></div>
+    <div class="topbar-actions">
+      <span class="email" id="ctx"></span>
+      <a class="btn ghost sm" href="./auth.html">← Console</a>
+    </div>
+  </div>
 
-      <div id="templateBlock" class="hidden">
-        <label>Choose template</label>
-        <select id="templateSelector"></select>
-      </div>
+  <div class="content" style="max-width:640px">
+    <div class="card">
+      <h1>Make pages to land again</h1>
+      <p class="muted" style="margin-top:-2px">Templates are served from the configured environment (not localhost).</p>
+      <form id="landingpageForm">
+        <div class="field">
+          <label for="apiSelector">Environment</label>
+          <select id="apiSelector"></select>
+        </div>
 
-      <div id="detailsBlock" class="hidden">
-        <label>Choose theme</label>
-        <select id="themeSelector"></select>
+        <div id="templateBlock" class="field hidden">
+          <label for="templateSelector">Template</label>
+          <select id="templateSelector"></select>
+        </div>
 
-        <label>Name</label>
-        <input type="text" id="nameInput" required />
+        <div id="detailsBlock" class="hidden">
+          <div class="field">
+            <label for="themeSelector">Theme</label>
+            <select id="themeSelector"></select>
+          </div>
+          <div class="field">
+            <label for="nameInput">Name</label>
+            <input type="text" id="nameInput" required>
+          </div>
+          <div class="field">
+            <label for="configurationInput">Configuration (JSON)</label>
+            <textarea id="configurationInput" rows="10"></textarea>
+          </div>
+          <button type="submit">Create landing page</button>
+        </div>
+      </form>
 
-        <label>Configuration</label>
-        <textarea id="configurationInput" rows="10" cols="50"></textarea>
-
-        <button type="submit">Create landing page</button>
-      </div>    
-    </form>
-    <p id="resultLabel"></p>
-    <a id="resultLink" href="#" target="_blank"></a>
-    <a href="./auth.html">Sign Up / Log In</a>
+      <p id="resultLabel" class="status"></p>
+      <a id="resultLink" class="link-result mono" href="#" target="_blank" rel="noopener"></a>
+    </div>
   </div>
 
   <script src="./general.js"></script>
-
   <script>
-    var envConfig;
-    initConfiguration().then(config => {
-        envConfig = config;
-    });
-    const apiSelector = document.getElementById('apiSelector');
-    const templateBlock = document.getElementById('templateBlock');
-    const templateSelector = document.getElementById('templateSelector');
-    const detailsBlock = document.getElementById('detailsBlock');
-    const themeSelector = document.getElementById('themeSelector');
-    const configurationInput = document.getElementById('configurationInput');
-    let templates = [];    
-    const resultLabel = document.getElementById("resultLabel");
+    const $ = (id) => document.getElementById(id);
+    const resultLabel = $("resultLabel");
+    let templates = [];
 
-    const accessToken = localStorage.getItem("accessToken");
-    const headers = {
-      "Authorization": `Bearer ${accessToken}`
-    };
+    initConfiguration().then(updateContext);
+    $("apiSelector").addEventListener("change", () => { updateContext(); loadTemplates(); });
 
-    apiSelector.addEventListener('change', async () => {
-      const baseUrl = apiSelector.value;
-      if (!baseUrl) {
-        templateBlock.classList.add('hidden');
-        detailsBlock.classList.add('hidden');
-        return;
-      }
-      const apiBase = apiSelector.value;
-      if (!apiBase) return;
+    function updateContext() {
+      $("ctx").textContent = Session.loggedIn() ? Session.email() : "not signed in";
+    }
 
+    async function loadTemplates() {
       try {
-        const response = await fetch(`${apiBase}/templates`, { headers });
-        templates = await response.json();
-
-        templateSelector.innerHTML = '';
-        templates.forEach((tpl, index) => {
-          const option = document.createElement('option');
-          option.value = tpl.name;
-          option.textContent = tpl.name;
-          templateSelector.appendChild(option);
-        });
-
-        templateBlock.classList.remove('hidden');
-        if (templateSelector.children.length == 0) {
-          detailsBlock.classList.remove('hidden');
-        } else {
-          fillDetails();
-        }
-      } catch (error) {
-        console.error('Error fetching templates:', error);
-      }
-    });
-
-    templateSelector.addEventListener('change', () => {
-      fillDetails();
-    });    
-
-    document.getElementById("landingpageForm").addEventListener("submit", async (e) => {
-      const apiEndpoint = apiSelector.value
-      e.preventDefault();
-
-
-      try {
-        const accessToken = localStorage.getItem("accessToken");
-        const landingpageEndpoint = apiEndpoint + "/landingpages";
-        const headers = {
-          "Content-Type": "application/json"
-        };
-        if (accessToken) {
-            headers['Authorization'] = `Bearer ${accessToken}`;
-        }
-        const response = await fetch(landingpageEndpoint, {
-          method: "POST",
-          headers: headers,
-          body: JSON.stringify({ 
-            name: document.getElementById("nameInput").value,
-            template: document.getElementById("templateSelector").value,
-            style: document.getElementById("themeSelector").value,
-            configuration: JSON.parse(document.getElementById("configurationInput").value)
-          })
-        });
-
-        if (!response.ok) {
-          throw new Error(`Server responded with ${response.status}`);
-        }
-        const data = await response.json();
-        resultLabel.textContent = `Landing page ${data.id} is created`
-        const resultLink = document.getElementById("resultLink");
-        resultLink.href = `${window.location.origin}/landingpages/templates/${templateSelector.value}.html?conf=../conf/${data.id}.json&style=${themeSelector.value}`;
-        resultLink.textContent = resultLink.href;
+        const res = await Session.api("/templates");
+        templates = await res.json();
+        $("templateSelector").innerHTML = "";
+        (templates || []).forEach((tpl) => $("templateSelector").appendChild(new Option(tpl.name, tpl.name)));
+        $("templateBlock").classList.remove("hidden");
+        if ($("templateSelector").children.length === 0) $("detailsBlock").classList.remove("hidden");
+        else fillDetails();
       } catch (err) {
-        resultLabel.textContent = "Error: " + err.message + " " + apiEndpoint;
+        resultLabel.textContent = "Could not load templates: " + err.message;
       }
-    });
+    }
+
+    $("templateSelector").addEventListener("change", fillDetails);
 
     function fillDetails() {
-      const name = templateSelector.value;
-      const selected = templates.find(t => t.name === name);
+      const selected = (templates || []).find((t) => t.name === $("templateSelector").value);
       if (!selected) return;
-
-      // Populate themeSelector
-      themeSelector.innerHTML = '';
-      selected.style.forEach(style => {
-        const option = document.createElement('option');
-        const fileName = style.split('/').pop()
-        option.value = fileName;
-        option.textContent = fileName;
-        themeSelector.appendChild(option);
+      $("themeSelector").innerHTML = "";
+      (selected.style || []).forEach((style) => {
+        const fileName = style.split("/").pop();
+        $("themeSelector").appendChild(new Option(fileName, fileName));
       });
-
-      // Populate configuration
-      configurationInput.value = JSON.stringify(selected.configuration, null, 2);
-
-      detailsBlock.classList.remove('hidden');
-
+      $("configurationInput").value = JSON.stringify(selected.configuration, null, 2);
+      $("detailsBlock").classList.remove("hidden");
     }
+
+    $("landingpageForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      resultLabel.textContent = "";
+      resultLabel.className = "status";
+      let configuration;
+      try { configuration = JSON.parse($("configurationInput").value || "{}"); }
+      catch (err) { resultLabel.textContent = "Configuration is not valid JSON: " + err.message; return; }
+
+      try {
+        const res = await Session.api("/landingpages", {
+          method: "POST",
+          body: JSON.stringify({
+            name: $("nameInput").value,
+            template: $("templateSelector").value,
+            style: $("themeSelector").value,
+            configuration,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) { resultLabel.textContent = `Failed (${res.status}): ${data.error || ""}`; return; }
+        resultLabel.textContent = `Landing page ${data.id} created ✓`;
+        resultLabel.className = "status ok";
+        const a = $("resultLink");
+        a.href = `${Session.apiBase()}/landingpages/templates/${$("templateSelector").value}.html?conf=../conf/${data.id}.json&style=${$("themeSelector").value}`;
+        a.textContent = a.href;
+      } catch (err) {
+        resultLabel.textContent = "Error: " + err.message;
+      }
+    });
   </script>
 </body>
 </html>

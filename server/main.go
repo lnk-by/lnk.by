@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
@@ -50,7 +51,10 @@ func run() error {
 
 	router := httpapi.BuildRouter(authenticator)
 
-	// Static assets are server-only; on AWS they are served from S3/CloudFront.
+	// Static assets are server-only; on AWS they are served from S3/CloudFront. On the
+	// dev server, tell browsers not to cache them so edits to the console show up on a
+	// normal reload (applies only to routes registered below this point).
+	router.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-cache"); c.Next() })
 	router.Static("/ui", "../ui")
 	router.Static("/landingpages/templates", "../landingpages/templates")
 	router.Static("/landingpages/conf", "../landingpages/conf")
