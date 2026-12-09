@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
@@ -195,6 +197,60 @@ func createShortURL(c *gin.Context) {
 	respond(c, http.StatusCreated, url, err)
 }
 
+// devLogin is mounted only in AUTH_MODE=dev. It finds-or-creates a local customer
+// by email and returns a locally-signed token the DevAuthenticator accepts, so the
+// full authenticated flow works offline. INSECURE — local development only.
+func devLogin(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+		Name  string `json:"name"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Email == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email is required", service.ErrValidation))
+		return
+	}
+
+	id, err := findOrCreateCustomer(c.Request.Context(), body.Email, body.Name)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, err)
+		return
+	}
+
+	token, err := auth.GenerateDevToken(auth.DevSecret(), id, body.Email, nil, 24*time.Hour)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"accessToken": token, "idToken": token, "sub": id.String(), "email": body.Email})
+}
+
+func findOrCreateCustomer(ctx context.Context, email, name string) (uuid.UUID, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer conn.Release()
+
+	var id uuid.UUID
+	err = conn.QueryRow(ctx, "SELECT id FROM customer WHERE email=$1 AND status='active'", email).Scan(&id)
+	switch {
+	case err == nil:
+		return id, nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return uuid.Nil, fmt.Errorf("lookup customer by email: %w", err)
+	}
+
+	if name == "" {
+		name = email
+	}
+	payload, _ := json.Marshal(map[string]string{"email": email, "name": name})
+	created, err := service.Create(ctx, customer.CreateSQL, payload)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return created.ID, nil
+}
+
 var (
 	allowedMethods = strings.Join([]string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions}, ",")
 	allowedHeaders = strings.Join([]string{authorizationHeader, contentTypeHeader}, ",")
@@ -276,6 +332,11 @@ func run() error {
 
 	router := gin.Default()
 	router.Use(gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware)
+
+	if os.Getenv("AUTH_MODE") == "dev" {
+		slog.Warn("AUTH_MODE=dev enabled — INSECURE local login at POST /dev/login")
+		router.POST("/dev/login", devLogin)
+	}
 	router.RemoveExtraSlash = true
 
 	router.POST("/customers", func(c *gin.Context) { create(c, customer.CreateSQL) })

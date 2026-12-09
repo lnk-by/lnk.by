@@ -179,7 +179,44 @@ func TestFromEnv(t *testing.T) {
 	_, err = FromEnv(ctx)
 	assert.Error(t, err, "jwt mode without JWKS url must fail")
 
+	t.Setenv("AUTH_MODE", "dev")
+	a, err = FromEnv(ctx)
+	require.NoError(t, err)
+	_, ok = a.(*DevAuthenticator)
+	assert.True(t, ok)
+
 	t.Setenv("AUTH_MODE", "bogus")
 	_, err = FromEnv(ctx)
 	assert.Error(t, err, "unknown mode must fail")
+}
+
+func TestDevAuthenticator(t *testing.T) {
+	const secret = "test-secret"
+	a := NewDevAuthenticator(secret)
+	id := uuid.Must(uuid.NewV4())
+
+	// valid round-trip
+	tok, err := GenerateDevToken(secret, id, "dev@example.com", []string{"admin"}, time.Hour)
+	require.NoError(t, err)
+	p, err := a.Authenticate(reqWithBearer(tok))
+	require.NoError(t, err)
+	assert.Equal(t, id, p.ID)
+	assert.Equal(t, "dev@example.com", p.Email)
+	assert.Equal(t, []string{"admin"}, p.Roles)
+
+	// wrong secret -> invalid
+	bad, err := GenerateDevToken("other-secret", id, "x", nil, time.Hour)
+	require.NoError(t, err)
+	_, err = a.Authenticate(reqWithBearer(bad))
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
+
+	// expired -> invalid
+	exp, err := GenerateDevToken(secret, id, "x", nil, -time.Hour)
+	require.NoError(t, err)
+	_, err = a.Authenticate(reqWithBearer(exp))
+	assert.ErrorIs(t, err, ErrInvalidCredentials)
+
+	// no token -> no credentials
+	_, err = a.Authenticate(reqWithBearer(""))
+	assert.ErrorIs(t, err, ErrNoCredentials)
 }

@@ -11,10 +11,14 @@ import (
 //	""|"anonymous"  AnonymousAuthenticator (default — run behind your own perimeter)
 //	"apikey"        APIKeyAuthenticator           (API_KEY)
 //	"jwt"           JWTAuthenticator, JWKS-backed (JWT_JWKS_URL, JWT_ISSUER, JWT_AUDIENCE)
+//	"dev"           DevAuthenticator, local HS256 (DEV_AUTH_SECRET) — INSECURE, local only
 func FromEnv(ctx context.Context) (Authenticator, error) {
 	switch mode := os.Getenv("AUTH_MODE"); mode {
 	case "", "anonymous":
 		return AnonymousAuthenticator{}, nil
+
+	case "dev":
+		return NewDevAuthenticator(DevSecret()), nil
 
 	case "apikey":
 		key := os.Getenv("API_KEY")
