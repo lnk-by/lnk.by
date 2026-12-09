@@ -10,10 +10,11 @@ type Organization struct {
 	ID     uuid.UUID    `json:"id"`
 	Name   string       `json:"name"`
 	Status utils.Status `json:"status"`
+	service.Timestamps
 }
 
 func (o *Organization) FieldsPtrs() []any {
-	return []any{&o.ID, &o.Name, &o.Status}
+	return []any{&o.ID, &o.Name, &o.Status, &o.CreatedAt, &o.UpdatedAt}
 }
 
 func (o *Organization) FieldsVals() []any {
@@ -49,8 +50,8 @@ func (o *Organization) Generate() {
 
 var (
 	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)"
-	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status FROM organization WHERE id = $1 AND status='active'"
+	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, created_at, updated_at FROM organization WHERE id = $1 AND status='active'"
 	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status=$3 WHERE id = $1"
 	DeleteSQL   service.DeleteSQL[*Organization]   = "DELETE FROM organization WHERE id = $1"
-	ListSQL     service.ListSQL[*Organization]     = "SELECT o.id, o.name, o.status FROM organization o JOIN customer c ON c.organization_id=o.id WHERE o.status='active' AND c.id=$1 OFFSET $2 LIMIT $3"
+	ListSQL     service.ListSQL[*Organization]     = "SELECT o.id, o.name, o.status, o.created_at, o.updated_at FROM organization o JOIN customer c ON c.organization_id=o.id WHERE o.status='active' AND c.id=$1 OFFSET $2 LIMIT $3"
 )

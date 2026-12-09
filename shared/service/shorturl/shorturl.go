@@ -28,10 +28,11 @@ type ShortURL struct {
 	DailyLimit  int          `json:"dailyLimit"`
 	HourlyLimit int          `json:"hourlyLimit"`
 	custom      bool
+	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.CampaignID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit}
+	return []any{&u.Key, &u.custom, &u.Target, &u.CampaignID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
@@ -89,19 +90,20 @@ func (u *ShortURL) MaxAttempts() int {
 
 var (
 	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
-	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit FROM shorturl WHERE key = $1 AND status='active'"
+	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active'"
 	RetrieveValidSQL service.RetrieveSQL[*ShortURL] = `
-		SELECT 
-			u.key, is_custom, target, campaign_id, customer_id, status, 
-			u.total_limit - t.total as total_limit, u.daily_limit - d.%[1]s as daily_limit, u.hourly_limit - h.%[2]s as hourly_limit 
-		FROM shorturl u 
+		SELECT
+			u.key, is_custom, target, campaign_id, customer_id, status,
+			u.total_limit - t.total as total_limit, u.daily_limit - d.%[1]s as daily_limit, u.hourly_limit - h.%[2]s as hourly_limit,
+			u.created_at, u.updated_at
+		FROM shorturl u
 		JOIN total_count t on t.key=u.key 
 		JOIN daily_count d on d.key=u.key 
 		JOIN hourly_count h on h.key=u.key 
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`
 	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET target = $2, campaign_id = $3, customer_id = $4, status = $5 WHERE key = $1"
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1"
-	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit FROM shorturl WHERE status='active' AND customer_id=$1 OFFSET $2 LIMIT $3"
+	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND customer_id=$1 OFFSET $2 LIMIT $3"
 )
 
 func CreateShortURL(ctx context.Context, requestBody []byte, userID *uuid.UUID) (*ShortURL, error) {

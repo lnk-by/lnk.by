@@ -19,10 +19,11 @@ type LandingPage struct {
 	OrganizationID *uuid.UUID             `json:"organizationId"`
 	CustomerID     *uuid.UUID             `json:"customerId"`
 	Status         utils.Status           `json:"status"`
+	service.Timestamps
 }
 
 func (p *LandingPage) FieldsPtrs() []any {
-	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status}
+	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.CreatedAt, &p.UpdatedAt}
 }
 
 func (p *LandingPage) FieldsVals() []any {
@@ -60,12 +61,12 @@ func (p *LandingPage) Generate() {
 
 var (
 	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7)"
-	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status FROM landingpage WHERE id = $1 AND status='active'"
+	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active'"
 	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template=$3, style=$4, customer_id=$5, organization_id = $6, status = $7 WHERE id = $1"
 	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1"
 	// Right now select all landing pages that belong to the same organization together with the currently logged in customer.
 	ListSQL service.ListSQL[*LandingPage] = `
-		SELECT p.id, p.name, p.template, p.style, p.organization_id, p.customer_id, p.status
+		SELECT p.id, p.name, p.template, p.style, p.organization_id, p.customer_id, p.status, p.created_at, p.updated_at
 		FROM landingpage p
 		JOIN customer me ON me.id = $1
 		WHERE p.status = 'active'
