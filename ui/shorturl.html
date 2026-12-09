@@ -1,101 +1,106 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>Shorten URL</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>lnk.by · shorten</title>
   <link rel="stylesheet" href="test.css">
 </head>
 <body>
-  <div class="container">
-    <h1>Make Links Short Again</h1>
-    <form id="shortenUrlForm">
-      <select id="apiSelector"></select>
-      <label>Enter your long URL you want to make short</label>
-      <input type="text" id="urlInput" placeholder="https://example.com/my-long-url-to-be-shorten" required />
-      <input type="text" id="urlKey" placeholder="enter key for custom mapping"/>
-      <button type="submit">Shorten</button>
-    </form>
-    <a id="resultLink" href="#" target="_blank">Link will appear here</a>
-    <button id="copyButton" title="Copy to clipboard" class="copy-btn" style="display: none">📋</button>
-    <p id="resultLabel"></p>
-    <a href="./auth.html">Sign Up / Log In</a>
+  <div class="topbar">
+    <span class="brand"><span class="dot"></span> lnk.by</span>
+    <div class="spacer"></div>
+    <div class="topbar-actions">
+      <span class="email" id="ctx"></span>
+      <a class="btn ghost sm" href="./auth.html">← Console</a>
+    </div>
+  </div>
+
+  <div class="content" style="max-width:560px">
+    <div class="card">
+      <h1>Make links short again</h1>
+      <p class="muted" id="sub" style="margin-top:-2px"></p>
+      <form id="shortenForm">
+        <div class="field">
+          <label for="apiSelector">Environment</label>
+          <select id="apiSelector"></select>
+        </div>
+        <div class="field">
+          <label for="urlInput">Long URL</label>
+          <input type="text" id="urlInput" placeholder="https://example.com/a/very/long/path" required>
+        </div>
+        <div class="field">
+          <label for="urlKey">Custom key (optional)</label>
+          <input type="text" id="urlKey" placeholder="my-key">
+        </div>
+        <button type="submit">Shorten</button>
+      </form>
+
+      <div id="result" style="display:none">
+        <hr class="sep">
+        <div class="row">
+          <a id="resultLink" class="link-result mono" href="#" target="_blank" rel="noopener"></a>
+          <button id="copyButton" class="btn secondary sm copy-btn" title="Copy">📋</button>
+        </div>
+      </div>
+      <p id="resultLabel" class="status"></p>
+    </div>
   </div>
 
   <script src="./general.js"></script>
-
   <script>
-    var envConfig;
-    initConfiguration().then(config => {
-        envConfig = config;
-    });
-    const urlInput = document.getElementById("urlInput");
-    const resultLabel = document.getElementById("resultLabel");
+    const $ = (id) => document.getElementById(id);
 
-    document.getElementById("shortenUrlForm").addEventListener("submit", async (e) => {
-      resultLabel.textContent = ""
-      const apiEndpoint = apiSelector.value
+    initConfiguration().then(updateContext);
+    $("apiSelector").addEventListener("change", updateContext);
+
+    function updateContext() {
+      if (Session.loggedIn()) {
+        const org = Session.orgId();
+        $("ctx").textContent = Session.email() + (org ? "" : " · no active org");
+        $("sub").textContent = org
+          ? "Signed in — new links are added to your active organization."
+          : "Signed in, but no active organization selected (link will be ownerless). Pick one in the Console.";
+      } else {
+        $("ctx").textContent = "not signed in";
+        $("sub").textContent = "Anonymous — creates a public, ownerless link. Sign in via the Console to own it.";
+      }
+    }
+
+    $("shortenForm").addEventListener("submit", async (e) => {
       e.preventDefault();
+      const label = $("resultLabel");
+      label.textContent = "";
+      label.className = "status";
 
-      const url = urlInput.value.trim()
-      // validate url
-      try {
-        new URL(url);
-      } catch (err) {
-        resultLabel.textContent = "Error: " + err.message;
-        return;
-      }
+      const url = $("urlInput").value.trim();
+      try { new URL(url); } catch (err) { label.textContent = "Invalid URL: " + err.message; return; }
 
       try {
-        const accessToken = localStorage.getItem("accessToken");
-        const shortUrlEndpoint = apiEndpoint + "/shorturls";
-        const headers = {
-          "Content-Type": "application/json"
-        };
-        if (accessToken) {
-            headers['Authorization'] = `Bearer ${accessToken}`;
-        }
-        const response = await fetch(shortUrlEndpoint, {
+        const res = await Session.api("/shorturls", {
           method: "POST",
-          headers: headers,
-          body: JSON.stringify({ target: url, key: urlKey.value.trim() })
+          body: JSON.stringify({ target: url, key: $("urlKey").value.trim() }),
         });
+        const data = await res.json();
+        if (!res.ok) { label.textContent = `Failed (${res.status}): ${data.error || ""}`; return; }
+        if (!data.key) { label.textContent = "Failure: empty key."; return; }
 
-        if (!response.ok) {
-          throw new Error(`Server responded with ${response.status}`);
-        }
-        const data = await response.json();
-        if (!data.key) {
-          throw new Error("Failure: key is empty!");
-        }
-        const resultLink = document.getElementById("resultLink");
-        resultLink.href = apiEndpoint + "/go/" + data.key;
-        resultLink.textContent = resultLink.href;
-        copyButton.style.display = "inline-block";
+        const link = Session.apiBase() + "/go/" + data.key;
+        const a = $("resultLink");
+        a.href = link; a.textContent = link;
+        $("result").style.display = "block";
+        label.textContent = "Created ✓"; label.className = "status ok";
       } catch (err) {
-        resultLabel.textContent = "Error: " + err.message + " " + apiEndpoint;
+        label.textContent = "Error: " + err.message;
       }
     });
 
-    const resultLink = document.getElementById("resultLink");
-    const copyButton = document.getElementById("copyButton");
-
-    copyButton.addEventListener("click", () => {
-      const linkToCopy = resultLink.href;
-      
-      navigator.clipboard.writeText(linkToCopy)
-        .then(() => {
-          console.log("Copied to clipboard:", linkToCopy);
-          copyButton.textContent = "✅";
-          setTimeout(() => {
-            copyButton.textContent = "📋";
-          }, 1500);
-        })
-        .catch(err => {
-          console.error("Failed to copy:", err);
-        });
+    $("copyButton").addEventListener("click", () => {
+      navigator.clipboard.writeText($("resultLink").href).then(() => {
+        $("copyButton").textContent = "✅";
+        setTimeout(() => ($("copyButton").textContent = "📋"), 1500);
+      });
     });
-
   </script>
 </body>
 </html>

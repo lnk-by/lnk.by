@@ -1,386 +1,323 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Cognito Auth Test</title>
-    <link rel="stylesheet" href="test.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>lnk.by · console</title>
+  <link rel="stylesheet" href="test.css">
 </head>
 <body>
-    <div>
-    <h1>Cognito Test Interface</h1>
-    <form id="authForm">
-        <select id="apiSelector"></select>
-        <label>Email:</label>
-        <input type="text" id="email" required><br><br>
-        
-        <div id="confirmCodeFields" style="display: none;">
-            <label id="labelConfirmCodeField">Confirm code:</label><br>
-            <input type="text" id="confirmCodeField"><br><br>
+  <!-- ============ LOGIN ============ -->
+  <div id="loginView" class="center">
+    <div class="container">
+      <div class="brand card-title"><span class="dot"></span> lnk.by</div>
+
+      <form id="loginForm" onsubmit="return false">
+        <div class="field">
+          <label for="apiSelector">Environment</label>
+          <select id="apiSelector"></select>
+        </div>
+        <div class="field">
+          <label for="email">Email</label>
+          <input type="email" id="email" placeholder="you@example.com" required>
+        </div>
+        <div class="field" id="passwordField">
+          <label for="secretField">Password</label>
+          <input type="password" id="secretField">
         </div>
 
-
-        <label id="labelSecretField">Password:</label>
-        <input type="password" id="secretField"><br><br>
-        
-        <button type="button" id="signupBtn">Sign Up</button>
-        <button type="button" id="confirmBtn">Confirm Code</button>
-        <button type="button" id="resendBtn">Resend Code</button>
-        <button type="button" id="loginBtn">Login</button>
-        <button type="button" id="newPasswordBtn" style="display: none;">New Password</button>
-        <button type="button" id="deleteAccountBtn" style="display: none;">Delete Account</button>
-        <br/><br/>
-        <a href="#" id="showForgotPasswordLink">Forgot password</a><br><br>
-        <br/><br/>
-        <a href="#" id="showChangePasswordLink" style="display: none;">Change password</a><br><br>
-        <div id="changePasswordFields" style="display: none;">
-            <label id="labelSecretField2">New Password:</label><br>
-            <input type="password" id="secretField2"><br><br>
-            <button type="button" id="changePasswordBtn">Change Password</button>
+        <div class="row">
+          <button type="button" id="loginBtn">Log in</button>
+          <button type="button" class="btn secondary" id="signupBtn">Sign up</button>
         </div>
-        <a href="./shorturl.html" id="shorturlLink" style="display: none;">ShortURL</a><br><br>
-        <a href="./landingpage.html" id="landingPageLink" style="display: none;">Landing Page</a><br><br>
 
-        
-        <div id="list" style="display: none;">
-            <label>List</label>
-            <select id="entitySelector">
-                <option value="organizations">organization</option>
-                <option value="customers">customer</option>
-                <option value="campaigns">campaign</option>
-                <option value="shorturls">shorturl</option>
-                <option value="landingpages">landingpages</option>
-            </select>
-            <button type="button" id="showListBtn">Show List</button>
-            <div id="listResult"></div>
+        <div class="field" id="confirmCodeFields" style="display:none">
+          <label id="labelConfirmCodeField" for="confirmCodeField">Confirmation code</label>
+          <input type="text" id="confirmCodeField">
+          <div class="row">
+            <button type="button" class="btn secondary sm" id="confirmBtn">Confirm</button>
+            <button type="button" class="btn ghost sm" id="resendBtn">Resend code</button>
+          </div>
         </div>
-    </form>
 
-    <button id="logoutBtn" style="display:none;">Logout</button>
-    <h3 id="status"></h3>
+        <div class="field" id="newPasswordField" style="display:none">
+          <label for="secretField2">New password</label>
+          <input type="password" id="secretField2">
+          <button type="button" class="btn secondary sm" id="newPasswordBtn">Set new password</button>
+        </div>
+
+        <a href="#" id="showForgotPasswordLink" class="muted" style="font-size:.85rem">Forgot password?</a>
+      </form>
+
+      <p id="status" class="status"></p>
+      <p class="muted" style="font-size:.8rem;margin-top:16px">
+        On <b>localhost</b>, use dev login — just enter an email and press Log in.
+      </p>
+    </div>
+  </div>
+
+  <!-- ============ APP ============ -->
+  <div id="appView" style="display:none">
+    <div class="topbar">
+      <span class="brand"><span class="dot"></span> lnk.by</span>
+      <div class="spacer"></div>
+      <div class="topbar-actions">
+        <select id="orgSwitcher" title="Active organization" style="min-width:190px"></select>
+        <button class="btn secondary sm" id="newOrgBtn">+ New org</button>
+        <span class="email" id="emailLabel"></span>
+        <button class="btn ghost sm" id="logoutBtn">Log out</button>
+      </div>
     </div>
 
-    <script src="./general.js"></script>
- 
-    <script>
-        var envConfig;
-        initConfiguration().then(config => {
-            envConfig = config;
+    <div class="content">
+      <div class="card" id="noOrgCard" style="display:none">
+        <h2>Create your first organization</h2>
+        <p class="muted">You're not in any organization yet. Create one to start managing links, campaigns, and members.</p>
+        <div class="row">
+          <input type="text" id="firstOrgName" placeholder="Organization name" style="max-width:300px">
+          <button id="createFirstOrgBtn">Create</button>
+        </div>
+      </div>
+
+      <div class="card" id="quickCard">
+        <h2>Workspace</h2>
+        <div class="row">
+          <a class="btn secondary" href="./shorturl.html">Short URLs →</a>
+          <a class="btn secondary" href="./landingpage.html">Landing Pages →</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Browse</h2>
+        <div class="row">
+          <select id="entitySelector" style="max-width:240px">
+            <option value="organizations">Organizations</option>
+            <option value="customers">Customers</option>
+            <option value="campaigns">Campaigns</option>
+            <option value="shorturls">Short URLs</option>
+            <option value="landingpages">Landing Pages</option>
+            <option value="members">Members (active org)</option>
+          </select>
+          <button id="showListBtn">Show</button>
+        </div>
+        <div class="table-wrap" id="listResult"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./general.js"></script>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const statusEl = $("status");
+    const setStatus = (msg, cls) => { statusEl.textContent = msg || ""; statusEl.className = "status" + (cls ? " " + cls : ""); };
+
+    let envConfig = {};
+    initConfiguration().then((c) => { envConfig = c; updateAuthMode(); render(); });
+    $("apiSelector").addEventListener("change", updateAuthMode);
+
+    function envName() {
+      const s = $("apiSelector");
+      return s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : "";
+    }
+    function clientId() {
+      const env = envName();
+      if (!envConfig[env]) { setStatus(`Cognito isn't configured for "${env}" — use localhost dev login.`, "error"); return null; }
+      return envConfig[env].clientId;
+    }
+
+    // dev login (localhost) needs only an email; Cognito environments show password + sign-up.
+    // Read the selector directly: during a change event this handler runs before
+    // general.js updates Session.apiBase(), so Session would still hold the old value.
+    function updateAuthMode() {
+      const local = ($("apiSelector").value || Session.apiBase()).includes("localhost");
+      $("passwordField").style.display = local ? "none" : "flex";
+      $("signupBtn").style.display = local ? "none" : "inline-flex";
+      $("showForgotPasswordLink").style.display = local ? "none" : "inline";
+      $("loginBtn").textContent = local ? "Log in (dev)" : "Log in";
+    }
+
+    function render() { Session.loggedIn() ? showApp() : showLogin(); }
+    function showLogin() { $("appView").style.display = "none"; $("loginView").style.display = "flex"; }
+    async function showApp() {
+      $("loginView").style.display = "none";
+      $("appView").style.display = "block";
+      $("emailLabel").textContent = Session.email();
+      await refreshOrgs();
+    }
+
+    // ---- auth actions ----
+    $("loginBtn").addEventListener("click", () => {
+      if (isLocalhost()) return devLogin();
+      const cid = clientId(); if (!cid) return;
+      sendCognitoRequest("InitiateAuth", {
+        AuthFlow: "USER_PASSWORD_AUTH",
+        AuthParameters: { USERNAME: $("email").value, PASSWORD: $("secretField").value },
+        ClientId: cid,
+      });
+    });
+    $("signupBtn").addEventListener("click", () => {
+      const cid = clientId(); if (!cid) return;
+      sendCognitoRequest("SignUp", {
+        Username: $("email").value, Password: $("secretField").value, ClientId: cid,
+        UserAttributes: [{ Name: "email", Value: $("email").value }],
+      });
+    });
+    $("confirmBtn").addEventListener("click", () => {
+      const cid = clientId(); if (!cid) return;
+      sendCognitoRequest("ConfirmSignUp", { Username: $("email").value, ConfirmationCode: $("confirmCodeField").value, ClientId: cid });
+    });
+    $("resendBtn").addEventListener("click", () => {
+      const cid = clientId(); if (!cid) return;
+      sendCognitoRequest("ResendConfirmationCode", { Username: $("email").value, ClientId: cid });
+    });
+    $("showForgotPasswordLink").addEventListener("click", (e) => {
+      e.preventDefault();
+      const cid = clientId(); if (!cid) return;
+      sendCognitoRequest("ForgotPassword", { Username: $("email").value, ClientId: cid });
+    });
+    $("newPasswordBtn").addEventListener("click", () => {
+      const cid = clientId(); if (!cid) return;
+      sendCognitoRequest("ConfirmForgotPassword", { ClientId: cid, Username: $("email").value, ConfirmationCode: $("confirmCodeField").value, Password: $("secretField").value });
+    });
+
+    async function devLogin() {
+      if (!$("email").value) { setStatus("Enter an email.", "error"); return; }
+      try {
+        const res = await fetch(Session.apiBase() + "/dev/login", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: $("email").value }),
         });
+        const data = await res.json();
+        if (!res.ok) { setStatus(`Dev login failed: ${data.error || "unknown"} (run the server with AUTH_MODE=dev)`, "error"); return; }
+        Session.setToken(data.accessToken);
+        Session.setEmail(data.email);
+        setStatus("");
+        showApp();
+      } catch (e) { setStatus("Dev login error: " + e.message, "error"); }
+    }
 
-        let idToken = null;
-        let accessToken = null;
-
-        const emailInput = document.getElementById('email');
-        const confirmCodeField = document.getElementById('confirmCodeField');
-        const secretField = document.getElementById('secretField');
-        const secretField2 = document.getElementById('secretField2');
-        const labelSecretField = document.getElementById('labelSecretField');
-        const labelSecretField2 = document.getElementById('labelSecretField2');
-        const status = document.getElementById('status');
-        const logoutBtn = document.getElementById('logoutBtn');
-        const apiSelector = document.getElementById('apiSelector');
-
-        document.getElementById('signupBtn').addEventListener('click', () => {
-            labelSecretField.textContent = 'Password:';
-            const clientId = getClientId();
-            if (!clientId) return;
-            sendCognitoRequest('SignUp', {
-                Username: emailInput.value,
-                Password: secretField.value,
-                ClientId: clientId,
-                UserAttributes: [{ Name: 'email', Value: emailInput.value }]
-            });
+    async function sendCognitoRequest(action, payload) {
+      const env = envName();
+      if (!envConfig[env]) { setStatus(`Cognito isn't configured for "${env}".`, "error"); return; }
+      const url = `https://cognito-idp.${envConfig[env].region}.amazonaws.com/`;
+      const targets = {
+        SignUp: "AWSCognitoIdentityProviderService.SignUp",
+        ConfirmSignUp: "AWSCognitoIdentityProviderService.ConfirmSignUp",
+        ResendConfirmationCode: "AWSCognitoIdentityProviderService.ResendConfirmationCode",
+        InitiateAuth: "AWSCognitoIdentityProviderService.InitiateAuth",
+        ForgotPassword: "AWSCognitoIdentityProviderService.ForgotPassword",
+        ConfirmForgotPassword: "AWSCognitoIdentityProviderService.ConfirmForgotPassword",
+      };
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/x-amz-json-1.1", "X-Amz-Target": targets[action] },
+          body: JSON.stringify(payload),
         });
+        const data = await res.json();
+        if (!res.ok) { setStatus(`${action} failed: ${data.message || "error"}`, "error"); return; }
 
-        document.getElementById('confirmBtn').addEventListener('click', () => {
-            labelSecretField.textContent = 'Confirmation Code:';
-            const clientId = getClientId();
-            if (!clientId) return;
-            sendCognitoRequest('ConfirmSignUp', {
-                Username: emailInput.value,
-                ConfirmationCode: confirmCodeField.value,
-                ClientId: clientId
-            });
-        });
-
-        document.getElementById('resendBtn').addEventListener('click', () => {
-            labelSecretField.textContent = '(Code field ignored)';
-            const clientId = getClientId();
-            if (!clientId) return;
-            sendCognitoRequest('ResendConfirmationCode', {
-                Username: emailInput.value,
-                ClientId: clientId
-            });
-        });
-
-        document.getElementById('loginBtn').addEventListener('click', () => {
-            labelSecretField.textContent = 'Password:';
-            if (isLocalDev()) { devLogin(); return; }
-            const clientId = getClientId();
-            if (!clientId) return;
-            sendCognitoRequest('InitiateAuth', {
-                AuthFlow: 'USER_PASSWORD_AUTH',
-                AuthParameters: {
-                    USERNAME: emailInput.value,
-                    PASSWORD: secretField.value
-                },
-                ClientId: clientId
-            });
-        });
-
-        logoutBtn.addEventListener('click', () => {
-            idToken = null;
-            accessToken = null;
-            localStorage.removeItem('accessToken');
-            logoutBtn.style.display = 'none';
-            status.textContent = 'Logged out.';
-            document.getElementById('showChangePasswordLink').style.display = 'none';
-            document.getElementById('changePasswordFields').style.display = 'none';            
-            document.getElementById('showForgotPasswordLink').style.display = 'inline';
-            document.getElementById('deleteAccountBtn').style.display = 'none';
-            document.getElementById('list').style.display = 'none';
-        });
-
-        document.getElementById('showChangePasswordLink').addEventListener('click', function (e) {
-            e.preventDefault();
-            changePasswordFields.style.display = 'block';
-            this.style.display = 'none';
-        });        
-
-        document.getElementById('showForgotPasswordLink').addEventListener('click', () => {
-            const clientId = getClientId();
-            if (!clientId) return;
-            sendCognitoRequest('ForgotPassword', {
-                Username: emailInput.value,
-                ClientId: clientId
-            });
-        });
-
-        document.getElementById('changePasswordBtn').addEventListener('click', () => {
-            labelSecretField2.textContent = 'New Password:';
-            sendCognitoRequest('ChangePassword', {
-                AccessToken: accessToken,
-                PreviousPassword: secretField.value,
-                ProposedPassword: secretField2.value
-            });
-        });
-
-        document.getElementById('newPasswordBtn').addEventListener('click', () => {
-            labelSecretField2.textContent = 'New Password:';
-            const clientId = getClientId();
-            if (!clientId) return;
-            sendCognitoRequest('ConfirmForgotPassword', {
-                ClientId: clientId,
-                Username: emailInput.value,
-                ConfirmationCode: confirmCodeField.value,
-                Password: secretField.value,
-            });
-        });
-
-
-        document.getElementById('deleteAccountBtn').addEventListener('click', () => {
-            sendCognitoRequest('DeleteUser', {
-                AccessToken: accessToken
-            });
-        });
-
-        document.getElementById('showListBtn').addEventListener('click', () => {
-            const api = document.getElementById('apiSelector').value;
-            const entity = document.getElementById('entitySelector').value;
-            sendShowListRequest(`${api}/${entity}`);
-        });
-
-        function getClientId() {
-            if (!envConfig) {
-                status.textContent = 'Configuration is still loading, please try again.';
-                return null;
-            }
-            const env = apiSelector.options[apiSelector.selectedIndex].text;
-            if (!envConfig[env]) {
-                status.textContent = `Cognito is not available for environment "${env}".`;
-                return null;
-            }
-            return envConfig[env].clientId;
+        if (action === "SignUp") {
+          $("confirmCodeFields").style.display = "flex";
+          setStatus("Check your email for the confirmation code, then press Confirm.", "");
+        } else if (action === "InitiateAuth" && data.AuthenticationResult) {
+          Session.setToken(data.AuthenticationResult.AccessToken);
+          Session.setEmail($("email").value);
+          setStatus("");
+          showApp();
+        } else if (action === "ForgotPassword") {
+          $("confirmCodeFields").style.display = "flex";
+          $("newPasswordField").style.display = "flex";
+          setStatus("Enter the code and a new password, then press Set new password.", "");
+        } else {
+          setStatus(`${action} ok.`, "ok");
         }
+      } catch (e) { setStatus("Unexpected error: " + e.message, "error"); }
+    }
 
-        // isLocalDev reports whether the "localhost" API is selected (no Cognito).
-        function isLocalDev() {
-            const opt = apiSelector.options[apiSelector.selectedIndex];
-            return !!opt && opt.text === 'localhost';
-        }
+    // ---- organizations ----
+    async function refreshOrgs() {
+      const orgs = await loadOrganizations();
+      const sw = $("orgSwitcher");
+      sw.innerHTML = "";
+      if (!orgs.length) {
+        Session.setOrg("");
+        $("noOrgCard").style.display = "block";
+        sw.appendChild(new Option("No organizations", ""));
+        sw.disabled = true;
+        return;
+      }
+      $("noOrgCard").style.display = "none";
+      sw.disabled = false;
+      orgs.forEach((o) => sw.appendChild(new Option(o.name, o.id)));
+      const current = Session.orgId();
+      if (current && orgs.some((o) => o.id === current)) sw.value = current;
+      else { sw.selectedIndex = 0; Session.setOrg(sw.value); }
+    }
+    $("orgSwitcher").addEventListener("change", (e) => { Session.setOrg(e.target.value); setStatus(""); });
+    $("newOrgBtn").addEventListener("click", () => createOrg());
+    $("createFirstOrgBtn").addEventListener("click", () => createOrg($("firstOrgName").value));
 
-        // showLoggedIn reveals the authenticated UI (shared by Cognito and dev login).
-        function showLoggedIn() {
-            logoutBtn.style.display = 'inline';
-            document.getElementById('showChangePasswordLink').style.display = 'inline';
-            document.getElementById('showForgotPasswordLink').style.display = 'none';
-            document.getElementById('deleteAccountBtn').style.display = 'inline';
-            document.getElementById('shorturlLink').style.display = 'inline';
-            document.getElementById('landingPageLink').style.display = 'inline';
-            document.getElementById('list').style.display = 'inline';
-        }
+    async function createOrg(presetName) {
+      const name = (typeof presetName === "string" && presetName.trim()) ? presetName.trim() : prompt("Organization name:");
+      if (!name) return;
+      const res = await Session.api("/organizations", { method: "POST", body: JSON.stringify({ name }) });
+      const data = await res.json();
+      if (!res.ok) { setStatus("Create org failed: " + (data.error || res.status), "error"); return; }
+      Session.setOrg(data.id);
+      await refreshOrgs();
+      $("orgSwitcher").value = data.id;
+      setStatus(`Created “${data.name}”.`, "ok");
+    }
 
-        // devLogin authenticates against the local server's /dev/login (AUTH_MODE=dev),
-        // which find-or-creates a customer by email and returns a locally-signed token —
-        // no AWS Cognito needed. Local development only.
-        async function devLogin() {
-            const apiBase = apiSelector.value; // http://localhost:8080
-            try {
-                const res = await fetch(`${apiBase}/dev/login`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email: emailInput.value })
-                });
-                const data = await res.json();
-                if (!res.ok) {
-                    status.textContent = `Dev login failed: ${data.error || 'unknown error'} (run the server with AUTH_MODE=dev)`;
-                    return;
-                }
-                idToken = data.idToken;
-                accessToken = data.accessToken;
-                localStorage.setItem('accessToken', accessToken);
-                status.textContent = `Dev login successful as ${data.email}`;
-                showLoggedIn();
-            } catch (err) {
-                status.textContent = 'Dev login error: ' + err.message;
-            }
-        }
+    $("logoutBtn").addEventListener("click", () => { Session.logout(); showLogin(); setStatus("Logged out.", ""); });
 
-        async function sendCognitoRequest(action, payload) {
-            if (!envConfig) { status.textContent = 'Configuration is still loading, please try again.'; return; }
-            const environment = apiSelector.options[apiSelector.selectedIndex].text;
-            if (!envConfig[environment]) { status.textContent = `Cognito is not available for environment "${environment}".`; return; }
-            const region = envConfig[environment].region;
-            const url = `https://cognito-idp.${region}.amazonaws.com/`;
+    // ---- browse ----
+    $("showListBtn").addEventListener("click", showList);
+    async function showList() {
+      const entity = $("entitySelector").value;
+      let path = "/" + entity;
+      if (entity === "members") {
+        if (!Session.orgId()) { setStatus("Select an organization first.", "error"); return; }
+        path = `/organizations/${Session.orgId()}/members`;
+      }
+      try {
+        const res = await Session.api(path);
+        const data = await res.json();
+        if (!res.ok) { $("listResult").innerHTML = ""; setStatus(`Failed (${res.status}): ${data.error || ""}`, "error"); return; }
+        renderTable(data);
+        setStatus("");
+      } catch (e) { setStatus("Error: " + e.message, "error"); }
+    }
 
-            const targetMap = {
-                SignUp: 'AWSCognitoIdentityProviderService.SignUp',
-                ConfirmSignUp: 'AWSCognitoIdentityProviderService.ConfirmSignUp',
-                ResendConfirmationCode: 'AWSCognitoIdentityProviderService.ResendConfirmationCode',
-                InitiateAuth: 'AWSCognitoIdentityProviderService.InitiateAuth',
-                ForgotPassword: 'AWSCognitoIdentityProviderService.ForgotPassword',
-                ConfirmForgotPassword: 'AWSCognitoIdentityProviderService.ConfirmForgotPassword',
-                ChangePassword: 'AWSCognitoIdentityProviderService.ChangePassword',
-                DeleteUser: 'AWSCognitoIdentityProviderService.DeleteUser'
-            };
-            try {
-
-                const headers = {
-                    'Content-Type': 'application/x-amz-json-1.1',
-                    'X-Amz-Target': targetMap[action]
-                };
-                if (accessToken && (action === 'ChangePassword' || action == 'DeleteUser')) {
-                    headers['Authorization'] = `Bearer ${accessToken}`;
-                }
-                const res = await fetch(url, {
-                    method: 'POST',
-                    headers: headers,
-                    body: JSON.stringify(payload)
-                });
-
-                const data = action === 'DeleteUser' ? await res.text() : await res.json();
-
-                if (!res.ok) {
-                    console.error(`${action} error:`, data);
-                    status.textContent = `${action} failed: ${data.message || 'Unknown error'}`;
-                    return;
-                }
-
-                console.log(`${action} response:`, data);
-                if (action === 'SignUp') {                    
-                    document.getElementById('confirmCodeFields').style.display = 'inline';
-                    status.textContent = 'Please check your email for the cofirmation code, fill it and press Confirm Code button';
-                } else if (action === 'InitiateAuth' && data.AuthenticationResult) {
-                    idToken = data.AuthenticationResult.IdToken;
-                    accessToken = data.AuthenticationResult.AccessToken;
-                    localStorage.setItem("accessToken", accessToken);
-                    status.textContent = 'Login successful!';
-                    showLoggedIn();
-                } else if (action === 'ChangePassword') {
-                    console.log('Password changed:', data);
-                    status.textContent = 'Password changed successfully.';
-                    // Reset fields and hide change password section again
-                    document.getElementById('secretField2').value = '';
-                    document.getElementById('changePasswordFields').style.display = 'none';
-                    document.getElementById('showChangePasswordLink').style.display = 'inline';
-                } else if (action == 'ForgotPassword') {
-                    status.textContent = 'Please check your email for the cofirmation code, fill it and your new password and press New Password button';
-                    document.getElementById('newPasswordBtn').style.display = 'inline';
-                    document.getElementById('confirmCodeFields').style.display = 'inline';
-                } else {
-                    status.textContent = `${action} successful.`;
-                }
-            } catch (err) {
-                console.error('Unexpected error:', err);
-                status.textContent = 'Unexpected error occurred.';
-            }
-        }
-
-
-        async function sendShowListRequest(url) {
-            try {
-                const res = await fetch(url, {
-                    method: 'GET',
-                    headers: {
-                        'Authorization': `Bearer ${accessToken}`,
-                        'Content-Type': 'application/json',
-                    },
-                });
-
-                const data = await res.json();
-
-                if (!res.ok) {
-                    console.error(`Fetch error:`, data);
-                    document.getElementById('status').textContent = `Failed: ${data.message || 'Unknown error'}`;
-                    return;
-                }
-
-                renderTable(data);
-            } catch (err) {
-                console.error('Request failed', err);
-                document.getElementById('status').textContent = `Error: ${err.message}`;
-            }
-        }
-
-        function renderTable(data) {
-            const container = document.getElementById('listResult');
-            container.innerHTML = ''; // Clear previous
-
-            if (!Array.isArray(data) || data.length === 0) {
-                container.textContent = 'No results.';
-                status.textContent = 'No results.';
-                return;
-            }
-
-            const table = document.createElement('table');
-            table.border = '1';
-            const thead = document.createElement('thead');
-            const headerRow = document.createElement('tr');
-
-            // Use keys from the first object to create headers
-            Object.keys(data[0]).forEach(key => {
-                const th = document.createElement('th');
-                th.textContent = key;
-                headerRow.appendChild(th);
-            });
-            thead.appendChild(headerRow);
-            table.appendChild(thead);
-
-            const tbody = document.createElement('tbody');
-            data.forEach(item => {
-                const row = document.createElement('tr');
-                Object.values(item).forEach(val => {
-                    const td = document.createElement('td');
-                    td.textContent = val;
-                    row.appendChild(td);
-                });
-                tbody.appendChild(row);
-            });
-
-            table.appendChild(tbody);
-            container.appendChild(table);
-            status.textContent = 'Data is rendered';
-        }        
-
-    </script>
+    function renderTable(data) {
+      const c = $("listResult");
+      c.innerHTML = "";
+      if (!Array.isArray(data) || !data.length) { c.innerHTML = '<p class="empty">No results.</p>'; return; }
+      const cols = Object.keys(data[0]);
+      const table = document.createElement("table");
+      table.className = "table";
+      const thead = document.createElement("thead");
+      const hr = document.createElement("tr");
+      cols.forEach((k) => { const th = document.createElement("th"); th.textContent = k; hr.appendChild(th); });
+      thead.appendChild(hr);
+      table.appendChild(thead);
+      const tb = document.createElement("tbody");
+      data.forEach((row) => {
+        const tr = document.createElement("tr");
+        cols.forEach((k) => {
+          const td = document.createElement("td");
+          const v = row[k];
+          if (k === "role" && v) td.innerHTML = `<span class="pill ${v}">${v}</span>`;
+          else if (v === null || v === undefined) td.innerHTML = '<span class="muted">—</span>';
+          else { td.textContent = String(v); if (/id$|^key$/i.test(k)) td.className = "mono"; }
+          tr.appendChild(td);
+        });
+        tb.appendChild(tr);
+      });
+      table.appendChild(tb);
+      c.appendChild(table);
+    }
+  </script>
 </body>
 </html>
