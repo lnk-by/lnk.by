@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"io"
@@ -56,6 +57,30 @@ const orgIDHeader = "X-Org-Id"
 // authenticator validates incoming requests. Set by BuildRouter from the transport's
 // configured Authenticator (AUTH_MODE).
 var authenticator auth.Authenticator
+
+// openapiSpec is the single API definition, served (with a Swagger UI) by whichever
+// transport runs this router — so the server and the lambda document the same surface.
+//
+//go:embed openapi.yaml
+var openapiSpec []byte
+
+// swaggerUIHTML renders Swagger UI (from a CDN) against /openapi.yaml.
+const swaggerUIHTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>lnk.by API</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css">
+</head>
+<body>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5/swagger-ui-bundle.js" crossorigin></script>
+  <script>
+    window.onload = () => SwaggerUIBundle({ url: "/openapi.yaml", dom_id: "#swagger-ui" });
+  </script>
+</body>
+</html>`
 
 // BuildRouter constructs the full API router with the given authenticator. It does not
 // init the DB, serve static assets, or listen — those are the transport's job (the
@@ -291,6 +316,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 
 	router.GET("/go/:id", redirect)
+
+	// API docs — served by every transport that runs this router (public).
+	router.GET("/openapi.yaml", func(c *gin.Context) {
+		c.Data(http.StatusOK, "application/yaml; charset=utf-8", openapiSpec)
+	})
+	router.GET("/docs", func(c *gin.Context) {
+		c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(swaggerUIHTML))
+	})
 
 	return router
 }
