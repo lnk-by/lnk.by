@@ -27,9 +27,9 @@ func TestMain(m *testing.M) {
 		stop := testdb.Start(context.Background())
 		defer stop()
 
-		os.Setenv("AUTH_MODE", "dev")
-		os.Setenv("DEV_AUTH_SECRET", "test-secret")
-		os.Setenv("SUPERADMIN_EMAILS", "root@test.io")
+		_ = os.Setenv("AUTH_MODE", "dev")
+		_ = os.Setenv("DEV_AUTH_SECRET", "test-secret")
+		_ = os.Setenv("SUPERADMIN_EMAILS", "root@test.io")
 
 		authn, err := auth.FromEnv(context.Background())
 		if err != nil {
@@ -60,7 +60,7 @@ func do(t *testing.T, method, path, token, orgID string, body any) (int, map[str
 	}
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)
 	var decoded map[string]any
 	if len(raw) > 0 && raw[0] == '{' {
@@ -175,7 +175,7 @@ func doList(t *testing.T, method, path, token string) (int, []map[string]any) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var arr []map[string]any
 	_ = json.NewDecoder(resp.Body).Decode(&arr)
 	return resp.StatusCode, arr
