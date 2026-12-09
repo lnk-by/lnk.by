@@ -24,8 +24,11 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/campaign"
 	"github.com/lnk.by/shared/service/customer"
+	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
+	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
@@ -151,6 +154,60 @@ func requireSuperadmin(c *gin.Context) bool {
 		return false
 	}
 	return true
+}
+
+// orgRoleOf returns the caller's role in orgID (from the path, which may differ from
+// the active org), reusing the already-resolved role when it matches.
+func orgRoleOf(c *gin.Context, orgID uuid.UUID) (string, bool) {
+	ac := authzOf(c)
+	if ac.OrgID != nil && *ac.OrgID == orgID {
+		return ac.OrgRole, ac.OrgRole != ""
+	}
+	role, ok, err := membership.Role(c.Request.Context(), principalOf(c).ID, orgID)
+	if err != nil {
+		slog.Warn("failed to look up membership role", "error", err)
+		return "", false
+	}
+	return role, ok
+}
+
+// requireOrgAdmin aborts with 403 unless the caller is a superadmin or an admin of orgID.
+func requireOrgAdmin(c *gin.Context, orgID uuid.UUID) bool {
+	if !requireUser(c) {
+		return false
+	}
+	if authzOf(c).IsSuperadmin() {
+		return true
+	}
+	if role, ok := orgRoleOf(c, orgID); ok && role == membership.RoleAdmin {
+		return true
+	}
+	abort(c, http.StatusForbidden, "organization admin required")
+	return false
+}
+
+// requireOrgMember aborts with 403 unless the caller is a superadmin or a member of orgID.
+func requireOrgMember(c *gin.Context, orgID uuid.UUID) bool {
+	if !requireUser(c) {
+		return false
+	}
+	if authzOf(c).IsSuperadmin() {
+		return true
+	}
+	if _, ok := orgRoleOf(c, orgID); ok {
+		return true
+	}
+	abort(c, http.StatusForbidden, "organization membership required")
+	return false
+}
+
+func parseUUIDParam(c *gin.Context, name string) (uuid.UUID, bool) {
+	id, err := uuid.FromString(c.Param(name))
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: %q is not a valid id", service.ErrValidation, c.Param(name)))
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 func initDbConnection() error {
@@ -298,6 +355,113 @@ func createOrganization(c *gin.Context) {
 	}
 	org, err := tenant.CreateOrganizationWithOwner(c.Request.Context(), body.Name, principalOf(c).ID)
 	respond(c, http.StatusCreated, org, err)
+}
+
+// createInvitation mints an email-bound invite into the caller's active org. Admin-gated.
+func createInvitation(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email and role are required", service.ErrValidation))
+		return
+	}
+	token, err := invitation.Create(c.Request.Context(), *authzOf(c).OrgID, principalOf(c).ID, body.Email, body.Role)
+	if err != nil {
+		respond(c, http.StatusCreated, nil, err)
+		return
+	}
+	respond(c, http.StatusCreated, gin.H{"token": token, "acceptPath": "/ui/invite.html?token=" + token}, nil)
+}
+
+// describeInvitation returns the display-safe view of an invite (public, by token).
+func describeInvitation(c *gin.Context) {
+	d, err := invitation.Describe(c.Request.Context(), c.Param("token"))
+	respond(c, http.StatusOK, d, err)
+}
+
+// acceptInvitation consumes a token and joins the authenticated caller to the sealed org.
+func acceptInvitation(c *gin.Context) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Token == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: token is required", service.ErrValidation))
+		return
+	}
+	p := principalOf(c)
+	orgID, err := invitation.Accept(c.Request.Context(), body.Token, p.ID, p.Email)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusOK, gin.H{"organizationId": orgID.String()}, nil)
+}
+
+func listMembers(c *gin.Context, orgID uuid.UUID) {
+	members, err := membership.ListByOrg(c.Request.Context(), orgID)
+	respond(c, http.StatusOK, members, err)
+}
+
+func updateMember(c *gin.Context, orgID, customerID uuid.UUID) {
+	var body struct {
+		Role string `json:"role"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: role is required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	if body.Role == membership.RoleMember { // a demotion could orphan the org
+		if err := membership.EnsureNotLastAdmin(ctx, customerID, orgID); err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+	}
+	respond(c, http.StatusOK, nil, membership.UpdateRole(ctx, customerID, orgID, body.Role))
+}
+
+func removeMember(c *gin.Context, orgID, customerID uuid.UUID) {
+	ctx := c.Request.Context()
+	if err := membership.EnsureNotLastAdmin(ctx, customerID, orgID); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusNoContent, nil, membership.Remove(ctx, customerID, orgID))
+}
+
+func grantSuperadmin(c *gin.Context) {
+	var body struct {
+		CustomerID string `json:"customerId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: customerId is required", service.ErrValidation))
+		return
+	}
+	cid, ok := uuidOrErr(c, body.CustomerID)
+	if !ok {
+		return
+	}
+	respond(c, http.StatusCreated, nil, platformrole.Grant(c.Request.Context(), cid))
+}
+
+func revokeSuperadmin(c *gin.Context, customerID uuid.UUID) {
+	ctx := c.Request.Context()
+	if err := platformrole.EnsureNotLastSuperadmin(ctx, customerID); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusNoContent, nil, platformrole.Revoke(ctx, customerID))
+}
+
+func uuidOrErr(c *gin.Context, s string) (uuid.UUID, bool) {
+	id, err := uuid.FromString(s)
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: %q is not a valid id", service.ErrValidation, s))
+		return uuid.Nil, false
+	}
+	return id, true
 }
 
 // devLogin is mounted only in AUTH_MODE=dev. It finds-or-creates a local customer
@@ -583,6 +747,77 @@ func run() error {
 			return
 		}
 		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteConfiguration(c.Request.Context(), id) })
+	})
+
+	// Invitations: admin mints an email-bound link into the active org; the token is
+	// described publicly (display-only) and accepted by the authenticated invitee.
+	router.POST("/invitations", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		createInvitation(c)
+	})
+	router.GET("/invitations/:token", describeInvitation)
+	router.POST("/invitations/accept", func(c *gin.Context) {
+		if requireUser(c) {
+			acceptInvitation(c)
+		}
+	})
+
+	// Member management (scoped to the org in the path): any member may view the roster;
+	// an admin may change roles or remove members; a member may remove themselves.
+	router.GET("/organizations/:id/members", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			listMembers(c, orgID)
+		}
+	})
+	router.PATCH("/organizations/:id/members/:cid", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok {
+			return
+		}
+		cid, ok := parseUUIDParam(c, "cid")
+		if ok && requireOrgAdmin(c, orgID) {
+			updateMember(c, orgID, cid)
+		}
+	})
+	router.DELETE("/organizations/:id/members/:cid", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok {
+			return
+		}
+		cid, ok := parseUUIDParam(c, "cid")
+		if !ok {
+			return
+		}
+		// A member may always remove themselves (leave); removing others needs admin.
+		allowed := false
+		if principalOf(c).ID == cid {
+			allowed = requireOrgMember(c, orgID)
+		} else {
+			allowed = requireOrgAdmin(c, orgID)
+		}
+		if allowed {
+			removeMember(c, orgID, cid)
+		}
+	})
+
+	// Superadmin grant / revoke (platform superadmin only).
+	router.POST("/superadmins", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			grantSuperadmin(c)
+		}
+	})
+	router.DELETE("/superadmins/:cid", func(c *gin.Context) {
+		cid, ok := parseUUIDParam(c, "cid")
+		if ok && requireSuperadmin(c) {
+			revokeSuperadmin(c, cid)
+		}
 	})
 
 	router.GET("/go/:id", redirect)

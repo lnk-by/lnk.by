@@ -77,6 +77,26 @@ CREATE TABLE IF NOT EXISTS landingpage (
 );
 
 
+-- Sealed context: an opaque token mapped to server-trusted parameters, consumed
+-- SERVER-SIDE only (never redirected to — that would expose the payload). Reuses the
+-- short-URL token/expiry/single-use idea but is a distinct type kept off /go/:key.
+-- The org invitation is its first instance (payload = {organization_id, role}).
+CREATE TABLE IF NOT EXISTS sealed_context (
+	token VARCHAR(32) PRIMARY KEY,
+	kind VARCHAR(32) NOT NULL,
+	payload JSONB NOT NULL,
+	email VARCHAR(255),
+	organization_id UUID REFERENCES organization(id),
+	created_by UUID REFERENCES customer(id),
+	valid_until TIMESTAMPTZ NOT NULL,
+	max_uses INT NOT NULL DEFAULT 1,
+	used_count INT NOT NULL DEFAULT 0,
+	accepted_at TIMESTAMPTZ,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_sealed_context_org ON sealed_context(organization_id);
+
 CREATE INDEX IF NOT EXISTS idx_membership_customer ON membership(customer_id);
 
 CREATE INDEX IF NOT EXISTS idx_membership_org ON membership(organization_id);
