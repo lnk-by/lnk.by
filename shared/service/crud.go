@@ -2,14 +2,11 @@ package service
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"reflect"
-	"strings"
 
 	"github.com/gofrs/uuid"
 
@@ -60,6 +57,13 @@ type Creatable interface {
 	Generate()
 }
 
+// OrgOwned is implemented by resources that belong to an organization. The server
+// stamps the owner (active org + creating user) on create, overriding any
+// client-supplied values. customer_id is created_by metadata only.
+type OrgOwned interface {
+	SetOwner(orgID, customerID *uuid.UUID)
+}
+
 type retriable interface {
 	MaxAttempts() int
 }
@@ -89,6 +93,21 @@ func Create[T Creatable](ctx context.Context, createSQL CreateSQL[T], content []
 	if err != nil {
 		return t, err
 	}
+	return CreateRecord(ctx, createSQL, t, 0)
+}
+
+// CreateOwned parses the body, stamps the server-side owner (active org + creating
+// user), then inserts. Used for org-owned resources so client-supplied owner fields
+// cannot be trusted.
+func CreateOwned[T interface {
+	Creatable
+	OrgOwned
+}](ctx context.Context, createSQL CreateSQL[T], content []byte, orgID, customerID *uuid.UUID) (T, error) {
+	t, err := Parse[T](ctx, content)
+	if err != nil {
+		return t, err
+	}
+	t.SetOwner(orgID, customerID)
 	return CreateRecord(ctx, createSQL, t, 0)
 }
 
@@ -135,18 +154,22 @@ func inst[T any]() T {
 	return reflect.New(reflect.TypeFor[T]().Elem()).Interface().(T)
 }
 
-func Retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], id string, transformer func(t T) (T, error)) (T, error) {
-	return retrieve(ctx, retrieveSQL, id, transformer)
+// Retrieve fetches a record scoped by the authorization predicate. scope is bound
+// as the last parameter of retrieveSQL's optional-filter clause
+// (AND ($N IS NULL OR <col> = $N)): a nil scope (superadmin) disables the filter.
+func Retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], id string, scope *uuid.UUID, transformer func(t T) (T, error)) (T, error) {
+	return retrieve(ctx, retrieveSQL, id, transformer, []any{scope})
 }
 
-// RetrieveValue retrieves a record without a transformer. The optional args are
+// RetrieveValue retrieves a record without authorization scoping (the public
+// redirect path — keyed by short code, not owned). The optional args are
 // substituted into the SQL via fmt.Sprintf (used by the redirect to inject the
 // per-day/per-hour counter column names).
 func RetrieveValue[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, args ...string) (T, error) {
-	return retrieve(ctx, retrieveSQL, idString, func(t T) (T, error) { return t, nil }, args...)
+	return retrieve(ctx, retrieveSQL, idString, func(t T) (T, error) { return t, nil }, nil, args...)
 }
 
-func retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, transformer func(t T) (T, error), args ...string) (T, error) {
+func retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL RetrieveSQL[T], idString string, transformer func(t T) (T, error), scopeArgs []any, args ...string) (T, error) {
 	t := inst[T]()
 	id, err := t.ParseID(idString)
 	if err != nil {
@@ -164,7 +187,8 @@ func retrieve[K any, T Retrievable[K]](ctx context.Context, retrieveSQL Retrieve
 		} else {
 			sql = string(retrieveSQL)
 		}
-		if err := conn.QueryRow(ctx, sql, id).Scan(t.FieldsPtrs()...); err != nil {
+		params := append([]any{id}, scopeArgs...)
+		if err := conn.QueryRow(ctx, sql, params...).Scan(t.FieldsPtrs()...); err != nil {
 			switch {
 			case errors.Is(err, pgx.ErrNoRows):
 				return t, fmt.Errorf("%w: %T with id %v: %w", ErrNotFound, t, id, err)
@@ -188,16 +212,20 @@ type Updatable[K any] interface {
 	WithID(K)
 }
 
-func UpdateFromReqBody[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, body io.ReadCloser, finalizer func(id K, t T) error) (T, error) {
+func UpdateFromReqBody[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, body io.ReadCloser, scope *uuid.UUID, finalizer func(id K, t T) error) (T, error) {
 	content, err := io.ReadAll(body)
 	if err != nil {
 		var zero T
 		return zero, fmt.Errorf("failed to read request body: %w", err)
 	}
-	return Update(ctx, updateSQL, idString, content, finalizer)
+	return Update(ctx, updateSQL, idString, content, scope, finalizer)
 }
 
-func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, content []byte, finalizer func(id K, t T) error) (T, error) {
+// Update applies the change scoped by the authorization predicate. scope is bound
+// as the last parameter of updateSQL's optional-filter clause; a nil scope
+// (superadmin) disables the filter. A row that exists but is out of scope reports
+// ErrNotFound (RowsAffected == 0) — we do not leak its existence.
+func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], idString string, content []byte, scope *uuid.UUID, finalizer func(id K, t T) error) (T, error) {
 	t := inst[T]()
 	if err := json.Unmarshal(content, t); err != nil {
 		return t, fmt.Errorf("%w: failed to unmarshal %T from JSON: %w", ErrInvalidInput, t, err)
@@ -214,7 +242,7 @@ func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], 
 	t.WithID(id)
 
 	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
-		commandTag, err := conn.Exec(ctx, string(updateSQL), t.FieldsVals()...)
+		commandTag, err := conn.Exec(ctx, string(updateSQL), append(t.FieldsVals(), scope)...)
 		switch {
 		case err != nil:
 			return t, fmt.Errorf("failed to update %T %v: %w", t, t, err)
@@ -232,7 +260,10 @@ func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], 
 	})
 }
 
-func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, finalizer func(id K) error) error {
+// Delete removes the record scoped by the authorization predicate. scope is bound
+// as $2 in deleteSQL's optional-filter clause; a nil scope (superadmin) disables
+// the filter. Out-of-scope rows report ErrNotFound rather than being deleted.
+func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, scope *uuid.UUID, finalizer func(id K) error) error {
 	var t T
 	id, err := t.ParseID(idString) // it is OK if t is nil
 	if err != nil {
@@ -240,7 +271,7 @@ func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T
 	}
 
 	_, err = withConn(ctx, func(conn *pgxpool.Conn) (struct{}, error) {
-		commandTag, err := conn.Exec(ctx, string(deleteSQL), id)
+		commandTag, err := conn.Exec(ctx, string(deleteSQL), id, scope)
 		switch {
 		case err != nil:
 			return struct{}{}, fmt.Errorf("failed to delete %T with id %v: %w", t, id, err)
@@ -259,9 +290,12 @@ func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T
 	return err
 }
 
-func List[K any, T Retrievable[K]](ctx context.Context, listSQL ListSQL[T], userID *uuid.UUID, offset int, limit int, transformer func(t T) (T, error)) ([]T, error) {
+// List returns records scoped by the authorization predicate. scope is bound as
+// $1 in listSQL's optional-filter clause (AND ($1 IS NULL OR <col> = $1)); a nil
+// scope (superadmin) disables the filter and lists across all orgs.
+func List[K any, T Retrievable[K]](ctx context.Context, listSQL ListSQL[T], scope *uuid.UUID, offset int, limit int, transformer func(t T) (T, error)) ([]T, error) {
 	return withConn(ctx, func(conn *pgxpool.Conn) ([]T, error) {
-		rows, err := conn.Query(ctx, string(listSQL), userID, offset, limit)
+		rows, err := conn.Query(ctx, string(listSQL), scope, offset, limit)
 		if err != nil {
 			return nil, fmt.Errorf("failed to execute list query for %T: %w", new(T), err)
 		}
@@ -297,38 +331,4 @@ func ToUUID(s string) *uuid.UUID {
 		return nil
 	}
 	return &id
-}
-
-func GetUUIDFromAuthorization(authHeader string) *uuid.UUID {
-	claims := getClaimsFromAuthorization(authHeader)
-	if claims != nil {
-		if subStr, ok := claims["sub"].(string); ok {
-			return ToUUID(subStr)
-		}
-	}
-	return nil
-}
-
-func getClaimsFromAuthorization(authHeader string) map[string]interface{} {
-	var claims map[string]interface{}
-
-	if authHeader != "" && strings.HasPrefix(authHeader, "Bearer ") {
-		token := strings.TrimPrefix(authHeader, "Bearer ")
-		parts := strings.Split(token, ".")
-		if len(parts) == 3 {
-			payloadSegment := parts[1]
-			decoded, err := base64.RawURLEncoding.DecodeString(payloadSegment)
-			if err != nil {
-				slog.Error("Failed to decode JWT payload:", "error", err)
-			} else {
-				err = json.Unmarshal(decoded, &claims)
-				if err != nil {
-					slog.Error("failed to parse JWT claims", "error", err)
-				}
-			}
-		} else {
-			slog.Error("Invalid JWT format")
-		}
-	}
-	return claims
 }

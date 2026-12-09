@@ -27,17 +27,17 @@ func TestCreateValidationError(t *testing.T) {
 
 func TestRetrieveNotFound(t *testing.T) {
 	id := uuid.Must(uuid.NewV4()).String()
-	_, err := service.Retrieve(context.Background(), RetrieveSQL, id, func(c *Customer) (*Customer, error) { return c, nil })
+	_, err := service.Retrieve(context.Background(), RetrieveSQL, id, nil, func(c *Customer) (*Customer, error) { return c, nil })
 	assert.ErrorIs(t, err, service.ErrNotFound)
 }
 
 func TestRetrieveBadID(t *testing.T) {
-	_, err := service.Retrieve(context.Background(), RetrieveSQL, "not-a-uuid", func(c *Customer) (*Customer, error) { return c, nil })
+	_, err := service.Retrieve(context.Background(), RetrieveSQL, "not-a-uuid", nil, func(c *Customer) (*Customer, error) { return c, nil })
 	assert.ErrorIs(t, err, service.ErrNotFound)
 }
 
 func TestDeleteNotFound(t *testing.T) {
 	id := uuid.Must(uuid.NewV4()).String()
-	err := service.Delete(context.Background(), DeleteSQL, id, func(id uuid.UUID) error { return nil })
+	err := service.Delete(context.Background(), DeleteSQL, id, nil, func(id uuid.UUID) error { return nil })
 	assert.ErrorIs(t, err, service.ErrNotFound)
 }

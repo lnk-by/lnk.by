@@ -17,26 +17,34 @@ import (
 )
 
 type ShortURL struct {
-	Key         string       `json:"key"`
-	Target      string       `json:"target"`
-	ValidFrom   time.Time    `json:"validFrom"`
-	ValidUntil  time.Time    `json:"validUntil"`
-	CampaignID  *uuid.UUID   `json:"campaignId"`
-	CustomerID  *uuid.UUID   `json:"customerId"`
-	Status      utils.Status `json:"status"`
-	TotalLimit  int          `json:"totalLimit"`
-	DailyLimit  int          `json:"dailyLimit"`
-	HourlyLimit int          `json:"hourlyLimit"`
-	custom      bool
+	Key            string       `json:"key"`
+	Target         string       `json:"target"`
+	ValidFrom      time.Time    `json:"validFrom"`
+	ValidUntil     time.Time    `json:"validUntil"`
+	CampaignID     *uuid.UUID   `json:"campaignId"`
+	OrganizationID *uuid.UUID   `json:"organizationId"`
+	CustomerID     *uuid.UUID   `json:"customerId"`
+	Status         utils.Status `json:"status"`
+	TotalLimit     int          `json:"totalLimit"`
+	DailyLimit     int          `json:"dailyLimit"`
+	HourlyLimit    int          `json:"hourlyLimit"`
+	custom         bool
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.CampaignID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.CampaignID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit}
+	return []any{u.Key, u.custom, u.Target, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit}
+}
+
+// SetOwner stamps the server-side owner (active org + creating user) on create,
+// overriding any client-supplied values. customer_id is created_by metadata only.
+func (u *ShortURL) SetOwner(orgID, customerID *uuid.UUID) {
+	u.OrganizationID = orgID
+	u.CustomerID = customerID
 }
 
 var generator *service.Generator
@@ -67,6 +75,18 @@ func (u *ShortURL) Validate() error {
 		return errors.New("target is required")
 	}
 
+	// A zero limit means "unset"; treat it as unlimited. Applied here (rather than
+	// only on create) so an update that omits a limit does not zero it out.
+	if u.TotalLimit == 0 {
+		u.TotalLimit = math.MaxInt32
+	}
+	if u.DailyLimit == 0 {
+		u.DailyLimit = math.MaxInt32
+	}
+	if u.HourlyLimit == 0 {
+		u.HourlyLimit = math.MaxInt32
+	}
+
 	return nil
 }
 
@@ -88,41 +108,32 @@ func (u *ShortURL) MaxAttempts() int {
 	return 10
 }
 
+// The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
+// RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
-	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
-	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active'"
+	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
+	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	RetrieveValidSQL service.RetrieveSQL[*ShortURL] = `
 		SELECT
-			u.key, is_custom, target, campaign_id, customer_id, status,
+			u.key, is_custom, target, campaign_id, organization_id, customer_id, status,
 			u.total_limit - t.total as total_limit, u.daily_limit - d.%[1]s as daily_limit, u.hourly_limit - h.%[2]s as hourly_limit,
 			u.created_at, u.updated_at
 		FROM shorturl u
-		JOIN total_count t on t.key=u.key 
-		JOIN daily_count d on d.key=u.key 
-		JOIN hourly_count h on h.key=u.key 
+		JOIN total_count t on t.key=u.key
+		JOIN daily_count d on d.key=u.key
+		JOIN hourly_count h on h.key=u.key
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`
-	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET target = $2, campaign_id = $3, customer_id = $4, status = $5 WHERE key = $1"
-	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1"
-	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND customer_id=$1 OFFSET $2 LIMIT $3"
+	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, campaign_id = $4, organization_id = $5, customer_id = $6, status = $7, total_limit = $8, daily_limit = $9, hourly_limit = $10 WHERE key = $1 AND ($11::uuid IS NULL OR organization_id = $11)"
+	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
+	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
-func CreateShortURL(ctx context.Context, requestBody []byte, userID *uuid.UUID) (*ShortURL, error) {
+func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid.UUID) (*ShortURL, error) {
 	url, err := service.Parse[*ShortURL](ctx, requestBody)
 	if err != nil {
 		return nil, err
 	}
-	if url.CustomerID == nil {
-		url.CustomerID = userID
-	}
-	if url.TotalLimit == 0 {
-		url.TotalLimit = math.MaxInt32
-	}
-	if url.DailyLimit == 0 {
-		url.DailyLimit = math.MaxInt32
-	}
-	if url.HourlyLimit == 0 {
-		url.HourlyLimit = math.MaxInt32
-	}
+	url.SetOwner(orgID, userID)
 
 	created, err := service.CreateRecord(ctx, CreateSQL, url, 0)
 	if err != nil {

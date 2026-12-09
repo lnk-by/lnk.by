@@ -9,7 +9,7 @@ import (
 )
 
 func listOrganizations(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.List(ctx, request, organization.ListSQL), nil
+	return adapter.List(ctx, request, organization.ListSQL, adapter.ScopeSelf), nil
 }
 
 func main() {

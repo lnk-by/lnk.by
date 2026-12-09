@@ -7,11 +7,14 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	realdb "github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/customer"
+	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/test/db"
 	"github.com/lnk.by/shared/test/service"
 	"github.com/lnk.by/shared/utils"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMain(m *testing.M) {
@@ -36,7 +39,7 @@ func TestCRUDL(t *testing.T) {
 	name := "HornsAndHooves"
 	name2 := "HoovesAndHorns"
 
-	db.WithTables(t, []string{"customer", "organization"}, func() {
+	db.WithTables(t, []string{"customer", "organization", "membership"}, func() {
 		org := Organization{Name: name}
 		created := service.Create(t, CreateSQL, &org)
 		assert.Equal(t, name, created.Name)
@@ -57,21 +60,27 @@ func TestCRUDL(t *testing.T) {
 		assert.Equal(t, name2, updated.Name)
 		assert.Equal(t, utils.StatusActive, updated.Status)
 
-		// An organization is listed via a customer that belongs to it, so add a member.
-		member := service.Create(t, customer.CreateSQL, &customer.Customer{
-			Email: "member@example.com", Name: "Member", OrganizationID: &id,
-		})
+		// An organization is listed via the caller's membership in it, so add a member.
+		member := service.Create(t, customer.CreateSQL, &customer.Customer{Email: "member@example.com", Name: "Member"})
+		addMembership(t, member.ID, id, membership.RoleMember)
 
 		listed := service.List(t, ListSQL, &member.ID, 0, 10)
 		assert.Len(t, listed, 1)
 		listed[0].CreatedAt, listed[0].UpdatedAt = time.Time{}, time.Time{}
 		assert.Equal(t, updated, listed[0])
 
-		// delete the member before the organization it references (FK)
+		// deleting the member cascades its membership, so the org is no longer listed
 		service.Delete(t, customer.DeleteSQL, member.ID.String())
-		service.Delete(t, DeleteSQL, id.String())
-
 		listed = service.List(t, ListSQL, &member.ID, 0, 10)
 		assert.Len(t, listed, 0)
 	})
+}
+
+func addMembership(t *testing.T, customerID, orgID uuid.UUID, role string) {
+	t.Helper()
+	conn, err := realdb.Get(context.Background())
+	require.NoError(t, err)
+	defer conn.Release()
+	_, err = conn.Exec(context.Background(), membership.InsertSQL, customerID, orgID, role)
+	require.NoError(t, err)
 }

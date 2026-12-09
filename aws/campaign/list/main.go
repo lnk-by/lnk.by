@@ -9,7 +9,7 @@ import (
 )
 
 func listCampaigns(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.List(ctx, request, campaign.ListSQL), nil
+	return adapter.List(ctx, request, campaign.ListSQL, adapter.ScopeOrg), nil
 }
 
 func main() {

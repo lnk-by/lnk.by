@@ -10,10 +10,27 @@ CREATE TABLE IF NOT EXISTS customer (
 	id UUID PRIMARY KEY,
 	email VARCHAR(255) NOT NULL,
 	name VARCHAR(255) NOT NULL,
-    organization_id UUID REFERENCES organization(id),
 	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Platform-scoped roles (superadmin; later support/billing). Not tied to any org:
+-- a superadmin has power over orgs that do not exist yet, so it cannot be a membership.
+CREATE TABLE IF NOT EXISTS platform_role (
+	customer_id UUID NOT NULL REFERENCES customer(id) ON DELETE CASCADE,
+	role VARCHAR(32) NOT NULL CHECK (role IN ('superadmin')),
+	PRIMARY KEY (customer_id, role)
+);
+
+-- Org-scoped roles: the many-to-many access source of truth between users and orgs.
+CREATE TABLE IF NOT EXISTS membership (
+	customer_id UUID NOT NULL REFERENCES customer(id) ON DELETE CASCADE,
+	organization_id UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'member')),
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (customer_id, organization_id)
 );
 
 CREATE TABLE IF NOT EXISTS campaign (
@@ -35,6 +52,7 @@ CREATE TABLE IF NOT EXISTS shorturl (
     valid_from TIMESTAMPTZ NOT NULL DEFAULT now(),
     valid_until TIMESTAMPTZ NOT NULL DEFAULT '2050-01-01 00:00:00+00',
 	campaign_id UUID REFERENCES campaign(id),
+	organization_id UUID REFERENCES organization(id),
 	customer_id UUID REFERENCES customer(id),
 	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
 	total_limit int NOT NULL DEFAULT 2147483647,
@@ -59,13 +77,17 @@ CREATE TABLE IF NOT EXISTS landingpage (
 );
 
 
-CREATE INDEX IF NOT EXISTS idx_customer_by_organization ON customer(organization_id);
+CREATE INDEX IF NOT EXISTS idx_membership_customer ON membership(customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_membership_org ON membership(organization_id);
 
 CREATE INDEX IF NOT EXISTS idx_campaign_customer ON campaign(customer_id);
 
 CREATE INDEX IF NOT EXISTS idx_campaign_org ON campaign(organization_id);
 
 CREATE INDEX IF NOT EXISTS idx_shorturl_customer ON shorturl(customer_id);
+
+CREATE INDEX IF NOT EXISTS idx_shorturl_org ON shorturl(organization_id);
 
 CREATE INDEX IF NOT EXISTS idx_shorturl_campaign ON shorturl(campaign_id);
 
@@ -88,6 +110,9 @@ CREATE TRIGGER set_updated_at_organization_trigger BEFORE UPDATE ON organization
 
 DROP TRIGGER IF EXISTS set_updated_at_customer_trigger ON customer;
 CREATE TRIGGER set_updated_at_customer_trigger BEFORE UPDATE ON customer FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS set_updated_at_membership_trigger ON membership;
+CREATE TRIGGER set_updated_at_membership_trigger BEFORE UPDATE ON membership FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 DROP TRIGGER IF EXISTS set_updated_at_campaign_trigger ON campaign;
 CREATE TRIGGER set_updated_at_campaign_trigger BEFORE UPDATE ON campaign FOR EACH ROW EXECUTE FUNCTION set_updated_at();

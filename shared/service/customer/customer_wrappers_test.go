@@ -42,7 +42,7 @@ func TestUpdateFromReqBody(t *testing.T) {
 		require.NoError(t, err)
 
 		body := io.NopCloser(strings.NewReader(`{"email":"a2@b.com","name":"A2","status":"active"}`))
-		updated, err := service.UpdateFromReqBody(context.Background(), UpdateSQL, created.ID.String(), body,
+		updated, err := service.UpdateFromReqBody(context.Background(), UpdateSQL, created.ID.String(), body, nil,
 			func(id uuid.UUID, c *Customer) error { return nil })
 		require.NoError(t, err)
 		assert.Equal(t, created.ID, updated.ID)
@@ -52,7 +52,7 @@ func TestUpdateFromReqBody(t *testing.T) {
 }
 
 func TestUpdateFromReqBodyReadError(t *testing.T) {
-	_, err := service.UpdateFromReqBody(context.Background(), UpdateSQL, uuid.Must(uuid.NewV4()).String(), failingReader{},
+	_, err := service.UpdateFromReqBody(context.Background(), UpdateSQL, uuid.Must(uuid.NewV4()).String(), failingReader{}, nil,
 		func(id uuid.UUID, c *Customer) error { return nil })
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "read request body")

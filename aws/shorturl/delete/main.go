@@ -10,7 +10,7 @@ import (
 )
 
 func deleteShortURL(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.Delete(ctx, request, shorturl.DeleteSQL, service.IdParam), nil
+	return adapter.Delete(ctx, request, shorturl.DeleteSQL, service.IdParam, adapter.ScopeOrg), nil
 }
 
 func main() {

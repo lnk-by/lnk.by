@@ -9,7 +9,7 @@ import (
 )
 
 func listCustomers(ctx context.Context, request events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
-	return adapter.List(ctx, request, customer.ListSQL), nil
+	return adapter.List(ctx, request, customer.ListSQL, adapter.ScopeSelf), nil
 }
 
 func main() {
