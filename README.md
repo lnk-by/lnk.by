@@ -57,3 +57,18 @@ static assets it serves via relative paths.
 ```sh
 cd server && go run .
 ```
+
+### Authentication
+
+The server resolves each request into a `Principal` via an authenticator chosen by
+the `AUTH_MODE` environment variable:
+
+| `AUTH_MODE` | Behaviour | Required vars |
+|---|---|---|
+| `anonymous` (default) | every request is anonymous — run behind your own perimeter | — |
+| `apikey` | callers authenticate with an `X-API-Key` header | `API_KEY` |
+| `jwt` | verifies a `Bearer` JWT's signature (JWKS), issuer, audience and expiry | `JWT_JWKS_URL` (and optionally `JWT_ISSUER`, `JWT_AUDIENCE`) |
+
+A request with no credentials proceeds as anonymous; one with present-but-invalid
+credentials is rejected with `401`. Public endpoints (e.g. `/go/:key` redirects)
+work without authentication.

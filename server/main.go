@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
 	"github.com/joho/godotenv"
+	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/campaign"
@@ -40,6 +41,40 @@ const (
 
 const contentTypeJSON = "application/json"
 const allowAnyOrigin = "*"
+
+const principalContextKey = "principal"
+
+// authenticator validates incoming requests. Configured from AUTH_MODE at startup.
+var authenticator auth.Authenticator
+
+// authMiddleware resolves the caller into a Principal and stores it in the gin
+// context. A request with no credentials proceeds as anonymous; a request with
+// present-but-invalid credentials is rejected with 401 (this is what replaces
+// the old unverified-JWT trust).
+func authMiddleware(c *gin.Context) {
+	p, err := authenticator.Authenticate(c.Request)
+	switch {
+	case err == nil:
+		c.Set(principalContextKey, p)
+	case errors.Is(err, auth.ErrNoCredentials):
+		c.Set(principalContextKey, auth.Anonymous)
+	default:
+		slog.Warn("authentication failed", "error", err)
+		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	c.Next()
+}
+
+// principalOf returns the authenticated principal for the request, or anonymous.
+func principalOf(c *gin.Context) *auth.Principal {
+	if v, ok := c.Get(principalContextKey); ok {
+		if p, ok := v.(*auth.Principal); ok {
+			return p
+		}
+	}
+	return auth.Anonymous
+}
 
 func initDbConnection() error {
 	if err := godotenv.Load(); err != nil {
@@ -70,7 +105,7 @@ func list[K any, T service.Retrievable[K]](c *gin.Context, sql service.ListSQL[T
 }
 
 func listAndTransform[K any, T service.Retrievable[K]](c *gin.Context, sql service.ListSQL[T], transformer func(t T) (T, error)) {
-	userID := service.GetUUIDFromAuthorization(c.GetHeader("Authorization"))
+	userID := principalOf(c).UserID()
 	offset, err := parseQueryInt(c, "offset", 0)
 	if err != nil {
 		respond(c, http.StatusBadRequest, nil, err)
@@ -146,7 +181,7 @@ func createLandingPage(c *gin.Context) {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), nil)
+	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), principalOf(c).UserID())
 	respond(c, http.StatusCreated, page, err)
 }
 
@@ -156,7 +191,7 @@ func createShortURL(c *gin.Context) {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, nil)
+	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, principalOf(c).UserID())
 	respond(c, http.StatusCreated, url, err)
 }
 
@@ -234,8 +269,13 @@ func sendStatistics(c *gin.Context, key string) error {
 }
 
 func run() error {
+	var err error
+	if authenticator, err = auth.FromEnv(context.Background()); err != nil {
+		return fmt.Errorf("failed to configure authenticator: %w", err)
+	}
+
 	router := gin.Default()
-	router.Use(gin.Recovery(), jsonErrorHandler, corsMiddleware)
+	router.Use(gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware)
 	router.RemoveExtraSlash = true
 
 	router.POST("/customers", func(c *gin.Context) { create(c, customer.CreateSQL) })

@@ -1,0 +1,42 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"os"
+)
+
+// FromEnv builds the Authenticator selected by the AUTH_MODE environment variable:
+//
+//	""|"anonymous"  AnonymousAuthenticator (default — run behind your own perimeter)
+//	"apikey"        APIKeyAuthenticator           (API_KEY)
+//	"jwt"           JWTAuthenticator, JWKS-backed (JWT_JWKS_URL, JWT_ISSUER, JWT_AUDIENCE)
+func FromEnv(ctx context.Context) (Authenticator, error) {
+	switch mode := os.Getenv("AUTH_MODE"); mode {
+	case "", "anonymous":
+		return AnonymousAuthenticator{}, nil
+
+	case "apikey":
+		key := os.Getenv("API_KEY")
+		if key == "" {
+			return nil, fmt.Errorf("AUTH_MODE=apikey requires API_KEY")
+		}
+		return NewAPIKeyAuthenticator(map[string]*Principal{
+			key: {Roles: []string{"service"}},
+		}), nil
+
+	case "jwt":
+		jwksURL := os.Getenv("JWT_JWKS_URL")
+		if jwksURL == "" {
+			return nil, fmt.Errorf("AUTH_MODE=jwt requires JWT_JWKS_URL")
+		}
+		keyFunc, err := JWKSKeyfunc(ctx, jwksURL)
+		if err != nil {
+			return nil, err
+		}
+		return NewJWTAuthenticator(keyFunc, os.Getenv("JWT_ISSUER"), os.Getenv("JWT_AUDIENCE")), nil
+
+	default:
+		return nil, fmt.Errorf("unknown AUTH_MODE %q (want anonymous|apikey|jwt)", mode)
+	}
+}
