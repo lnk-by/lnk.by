@@ -1,0 +1,562 @@
+openapi: 3.0.3
+info:
+  title: lnk.by API
+  version: "1.0"
+  description: |
+    Multi-tenant URL shortener and landing-page builder. The same router is served by the
+    standalone server and the AWS API lambda, so this document describes both.
+
+    **Auth.** Send a verified JWT as `Authorization: Bearer <token>`. In `AUTH_MODE=dev`
+    the `POST /dev/login` endpoint returns a locally-signed token (local use only).
+
+    **Active organization.** Org-scoped endpoints require an `X-Org-Id` header naming the
+    organization the caller is acting in; the caller must be a member of it (a `superadmin`
+    may act anywhere). A missing or non-member active org on those endpoints yields `403`.
+
+    **Ownership.** Create stamps the active org and the calling user as owner; those fields
+    cannot be set or changed by the client.
+
+servers:
+  - url: /
+    description: Current host (server :8080, or the API gateway)
+
+tags:
+  - name: auth
+  - name: customers
+  - name: organizations
+  - name: campaigns
+  - name: shorturls
+  - name: landingpages
+  - name: invitations
+  - name: members
+  - name: superadmins
+  - name: redirect
+
+security:
+  - bearerAuth: []
+
+paths:
+  /dev/login:
+    post:
+      tags: [auth]
+      summary: Dev-only login (AUTH_MODE=dev); find-or-create a customer and return a token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+                name: { type: string }
+      responses:
+        "200":
+          description: A locally-signed token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  accessToken: { type: string }
+                  idToken: { type: string }
+                  sub: { type: string, format: uuid }
+                  email: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /customers:
+    get:
+      tags: [customers]
+      summary: List customers (self-scoped; superadmin sees all)
+      parameters: [ { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Customer" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [customers]
+      summary: Create a customer (superadmin only)
+      requestBody: { $ref: "#/components/requestBodies/CustomerCreate" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /customers/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [customers]
+      summary: Retrieve a customer (self or superadmin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [customers]
+      summary: Update a customer (self or superadmin)
+      requestBody: { $ref: "#/components/requestBodies/CustomerCreate" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Customer" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [customers]
+      summary: Delete a customer (self or superadmin)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations:
+    get:
+      tags: [organizations]
+      summary: List the caller's organizations
+      parameters: [ { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Organization" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [organizations]
+      summary: Create an organization (caller becomes its admin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Organization" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /organizations/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Retrieve an organization the caller belongs to
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organization" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Update an organization (admin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { name: { type: string }, status: { $ref: "#/components/schemas/Status" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Organization" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [organizations]
+      summary: Delete an organization (admin only)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/members:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [members]
+      summary: List an organization's members (any member)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Member" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /organizations/{id}/members/{cid}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Cid" } ]
+    patch:
+      tags: [members]
+      summary: Change a member's role (admin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [role], properties: { role: { $ref: "#/components/schemas/OrgRole" } } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [members]
+      summary: Remove a member (admin, or the member removing themselves)
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /campaigns:
+    get:
+      tags: [campaigns]
+      summary: List campaigns in the active org
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Campaign" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [campaigns]
+      summary: Create a campaign in the active org
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /campaigns/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [campaigns]
+      summary: Retrieve a campaign
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [campaigns]
+      summary: Update a campaign (owner org is preserved)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { name: { type: string }, status: { $ref: "#/components/schemas/Status" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Campaign" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [campaigns]
+      summary: Delete a campaign
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /shorturls:
+    get:
+      tags: [shorturls]
+      summary: List short URLs in the active org
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ShortURL" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [shorturls]
+      summary: Create a short URL (public; anonymous produces an ownerless link)
+      security:
+        - bearerAuth: []
+        - {}
+      parameters: [ { $ref: "#/components/parameters/OrgIdOptional" } ]
+      requestBody: { $ref: "#/components/requestBodies/ShortURLCreate" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ShortURL" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /shorturls/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [shorturls]
+      summary: Retrieve a short URL
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ShortURL" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [shorturls]
+      summary: Update a short URL (owner org is preserved)
+      requestBody: { $ref: "#/components/requestBodies/ShortURLCreate" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ShortURL" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [shorturls]
+      summary: Delete a short URL
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /landingpages:
+    get:
+      tags: [landingpages]
+      summary: List landing pages in the active org
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LandingPage" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [landingpages]
+      summary: Create a landing page in the active org
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { $ref: "#/components/requestBodies/LandingPageCreate" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/LandingPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /landingpages/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [landingpages]
+      summary: Retrieve a landing page
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LandingPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [landingpages]
+      summary: Update a landing page (owner org is preserved)
+      requestBody: { $ref: "#/components/requestBodies/LandingPageCreate" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LandingPage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [landingpages]
+      summary: Delete a landing page
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /invitations:
+    post:
+      tags: [invitations]
+      summary: Create an email-bound invitation into the active org (admin only)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email, role], properties: { email: { type: string, format: email }, role: { $ref: "#/components/schemas/OrgRole" } } } } }
+      responses:
+        "201":
+          description: Invitation created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string }
+                  acceptPath: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /invitations/{token}:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    get:
+      tags: [invitations]
+      summary: Describe an invitation (public, display-only)
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationDisplay" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /invitations/accept:
+    post:
+      tags: [invitations]
+      summary: Accept an invitation (joins the caller to the sealed org)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } }
+      responses:
+        "200":
+          description: Joined
+          content: { application/json: { schema: { type: object, properties: { organizationId: { type: string, format: uuid } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /superadmins:
+    post:
+      tags: [superadmins]
+      summary: Grant the platform superadmin role (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [customerId], properties: { customerId: { type: string, format: uuid } } } } }
+      responses:
+        "201": { description: Granted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /superadmins/{cid}:
+    parameters: [ { $ref: "#/components/parameters/Cid" } ]
+    delete:
+      tags: [superadmins]
+      summary: Revoke the platform superadmin role (superadmin only)
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /go/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [redirect]
+      summary: Public redirect for a short-URL key
+      security: []
+      responses:
+        "302": { description: Redirect to the target URL (Location header) }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { description: Rate/usage limit exceeded }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+    Cid: { name: cid, in: path, required: true, schema: { type: string, format: uuid } }
+    Token: { name: token, in: path, required: true, schema: { type: string } }
+    Offset: { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
+    Limit: { name: limit, in: query, required: false, schema: { type: integer } }
+    OrgId:
+      name: X-Org-Id
+      in: header
+      required: true
+      description: Active organization the caller is acting in (must be a member)
+      schema: { type: string, format: uuid }
+    OrgIdOptional:
+      name: X-Org-Id
+      in: header
+      required: false
+      description: Active organization; when set by a member, the created link is stamped to it
+      schema: { type: string, format: uuid }
+
+  responses:
+    BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Unauthorized: { description: Authentication required or invalid, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Forbidden: { description: Not permitted (e.g. not a member/admin of the active org), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    NotFound: { description: Not found (or out of the caller's scope), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    Conflict: { description: Conflict (e.g. last admin/superadmin, or a used invitation), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  requestBodies:
+    CustomerCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, name]
+            properties:
+              email: { type: string, format: email }
+              name: { type: string }
+              status: { $ref: "#/components/schemas/Status" }
+    ShortURLCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [target]
+            properties:
+              target: { type: string }
+              key: { type: string, description: Optional custom key }
+              campaignId: { type: string, format: uuid, nullable: true }
+              validFrom: { type: string, format: date-time }
+              validUntil: { type: string, format: date-time }
+              totalLimit: { type: integer }
+              dailyLimit: { type: integer }
+              hourlyLimit: { type: integer }
+    LandingPageCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name, template, style]
+            properties:
+              name: { type: string }
+              template: { type: string }
+              style: { type: string }
+              configuration: { type: object, additionalProperties: true }
+
+  schemas:
+    Status:
+      type: string
+      enum: [active, cancelled, deleted]
+    OrgRole:
+      type: string
+      enum: [admin, member]
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    Customer:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/Status" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Organization:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/Status" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Member:
+      type: object
+      properties:
+        customerId: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/OrgRole" }
+    Campaign:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        validFrom: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
+        organizationId: { type: string, format: uuid, nullable: true }
+        customerId: { type: string, format: uuid, nullable: true }
+        status: { $ref: "#/components/schemas/Status" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ShortURL:
+      type: object
+      properties:
+        key: { type: string }
+        target: { type: string }
+        validFrom: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
+        campaignId: { type: string, format: uuid, nullable: true }
+        organizationId: { type: string, format: uuid, nullable: true }
+        customerId: { type: string, format: uuid, nullable: true }
+        status: { $ref: "#/components/schemas/Status" }
+        totalLimit: { type: integer }
+        dailyLimit: { type: integer }
+        hourlyLimit: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    LandingPage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        template: { type: string }
+        style: { type: string }
+        configuration: { type: object, additionalProperties: true }
+        organizationId: { type: string, format: uuid, nullable: true }
+        customerId: { type: string, format: uuid, nullable: true }
+        status: { $ref: "#/components/schemas/Status" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    InvitationDisplay:
+      type: object
+      properties:
+        organizationId: { type: string, format: uuid }
+        organizationName: { type: string }
+        role: { $ref: "#/components/schemas/OrgRole" }
+        email: { type: string }
+        expired: { type: boolean }
