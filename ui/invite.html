@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accept invitation · lnk.by</title>
+  <style>
+    :root { --ink:#1a2332; --muted:#5b6b82; --accent:#2f6df0; --line:#e3e8ef; --bg:#f6f8fb; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+           background:var(--bg); color:var(--ink); display:flex; min-height:100vh;
+           align-items:center; justify-content:center; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:32px;
+            width:min(92vw,420px); box-shadow:0 1px 3px rgba(16,24,40,.06); }
+    h1 { font-size:1.25rem; margin:0 0 6px; line-height:1.3; }
+    .org { color:var(--accent); }
+    .sub { color:var(--muted); font-size:.9rem; margin:0 0 20px; }
+    label { display:block; font-size:.78rem; color:var(--muted); margin:14px 0 4px;
+            text-transform:uppercase; letter-spacing:.03em; }
+    input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font-size:.95rem; }
+    input[readonly] { background:#f1f4f8; color:var(--muted); }
+    button { width:100%; margin-top:20px; padding:11px; border:0; border-radius:8px;
+             background:var(--accent); color:#fff; font-size:.95rem; font-weight:600; cursor:pointer; }
+    button:disabled { opacity:.5; cursor:not-allowed; }
+    .msg { margin-top:16px; font-size:.9rem; min-height:1.2em; }
+    .err { color:#c0392b; }
+    .ok  { color:#1e7e45; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1 id="title">Loading invitation…</h1>
+    <p class="sub" id="sub"></p>
+    <div id="form" hidden>
+      <label for="email">Your email</label>
+      <input id="email" readonly>
+      <button id="join">Join organization</button>
+    </div>
+    <p class="msg" id="msg"></p>
+  </div>
+
+  <script>
+    // Served by the standalone server, so the API is this same origin. This page uses
+    // the dev-mode login (/dev/login); a Cognito build would swap that step.
+    const api = window.location.origin;
+    const token = new URLSearchParams(location.search).get("token") || "";
+    const el = (id) => document.getElementById(id);
+    const msg = (t, cls) => { el("msg").textContent = t; el("msg").className = "msg " + (cls || ""); };
+
+    async function load() {
+      if (!token) { el("title").textContent = "Invalid invitation link"; return; }
+      try {
+        const res = await fetch(`${api}/invitations/${encodeURIComponent(token)}`);
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Invitation not found");
+        const inv = await res.json();
+        if (inv.expired) { el("title").textContent = "This invitation has expired"; return; }
+        el("title").innerHTML = `Join <span class="org"></span>`;
+        el("title").querySelector(".org").textContent = inv.organizationName || "the organization";
+        el("sub").textContent = `You've been invited as ${inv.role}.`;
+        el("email").value = inv.email || "";
+        el("form").hidden = false;
+      } catch (e) {
+        el("title").textContent = "Invitation unavailable";
+        msg(e.message, "err");
+      }
+    }
+
+    el("join").addEventListener("click", async () => {
+      el("join").disabled = true;
+      msg("Joining…");
+      try {
+        const email = el("email").value;
+        const login = await fetch(`${api}/dev/login`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email })
+        });
+        if (!login.ok) throw new Error("Sign-in failed");
+        const { accessToken } = await login.json();
+
+        const acc = await fetch(`${api}/invitations/accept`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}` },
+          body: JSON.stringify({ token })
+        });
+        if (!acc.ok) throw new Error((await acc.json().catch(() => ({}))).error || "Could not accept invitation");
+        const { organizationId } = await acc.json();
+
+        sessionStorage.setItem("accessToken", accessToken);
+        sessionStorage.setItem("orgId", organizationId);
+        el("form").hidden = true;
+        msg("You've joined the organization. You can now sign in to the app.", "ok");
+      } catch (e) {
+        msg(e.message, "err");
+        el("join").disabled = false;
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>

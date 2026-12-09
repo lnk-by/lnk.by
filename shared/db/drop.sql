@@ -1,3 +1,5 @@
+DROP INDEX IF EXISTS idx_sealed_context_org;
+
 DROP INDEX IF EXISTS idx_membership_customer;
 
 DROP INDEX IF EXISTS idx_membership_org;
@@ -15,6 +17,8 @@ DROP INDEX IF EXISTS idx_shorturl_campaign;
 DROP INDEX IF EXISTS idx_landingpage_org;
 
 DROP INDEX IF EXISTS idx_landingpage_customer;
+
+DROP TABLE IF EXISTS sealed_context;
 
 DROP TABLE IF EXISTS shorturl;
 
