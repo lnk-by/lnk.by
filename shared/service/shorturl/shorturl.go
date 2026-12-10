@@ -11,7 +11,10 @@ import (
 
 	"github.com/gofrs/uuid"
 
+	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/utils"
 )
@@ -49,6 +52,12 @@ func (u *ShortURL) SetOwner(orgID, customerID *uuid.UUID) {
 
 func (u *ShortURL) Owner() (orgID, customerID *uuid.UUID) {
 	return u.OrganizationID, u.CustomerID
+}
+
+// IsCustom reports whether the caller supplied an explicit short code (vs. a
+// server-generated one). Valid only after Validate() has run (which Parse does).
+func (u *ShortURL) IsCustom() bool {
+	return u.custom
 }
 
 var generator *service.Generator
@@ -132,12 +141,60 @@ var (
 	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
+// CountForOrg returns the number of active short URLs owned by an organization.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM shorturl WHERE organization_id = $1 AND status = 'active'", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count short URLs for organization %v: %w", orgID, err)
+	}
+	return n, nil
+}
+
+// enforceEntitlements rejects a create that the owning organization's plan does not
+// allow: a custom short code on a plan without it, or exceeding the plan's short-URL
+// quota. Entitlements attach to organizations; ownerless ("quick shorten") links have no
+// plan to enforce and are left untouched.
+func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) error {
+	if orgID == nil {
+		return nil
+	}
+	plan, err := organization.PlanOf(ctx, *orgID)
+	if err != nil {
+		return err
+	}
+	ent := entitlement.For(plan)
+
+	if url.IsCustom() && !ent.CustomKeys {
+		return fmt.Errorf("%w: a custom short code is not available on plan %d", service.ErrForbidden, ent.Plan)
+	}
+	if !entitlement.Unlimited(ent.MaxShortURLs) {
+		n, err := CountForOrg(ctx, *orgID)
+		if err != nil {
+			return err
+		}
+		if n >= ent.MaxShortURLs {
+			return fmt.Errorf("%w: short-URL quota of %d reached for plan %d", service.ErrForbidden, ent.MaxShortURLs, ent.Plan)
+		}
+	}
+	return nil
+}
+
 func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid.UUID) (*ShortURL, error) {
 	url, err := service.Parse[*ShortURL](ctx, requestBody)
 	if err != nil {
 		return nil, err
 	}
 	url.SetOwner(orgID, userID)
+
+	if err := enforceEntitlements(ctx, url, orgID); err != nil {
+		return nil, err
+	}
 
 	created, err := service.CreateRecord(ctx, CreateSQL, url, 0)
 	if err != nil {

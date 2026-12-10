@@ -31,6 +31,7 @@ var (
 	ErrValidation   = errors.New("validation failed")
 	ErrNotFound     = errors.New("not found")
 	ErrConflict     = errors.New("conflict")
+	ErrForbidden    = errors.New("forbidden") // not allowed by the caller's plan / role
 
 	ErrNameRequired      = errors.New("name is required")
 	ErrIDManagedByServer = errors.New("ID is managed by the server")
