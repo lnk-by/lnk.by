@@ -4,11 +4,14 @@ import Login from "./routes/Login";
 import Links from "./routes/Links";
 import Analytics from "./routes/Analytics";
 import Pages from "./routes/Pages";
+import PageEditor from "./routes/PageEditor";
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      {/* the editor is full-screen (its own canvas), outside the app shell */}
+      <Route path="/pages/:id" element={<PageEditor />} />
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />

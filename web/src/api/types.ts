@@ -50,3 +50,41 @@ export interface LoginResult {
   sub?: string;
   email?: string;
 }
+
+// ---- pages ----
+
+export type PageConfig = Record<string, unknown>;
+
+export interface LandingPage {
+  id: string;
+  name: string;
+  template: string;
+  style: string;
+  configuration: PageConfig;
+  organizationId: string | null;
+  customerId: string | null;
+  status: Status;
+  url?: string; // public path to the baked static HTML
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PageInput {
+  name: string;
+  template: string;
+  configuration: PageConfig;
+}
+
+export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image";
+
+export interface TemplateField {
+  key: string;
+  label: string;
+  type: FieldType;
+}
+
+export interface PageTemplate {
+  name: string;
+  label: string;
+  fields: TemplateField[];
+}

@@ -9,11 +9,17 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // Change this target if the Go server runs elsewhere.
+      // Change these targets if the Go server runs elsewhere.
       "/api": {
         target: "http://localhost:8080",
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      // Baked pages + uploaded images are served by the Go server under /landingpages;
+      // proxy it so preview iframes and "Open" links resolve in dev.
+      "/landingpages": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
       },
     },
   },
