@@ -22,6 +22,10 @@ build_backend() {
 }
 
 build_web() {
+  if [ ! -f web/package.json ]; then
+    echo "==> web: no web/package.json — skipping (frontend not present on this branch)"
+    return 0
+  fi
   echo "==> web: npm install + build (tsc + vite)"
   (
     cd web
