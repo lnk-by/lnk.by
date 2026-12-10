@@ -276,6 +276,40 @@ func TestShortURLCreateAndRedirect(t *testing.T) {
 	})
 }
 
+func TestEntitlements(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@ent.test")
+		org := createOrg(t, alice, "EntCorp")
+
+		// a member can read the org's (default free-tier) entitlements
+		status, ent := do(t, http.MethodGet, "/organizations/"+org+"/entitlements", alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(0), ent["plan"])
+		assert.Equal(t, false, ent["customKeys"])
+
+		// the free plan forbids custom short codes
+		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com", "key": "vanity"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// a non-superadmin cannot change the plan
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// the genesis superadmin can; the response echoes the new entitlements
+		root := login(t, "root@test.io")
+		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", root, "", map[string]int{"plan": 1})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), ent["plan"])
+		assert.Equal(t, true, ent["customKeys"])
+
+		// now the custom key is allowed
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com", "key": "vanity"})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, "vanity", su["key"])
+	})
+}
+
 func TestMemberManagement(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context"}
 	testdb.WithTables(t, tables, func() {

@@ -1,7 +1,13 @@
 package organization
 
 import (
+	"context"
+	"errors"
+	"fmt"
+
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
@@ -10,11 +16,15 @@ type Organization struct {
 	ID     uuid.UUID    `json:"id"`
 	Name   string       `json:"name"`
 	Status utils.Status `json:"status"`
+	// Plan is the numeric subscription level (0 = free, higher = more entitled). It is
+	// managed by the billing/superadmin path, not by the generic create/update, so it is
+	// absent from FieldsVals and defaults to 0 at the DB level.
+	Plan int `json:"plan"`
 	service.Timestamps
 }
 
 func (o *Organization) FieldsPtrs() []any {
-	return []any{&o.ID, &o.Name, &o.Status, &o.CreatedAt, &o.UpdatedAt}
+	return []any{&o.ID, &o.Name, &o.Status, &o.Plan, &o.CreatedAt, &o.UpdatedAt}
 }
 
 func (o *Organization) FieldsVals() []any {
@@ -54,8 +64,53 @@ func (o *Organization) Generate() {
 // which also inserts the creator's admin membership.
 var (
 	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)"
-	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, created_at, updated_at FROM organization WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2))"
+	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2))"
 	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status = $3 WHERE id = $1 AND ($4::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $4 AND role = 'admin'))"
 	DeleteSQL   service.DeleteSQL[*Organization]   = "DELETE FROM organization WHERE id = $1 AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2 AND role = 'admin'))"
-	ListSQL     service.ListSQL[*Organization]     = "SELECT id, name, status, created_at, updated_at FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $1)) OFFSET $2 LIMIT $3"
+	ListSQL     service.ListSQL[*Organization]     = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $1)) OFFSET $2 LIMIT $3"
+
+	// SetPlanSQL changes only the plan level. It is unscoped: plan changes are a
+	// billing/superadmin action (gated at the transport), never self-service.
+	SetPlanSQL = "UPDATE organization SET plan = $2 WHERE id = $1 AND status = 'active'"
 )
+
+// PlanOf returns the numeric plan level of an active organization. A missing or
+// cancelled org is ErrNotFound.
+func PlanOf(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var plan int
+	switch err := conn.QueryRow(ctx, "SELECT plan FROM organization WHERE id = $1 AND status = 'active'", orgID).Scan(&plan); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return 0, fmt.Errorf("%w: organization %v", service.ErrNotFound, orgID)
+	case err != nil:
+		return 0, fmt.Errorf("failed to read organization plan: %w", err)
+	}
+	return plan, nil
+}
+
+// SetPlan updates an organization's plan level and returns the new value. Caller must
+// have already authorized the change (superadmin / billing).
+func SetPlan(ctx context.Context, orgID uuid.UUID, plan int) (int, error) {
+	if plan < 0 {
+		return 0, fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	tag, err := conn.Exec(ctx, SetPlanSQL, orgID, plan)
+	if err != nil {
+		return 0, fmt.Errorf("failed to set organization plan: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return 0, fmt.Errorf("%w: organization %v", service.ErrNotFound, orgID)
+	}
+	return plan, nil
+}

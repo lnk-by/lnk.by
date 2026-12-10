@@ -27,6 +27,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/campaign"
 	"github.com/lnk.by/shared/service/customer"
+	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/membership"
@@ -150,6 +151,20 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.DELETE("/organizations/:id", func(c *gin.Context) {
 		if requireUser(c) {
 			deleteEntity(c, organization.DeleteSQL, authzOf(c).SelfScope())
+		}
+	})
+	// Entitlements: any member may read what their org's plan allows; setting the plan
+	// is a billing/superadmin action (Stripe wiring deferred).
+	router.GET("/organizations/:id/entitlements", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			orgEntitlements(c, orgID)
+		}
+	})
+	router.PUT("/organizations/:id/plan", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireSuperadmin(c) {
+			setOrgPlan(c, orgID)
 		}
 	})
 
@@ -619,6 +634,34 @@ func createOrganization(c *gin.Context) {
 	}
 	org, err := tenant.CreateOrganizationWithOwner(c.Request.Context(), body.Name, principalOf(c).ID)
 	respond(c, http.StatusCreated, org, err)
+}
+
+// orgEntitlements returns the capabilities unlocked by the organization's current plan.
+func orgEntitlements(c *gin.Context, orgID uuid.UUID) {
+	plan, err := organization.PlanOf(c.Request.Context(), orgID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusOK, entitlement.For(plan), nil)
+}
+
+// setOrgPlan changes an organization's plan level (superadmin only — stands in for the
+// billing system until Stripe is wired up) and returns the resulting entitlements.
+func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
+	var body struct {
+		Plan int `json:"plan"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: plan is required", service.ErrValidation))
+		return
+	}
+	plan, err := organization.SetPlan(c.Request.Context(), orgID, body.Plan)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusOK, entitlement.For(plan), nil)
 }
 
 // createInvitation mints an email-bound invite into the caller's active org. Admin-gated.

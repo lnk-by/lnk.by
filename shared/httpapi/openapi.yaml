@@ -150,6 +150,30 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /organizations/{id}/entitlements:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Entitlements unlocked by the organization's current plan (any member)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /organizations/{id}/plan:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    put:
+      tags: [organizations]
+      summary: Set an organization's plan level (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [plan], properties: { plan: { type: integer, minimum: 0 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /organizations/{id}/members:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -502,8 +526,16 @@ components:
         id: { type: string, format: uuid }
         name: { type: string }
         status: { $ref: "#/components/schemas/Status" }
+        plan: { type: integer, description: "Numeric subscription level (0 = free, higher = more entitled)." }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    Entitlements:
+      type: object
+      description: What an organization's plan allows. Numeric limits use -1 for "unlimited".
+      properties:
+        plan: { type: integer }
+        maxShortURLs: { type: integer, description: "Max active short URLs; -1 = unlimited." }
+        customKeys: { type: boolean, description: "May choose a custom short code." }
     Member:
       type: object
       properties:

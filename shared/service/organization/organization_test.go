@@ -76,6 +76,37 @@ func TestCRUDL(t *testing.T) {
 	})
 }
 
+func TestPlanOfAndSetPlan(t *testing.T) {
+	db.WithTable(t, "organization", func() {
+		ctx := context.Background()
+		created := service.Create(t, CreateSQL, &Organization{Name: "Planned"})
+
+		// defaults to the free tier
+		plan, err := PlanOf(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, 0, plan)
+
+		// set and read back
+		set, err := SetPlan(ctx, created.ID, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 2, set)
+
+		plan, err = PlanOf(ctx, created.ID)
+		require.NoError(t, err)
+		assert.Equal(t, 2, plan)
+
+		// a retrieved org reports its plan
+		retrieved := service.Retrieve(t, RetrieveSQL, created.ID.String())
+		assert.Equal(t, 2, retrieved.Plan)
+
+		// negative plan is rejected; unknown org is not found
+		_, err = SetPlan(ctx, created.ID, -1)
+		assert.Error(t, err)
+		_, err = PlanOf(ctx, uuid.Must(uuid.NewV4()))
+		assert.Error(t, err)
+	})
+}
+
 func addMembership(t *testing.T, customerID, orgID uuid.UUID, role string) {
 	t.Helper()
 	conn, err := realdb.Get(context.Background())

@@ -10,6 +10,8 @@ import (
 
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/customer"
+	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/test/db"
 	"github.com/lnk.by/shared/utils"
 	"github.com/stretchr/testify/assert"
@@ -151,6 +153,47 @@ func TestCreateShortURLDefaultsCustomerID(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, url.CustomerID)
 		assert.Equal(t, owner.ID, *url.CustomerID)
+	})
+}
+
+// A free-plan org cannot mint a custom short code; bumping the plan unlocks it.
+func TestCreateShortURLCustomKeyEntitlement(t *testing.T) {
+	db.WithTables(t, append([]string{"organization"}, statsTables...), func() {
+		ctx := context.Background()
+		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Keys"}`))
+		require.NoError(t, err)
+
+		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com","key":"vanity"}`), &org.ID, nil)
+		assert.ErrorIs(t, err, service.ErrForbidden)
+
+		_, err = organization.SetPlan(ctx, org.ID, 1)
+		require.NoError(t, err)
+
+		url, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","key":"vanity"}`), &org.ID, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "vanity", url.Key)
+	})
+}
+
+// A free-plan org is capped at the plan's short-URL quota.
+func TestCreateShortURLQuotaEntitlement(t *testing.T) {
+	db.WithTables(t, append([]string{"organization"}, statsTables...), func() {
+		ctx := context.Background()
+		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Quota"}`))
+		require.NoError(t, err)
+
+		quota := entitlement.For(0).MaxShortURLs
+		for i := 0; i < quota; i++ {
+			_, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
+			require.NoError(t, err)
+		}
+		n, err := CountForOrg(ctx, org.ID)
+		require.NoError(t, err)
+		assert.Equal(t, quota, n)
+
+		// the next one is over quota
+		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
+		assert.ErrorIs(t, err, service.ErrForbidden)
 	})
 }
 

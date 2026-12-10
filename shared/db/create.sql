@@ -2,6 +2,9 @@ CREATE TABLE IF NOT EXISTS organization (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,
 	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
+	-- Numeric subscription plan: 0 = free, higher = more entitled. Entitlements per
+	-- plan live in code (service/entitlement); only the level is stored here.
+	plan INT NOT NULL DEFAULT 0,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

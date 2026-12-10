@@ -16,6 +16,7 @@ func TestStatusFor(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, StatusFor(service.ErrValidation))
 	assert.Equal(t, http.StatusNotFound, StatusFor(service.ErrNotFound))
 	assert.Equal(t, http.StatusConflict, StatusFor(service.ErrConflict))
+	assert.Equal(t, http.StatusForbidden, StatusFor(service.ErrForbidden))
 	assert.Equal(t, http.StatusInternalServerError, StatusFor(errors.New("unexpected")))
 
 	// wrapped sentinels must still map (errors.Is traverses the chain)
