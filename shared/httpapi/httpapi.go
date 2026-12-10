@@ -264,6 +264,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteConfiguration(c.Request.Context(), id) })
 	})
 
+	// Image upload for pages: stores the file (filesystem or S3 per config) and returns its
+	// path, which the caller drops into the page config like any other slot. Org-scoped.
+	router.POST("/images", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			uploadImage(c)
+		}
+	})
+
 	// Invitations: admin mints an email-bound link into the active org; the token is
 	// described publicly (display-only) and accepted by the authenticated invitee.
 	router.POST("/invitations", func(c *gin.Context) {
@@ -615,6 +623,34 @@ func createLandingPage(c *gin.Context) {
 	}
 	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), authzOf(c).OwnerOrg(), principalOf(c).UserID())
 	respond(c, http.StatusCreated, page, err)
+}
+
+// uploadImage stores a multipart "file" image for the active org and returns its path.
+func uploadImage(c *gin.Context) {
+	org := authzOf(c).OwnerOrg()
+	if org == nil {
+		abort(c, http.StatusForbidden, "an active organization is required to upload images")
+		return
+	}
+	fileHeader, err := c.FormFile("file")
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: a multipart 'file' field is required", service.ErrValidation))
+		return
+	}
+	f, err := fileHeader.Open()
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to open uploaded file: %w", err))
+		return
+	}
+	defer func() { _ = f.Close() }()
+
+	content, err := io.ReadAll(io.LimitReader(f, landingpage.MaxImageBytes+1))
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read uploaded file: %w", err))
+		return
+	}
+	path, err := landingpage.SaveImage(c.Request.Context(), *org, fileHeader.Filename, content)
+	respond(c, http.StatusCreated, gin.H{"path": path}, err)
 }
 
 func createShortURL(c *gin.Context) {

@@ -1,6 +1,7 @@
 package s3client
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -61,6 +62,37 @@ func GetString(ctx context.Context, path string) (string, error) {
 	}
 
 	return string(data), nil
+}
+
+func PutBytes(ctx context.Context, path string, content []byte, contentType string) error {
+	putInput := &s3.PutObjectInput{
+		Bucket: aws.String(s3Bucket),
+		Key:    aws.String(path),
+		Body:   bytes.NewReader(content),
+	}
+	if contentType != "" {
+		putInput.ContentType = aws.String(contentType)
+	}
+
+	_, err := s3Client.PutObject(ctx, putInput)
+	return err
+}
+
+func GetBytes(ctx context.Context, path string) ([]byte, error) {
+	output, err := s3Client.GetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s3Bucket),
+		Key:    aws.String(path),
+	})
+	if err != nil {
+		var noSuchKey *types.NoSuchKey
+		if ok := errors.As(err, &noSuchKey); ok {
+			return nil, fmt.Errorf("object %q not found in bucket %q", path, s3Bucket)
+		}
+		return nil, fmt.Errorf("failed to get object: %w", err)
+	}
+	defer func() { _ = output.Body.Close() }()
+
+	return io.ReadAll(output.Body)
 }
 
 func Delete(ctx context.Context, path string) error {

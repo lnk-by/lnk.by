@@ -5,14 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/httpapi"
+	"github.com/lnk.by/shared/service/landingpage"
 	testdb "github.com/lnk.by/shared/test/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -384,6 +387,66 @@ func TestRedirectHourlyLimitUsesUTC(t *testing.T) {
 
 		assert.Equal(t, http.StatusFound, get())           // 1st hit is within the hourly limit
 		assert.Equal(t, http.StatusTooManyRequests, get()) // 2nd hit exceeds it — same column, UTC
+	})
+}
+
+// doUpload posts a multipart "file" to path and returns status + decoded JSON body.
+func doUpload(t *testing.T, path, token, orgID, filename string, data []byte) (int, map[string]any) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	fw, err := w.CreateFormFile("file", filename)
+	require.NoError(t, err)
+	_, err = fw.Write(data)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	req, err := http.NewRequest(http.MethodPost, srv.URL+path, &buf)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if orgID != "" {
+		req.Header.Set("X-Org-Id", orgID)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	var decoded map[string]any
+	if len(raw) > 0 && raw[0] == '{' {
+		_ = json.Unmarshal(raw, &decoded)
+	}
+	return resp.StatusCode, decoded
+}
+
+func TestImageUpload(t *testing.T) {
+	// use a filesystem store in a temp dir so the upload writes somewhere real
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	png := []byte("\x89PNG\r\n\x1a\n")
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+		alice := login(t, "alice@img.test")
+		org := createOrg(t, alice, "ImgCorp")
+
+		// a member of the active org can upload; the path is org-scoped
+		status, body := doUpload(t, "/images", alice, org, "logo.png", png)
+		require.Equal(t, http.StatusCreated, status)
+		path, _ := body["path"].(string)
+		assert.True(t, strings.HasPrefix(path, "/landingpages/images/"+org+"/"), "path was %q", path)
+		assert.True(t, strings.HasSuffix(path, ".png"))
+
+		// a non-member of that org is rejected
+		bob := login(t, "bob@img.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		status, _ = doUpload(t, "/images", bob, org, "logo.png", png)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// an unsupported type fails validation (400)
+		status, _ = doUpload(t, "/images", bob, bobOrg, "notes.txt", []byte("hello"))
+		assert.Equal(t, http.StatusBadRequest, status)
 	})
 }
 

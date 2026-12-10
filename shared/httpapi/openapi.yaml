@@ -365,6 +365,28 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /images:
+    post:
+      tags: [landingpages]
+      summary: Upload an image for a page; returns its stored path (filesystem or S3 per config)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored
+          content: { application/json: { schema: { type: object, properties: { path: { type: string, example: "/landingpages/images/<org>/<id>.png" } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /invitations:
     post:
       tags: [invitations]

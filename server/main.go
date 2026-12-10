@@ -16,6 +16,7 @@ import (
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
+	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
@@ -58,10 +59,19 @@ func run() error {
 	router.Static("/ui", "../ui")
 	router.Static("/landingpages/templates", "../landingpages/templates")
 	router.Static("/landingpages/conf", "../landingpages/conf")
+	_ = os.MkdirAll("../landingpages/images", 0o755)
+	router.Static("/landingpages/images", "../landingpages/images")
 
 	if err := initDbConnection(); err != nil {
 		return fmt.Errorf("failed to init DB connnection: %w", err)
 	}
+
+	// Pick the page store (configuration, uploaded images). On the standalone server the
+	// default is the local filesystem under ../landingpages; set PAGE_STORE=s3 to use S3.
+	if os.Getenv("PAGE_STORE") == "" && os.Getenv("PAGE_STORE_DIR") == "" {
+		_ = os.Setenv("PAGE_STORE_DIR", "..")
+	}
+	landingpage.InitStoreFromEnv(context.Background())
 	if err := maxmind.Init(); err != nil {
 		slog.Error("Failed to intialize mixmind", "error", err)
 	}

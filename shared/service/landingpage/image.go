@@ -1,0 +1,59 @@
+package landingpage
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strings"
+
+	"github.com/gofrs/uuid"
+
+	"github.com/lnk.by/shared/service"
+)
+
+// MaxImageBytes caps the size of an uploaded page image.
+const MaxImageBytes = 5 << 20 // 5 MiB
+
+// imageContentTypes is the allow-list of image extensions and their content types.
+var imageContentTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".svg":  "image/svg+xml",
+}
+
+// SaveImage stores an uploaded page image for an organization and returns the root-relative
+// path used to reference it from a page config (e.g. "/landingpages/images/<org>/<id>.png").
+// The file itself is written to the configured store (filesystem or S3); only the returned
+// path is persisted — inside the page config, like any other slot value.
+func SaveImage(ctx context.Context, orgID uuid.UUID, filename string, content []byte) (string, error) {
+	switch {
+	case len(content) == 0:
+		return "", fmt.Errorf("%w: the image is empty", service.ErrValidation)
+	case len(content) > MaxImageBytes:
+		return "", fmt.Errorf("%w: the image exceeds %d bytes", service.ErrValidation, MaxImageBytes)
+	}
+
+	ext := strings.ToLower(filepath.Ext(filename))
+	contentType, ok := imageContentTypes[ext]
+	if !ok {
+		return "", fmt.Errorf("%w: unsupported image type %q (allowed: png, jpg, gif, webp, svg)", service.ErrValidation, ext)
+	}
+
+	// Guard against a non-image masquerading by extension. SVG sniffs as XML/text, so it is
+	// trusted by extension; raster types must sniff as an image.
+	if ext != ".svg" {
+		if sniffed := http.DetectContentType(content); !strings.HasPrefix(sniffed, "image/") {
+			return "", fmt.Errorf("%w: the file content is not an image (%s)", service.ErrValidation, sniffed)
+		}
+	}
+
+	key := fmt.Sprintf("landingpages/images/%s/%s%s", orgID, service.UUID(), ext)
+	if err := store.PutBytes(ctx, key, content, contentType); err != nil {
+		return "", fmt.Errorf("failed to store image: %w", err)
+	}
+	return "/" + key, nil
+}
