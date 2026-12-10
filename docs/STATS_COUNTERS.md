@@ -89,24 +89,43 @@ daily_count(
 
 ## Write path (`stats.Process`)
 
-The day/hour receivers change from blind `UPDATE` to an **upsert**, because the row for
-today / this-year may not exist yet (rows are created lazily on first click of the period —
-you can't pre-seed every future date):
+The day/hour receivers can't use a blind `UPDATE` — the row for today / this-month may not
+exist yet (rows are created lazily on the period's first click; you can't pre-seed every
+future date). They use an **UPDATE-first upsert** via a data-modifying CTE, so the common
+path is a cheap in-place `UPDATE` of an unindexed counter column and only the *first* click of
+a period falls through to the `INSERT`:
 
 ```sql
 -- hourly
-INSERT INTO hourly_count (key, bucket_date, hour14) VALUES ($1, CURRENT_DATE, 1)
+WITH up AS (
+  UPDATE hourly_count SET hour14 = hour14 + 1
+  WHERE key = $1 AND bucket_date = '2026-10-15'
+  RETURNING 1
+)
+INSERT INTO hourly_count (key, bucket_date, hour14)
+SELECT $1, '2026-10-15', 1 WHERE NOT EXISTS (SELECT 1 FROM up)
 ON CONFLICT (key, bucket_date) DO UPDATE SET hour14 = hourly_count.hour14 + 1;
 
--- daily
-INSERT INTO daily_count (key, yr, mon, d15) VALUES ($1, 2026, 10, 1)
-ON CONFLICT (key, yr, mon) DO UPDATE SET d15 = daily_count.d15 + 1;
+-- daily (same shape, keyed by yr+mon)
 ```
 
-The dynamic column name (`hour14`, `d15`) is injected with `fmt.Sprintf` exactly as the
-current receivers already do. `total_count` keeps its blind `UPDATE … SET total = total + 1`
-(its row is seeded on create). `CreateShortURL` seeds **only** `total_count` now — the
+Why UPDATE-first rather than a plain `INSERT … ON CONFLICT`: `ON CONFLICT` uses *speculative
+insertion* — it inserts a tentative heap+index tuple, detects the conflict, kills it, then
+updates — which churns the index and leaves a dead tuple on **every** click. The CTE's
+common path is just the HOT `UPDATE` (no index touch, since counter columns aren't indexed);
+the `INSERT` only runs on the period's first click, where `ON CONFLICT` still covers the
+concurrent-first-click race. A micro-optimization, but this is the busiest write path in the
+product and it's a drop-in single statement. The dynamic column name is injected with
+`fmt.Sprintf` as before.
+
+`total_count` keeps its blind `UPDATE … SET total = total + 1` (its row is seeded on create).
+`CreateShortURL` seeds **only** `total_count` / `useragent_count` / `country_count`; the
 hourly/daily rows appear on first click.
+
+> **Portability:** both the data-modifying CTE and `ON CONFLICT` are Postgres-specific. The
+> app is already Postgres-only (pgx, pgxpool, JSONB, `ON CONFLICT`, wide-column tables), so
+> this adds no new constraint; genuine cross-DB support would need a query-abstraction layer,
+> not avoiding this one feature.
 
 ## Redirect limit query (`RetrieveValidSQL`)
 

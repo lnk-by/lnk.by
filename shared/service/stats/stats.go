@@ -21,11 +21,17 @@ type Event struct {
 	Language  string    `json:"language,omitempty"`
 }
 
-// The daily/hourly tables carry the period in their key, so these receivers UPSERT the row
-// for the current period (it may not exist yet) and bump the single column for this
-// day-of-month / this hour. Everything is UTC so the increment and the redirect's limit check
-// always address the same bucket. total/useragent/country are one row per key (seeded on
-// create), so they stay plain UPDATEs.
+// The daily/hourly tables carry the period in their key, so these receivers must create the
+// row for the current period on its first click and bump one column thereafter. They use an
+// UPDATE-first upsert (a data-modifying CTE): the common case is a cheap in-place UPDATE of an
+// unindexed counter column; only the period's first click falls through to the INSERT (which
+// keeps ON CONFLICT to cover the concurrent-first-click race). This avoids the speculative
+// index insertion that a plain INSERT ... ON CONFLICT does on every hit. Everything is UTC so
+// the increment and the redirect's limit check address the same bucket. total/useragent/country
+// are one row per key (seeded on create), so they stay plain UPDATEs.
+//
+// Postgres-specific (data-modifying CTE + ON CONFLICT) — the app is already Postgres-only (pgx,
+// JSONB, …), so this adds no new portability constraint.
 var receivers []func(context.Context, Event) string = []func(context.Context, Event) string{
 	func(ctx context.Context, e Event) string {
 		return "UPDATE total_count SET total = total + 1 WHERE key = $1"
@@ -34,7 +40,8 @@ var receivers []func(context.Context, Event) string = []func(context.Context, Ev
 		t := e.Timestamp.UTC()
 		col := fmt.Sprintf("d%02d", t.Day())
 		return fmt.Sprintf(
-			"INSERT INTO daily_count (key, yr, mon, %[1]s) VALUES ($1, %[2]d, %[3]d, 1) "+
+			"WITH up AS (UPDATE daily_count SET %[1]s = %[1]s + 1 WHERE key = $1 AND yr = %[2]d AND mon = %[3]d RETURNING 1) "+
+				"INSERT INTO daily_count (key, yr, mon, %[1]s) SELECT $1, %[2]d, %[3]d, 1 WHERE NOT EXISTS (SELECT 1 FROM up) "+
 				"ON CONFLICT (key, yr, mon) DO UPDATE SET %[1]s = daily_count.%[1]s + 1",
 			col, t.Year(), int(t.Month()))
 	},
@@ -42,7 +49,8 @@ var receivers []func(context.Context, Event) string = []func(context.Context, Ev
 		t := e.Timestamp.UTC()
 		col := fmt.Sprintf("hour%02d", t.Hour())
 		return fmt.Sprintf(
-			"INSERT INTO hourly_count (key, bucket_date, %[1]s) VALUES ($1, '%[2]s', 1) "+
+			"WITH up AS (UPDATE hourly_count SET %[1]s = %[1]s + 1 WHERE key = $1 AND bucket_date = '%[2]s' RETURNING 1) "+
+				"INSERT INTO hourly_count (key, bucket_date, %[1]s) SELECT $1, '%[2]s', 1 WHERE NOT EXISTS (SELECT 1 FROM up) "+
 				"ON CONFLICT (key, bucket_date) DO UPDATE SET %[1]s = hourly_count.%[1]s + 1",
 			col, t.Format("2006-01-02"))
 	},
