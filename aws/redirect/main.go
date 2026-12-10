@@ -36,7 +36,10 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	key := req.PathParameters[service.IdParam]
 	slog.Info("Handling redirect", "RawPath", req.RawPath, "param[key]", key)
 
-	now := time.Now()
+	// UTC, to match stats.Process (which derives the day/hour counter columns from the
+	// UTC event timestamp). Lambdas run in UTC so this is a no-op there, but it keeps the
+	// limit-check column aligned with the increment column on any runtime.
+	now := time.Now().UTC()
 	day := fmt.Sprintf("day%03d", now.YearDay())
 	hour := fmt.Sprintf("hour%02d", now.Hour())
 
