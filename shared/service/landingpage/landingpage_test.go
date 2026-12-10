@@ -54,6 +54,15 @@ func (f *fakeStore) PutString(ctx context.Context, path string, content string) 
 	return nil
 }
 
+func (f *fakeStore) GetBytes(ctx context.Context, path string) ([]byte, error) {
+	s, err := f.GetString(ctx, path)
+	return []byte(s), err
+}
+
+func (f *fakeStore) PutBytes(ctx context.Context, path string, content []byte, _ string) error {
+	return f.PutString(ctx, path, string(content))
+}
+
 func (f *fakeStore) Delete(ctx context.Context, path string) error {
 	if f.delErr != nil {
 		return f.delErr
