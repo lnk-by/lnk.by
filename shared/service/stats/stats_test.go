@@ -86,3 +86,46 @@ func TestProcess(t *testing.T) {
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT browser_chrome FROM useragent_count WHERE key=$1", key))
 	})
 }
+
+// TestProcessUpsertBranches validates both arms of the UPDATE-first CTE directly on the
+// counter columns: the period's first click INSERTs (count -> 1), the next UPDATEs the same
+// row (-> 2, no duplicate), and a click in a new period INSERTs a fresh row.
+func TestProcessUpsertBranches(t *testing.T) {
+	db.WithTables(t, countTables, func() {
+		ctx := context.Background()
+		const key = "upsertkey"
+
+		e := &Event{Key: key}
+		for _, sql := range []service.CreateSQL[*Event]{CreateTotalSQL, CreateUserAgentSQL, CreateCountrySQL} {
+			_, err := service.CreateRecord(ctx, sql, e, 0)
+			require.NoError(t, err)
+		}
+
+		// fixed timestamp -> d15, hour14, mon=3, yr=2026 (avoids hour/day boundary flakiness)
+		ts := time.Date(2026, 3, 15, 14, 30, 0, 0, time.UTC)
+		ev := Event{Key: key, IP: "1.2.3.4", UserAgent: "Mozilla/5.0", Timestamp: ts}
+
+		dailyQ := "SELECT d15 FROM daily_count WHERE key=$1 AND yr=2026 AND mon=3"
+		hourlyQ := "SELECT hour14 FROM hourly_count WHERE key=$1 AND bucket_date='2026-03-15'"
+
+		// first click -> INSERT branch -> 1
+		require.NoError(t, Process(ctx, ev))
+		assert.Equal(t, 1, db.ScanInt(t, dailyQ, key), "first click inserts the period row at 1")
+		assert.Equal(t, 1, db.ScanInt(t, hourlyQ, key))
+
+		// second click, same period -> UPDATE branch -> 2, and no duplicate row
+		require.NoError(t, Process(ctx, ev))
+		assert.Equal(t, 2, db.ScanInt(t, dailyQ, key), "second click updates the existing row to 2")
+		assert.Equal(t, 2, db.ScanInt(t, hourlyQ, key))
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT count(*) FROM daily_count WHERE key=$1", key), "no duplicate daily row")
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT count(*) FROM hourly_count WHERE key=$1", key), "no duplicate hourly row")
+
+		// a click in a NEW period -> INSERT branch again (new hourly row; new day-of-month column)
+		next := Event{Key: key, UserAgent: "Mozilla/5.0", Timestamp: ts.AddDate(0, 0, 1)} // 2026-03-16
+		require.NoError(t, Process(ctx, next))
+		assert.Equal(t, 2, db.ScanInt(t, "SELECT count(*) FROM hourly_count WHERE key=$1", key), "new day -> new hourly row")
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT hour14 FROM hourly_count WHERE key=$1 AND bucket_date='2026-03-16'", key))
+		assert.Equal(t, 1, db.ScanInt(t, "SELECT d16 FROM daily_count WHERE key=$1 AND yr=2026 AND mon=3", key), "same month row, new day column")
+		assert.Equal(t, 2, db.ScanInt(t, dailyQ, key), "d15 unchanged by the next-day click")
+	})
+}
