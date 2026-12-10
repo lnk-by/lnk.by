@@ -22,13 +22,13 @@
 </head>
 <body>
   <main class="card">
-    <img class="photo" src="{{.photo}}" alt="">
-    <h1 class="name">{{.name}}</h1>
-    <p class="title">{{.title}} · {{.company}}</p>
-    <p class="subtitle">{{.subtitle}}</p>
+    <img class="photo" src="{{.photo}}" alt="" data-field="photo">
+    <h1 class="name" data-field="name">{{.name}}</h1>
+    <p class="title"><span data-field="title">{{.title}}</span> · <span data-field="company">{{.company}}</span></p>
+    <p class="subtitle" data-field="subtitle">{{.subtitle}}</p>
     <div class="contact">
-      <a href="tel:{{.phone}}">{{.phone}}</a>
-      <a href="mailto:{{.email}}">{{.email}}</a>
+      <a href="tel:{{.phone}}" data-field="phone">{{.phone}}</a>
+      <a href="mailto:{{.email}}" data-field="email">{{.email}}</a>
     </div>
   </main>
 </body>

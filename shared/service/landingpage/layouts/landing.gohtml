@@ -19,10 +19,10 @@
 </head>
 <body>
   <main class="page">
-    <h1 class="header">{{.headline}}</h1>
-    <p class="sub">{{.subtitle}}</p>
-    <a class="button" href="{{.buttonHref}}">{{.buttonLabel}}</a>
-    <footer class="footer">{{.footer}}</footer>
+    <h1 class="header" data-field="headline">{{.headline}}</h1>
+    <p class="sub" data-field="subtitle">{{.subtitle}}</p>
+    <a class="button" href="{{.buttonHref}}" data-field="buttonLabel">{{.buttonLabel}}</a>
+    <footer class="footer" data-field="footer">{{.footer}}</footer>
   </main>
 </body>
 </html>

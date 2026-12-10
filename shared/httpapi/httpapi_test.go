@@ -450,6 +450,59 @@ func TestImageUpload(t *testing.T) {
 	})
 }
 
+func TestPageTemplatesAndPreview(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+		alice := login(t, "alice@pg.test")
+		org := createOrg(t, alice, "PageCorp")
+
+		// the editor schema: templates with their fields
+		status, tpls := doListOrg(t, http.MethodGet, "/page-templates", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		names := make([]string, 0, len(tpls))
+		for _, tpl := range tpls {
+			names = append(names, tpl["name"].(string))
+		}
+		assert.Contains(t, names, "landing")
+		assert.Contains(t, names, "visit-card")
+
+		// live preview: bakes HTML from posted config, no save
+		req, err := http.NewRequest(http.MethodPost, srv.URL+"/page-preview", strings.NewReader(`{"template":"landing","configuration":{"headline":"Preview me"}}`))
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+alice)
+		req.Header.Set("X-Org-Id", org)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Contains(t, resp.Header.Get("Content-Type"), "html")
+		body, _ := io.ReadAll(resp.Body)
+		assert.Contains(t, string(body), "Preview me")
+
+		// unknown template -> 400
+		status, _ = do(t, http.MethodPost, "/page-preview", alice, org, map[string]any{"template": "nope"})
+		assert.Equal(t, http.StatusBadRequest, status)
+	})
+}
+
+// doList variant that passes an org header (page-templates is org-gated).
+func doListOrg(t *testing.T, method, path, token, orgID string) (int, []map[string]any) {
+	t.Helper()
+	req, err := http.NewRequest(method, srv.URL+path, nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Org-Id", orgID)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var arr []map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&arr)
+	return resp.StatusCode, arr
+}
+
 func TestMemberManagement(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context"}
 	testdb.WithTables(t, tables, func() {

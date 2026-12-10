@@ -267,6 +267,20 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 
+	// Page editor support: the field schema per template, and a live preview (bakes HTML
+	// from posted config without saving). Top-level paths to avoid clashing with
+	// /landingpages/:id.
+	router.GET("/page-templates", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			respond(c, http.StatusOK, landingpage.Templates, nil)
+		}
+	})
+	router.POST("/page-preview", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			previewPage(c)
+		}
+	})
+
 	// Invitations: admin mints an email-bound link into the active org; the token is
 	// described publicly (display-only) and accepted by the authenticated invitee.
 	router.POST("/invitations", func(c *gin.Context) {
@@ -625,6 +639,26 @@ func createLandingPage(c *gin.Context) {
 func withPageURL(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
 	p.URL = landingpage.BakedURL(p.ID)
 	return p, nil
+}
+
+// previewPage bakes HTML from a posted template + config without persisting anything — the
+// editor uses it to show a live preview of unsaved edits.
+func previewPage(c *gin.Context) {
+	var body struct {
+		Template      string             `json:"template"`
+		Configuration landingpage.Config `json:"configuration"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid preview request", service.ErrValidation))
+		return
+	}
+	html, err := landingpage.Generate(&landingpage.LandingPage{Template: body.Template, Configuration: body.Configuration})
+	if err != nil {
+		respond(c, http.StatusOK, nil, err) // maps ErrValidation -> 400
+		return
+	}
+	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(html))
 }
 
 // uploadImage stores a multipart "file" image for the active org and returns its path.
