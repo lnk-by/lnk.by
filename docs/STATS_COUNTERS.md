@@ -79,13 +79,27 @@ daily_count(
 - **Size:** at most **one row per key per active month** (~36M rows for 1M keys over 3 years).
 - Retained **years**.
 
-> **Why (year, month) + day-of-month, not (year) + day-of-year.** Two reasons. (1) Day-of-year
-> does **not** line up calendar dates across years — Oct 15 is day **288** normally but **289**
-> in a leap year (Feb 29 shifts everything after it) — so "Oct 15 across years" would mix Oct
-> 15 and Oct 14. Keying by calendar month/day avoids that. (2) It needs only **31 columns**
-> instead of 366, which is far easier to define and maintain; the extra rows (one per active
-> month instead of per active year) are negligible (~36M vs ~3M). `mon` goes in the PK and the
-> `WHERE`/join, exactly like `yr`.
+> **Why (year, month) + day-of-month — and not the other two candidates.** The original table
+> was 366 **day-of-year** columns with no year, which is what made it accumulate across years.
+> Adding a year gives three candidates:
+>
+> | design | rows | cols | "Oct 15 across years" |
+> |---|---|---|---|
+> | A. `(key, yr)` + `day001…day366` (day-of-year) | ~3M | 366 | ❌ wrong |
+> | B. `(key, yr, mon)` + `d01…d31` (day-of-month) **← chosen** | ~36M | 31 | ✅ exact |
+> | C. `(key, yr)` + `md0101…md1231` (calendar month-day) | ~3M | 366 | ✅ exact |
+>
+> **The leap-year shift rules out A.** Day-of-year does not line calendar dates up across years:
+> Oct 15 is day **288** in a normal year but **289** in a leap year (Feb 29 pushes everything
+> after it by one). So a `day288` column holds Oct 15 in normal years and Oct 14 in leap years,
+> and "Oct 15 across years" would silently mix them — you'd have to compute the day-of-year of
+> Oct 15 *per year* and pick a different column for leap years. B and C key by the calendar date
+> itself, so the comparison is exact.
+>
+> **B over C** because C's only edge is row count (~3M vs ~36M), and 36M narrow rows is nothing
+> for Postgres — not worth a 366-column table that's miserable to define, review and migrate.
+> 31 columns is the nicer engineering choice. `mon` goes in the PK and the `WHERE`/join, exactly
+> like `yr`.
 
 ## Write path (`stats.Process`)
 
