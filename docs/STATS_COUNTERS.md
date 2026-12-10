@@ -62,30 +62,30 @@ hourly_count(
 - **Size:** at most **one row per key per active day** (intra-day click volume adds no rows).
 - Retained **months** (see Retention).
 
-### `daily_count` — add `yr` to the PK, label columns by calendar month-day
+### `daily_count` — add `(yr, mon)` to the PK, columns by day-of-month
 
 ```
 daily_count(
   key TEXT,
-  yr  INT,                     -- the year (NEW, part of PK)
-  md0101 INT, … md1231 INT,    -- 366 valid calendar month-days
-  PRIMARY KEY (key, yr)
+  yr  INT,                     -- year  (NEW, part of PK)
+  mon INT,                     -- month (NEW, part of PK)
+  d01 INT, … d31 INT,          -- clicks per day of THIS month
+  PRIMARY KEY (key, yr, mon)
 )
 ```
-- **Write:** upsert the `(key, thisYear)` row, `md{MM}{DD} += 1`.
-- **Daily limit:** read `md{today}` from `(key, thisYear)`. (Optionally also keep a
-  `day_total` column so the daily-limit read is a single column, not a 366-way reference.)
-- **"Oct 15 across years":** `SELECT yr, md1015 FROM daily_count WHERE key = $1 ORDER BY yr`.
-- **Size:** at most **one row per key per active year** (~3M rows for 1M keys over 3 years).
+- **Write:** upsert the `(key, thisYear, thisMonth)` row, `d{DD} += 1`.
+- **Daily limit:** read `d{today}` from `(key, thisYear, thisMonth)` — a PK point lookup.
+- **"Oct 15 across years":** `SELECT yr, d15 FROM daily_count WHERE key = $1 AND mon = 10 ORDER BY yr`.
+- **Size:** at most **one row per key per active month** (~36M rows for 1M keys over 3 years).
 - Retained **years**.
 
-> **Why month-day columns, not day-of-year.** Day-of-year does **not** line up calendar
-> dates across years: Oct 15 is day **288** in a normal year but day **289** in a leap year
-> (Feb 29 shifts everything after it). So a `day288` column would mix Oct 15 and Oct 14, and
-> "Oct 15 across years" would be wrong. Keying the columns by **calendar month-day**
-> (`md0101…md1231`, 366 valid combinations — same column count as today) makes the
-> comparison exact. If you prefer literal day-of-year, it still works for *limits*, but
-> cross-year calendar comparisons then need leap-year handling in the query.
+> **Why (year, month) + day-of-month, not (year) + day-of-year.** Two reasons. (1) Day-of-year
+> does **not** line up calendar dates across years — Oct 15 is day **288** normally but **289**
+> in a leap year (Feb 29 shifts everything after it) — so "Oct 15 across years" would mix Oct
+> 15 and Oct 14. Keying by calendar month/day avoids that. (2) It needs only **31 columns**
+> instead of 366, which is far easier to define and maintain; the extra rows (one per active
+> month instead of per active year) are negligible (~36M vs ~3M). `mon` goes in the PK and the
+> `WHERE`/join, exactly like `yr`.
 
 ## Write path (`stats.Process`)
 
@@ -99,11 +99,11 @@ INSERT INTO hourly_count (key, bucket_date, hour14) VALUES ($1, CURRENT_DATE, 1)
 ON CONFLICT (key, bucket_date) DO UPDATE SET hour14 = hourly_count.hour14 + 1;
 
 -- daily
-INSERT INTO daily_count (key, yr, md1015) VALUES ($1, EXTRACT(YEAR FROM now())::int, 1)
-ON CONFLICT (key, yr) DO UPDATE SET md1015 = daily_count.md1015 + 1;
+INSERT INTO daily_count (key, yr, mon, d15) VALUES ($1, 2026, 10, 1)
+ON CONFLICT (key, yr, mon) DO UPDATE SET d15 = daily_count.d15 + 1;
 ```
 
-The dynamic column name (`hour14`, `md1015`) is injected with `fmt.Sprintf` exactly as the
+The dynamic column name (`hour14`, `d15`) is injected with `fmt.Sprintf` exactly as the
 current receivers already do. `total_count` keeps its blind `UPDATE … SET total = total + 1`
 (its row is seeded on create). `CreateShortURL` seeds **only** `total_count` now — the
 hourly/daily rows appear on first click.
@@ -117,17 +117,19 @@ lazy rows it must become **`LEFT JOIN … COALESCE(…, 0)`**, scoped to the cur
 SELECT
   u.key, …,
   u.total_limit  - COALESCE(t.total, 0)       AS total_left,
-  u.daily_limit  - COALESCE(d.%[1]s, 0)        AS daily_left,   -- %[1]s = md{today}
+  u.daily_limit  - COALESCE(d.%[1]s, 0)        AS daily_left,   -- %[1]s = d{today's day-of-month}
   u.hourly_limit - COALESCE(h.%[2]s, 0)        AS hourly_left,  -- %[2]s = hour{now}
   …
 FROM shorturl u
 LEFT JOIN total_count  t ON t.key = u.key
-LEFT JOIN daily_count  d ON d.key = u.key AND d.yr = EXTRACT(YEAR FROM now())::int
-LEFT JOIN hourly_count h ON h.key = u.key AND h.bucket_date = CURRENT_DATE
+LEFT JOIN daily_count  d ON d.key = u.key AND d.yr = %[3]s AND d.mon = %[4]s
+LEFT JOIN hourly_count h ON h.key = u.key AND h.bucket_date = '%[5]s'
 WHERE u.key = $1 AND u.status = 'active' AND now() BETWEEN u.valid_from AND u.valid_until
 ```
 
-The period predicates (`d.yr = …`, `h.bucket_date = CURRENT_DATE`) are what make the limit
+The redirect injects the current period (UTC) as the `fmt.Sprintf` args `%[3]s`/`%[4]s`/`%[5]s`
+(year / month / `YYYY-MM-DD`). The period predicates (`d.yr/d.mon = …`, `h.bucket_date = …`)
+are what make the limit
 "per current period" — a stale row from another day/year simply isn't joined, so its count
 reads as 0.
 
@@ -180,10 +182,18 @@ Each chart reads the right granularity directly — no runtime aggregation:
 | clicks per hour, recent | `hourly_count` rows over a date range |
 | clicks per day, this year / multi-year | `daily_count` |
 | "2 pm across days" | `hourly_count.hour14` across `bucket_date` |
-| "Oct 15 across years" | `daily_count.md1015` across `yr` |
+| "Oct 15 across years" | `daily_count.d15` where `mon=10`, across `yr` |
+
+## Status
+
+**Implemented** (branch `design/stats-counters`): schema (`create.sql` + migration 0005),
+`stats.Process` upserts, `shorturl.RetrieveValidSQL` + both redirect handlers, `stats.Retrieve`
+read side, and tests (including `TestLimitIsolatedPerPeriod` — a counter maxed in a different
+period must not block the current one). The one piece **not** built yet is the
+**retention/partition job** for `hourly_count` (below) — do it before the table grows large.
 
 ## Open decisions
 
-- Hourly retention window (6 vs 12 months?).
-- Keep a `day_total` column in `daily_count` for a one-column daily-limit read?
-- Confirm month-day columns (recommended) vs literal day-of-year for `daily_count`.
+- Hourly retention window (6 vs 12 months?) and when to add monthly partitioning + the
+  drop-old-partitions job.
+- Optionally add a `day_total` column to `daily_count` for a single-column daily total.

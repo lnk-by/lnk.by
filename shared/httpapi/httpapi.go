@@ -963,9 +963,12 @@ func redirect(c *gin.Context) {
 	// UTC event timestamp). Using local time here would check a different column than
 	// the one the increment writes, breaking per-day/per-hour limits on non-UTC servers.
 	now := time.Now().UTC()
-	day := fmt.Sprintf("day%03d", now.YearDay())
-	hour := fmt.Sprintf("hour%02d", now.Hour())
-	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, day, hour)
+	dayCol := fmt.Sprintf("d%02d", now.Day())
+	hourCol := fmt.Sprintf("hour%02d", now.Hour())
+	year := strconv.Itoa(now.Year())
+	month := strconv.Itoa(int(now.Month()))
+	date := now.Format("2006-01-02")
+	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return

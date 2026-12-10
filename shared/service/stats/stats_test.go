@@ -60,14 +60,15 @@ func TestProcess(t *testing.T) {
 	db.WithTables(t, countTables, func() {
 		const key = "statskey"
 
-		// counter rows have no FK to shorturl, so seeding them directly is enough
+		// Only the one-row-per-key counters are seeded; daily/hourly rows are created lazily
+		// by Process's upserts.
 		e := &Event{Key: key}
-		for _, sql := range []service.CreateSQL[*Event]{CreateTotalSQL, CreateDailySQL, CreateHourlySQL, CreateUserAgentSQL, CreateCountrySQL} {
+		for _, sql := range []service.CreateSQL[*Event]{CreateTotalSQL, CreateUserAgentSQL, CreateCountrySQL} {
 			_, err := service.CreateRecord(context.Background(), sql, e, 0)
 			require.NoError(t, err)
 		}
 
-		now := time.Now()
+		now := time.Now().UTC()
 		err := Process(context.Background(), Event{
 			Key:       key,
 			IP:        "8.8.8.8", // no maxmind db loaded in tests -> counted as UNKNOWN
@@ -77,8 +78,10 @@ func TestProcess(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT total FROM total_count WHERE key=$1", key))
-		dayCol := fmt.Sprintf("day%03d", now.YearDay())
-		assert.Equal(t, 1, db.ScanInt(t, fmt.Sprintf("SELECT %s FROM daily_count WHERE key=$1", dayCol), key))
+		assert.Equal(t, 1, db.ScanInt(t,
+			fmt.Sprintf("SELECT d%02d FROM daily_count WHERE key=$1 AND yr=%d AND mon=%d", now.Day(), now.Year(), int(now.Month())), key))
+		assert.Equal(t, 1, db.ScanInt(t,
+			fmt.Sprintf("SELECT hour%02d FROM hourly_count WHERE key=$1 AND bucket_date='%s'", now.Hour(), now.Format("2006-01-02")), key))
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT c_unknown FROM country_count WHERE key=$1", key))
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT browser_chrome FROM useragent_count WHERE key=$1", key))
 	})

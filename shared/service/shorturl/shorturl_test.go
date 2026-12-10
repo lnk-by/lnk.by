@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
+	sdb "github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/service/entitlement"
@@ -203,18 +205,57 @@ func TestCreateShortURLValidationError(t *testing.T) {
 	assert.ErrorIs(t, err, service.ErrValidation)
 }
 
-func TestCreateShortURLSeedsStatsForRedirect(t *testing.T) {
+func TestValidForRedirect(t *testing.T) {
 	db.WithTables(t, statsTables, func() {
 		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil, nil)
 		require.NoError(t, err)
 
-		// RetrieveValidSQL (the redirect query) inner-joins the counter tables,
-		// so it only returns a row if CreateShortURL seeded them.
-		now := time.Now()
-		day := fmt.Sprintf("day%03d", now.YearDay())
-		hour := fmt.Sprintf("hour%02d", now.Hour())
-		got, err := service.RetrieveValue(context.Background(), RetrieveValidSQL, url.Key, day, hour)
+		// RetrieveValidSQL (the redirect query) LEFT-joins the per-period counter rows, which
+		// don't exist until the first click — the limits just come out full. It needs the
+		// current period injected: day-of-month col, hour col, year, month, date (UTC).
+		now := time.Now().UTC()
+		args := []string{
+			fmt.Sprintf("d%02d", now.Day()),
+			fmt.Sprintf("hour%02d", now.Hour()),
+			strconv.Itoa(now.Year()),
+			strconv.Itoa(int(now.Month())),
+			now.Format("2006-01-02"),
+		}
+		got, err := service.RetrieveValue(context.Background(), RetrieveValidSQL, url.Key, args...)
 		require.NoError(t, err)
 		assert.Equal(t, "http://example.com", got.Target)
+	})
+}
+
+// TestLimitIsolatedPerPeriod is the regression test for the old accumulation bug: a counter
+// maxed out in a DIFFERENT period must not block the current one.
+func TestLimitIsolatedPerPeriod(t *testing.T) {
+	db.WithTables(t, statsTables, func() {
+		ctx := context.Background()
+		url, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","hourlyLimit":1,"dailyLimit":1}`), nil, nil)
+		require.NoError(t, err)
+
+		// fully exhaust the limits in a long-ago period (year 2000)
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		_, err = conn.Exec(ctx, "INSERT INTO hourly_count (key, bucket_date, hour10) VALUES ($1, DATE '2000-01-01', 99)", url.Key)
+		require.NoError(t, err)
+		_, err = conn.Exec(ctx, "INSERT INTO daily_count (key, yr, mon, d01) VALUES ($1, 2000, 1, 99)", url.Key)
+		require.NoError(t, err)
+		conn.Release()
+
+		// today's limits are still full — the 2000 counts are scoped out by the period join
+		now := time.Now().UTC()
+		args := []string{
+			fmt.Sprintf("d%02d", now.Day()),
+			fmt.Sprintf("hour%02d", now.Hour()),
+			strconv.Itoa(now.Year()),
+			strconv.Itoa(int(now.Month())),
+			now.Format("2006-01-02"),
+		}
+		got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key, args...)
+		require.NoError(t, err)
+		msg, _ := GetLimitExceededMessage(got)
+		assert.Empty(t, msg, "a different period's maxed counter must not block the current period")
 	})
 }
