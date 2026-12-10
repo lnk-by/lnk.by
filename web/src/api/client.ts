@@ -88,6 +88,16 @@ export const api = {
 
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
 
+  // CSV export of the stats (raw text, not JSON)
+  statsCSV: async (key: string): Promise<string> => {
+    const headers: Record<string, string> = {};
+    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
+    if (session.orgId) headers["X-Org-Id"] = session.orgId;
+    const res = await fetch(`${BASE}/shorturls/${key}/stats?format=csv`, { headers });
+    if (!res.ok) throw new ApiError(res.status, "export failed");
+    return res.text();
+  },
+
   // ---- pages ----
 
   pageTemplates: () => request<PageTemplate[]>("/page-templates", { orgScoped: true }),
