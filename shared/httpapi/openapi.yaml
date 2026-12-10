@@ -302,6 +302,22 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /shorturls/{id}/stats:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [shorturls]
+      summary: Click statistics for a short URL (JSON for charts, or CSV via ?format=csv)
+      parameters:
+        - { name: format, in: query, required: false, schema: { type: string, enum: [json, csv], default: json } }
+      responses:
+        "200":
+          description: Statistics
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Stats" } }
+            text/csv: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /landingpages:
     get:
@@ -592,3 +608,13 @@ components:
         role: { $ref: "#/components/schemas/OrgRole" }
         email: { type: string }
         expired: { type: boolean }
+    Stats:
+      type: object
+      description: Click statistics for a short URL; each "by*" map is bucket -> clicks.
+      properties:
+        key: { type: string }
+        total: { type: integer }
+        byDay: { type: object, additionalProperties: { type: integer } }
+        byHour: { type: object, additionalProperties: { type: integer } }
+        byAgent: { type: object, additionalProperties: { type: integer } }
+        byCountry: { type: object, additionalProperties: { type: integer } }
