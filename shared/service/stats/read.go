@@ -21,14 +21,16 @@ import (
 type Stats struct {
 	Key       string         `json:"key"`
 	Total     int            `json:"total"`
-	ByDay     map[string]int `json:"byDay"`     // day-of-year ("343") -> clicks
-	ByHour    map[string]int `json:"byHour"`    // hour-of-day ("21") -> clicks
+	ByDay     map[string]int `json:"byDay"`     // calendar date ("2026-10-15") -> clicks
+	ByHour    map[string]int `json:"byHour"`    // hour-of-day ("21"), summed over all days -> clicks
 	ByAgent   map[string]int `json:"byAgent"`   // user-agent bucket ("device_desktop") -> clicks
 	ByCountry map[string]int `json:"byCountry"` // ISO country / "UNKNOWN" -> clicks
 }
 
-// Retrieve returns the click statistics for a short-URL key, reading the counter tables
-// seeded and incremented by the redirect path. A key with no counters is ErrNotFound.
+// Retrieve returns the click statistics for a short-URL key. total/useragent/country are one
+// row per key; daily/hourly are per-period rows (keyed by month / date), so byDay is a
+// calendar-date series and byHour is the hour-of-day histogram summed across days. A key with
+// no counters is ErrNotFound.
 func Retrieve(ctx context.Context, key string) (*Stats, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -44,10 +46,10 @@ func Retrieve(ctx context.Context, key string) (*Stats, error) {
 		return nil, fmt.Errorf("failed to read total count: %w", err)
 	}
 
-	if s.ByDay, err = wideRow(ctx, conn, "daily_count", key, "day"); err != nil {
+	if s.ByDay, err = dayStats(ctx, conn, key); err != nil {
 		return nil, err
 	}
-	if s.ByHour, err = wideRow(ctx, conn, "hourly_count", key, "hour"); err != nil {
+	if s.ByHour, err = hourStats(ctx, conn, key); err != nil {
 		return nil, err
 	}
 	if s.ByAgent, err = wideRow(ctx, conn, "useragent_count", key, ""); err != nil {
@@ -57,6 +59,70 @@ func Retrieve(ctx context.Context, key string) (*Stats, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// hourStats sums the per-day hourly rows into an hour-of-day histogram ("00".."23" -> clicks).
+func hourStats(ctx context.Context, conn *pgxpool.Conn, key string) (map[string]int, error) {
+	rows, err := conn.Query(ctx, "SELECT * FROM hourly_count WHERE key = $1", key)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query hourly_count: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]int{}
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read hourly_count row: %w", err)
+		}
+		for i, fd := range rows.FieldDescriptions() {
+			name := string(fd.Name)
+			if !strings.HasPrefix(name, "hour") {
+				continue // key, bucket_date
+			}
+			if n := asInt(vals[i]); n != 0 {
+				out[strings.TrimPrefix(name, "hour")] += n
+			}
+		}
+	}
+	return out, rows.Err()
+}
+
+// dayStats expands the per-month daily rows into a calendar-date series ("YYYY-MM-DD" -> clicks).
+func dayStats(ctx context.Context, conn *pgxpool.Conn, key string) (map[string]int, error) {
+	rows, err := conn.Query(ctx, "SELECT * FROM daily_count WHERE key = $1", key)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query daily_count: %w", err)
+	}
+	defer rows.Close()
+
+	out := map[string]int{}
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, fmt.Errorf("failed to read daily_count row: %w", err)
+		}
+		var yr, mon int
+		days := map[int]int{} // day-of-month -> clicks, for this row
+		for i, fd := range rows.FieldDescriptions() {
+			switch name := string(fd.Name); {
+			case name == "yr":
+				yr = asInt(vals[i])
+			case name == "mon":
+				mon = asInt(vals[i])
+			case strings.HasPrefix(name, "d"):
+				if dom, convErr := strconv.Atoi(strings.TrimPrefix(name, "d")); convErr == nil {
+					if n := asInt(vals[i]); n != 0 {
+						days[dom] = n
+					}
+				}
+			}
+		}
+		for dom, n := range days {
+			out[fmt.Sprintf("%04d-%02d-%02d", yr, mon, dom)] = n
+		}
+	}
+	return out, rows.Err()
 }
 
 // wideRow reads the single counter row for key from one of the wide stats tables and

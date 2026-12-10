@@ -40,10 +40,13 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	// UTC event timestamp). Lambdas run in UTC so this is a no-op there, but it keeps the
 	// limit-check column aligned with the increment column on any runtime.
 	now := time.Now().UTC()
-	day := fmt.Sprintf("day%03d", now.YearDay())
-	hour := fmt.Sprintf("hour%02d", now.Hour())
+	dayCol := fmt.Sprintf("d%02d", now.Day())
+	hourCol := fmt.Sprintf("hour%02d", now.Hour())
+	year := strconv.Itoa(now.Year())
+	month := strconv.Itoa(int(now.Month()))
+	date := now.Format("2006-01-02")
 
-	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, day, hour)
+	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
 	if err != nil {
 		status, body := transport.Respond(http.StatusOK, nil, err)
 		return events.APIGatewayV2HTTPResponse{

@@ -126,15 +126,21 @@ func (u *ShortURL) MaxAttempts() int {
 var (
 	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
 	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
+	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
+	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
+	// %[5]s = 'YYYY-MM-DD' — all computed in UTC by the redirect and injected by RetrieveValue.
 	RetrieveValidSQL service.RetrieveSQL[*ShortURL] = `
 		SELECT
 			u.key, is_custom, target, campaign_id, organization_id, customer_id, status,
-			u.total_limit - t.total as total_limit, u.daily_limit - d.%[1]s as daily_limit, u.hourly_limit - h.%[2]s as hourly_limit,
+			u.total_limit - COALESCE(t.total, 0) as total_limit,
+			u.daily_limit - COALESCE(d.%[1]s, 0) as daily_limit,
+			u.hourly_limit - COALESCE(h.%[2]s, 0) as hourly_limit,
 			u.created_at, u.updated_at
 		FROM shorturl u
-		JOIN total_count t on t.key=u.key
-		JOIN daily_count d on d.key=u.key
-		JOIN hourly_count h on h.key=u.key
+		LEFT JOIN total_count t on t.key=u.key
+		LEFT JOIN daily_count d on d.key=u.key AND d.yr=%[3]s AND d.mon=%[4]s
+		LEFT JOIN hourly_count h on h.key=u.key AND h.bucket_date='%[5]s'
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`
 	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, campaign_id = $4, organization_id = $5, customer_id = $6, status = $7, total_limit = $8, daily_limit = $9, hourly_limit = $10 WHERE key = $1 AND ($11::uuid IS NULL OR organization_id = $11)"
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
@@ -202,7 +208,8 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	}
 
 	e := stats.Event{Key: created.Key}
-	createSQLs := []service.CreateSQL[*stats.Event]{stats.CreateTotalSQL, stats.CreateDailySQL, stats.CreateHourlySQL, stats.CreateUserAgentSQL, stats.CreateCountrySQL}
+	// Seed only the one-row-per-key counters; daily/hourly rows are created lazily per period.
+	createSQLs := []service.CreateSQL[*stats.Event]{stats.CreateTotalSQL, stats.CreateUserAgentSQL, stats.CreateCountrySQL}
 	for _, sql := range createSQLs {
 		if _, err := service.CreateRecord(ctx, sql, &e, 0); err != nil {
 			return nil, fmt.Errorf("failed to initialize stats counters for %q: %w", created.Key, err)
