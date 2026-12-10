@@ -219,6 +219,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			deleteEntity(c, shorturl.DeleteSQL, authzOf(c).OrgScope())
 		}
 	})
+	router.GET("/shorturls/:id/stats", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			shortURLStats(c)
+		}
+	})
 
 	// Landing pages are org-owned, like campaigns.
 	router.POST("/landingpages", func(c *gin.Context) {
@@ -620,6 +625,35 @@ func createShortURL(c *gin.Context) {
 	}
 	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, authzOf(c).OwnerOrg(), principalOf(c).UserID())
 	respond(c, http.StatusCreated, url, err)
+}
+
+// shortURLStats returns click statistics for a short URL owned by the active org, as JSON
+// (default, for charts) or CSV (?format=csv, for download). Only members of the owning org
+// may read them — the ownership check reuses the org-scoped retrieve.
+func shortURLStats(c *gin.Context) {
+	key := c.Param("id")
+	if _, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, key, authzOf(c).OrgScope(),
+		func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err != nil {
+		respond(c, http.StatusOK, nil, err) // 404 if not owned by the active org / not found
+		return
+	}
+	st, err := stats.Retrieve(c.Request.Context(), key)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if c.Query("format") == "csv" {
+		data, err := stats.CSV(st)
+		if err != nil {
+			respond(c, http.StatusInternalServerError, nil, err)
+			return
+		}
+		c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+		c.Header("Content-Disposition", fmt.Sprintf(`attachment; filename="stats-%s.csv"`, key))
+		c.Data(http.StatusOK, "text/csv; charset=utf-8", []byte(data))
+		return
+	}
+	respond(c, http.StatusOK, st, nil)
 }
 
 // createOrganization is the "0 memberships → create mine" path: any authenticated user

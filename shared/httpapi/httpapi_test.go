@@ -310,6 +310,52 @@ func TestEntitlements(t *testing.T) {
 	})
 }
 
+func TestShortURLStats(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@stats.test")
+		org := createOrg(t, alice, "StatsCorp")
+
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		// generate two clicks through the public redirect
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		for i := 0; i < 2; i++ {
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+			require.NoError(t, err)
+			resp, err := noFollow.Do(req)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+		}
+
+		// JSON stats as a member of the owning org
+		status, st := do(t, http.MethodGet, "/shorturls/"+key+"/stats", alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(2), st["total"])
+
+		// CSV export
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/shorturls/"+key+"/stats?format=csv", nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+alice)
+		req.Header.Set("X-Org-Id", org)
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		defer func() { _ = resp.Body.Close() }()
+		assert.Contains(t, resp.Header.Get("Content-Type"), "csv")
+		body, _ := io.ReadAll(resp.Body)
+		assert.Contains(t, string(body), "dimension,bucket,count")
+		assert.Contains(t, string(body), "total,,2")
+
+		// a member of a different org cannot read these stats -> 404 (not owned by their org)
+		bob := login(t, "bob@stats.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		status, _ = do(t, http.MethodGet, "/shorturls/"+key+"/stats", bob, bobOrg, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
+
 func TestMemberManagement(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context"}
 	testdb.WithTables(t, tables, func() {
