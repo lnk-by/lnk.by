@@ -1,0 +1,26 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+// In dev we proxy /api -> the standalone Go server (:8080), which avoids any CORS setup:
+// the browser talks to Vite's origin, Vite forwards to the API. In production set
+// VITE_API_BASE to the real API origin and the proxy is unused.
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    port: 5173,
+    proxy: {
+      // Change these targets if the Go server runs elsewhere.
+      "/api": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/api/, ""),
+      },
+      // Baked pages + uploaded images are served by the Go server under /landingpages;
+      // proxy it so preview iframes and "Open" links resolve in dev.
+      "/landingpages": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+      },
+    },
+  },
+});
