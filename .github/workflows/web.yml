@@ -1,0 +1,34 @@
+name: Web Build
+
+# Separate from the Go build (build.yml): different toolchain, different deploy target.
+# Path-filtered so it only runs when the frontend (or the build wrapper) changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'build.sh'
+      - '.github/workflows/web.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'build.sh'
+      - '.github/workflows/web.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # Runs the same build.sh step used locally: npm install + tsc type-check + vite bundle.
+      # (Once web/package-lock.json is committed, build.sh uses `npm ci` and you can add
+      #  `cache: npm` + `cache-dependency-path: web/package-lock.json` above for faster installs.)
+      - name: Build web
+        run: ./build.sh web
