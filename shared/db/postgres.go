@@ -89,6 +89,7 @@ func RunScript(ctx context.Context, path string) error {
 	if err != nil {
 		return fmt.Errorf("failed to get DB connection: %w", err)
 	}
+	defer conn.Release()
 
 	for _, q := range queries {
 		q = strings.TrimSpace(q)
@@ -116,6 +117,7 @@ func BulkUpdateWithID[T any](
 	if err != nil {
 		return fmt.Errorf("failed to get DB connection: %w", err)
 	}
+	defer conn.Release()
 
 	tx, err := conn.Begin(ctx)
 	if err != nil {
