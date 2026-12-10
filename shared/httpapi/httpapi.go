@@ -235,33 +235,28 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
+		// config travels with the row; re-publish the baked HTML after the update.
 		updateOwnedAndFinalize(c, landingpage.RetrieveSQL, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
-			_, err := landingpage.SetConfiguration(c.Request.Context(), p)
-			return err
+			return landingpage.Publish(c.Request.Context(), p)
 		})
 	})
 	router.GET("/landingpages", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
 		}
-		listAndTransform(c, landingpage.ListSQL, authzOf(c).OrgScope(),
-			func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
-				return landingpage.SetConfiguration(c.Request.Context(), p)
-			})
+		listAndTransform(c, landingpage.ListSQL, authzOf(c).OrgScope(), withPageURL)
 	})
 	router.GET("/landingpages/:id", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
 		}
-		retrieveAndTransform(c, landingpage.RetrieveSQL, authzOf(c).OrgScope(), func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
-			return landingpage.SetConfiguration(c.Request.Context(), p)
-		})
+		retrieveAndTransform(c, landingpage.RetrieveSQL, authzOf(c).OrgScope(), withPageURL)
 	})
 	router.DELETE("/landingpages/:id", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
 		}
-		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteConfiguration(c.Request.Context(), id) })
+		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
 	})
 
 	// Image upload for pages: stores the file (filesystem or S3 per config) and returns its
@@ -623,6 +618,13 @@ func createLandingPage(c *gin.Context) {
 	}
 	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), authzOf(c).OwnerOrg(), principalOf(c).UserID())
 	respond(c, http.StatusCreated, page, err)
+}
+
+// withPageURL annotates a retrieved page with the public path to its baked static HTML (no
+// I/O — the config now travels with the row, so reads need no store round-trip).
+func withPageURL(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
+	p.URL = landingpage.BakedURL(p.ID)
+	return p, nil
 }
 
 // uploadImage stores a multipart "file" image for the active org and returns its path.

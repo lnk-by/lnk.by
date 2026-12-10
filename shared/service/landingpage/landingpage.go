@@ -3,7 +3,6 @@ package landingpage
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service"
@@ -11,23 +10,25 @@ import (
 )
 
 type LandingPage struct {
-	ID             uuid.UUID              `json:"id"`
-	Name           string                 `json:"name"`
-	Template       string                 `json:"template"`      // the HTML file name
-	Style          string                 `json:"style"`         // the CSS file name
-	Configuration  map[string]interface{} `json:"configuration"` // stored as a JSON file
-	OrganizationID *uuid.UUID             `json:"organizationId"`
-	CustomerID     *uuid.UUID             `json:"customerId"`
-	Status         utils.Status           `json:"status"`
+	ID             uuid.UUID    `json:"id"`
+	Name           string       `json:"name"`
+	Template       string       `json:"template"` // which layout the page is generated from
+	Style          string       `json:"style"`    // legacy style name; theming now lives in Config
+	Configuration  Config       `json:"configuration"`
+	OrganizationID *uuid.UUID   `json:"organizationId"`
+	CustomerID     *uuid.UUID   `json:"customerId"`
+	Status         utils.Status `json:"status"`
+	// URL is the public path to the baked static page. Computed on publish, not stored.
+	URL string `json:"url,omitempty"`
 	service.Timestamps
 }
 
 func (p *LandingPage) FieldsPtrs() []any {
-	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.CreatedAt, &p.UpdatedAt}
+	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.Configuration, &p.CreatedAt, &p.UpdatedAt}
 }
 
 func (p *LandingPage) FieldsVals() []any {
-	return []any{p.ID, p.Name, p.Template, p.Style, p.OrganizationID, p.CustomerID, p.Status}
+	return []any{p.ID, p.Name, p.Template, p.Style, p.OrganizationID, p.CustomerID, p.Status, p.Configuration}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -71,14 +72,15 @@ func (p *LandingPage) Generate() {
 }
 
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope:
-// callers bind the active org (a nil scope, for superadmin, disables the filter).
+// callers bind the active org (a nil scope, for superadmin, disables the filter). config is
+// the editable page data (JSONB); the served page is a baked static HTML generated from it.
 var (
-	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5, $6, $7)"
-	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
-	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = $7 WHERE id = $1 AND ($8::uuid IS NULL OR organization_id = $8)"
+	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status, config) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
+	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, config, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = $7, config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)"
 	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
 	ListSQL     service.ListSQL[*LandingPage]     = `
-		SELECT id, name, template, style, organization_id, customer_id, status, created_at, updated_at
+		SELECT id, name, template, style, organization_id, customer_id, status, config, created_at, updated_at
 		FROM landingpage
 		WHERE status = 'active'
 		AND ($1::uuid IS NULL OR organization_id = $1)
@@ -87,39 +89,22 @@ var (
 	`
 )
 
-func SetConfiguration(ctx context.Context, page *LandingPage) (*LandingPage, error) {
-	if err := ReadConfiguration(ctx, getConfigurationPath(page.ID), &page.Configuration); err != nil {
-		return page, err
-	}
-	return page, nil
-}
-
-func StoreConfiguration(ctx context.Context, page *LandingPage) error {
-	return WriteConfiguration(ctx, getConfigurationPath(page.ID), page.Configuration)
-}
-
-func DeleteConfiguration(ctx context.Context, id uuid.UUID) error {
-	return store.Delete(ctx, getConfigurationPath(id))
-}
-
-func getConfigurationPath(id uuid.UUID) string {
-	return fmt.Sprintf("landingpages/conf/%s.json", id)
-}
-
+// CreateLandingPage parses the page, stamps the owner, stores it (config and all) in the DB,
+// then publishes the baked static HTML.
 func CreateLandingPage(ctx context.Context, body string, orgID, userID *uuid.UUID) (*LandingPage, error) {
 	page, err := service.Parse[*LandingPage](ctx, []byte(body))
 	if err != nil {
 		return nil, err
 	}
 	page.SetOwner(orgID, userID)
+
 	created, err := service.CreateRecord(ctx, CreateSQL, page, 0)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := WriteConfiguration(ctx, getConfigurationPath(created.ID), created.Configuration); err != nil {
-		return nil, fmt.Errorf("storing configuration: %w", err)
+	if err := Publish(ctx, created); err != nil {
+		return nil, err
 	}
-
 	return created, nil
 }

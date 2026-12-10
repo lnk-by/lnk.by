@@ -120,25 +120,75 @@ func TestParseIDAndWithID(t *testing.T) {
 
 func TestPaths(t *testing.T) {
 	id := service.UUID()
-	assert.Equal(t, "landingpages/conf/"+id.String()+".json", getConfigurationPath(id))
+	assert.Equal(t, "landingpages/pages/"+id.String()+".html", BakedPath(id))
+	assert.Equal(t, "/landingpages/pages/"+id.String()+".html", BakedURL(id))
 	assert.Equal(t, "landingpages/templates/simple.json", getFilePath("simple", "json"))
 }
 
-// ---- configuration (fake store) ----
+// ---- generate + publish ----
 
-func TestConfigurationRoundTrip(t *testing.T) {
-	withStore(t, newFakeStore())
-	id := service.UUID()
+func TestGenerateAndPublish(t *testing.T) {
+	fake := newFakeStore()
+	withStore(t, fake)
+	ctx := context.Background()
 
-	require.NoError(t, StoreConfiguration(context.Background(), &LandingPage{ID: id, Configuration: map[string]interface{}{"k": "v"}}))
+	page := &LandingPage{
+		ID:       service.UUID(),
+		Name:     "Promo",
+		Template: "landing",
+		Configuration: Config{
+			"headline":    "Big Sale",
+			"subtitle":    "Ends soon",
+			"buttonLabel": "Shop",
+			"buttonHref":  "https://store.example.com",
+			"footer":      "© Acme",
+			"bg":          "#101010",
+			"buttonBg":    "#ff0000",
+		},
+	}
 
-	got, err := SetConfiguration(context.Background(), &LandingPage{ID: id})
+	html, err := Generate(page)
 	require.NoError(t, err)
-	assert.Equal(t, "v", got.Configuration["k"])
+	assert.Contains(t, html, "Big Sale")
+	assert.Contains(t, html, "Ends soon")
+	assert.Contains(t, html, "https://store.example.com")
+	assert.Contains(t, html, "#101010")
+	assert.Contains(t, html, "#ff0000")
 
-	require.NoError(t, DeleteConfiguration(context.Background(), id))
-	_, err = SetConfiguration(context.Background(), &LandingPage{ID: id})
-	assert.Error(t, err) // gone after delete
+	// a different page type uses a different template with its own fields
+	card, err := Generate(&LandingPage{ID: service.UUID(), Name: "Me", Template: "visit-card", Configuration: Config{
+		"name": "Ada Lovelace", "title": "Engineer", "email": "ada@example.com",
+	}})
+	require.NoError(t, err)
+	assert.Contains(t, card, "Ada Lovelace")
+	assert.Contains(t, card, `href="mailto:ada@example.com"`)
+
+	// unknown template is a validation error
+	_, err = Generate(&LandingPage{Template: "nope"})
+	assert.ErrorIs(t, err, service.ErrValidation)
+
+	// untrusted input is escaped or dropped by html/template's contextual escaping
+	bad := &LandingPage{ID: service.UUID(), Name: "x", Template: "landing", Configuration: Config{
+		"headline":   `<script>alert(1)</script>`,
+		"buttonHref": "javascript:alert(1)",
+		"bg":         "red; } body{display:none",
+	}}
+	badHTML, err := Generate(bad)
+	require.NoError(t, err)
+	assert.NotContains(t, badHTML, "<script>alert(1)</script>") // headline escaped
+	assert.NotContains(t, badHTML, "javascript:alert(1)")       // href rejected
+	assert.NotContains(t, badHTML, "display:none")              // CSS injection blocked
+
+	// Publish writes the baked HTML and sets the public URL
+	require.NoError(t, Publish(ctx, page))
+	assert.Equal(t, BakedURL(page.ID), page.URL)
+	stored, ok := fake.data[BakedPath(page.ID)]
+	require.True(t, ok)
+	assert.Contains(t, stored, "Big Sale")
+
+	require.NoError(t, DeleteBaked(ctx, page.ID))
+	_, ok = fake.data[BakedPath(page.ID)]
+	assert.False(t, ok)
 }
 
 // ---- templates (fake store) ----
@@ -173,23 +223,25 @@ func TestCreateLandingPage(t *testing.T) {
 	withStore(t, fake)
 
 	db.WithTable(t, "landingpage", func() {
-		body := `{"name":"Promo","template":"simple","style":"black.css","configuration":{"title":"Hi"}}`
+		body := `{"name":"Promo","template":"landing","style":"","configuration":{"headline":"Hi"}}`
 		page, err := CreateLandingPage(context.Background(), body, nil, nil)
 		require.NoError(t, err)
 
 		assert.Equal(t, "Promo", page.Name)
 		assert.NotEqual(t, uuid.Nil, page.ID)
 		assert.Equal(t, utils.StatusActive, page.Status)
+		assert.Equal(t, BakedURL(page.ID), page.URL)
 
-		// the configuration JSON was written to the store
-		stored, ok := fake.data[getConfigurationPath(page.ID)]
+		// the baked HTML was written to the store
+		stored, ok := fake.data[BakedPath(page.ID)]
 		require.True(t, ok)
-		assert.Contains(t, stored, "title")
+		assert.Contains(t, stored, "Hi")
 
-		// the row is retrievable from the DB
+		// the row — including its config — round-trips from the DB (exercises the JSONB codec)
 		got, err := service.Retrieve(context.Background(), RetrieveSQL, page.ID.String(), nil, func(p *LandingPage) (*LandingPage, error) { return p, nil })
 		require.NoError(t, err)
 		assert.Equal(t, "Promo", got.Name)
+		assert.Equal(t, "Hi", got.Configuration["headline"])
 	})
 }
 
@@ -205,8 +257,8 @@ func TestCreateLandingPageStoreFailure(t *testing.T) {
 	withStore(t, fake)
 
 	db.WithTable(t, "landingpage", func() {
-		_, err := CreateLandingPage(context.Background(), `{"name":"X","template":"t"}`, nil, nil)
+		_, err := CreateLandingPage(context.Background(), `{"name":"X","template":"landing"}`, nil, nil)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "storing configuration")
+		assert.Contains(t, err.Error(), "publishing page")
 	})
 }

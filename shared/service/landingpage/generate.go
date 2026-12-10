@@ -1,0 +1,71 @@
+package landingpage
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"fmt"
+	"html/template"
+
+	"github.com/gofrs/uuid"
+
+	"github.com/lnk.by/shared/service"
+)
+
+// Each page type is a plain HTML template with flat {{.field}} placeholders and no logic —
+// the placeholders are the editable fields. A page's config (a flat JSON map of field ->
+// value) is substituted into its template to produce the baked static HTML. New page types
+// are new files in layouts/; nothing else changes.
+//
+//go:embed layouts/*.gohtml
+var layoutsFS embed.FS
+
+// missingkey=zero so a field a template references but the config omits renders empty,
+// rather than "<no value>". html/template still escapes every value per context (HTML text,
+// attribute, URL, CSS), so untrusted config can't inject markup, scripts or styles.
+var layouts = template.Must(
+	template.New("layouts").Option("missingkey=zero").ParseFS(layoutsFS, "layouts/*.gohtml"),
+)
+
+// Generate renders a page's config into a self-contained static HTML string, using the
+// template for the page's type (p.Template).
+func Generate(p *LandingPage) (string, error) {
+	tmpl := layouts.Lookup(p.Template + ".gohtml")
+	if tmpl == nil {
+		return "", fmt.Errorf("%w: unknown page template %q", service.ErrValidation, p.Template)
+	}
+	var b bytes.Buffer
+	if err := tmpl.Execute(&b, map[string]any(p.Configuration)); err != nil {
+		return "", fmt.Errorf("rendering page %v with template %q: %w", p.ID, p.Template, err)
+	}
+	return b.String(), nil
+}
+
+// BakedPath is the object-store key / static path of a page's baked HTML.
+func BakedPath(id uuid.UUID) string {
+	return fmt.Sprintf("landingpages/pages/%s.html", id)
+}
+
+// BakedURL is the public, root-relative URL of a page's baked HTML.
+func BakedURL(id uuid.UUID) string {
+	return "/" + BakedPath(id)
+}
+
+// Publish bakes the page to static HTML and writes it to the store (filesystem or S3), then
+// sets the page's public URL. Served statically thereafter — no server in the view path.
+func Publish(ctx context.Context, p *LandingPage) error {
+	html, err := Generate(p)
+	if err != nil {
+		return err
+	}
+	if err := store.PutBytes(ctx, BakedPath(p.ID), []byte(html), "text/html; charset=utf-8"); err != nil {
+		return fmt.Errorf("publishing page %v: %w", p.ID, err)
+	}
+	p.URL = BakedURL(p.ID)
+	return nil
+}
+
+// DeleteBaked removes a page's baked HTML from the store.
+func DeleteBaked(ctx context.Context, id uuid.UUID) error {
+	return store.Delete(ctx, BakedPath(id))
+}

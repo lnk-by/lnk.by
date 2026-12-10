@@ -61,6 +61,8 @@ func run() error {
 	router.Static("/landingpages/conf", "../landingpages/conf")
 	_ = os.MkdirAll("../landingpages/images", 0o755)
 	router.Static("/landingpages/images", "../landingpages/images")
+	_ = os.MkdirAll("../landingpages/pages", 0o755)
+	router.Static("/landingpages/pages", "../landingpages/pages")
 
 	if err := initDbConnection(); err != nil {
 		return fmt.Errorf("failed to init DB connnection: %w", err)
