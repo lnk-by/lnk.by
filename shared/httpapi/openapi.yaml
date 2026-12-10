@@ -387,6 +387,29 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /page-templates:
+    get:
+      tags: [landingpages]
+      summary: List page templates and the fields each exposes (editor schema)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /page-preview:
+    post:
+      tags: [landingpages]
+      summary: Render a page's HTML from a template + config without saving (live preview)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { template: { type: string }, configuration: { type: object } } } } }
+      responses:
+        "200": { description: Rendered HTML, content: { text/html: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /invitations:
     post:
       tags: [invitations]

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{.name}}</title>
+  <meta property="og:title" content="{{.name}}">
+  <meta property="og:description" content="{{.title}} · {{.company}}">
+  <meta property="og:image" content="{{.photo}}">
+  <style>
+    :root { --bg: {{.bg}}; --text: {{.textColor}}; --accent: {{.accent}}; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .card { background: var(--bg, #0e1326); color: var(--text, #f6f8ff); min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 48px 24px; }
+    .photo { width: 112px; height: 112px; border-radius: 50%; object-fit: cover; border: 3px solid var(--accent, #6e8bff); margin-bottom: 14px; }
+    .name { margin: 0; font-size: 26px; font-weight: 740; letter-spacing: -0.01em; }
+    .title { margin: 2px 0 0; font-size: 15px; color: var(--accent, #6e8bff); font-weight: 600; }
+    .subtitle { margin: 4px 0 18px; font-size: 14px; opacity: 0.8; max-width: 34ch; }
+    .contact { display: flex; flex-direction: column; gap: 10px; }
+    .contact a { color: var(--text, #f6f8ff); text-decoration: none; font-size: 15px; border: 1px solid var(--accent, #6e8bff); border-radius: 999px; padding: 10px 22px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="photo" src="{{.photo}}" alt="" data-field="photo">
+    <h1 class="name" data-field="name">{{.name}}</h1>
+    <p class="title"><span data-field="title">{{.title}}</span> · <span data-field="company">{{.company}}</span></p>
+    <p class="subtitle" data-field="subtitle">{{.subtitle}}</p>
+    <div class="contact">
+      <a href="tel:{{.phone}}" data-field="phone">{{.phone}}</a>
+      <a href="mailto:{{.email}}" data-field="email">{{.email}}</a>
+    </div>
+  </main>
+</body>
+</html>

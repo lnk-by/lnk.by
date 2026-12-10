@@ -75,6 +75,9 @@ CREATE TABLE IF NOT EXISTS landingpage (
 	organization_id UUID REFERENCES organization(id),
 	customer_id UUID REFERENCES customer(id),
 	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
+	-- Editable page data (texts, colors, image URLs) — the source of truth the editor
+	-- reads/writes. The served page is a baked static HTML generated from this.
+	config JSONB NOT NULL DEFAULT '{}',
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
