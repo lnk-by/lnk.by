@@ -160,12 +160,17 @@ export default function Links() {
                       )}
                     </td>
                     <td>
-                      <button
-                        className="iconbtn"
-                        onClick={() => void navigator.clipboard?.writeText(`lnk.by/${r.key}`)}
-                      >
-                        Copy
-                      </button>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        {isLoggedIn && (
+                          <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
+                        )}
+                        <button
+                          className="iconbtn"
+                          onClick={() => void navigator.clipboard?.writeText(`lnk.by/${r.key}`)}
+                        >
+                          Copy
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
