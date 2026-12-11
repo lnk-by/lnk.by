@@ -81,7 +81,7 @@ export default function AppShell() {
             <SideLink to="/pages" icon="📄" label="Pages" />
             <SideLink to="/plan" icon="⭐" label="Plan" />
             <span className="navlabel">Grow</span>
-            <SideStub icon="🎯" label="Campaigns" />
+            <SideLink to="/campaigns" icon="🎯" label="Campaigns" />
             <SideStub icon="🌐" label="Custom domain" />
             {isAdmin && (
               <>

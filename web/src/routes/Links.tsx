@@ -6,7 +6,7 @@ import { anonStore } from "../lib/anonStore";
 import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
-import type { Entitlements } from "../api/types";
+import type { Campaign, Entitlements } from "../api/types";
 
 interface Row {
   key: string;
@@ -56,6 +56,8 @@ export default function Links() {
   const [customKey, setCustomKey] = useState("");
   const [creating, setCreating] = useState(false);
   const [ent, setEnt] = useState<Entitlements | null>(null);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [campaignId, setCampaignId] = useState("");
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -89,7 +91,8 @@ export default function Links() {
       setEnt(e);
       resetSchedule(e?.maxTtlSeconds ?? 0);
 
-      const list = await api.listShortURLs();
+      const [list, camps] = await Promise.all([api.listShortURLs(), api.listCampaigns().catch(() => [])]);
+      setCampaigns(camps);
       setRows(list.map((s) => ({ key: s.key, target: s.target, clicks: undefined, created: Date.parse(s.createdAt) })));
       setLoading(false);
 
@@ -139,6 +142,7 @@ export default function Links() {
         validFrom: fromDate.toISOString(),
         validUntil: untilDate.toISOString(),
         ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
+        ...(campaignId && { campaignId }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -155,6 +159,7 @@ export default function Links() {
       ]);
       setInput("");
       setCustomKey("");
+      setCampaignId("");
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
@@ -231,6 +236,17 @@ export default function Links() {
         </div>
 
         <div className="schedule">
+          {campaigns.length > 0 && (
+            <label className="sched-field">
+              <span>Campaign</span>
+              <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+                <option value="">No campaign</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {customAllowed ? (
             <label className="sched-field">
               <span>Custom code</span>

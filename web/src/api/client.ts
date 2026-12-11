@@ -14,6 +14,7 @@ import type {
   Plan,
   ShortURL,
   Stats,
+  Status,
 } from "./types";
 
 const BASE = import.meta.env.VITE_API_BASE ?? "/api";
@@ -100,8 +101,17 @@ export const api = {
 
   listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 
+  createCampaign: (name: string) =>
+    request<Campaign>("/campaigns", { method: "POST", body: { name }, orgScoped: true }),
+
+  // UpdateOwned replaces fields (owner is preserved server-side), so send status too.
+  updateCampaign: (id: string, body: { name: string; status: Status }) =>
+    request<Campaign>(`/campaigns/${id}`, { method: "PUT", body, orgScoped: true }),
+
+  deleteCampaign: (id: string) => request<unknown>(`/campaigns/${id}`, { method: "DELETE", orgScoped: true }),
+
   createShortURL: (
-    input: { target: string; key?: string; validFrom?: string; validUntil?: string },
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string },
     opts?: { anonymous?: boolean },
   ) =>
     request<ShortURL>("/shorturls", {
