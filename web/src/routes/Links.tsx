@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
 import { anonStore } from "../lib/anonStore";
 import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
-import type { Entitlements } from "../api/types";
+import type { Campaign, Entitlements } from "../api/types";
 
 interface Row {
   key: string;
@@ -14,9 +14,10 @@ interface Row {
   // number = click total; undefined = still loading; null = withheld from guests
   clicks: number | null | undefined;
   created: number; // epoch ms, for sorting + display
+  campaignId: string | null;
 }
 
-type SortCol = "short" | "target" | "clicks" | "created";
+type SortCol = "short" | "target" | "campaign" | "clicks" | "created";
 
 const YEAR_SEC = 365 * 24 * 3600;
 
@@ -56,10 +57,14 @@ export default function Links() {
   const [customKey, setCustomKey] = useState("");
   const [creating, setCreating] = useState(false);
   const [ent, setEnt] = useState<Entitlements | null>(null);
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [campaignId, setCampaignId] = useState("");
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [query, setQuery] = useState("");
+  const [searchParams] = useSearchParams();
+  const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? "");
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
   const customAllowed = ent?.customKeys ?? false;
@@ -78,7 +83,9 @@ export default function Links() {
     if (!isLoggedIn) {
       setEnt(null);
       resetSchedule(0);
-      setRows(anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt })));
+      setRows(
+        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null })),
+      );
       setLoading(false);
       return;
     }
@@ -89,8 +96,17 @@ export default function Links() {
       setEnt(e);
       resetSchedule(e?.maxTtlSeconds ?? 0);
 
-      const list = await api.listShortURLs();
-      setRows(list.map((s) => ({ key: s.key, target: s.target, clicks: undefined, created: Date.parse(s.createdAt) })));
+      const [list, camps] = await Promise.all([api.listShortURLs(), api.listCampaigns().catch(() => [])]);
+      setCampaigns(camps);
+      setRows(
+        list.map((s) => ({
+          key: s.key,
+          target: s.target,
+          clicks: undefined,
+          created: Date.parse(s.createdAt),
+          campaignId: s.campaignId,
+        })),
+      );
       setLoading(false);
 
       // fill click totals from the stats endpoint, matched by key
@@ -139,6 +155,7 @@ export default function Links() {
         validFrom: fromDate.toISOString(),
         validUntil: untilDate.toISOString(),
         ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
+        ...(campaignId && { campaignId }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -150,11 +167,13 @@ export default function Links() {
           target: su.target,
           clicks: isLoggedIn ? 0 : null,
           created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
+          campaignId: su.campaignId ?? null,
         },
         ...prev,
       ]);
       setInput("");
       setCustomKey("");
+      setCampaignId("");
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
@@ -167,12 +186,19 @@ export default function Links() {
     setSort((s) =>
       s.col === col
         ? { col, dir: s.dir === "asc" ? "desc" : "asc" }
-        : { col, dir: col === "short" || col === "target" ? "asc" : "desc" },
+        : { col, dir: col === "short" || col === "target" || col === "campaign" ? "asc" : "desc" },
     );
   }
 
+  const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
+  const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
   const visibleRows = rows
+    .filter((r) => {
+      if (campaignFilter === "none") return r.campaignId == null;
+      if (campaignFilter) return r.campaignId === campaignFilter;
+      return true;
+    })
     .filter((r) => !q || r.key.toLowerCase().includes(q) || r.target.toLowerCase().includes(q))
     .sort((a, b) => {
       const dir = sort.dir === "asc" ? 1 : -1;
@@ -181,6 +207,8 @@ export default function Links() {
           return a.key.localeCompare(b.key) * dir;
         case "target":
           return a.target.localeCompare(b.target) * dir;
+        case "campaign":
+          return nameOf(a.campaignId).localeCompare(nameOf(b.campaignId)) * dir;
         case "clicks":
           return (clickRank(a.clicks) - clickRank(b.clicks)) * dir;
         case "created":
@@ -231,6 +259,17 @@ export default function Links() {
         </div>
 
         <div className="schedule">
+          {campaigns.length > 0 && (
+            <label className="sched-field">
+              <span>Campaign</span>
+              <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
+                <option value="">No campaign</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           {customAllowed ? (
             <label className="sched-field">
               <span>Custom code</span>
@@ -293,13 +332,28 @@ export default function Links() {
         ) : (
           <>
             <div className="list-toolbar">
-              <input
-                className="search"
-                type="search"
-                placeholder="Search short or long URL…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+              <div className="filters">
+                <input
+                  className="search"
+                  type="search"
+                  placeholder="Search short or long URL…"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {campaigns.length > 0 && (
+                  <select
+                    className="filter-select"
+                    value={campaignFilter}
+                    onChange={(e) => setCampaignFilter(e.target.value)}
+                  >
+                    <option value="">All campaigns</option>
+                    <option value="none">No campaign</option>
+                    {campaigns.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <span className="muted" style={{ fontSize: 13 }}>
                 {visibleRows.length} of {rows.length}
               </span>
@@ -310,6 +364,7 @@ export default function Links() {
                   <tr>
                     <Th col="short" label="Short link" />
                     <Th col="target" label="Points to" />
+                    <Th col="campaign" label="Campaign" />
                     <Th col="clicks" label="Clicks" />
                     <Th col="created" label="Created" />
                     <th />
@@ -329,6 +384,9 @@ export default function Links() {
                           <div className="lk-target" title={r.target}>
                             {r.target}
                           </div>
+                        </td>
+                        <td>
+                          <span className="muted">{nameOf(r.campaignId) || "—"}</span>
                         </td>
                         <td>
                           {r.clicks === null ? (

@@ -27,6 +27,12 @@ export default function AppShell() {
   const { isLoggedIn, email } = useSession();
   const navigate = useNavigate();
   const [isAdmin, setIsAdmin] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  function comingSoon(label: string) {
+    setToast(`${label} is coming soon.`);
+    window.setTimeout(() => setToast((t) => (t === `${label} is coming soon.` ? null : t)), 3000);
+  }
 
   useEffect(() => {
     if (!isLoggedIn) {
@@ -81,8 +87,8 @@ export default function AppShell() {
             <SideLink to="/pages" icon="📄" label="Pages" />
             <SideLink to="/plan" icon="⭐" label="Plan" />
             <span className="navlabel">Grow</span>
-            <SideStub icon="🎯" label="Campaigns" />
-            <SideStub icon="🌐" label="Custom domain" />
+            <SideLink to="/campaigns" icon="🎯" label="Campaigns" />
+            <SideStub icon="🌐" label="Custom domain" onClick={() => comingSoon("Custom domains")} />
             {isAdmin && (
               <>
                 <span className="navlabel">Admin</span>
@@ -95,6 +101,8 @@ export default function AppShell() {
           <Outlet />
         </main>
       </div>
+
+      {toast && <div className="toast" role="status">{toast}</div>}
     </>
   );
 }
@@ -107,17 +115,11 @@ function SideLink({ to, icon, label, end }: { to: string; icon: string; label: s
   );
 }
 
-// A locked nav item: not available on the current plan. Clicking it (or its lock) takes
-// the user to the plan screen, where the Upgrade buttons live — one consistent destination.
-function SideStub({ icon, label }: { icon: string; label: string }) {
-  const navigate = useNavigate();
+// A not-yet-built nav item. Clicking it surfaces a "coming soon" note (via onClick).
+function SideStub({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
-    <a
-      onClick={() => navigate("/plan")}
-      title={`${label} is available on a higher plan — click to upgrade.`}
-      style={{ cursor: "pointer" }}
-    >
-      <span className="g">{icon}</span> {label} <span className="lk">🔒</span>
+    <a onClick={onClick} title={`${label} — coming soon`} style={{ cursor: "pointer" }}>
+      <span className="g">{icon}</span> {label} <span className="soon">soon</span>
     </a>
   );
 }
