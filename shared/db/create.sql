@@ -2,12 +2,35 @@ CREATE TABLE IF NOT EXISTS organization (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,
 	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
-	-- Numeric subscription plan: 0 = free, higher = more entitled. Entitlements per
-	-- plan live in code (service/entitlement); only the level is stored here.
+	-- Numeric subscription plan: 0 = free, higher = more entitled. Only the level is
+	-- stored here; what each level grants lives in the `plans` catalog (resolved by
+	-- service/entitlement). There is intentionally no FK to plans: resolution clamps to
+	-- the highest tier at or below the level, so an org is never left un-served.
 	plan INT NOT NULL DEFAULT 0,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Plan catalog: one row per subscription tier. Managed at runtime by a superadmin (see the
+-- /plans API), so names, prices and limits are data, not code. Seeded below with sensible
+-- defaults so the system works out of the box; the operator may edit them freely.
+CREATE TABLE IF NOT EXISTS plans (
+	plan           INT PRIMARY KEY,          -- numeric level (0 = free, higher = more)
+	name           VARCHAR(64) NOT NULL,     -- display name, e.g. 'Free', 'Pro'
+	price_cents    INT NOT NULL DEFAULT 0,   -- price per period in minor units; 0 = free
+	currency       VARCHAR(3) NOT NULL DEFAULT 'USD',
+	max_short_urls INT NOT NULL DEFAULT 25,  -- active short URLs per org; -1 = unlimited
+	custom_keys    BOOLEAN NOT NULL DEFAULT false,
+	created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys) VALUES
+	(0, 'Free',       0,    25,    false),
+	(1, 'Starter',    900,  500,   true),
+	(2, 'Pro',        2900, 10000, true),
+	(3, 'Enterprise', 9900, -1,    true)
+ON CONFLICT (plan) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS customer (
 	id UUID PRIMARY KEY,

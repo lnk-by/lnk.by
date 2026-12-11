@@ -184,7 +184,9 @@ func TestCreateShortURLQuotaEntitlement(t *testing.T) {
 		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Quota"}`))
 		require.NoError(t, err)
 
-		quota := entitlement.For(0).MaxShortURLs
+		ent, err := entitlement.For(ctx, 0)
+		require.NoError(t, err)
+		quota := ent.MaxShortURLs
 		for i := 0; i < quota; i++ {
 			_, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
 			require.NoError(t, err)

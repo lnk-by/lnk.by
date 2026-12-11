@@ -24,6 +24,7 @@ tags:
   - name: auth
   - name: customers
   - name: organizations
+  - name: plans
   - name: campaigns
   - name: shorturls
   - name: landingpages
@@ -170,6 +171,47 @@ paths:
         content: { application/json: { schema: { type: object, required: [plan], properties: { plan: { type: integer, minimum: 0 } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /plans:
+    get:
+      tags: [plans]
+      summary: List the plan catalog (public — for a pricing page)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Entitlements" } } } } }
+    post:
+      tags: [plans]
+      summary: Create a plan tier (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /plans/{plan}:
+    parameters: [ { name: plan, in: path, required: true, schema: { type: integer, minimum: 0 } } ]
+    put:
+      tags: [plans]
+      summary: Update a plan tier (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [plans]
+      summary: Delete a plan tier (superadmin only)
+      responses:
+        "204": { description: Removed }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -592,9 +634,12 @@ components:
         updatedAt: { type: string, format: date-time }
     Entitlements:
       type: object
-      description: What an organization's plan allows. Numeric limits use -1 for "unlimited".
+      description: One plan tier — its identity (name, price) and what it allows. Numeric limits use -1 for "unlimited". Also the body shape for creating/updating a plan.
       properties:
-        plan: { type: integer }
+        plan: { type: integer, description: "Numeric level (0 = free, higher = more)." }
+        name: { type: string, description: "Display name, e.g. 'Free', 'Pro'." }
+        priceCents: { type: integer, description: "Price per period in minor units (cents); 0 = free." }
+        currency: { type: string, description: "ISO 4217 code, e.g. 'USD'." }
         maxShortURLs: { type: integer, description: "Max active short URLs; -1 = unlimited." }
         customKeys: { type: boolean, description: "May choose a custom short code." }
     Member:

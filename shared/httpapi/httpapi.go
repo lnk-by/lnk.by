@@ -168,6 +168,24 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 
+	// Plan catalog: reading is open (pricing page); the superadmin defines tiers at runtime.
+	router.GET("/plans", listPlans)
+	router.POST("/plans", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			createPlan(c)
+		}
+	})
+	router.PUT("/plans/:plan", func(c *gin.Context) {
+		if level, ok := parsePlanLevel(c); ok && requireSuperadmin(c) {
+			updatePlan(c, level)
+		}
+	})
+	router.DELETE("/plans/:plan", func(c *gin.Context) {
+		if level, ok := parsePlanLevel(c); ok && requireSuperadmin(c) {
+			deletePlan(c, level)
+		}
+	})
+
 	// Campaigns are org-owned: any member of the active org has full CRUD.
 	router.POST("/campaigns", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -749,7 +767,8 @@ func orgEntitlements(c *gin.Context, orgID uuid.UUID) {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	respond(c, http.StatusOK, entitlement.For(plan), nil)
+	ent, err := entitlement.For(c.Request.Context(), plan)
+	respond(c, http.StatusOK, ent, err)
 }
 
 // setOrgPlan changes an organization's plan level (superadmin only — stands in for the
@@ -767,7 +786,57 @@ func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	respond(c, http.StatusOK, entitlement.For(plan), nil)
+	ent, err := entitlement.For(c.Request.Context(), plan)
+	respond(c, http.StatusOK, ent, err)
+}
+
+// --- Plan catalog (superadmin-managed) ---
+// Plan tiers are data: a superadmin defines their names, prices and limits at runtime via
+// these endpoints, so nothing about the catalog is hardcoded. Reading the catalog is open
+// (a pricing page needs it); mutating it is superadmin-only.
+
+// listPlans returns the full plan catalog, ascending by level.
+func listPlans(c *gin.Context) {
+	plans, err := entitlement.List(c.Request.Context())
+	respond(c, http.StatusOK, plans, err)
+}
+
+// createPlan adds a new plan tier (superadmin). The level must not already exist.
+func createPlan(c *gin.Context) {
+	var e entitlement.Entitlements
+	if err := c.ShouldBindJSON(&e); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid plan", service.ErrValidation))
+		return
+	}
+	created, err := entitlement.Create(c.Request.Context(), e)
+	respond(c, http.StatusCreated, created, err)
+}
+
+// updatePlan replaces an existing plan tier's fields (superadmin). The URL level is authoritative.
+func updatePlan(c *gin.Context, level int) {
+	var e entitlement.Entitlements
+	if err := c.ShouldBindJSON(&e); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid plan", service.ErrValidation))
+		return
+	}
+	updated, err := entitlement.Update(c.Request.Context(), level, e)
+	respond(c, http.StatusOK, updated, err)
+}
+
+// deletePlan removes a plan tier (superadmin).
+func deletePlan(c *gin.Context, level int) {
+	err := entitlement.Delete(c.Request.Context(), level)
+	respond(c, http.StatusNoContent, nil, err)
+}
+
+// parsePlanLevel reads the integer :plan path param, aborting with 400 if it is not a number.
+func parsePlanLevel(c *gin.Context) (int, bool) {
+	level, err := strconv.Atoi(c.Param("plan"))
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: %q is not a valid plan level", service.ErrValidation, c.Param("plan")))
+		return 0, false
+	}
+	return level, true
 }
 
 // createInvitation mints an email-bound invite into the caller's active org. Admin-gated.

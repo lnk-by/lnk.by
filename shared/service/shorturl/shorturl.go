@@ -174,7 +174,10 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	ent := entitlement.For(plan)
+	ent, err := entitlement.For(ctx, plan)
+	if err != nil {
+		return err
+	}
 
 	if url.IsCustom() && !ent.CustomKeys {
 		return fmt.Errorf("%w: a custom short code is not available on plan %d", service.ErrForbidden, ent.Plan)
