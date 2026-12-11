@@ -1,9 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
+import { session } from "../lib/session";
 import { BarChart, RankedBars, ranked, type Datum } from "../components/charts";
 import type { Stats } from "../api/types";
+
+// Gate richer analytics behind the plan's stats level. Stats are always collected; lower
+// tiers just see the section blurred with an upgrade nudge (a marketing tease, not a wall).
+function Gated({
+  need,
+  level,
+  onUpgrade,
+  children,
+}: {
+  need: number;
+  level: number;
+  onUpgrade: () => void;
+  children: ReactNode;
+}) {
+  if (level >= need) return <>{children}</>;
+  return (
+    <div className="locked-wrap">
+      <div className="locked-content" aria-hidden="true">
+        {children}
+      </div>
+      <div className="locked-overlay">
+        <span className="locked-ico">🔒</span>
+        <p>Available on a higher plan</p>
+        <button className="btn btn-primary btn-sm" onClick={onUpgrade}>
+          Upgrade to unlock
+        </button>
+      </div>
+    </div>
+  );
+}
 
 // prettier labels for the user-agent buckets the API returns (device_desktop, os_windows, …)
 function agentLabel(key: string): string {
@@ -42,6 +73,7 @@ export default function AnalyticsDetail() {
   const { key } = useParams<{ key: string }>();
   const navigate = useNavigate();
   const [stats, setStats] = useState<Stats | null>(null);
+  const [statsLevel, setStatsLevel] = useState(3); // fail open until the plan is known
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,7 +84,17 @@ export default function AnalyticsDetail() {
       try {
         await ensureActiveOrg();
         const s = await api.stats(key);
-        if (alive) setStats(s);
+        // the reveal level is a marketing tease, so a failed lookup fails open (show all)
+        let lvl = 3;
+        try {
+          if (session.orgId) lvl = (await api.entitlements(session.orgId)).statsLevel;
+        } catch {
+          /* keep the open default */
+        }
+        if (alive) {
+          setStats(s);
+          setStatsLevel(lvl);
+        }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : "Couldn't load stats.");
       } finally {
@@ -111,26 +153,32 @@ export default function AnalyticsDetail() {
         </div>
       </div>
 
-      <div className="card pad" style={{ marginBottom: 16 }}>
-        <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days with activity</span></div>
-        <BarChart data={dailySeries(stats.byDay)} />
-      </div>
-
-      <div className="card pad" style={{ marginBottom: 16 }}>
-        <div className="chart-head"><h2>By hour of day</h2><span className="muted">summed across all days (UTC)</span></div>
-        <BarChart data={hourSeries(stats.byHour)} />
-      </div>
-
-      <div className="breakdown">
-        <div className="card pad">
-          <div className="chart-head"><h2>Top countries</h2></div>
-          <RankedBars data={ranked(stats.byCountry, 8)} />
+      <Gated need={2} level={statsLevel} onUpgrade={() => navigate("/plan")}>
+        <div className="card pad" style={{ marginBottom: 16 }}>
+          <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days with activity</span></div>
+          <BarChart data={dailySeries(stats.byDay)} />
         </div>
-        <div className="card pad">
-          <div className="chart-head"><h2>Devices &amp; browsers</h2></div>
-          <RankedBars data={ranked(stats.byAgent, 8).map((d) => ({ ...d, label: agentLabel(d.label) }))} />
+      </Gated>
+
+      <Gated need={3} level={statsLevel} onUpgrade={() => navigate("/plan")}>
+        <div className="card pad" style={{ marginBottom: 16 }}>
+          <div className="chart-head"><h2>By hour of day</h2><span className="muted">summed across all days (UTC)</span></div>
+          <BarChart data={hourSeries(stats.byHour)} />
         </div>
-      </div>
+      </Gated>
+
+      <Gated need={3} level={statsLevel} onUpgrade={() => navigate("/plan")}>
+        <div className="breakdown">
+          <div className="card pad">
+            <div className="chart-head"><h2>Top countries</h2></div>
+            <RankedBars data={ranked(stats.byCountry, 8)} />
+          </div>
+          <div className="card pad">
+            <div className="chart-head"><h2>Devices &amp; browsers</h2></div>
+            <RankedBars data={ranked(stats.byAgent, 8).map((d) => ({ ...d, label: agentLabel(d.label) }))} />
+          </div>
+        </div>
+      </Gated>
 
       <div className="footnote">
         <span className="mono">GET /shorturls/{stats.key}/stats</span>

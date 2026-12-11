@@ -231,3 +231,10 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .af input:disabled { background: var(--surface-2); color: var(--slate-2); }
 .af-check { flex-direction: row; align-items: center; gap: 8px; align-self: end; padding-bottom: 7px; }
 .admin-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+/* ---- locked (upsell) sections ---- */
+.locked-wrap { position: relative; margin-bottom: 16px; }
+.locked-content { filter: blur(6px); opacity: 0.5; pointer-events: none; user-select: none; }
+.locked-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; }
+.locked-ico { font-size: 22px; }
+.locked-overlay p { margin: 0; font-size: 13px; font-weight: 600; color: var(--slate); }
