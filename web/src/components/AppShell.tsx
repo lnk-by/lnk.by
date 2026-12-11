@@ -107,9 +107,16 @@ function SideLink({ to, icon, label, end }: { to: string; icon: string; label: s
   );
 }
 
+// A locked nav item: not available on the current plan. Clicking it (or its lock) takes
+// the user to the plan screen, where the Upgrade buttons live — one consistent destination.
 function SideStub({ icon, label }: { icon: string; label: string }) {
+  const navigate = useNavigate();
   return (
-    <a aria-disabled="true" style={{ cursor: "default" }}>
+    <a
+      onClick={() => navigate("/plan")}
+      title={`${label} is available on a higher plan — click to upgrade.`}
+      style={{ cursor: "pointer" }}
+    >
       <span className="g">{icon}</span> {label} <span className="lk">🔒</span>
     </a>
   );

@@ -3,35 +3,21 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { session } from "../lib/session";
+import { getShortUrlBase, shortUrl } from "../lib/config";
+import { LockOverlay } from "../components/Upgrade";
 import { BarChart, RankedBars, ranked, type Datum } from "../components/charts";
 import type { Stats } from "../api/types";
 
 // Gate richer analytics behind the plan's stats level. Stats are always collected; lower
 // tiers just see the section blurred with an upgrade nudge (a marketing tease, not a wall).
-function Gated({
-  need,
-  level,
-  onUpgrade,
-  children,
-}: {
-  need: number;
-  level: number;
-  onUpgrade: () => void;
-  children: ReactNode;
-}) {
+function Gated({ need, level, children }: { need: number; level: number; children: ReactNode }) {
   if (level >= need) return <>{children}</>;
   return (
     <div className="locked-wrap">
       <div className="locked-content" aria-hidden="true">
         {children}
       </div>
-      <div className="locked-overlay">
-        <span className="locked-ico">🔒</span>
-        <p>Available on a higher plan</p>
-        <button className="btn btn-primary btn-sm" onClick={onUpgrade}>
-          Upgrade to unlock
-        </button>
-      </div>
+      <LockOverlay note="Available on a higher plan" />
     </div>
   );
 }
@@ -74,6 +60,7 @@ export default function AnalyticsDetail() {
   const navigate = useNavigate();
   const [stats, setStats] = useState<Stats | null>(null);
   const [statsLevel, setStatsLevel] = useState(3); // fail open until the plan is known
+  const [shortBase, setShortBase] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,6 +69,7 @@ export default function AnalyticsDetail() {
     (async () => {
       if (!key) return;
       try {
+        setShortBase(await getShortUrlBase().catch(() => ""));
         await ensureActiveOrg();
         const s = await api.stats(key);
         // the reveal level is a marketing tease, so a failed lookup fails open (show all)
@@ -136,7 +124,9 @@ export default function AnalyticsDetail() {
       <div className="page-head">
         <div>
           <h1>Analytics</h1>
-          <div className="sub mono" style={{ color: "var(--primary)" }}>lnk.by/{stats.key}</div>
+          <div className="sub mono" style={{ color: "var(--primary)" }}>
+            {shortBase ? shortUrl(shortBase, stats.key) : stats.key}
+          </div>
         </div>
         <div className="right" style={{ display: "flex", gap: 8 }}>
           <button className="iconbtn" onClick={() => void exportCSV()}>Export CSV</button>
@@ -153,21 +143,21 @@ export default function AnalyticsDetail() {
         </div>
       </div>
 
-      <Gated need={2} level={statsLevel} onUpgrade={() => navigate("/plan")}>
+      <Gated need={2} level={statsLevel}>
         <div className="card pad" style={{ marginBottom: 16 }}>
           <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days with activity</span></div>
           <BarChart data={dailySeries(stats.byDay)} />
         </div>
       </Gated>
 
-      <Gated need={3} level={statsLevel} onUpgrade={() => navigate("/plan")}>
+      <Gated need={3} level={statsLevel}>
         <div className="card pad" style={{ marginBottom: 16 }}>
           <div className="chart-head"><h2>By hour of day</h2><span className="muted">summed across all days (UTC)</span></div>
           <BarChart data={hourSeries(stats.byHour)} />
         </div>
       </Gated>
 
-      <Gated need={3} level={statsLevel} onUpgrade={() => navigate("/plan")}>
+      <Gated need={3} level={statsLevel}>
         <div className="breakdown">
           <div className="card pad">
             <div className="chart-head"><h2>Top countries</h2></div>

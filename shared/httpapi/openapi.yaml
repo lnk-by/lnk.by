@@ -175,6 +175,20 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /config:
+    get:
+      tags: [auth]
+      summary: Public runtime config for the web app (e.g. the short-URL base)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shortUrlBase: { type: string, description: "Prefix for a shareable short URL; append '/<key>'." }
+
   /me:
     get:
       tags: [auth]

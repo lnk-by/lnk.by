@@ -171,6 +171,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 
+	// Public runtime config for the web app (notably how to build a shareable short URL).
+	router.GET("/config", publicConfig)
+
 	// Identity: who am I, and am I a superadmin? (the web app gates admin screens on this)
 	router.GET("/me", func(c *gin.Context) {
 		if requireUser(c) {
@@ -831,6 +834,24 @@ func enforceCampaignQuota(c *gin.Context) error {
 		return fmt.Errorf("%w: campaign quota of %d reached for plan %d", service.ErrForbidden, ent.MaxCampaigns, ent.Plan)
 	}
 	return nil
+}
+
+// publicConfig returns environment-specific settings the web app needs without auth —
+// chiefly the base for building a shareable short URL. In the standalone server redirects
+// live under /go (so the default is scheme://host/go); in production the redirect service
+// owns its own domain, so set SHORT_URL_BASE to it (e.g. https://302.ws, no /go prefix).
+func publicConfig(c *gin.Context) {
+	base := strings.TrimRight(os.Getenv("SHORT_URL_BASE"), "/")
+	if base == "" {
+		scheme := "http"
+		if proto := c.GetHeader("X-Forwarded-Proto"); proto != "" {
+			scheme = proto
+		} else if c.Request.TLS != nil {
+			scheme = "https"
+		}
+		base = scheme + "://" + c.Request.Host + "/go"
+	}
+	respond(c, http.StatusOK, gin.H{"shortUrlBase": base}, nil)
 }
 
 // whoami returns the authenticated caller's identity and whether they are a platform

@@ -71,6 +71,8 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
+  config: () => request<{ shortUrlBase: string }>("/config", { anonymous: true }),
+
   me: () => request<Me>("/me"),
 
   listOrganizations: () => request<Organization[]>("/organizations"),
