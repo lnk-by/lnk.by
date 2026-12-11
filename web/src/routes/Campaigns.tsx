@@ -92,6 +92,7 @@ function CampaignRow({
             </>
           ) : (
             <>
+              <button className="iconbtn" onClick={() => navigate(`/?campaign=${c.id}`)}>Links</button>
               <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>Analytics →</button>
               <button className="iconbtn" onClick={() => setEditing(true)}>Rename</button>
               <button className="iconbtn" disabled={busy !== null} onClick={() => void del()}>
