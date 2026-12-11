@@ -95,7 +95,10 @@ export const api = {
 
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
 
-  createShortURL: (input: { target: string; key?: string }, opts?: { anonymous?: boolean }) =>
+  createShortURL: (
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string },
+    opts?: { anonymous?: boolean },
+  ) =>
     request<ShortURL>("/shorturls", {
       method: "POST",
       body: input,

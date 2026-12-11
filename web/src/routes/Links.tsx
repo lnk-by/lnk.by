@@ -29,6 +29,9 @@ export default function Links() {
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [creating, setCreating] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [validFrom, setValidFrom] = useState("");
+  const [validUntil, setValidUntil] = useState("");
 
   const load = useCallback(async () => {
     setError(null);
@@ -66,15 +69,28 @@ export default function Links() {
     e.preventDefault();
     const target = input.trim();
     if (!target) return;
+
+    // datetime-local values are local wall-clock; convert to RFC3339 (UTC) for the API.
+    const from = validFrom ? new Date(validFrom).toISOString() : undefined;
+    const until = validUntil ? new Date(validUntil).toISOString() : undefined;
+    if (from && until && new Date(until) <= new Date(from)) {
+      setError("The expiry must be after the start time.");
+      return;
+    }
+
     setCreating(true);
     setError(null);
     try {
+      const body = { target, ...(from && { validFrom: from }), ...(until && { validUntil: until }) };
       const su = isLoggedIn
-        ? await api.createShortURL({ target })
-        : await api.createShortURL({ target }, { anonymous: true });
+        ? await api.createShortURL(body)
+        : await api.createShortURL(body, { anonymous: true });
       if (!isLoggedIn) anonStore.add({ key: su.key, target: su.target, createdAt: Date.now() });
       setRows((prev) => [{ key: su.key, target: su.target, clicks: isLoggedIn ? 0 : null }, ...prev]);
       setInput("");
+      setValidFrom("");
+      setValidUntil("");
+      setShowSchedule(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
     } finally {
@@ -92,18 +108,43 @@ export default function Links() {
       </div>
 
       <form className="card create" onSubmit={create}>
-        <label className="field" aria-label="URL to shorten">
-          <span className="glyph">↳</span>
-          <input
-            type="text"
-            placeholder="Paste a long URL to shorten…"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-          />
-        </label>
-        <button className="btn btn-primary" disabled={creating}>
-          {creating ? <span className="spinner" /> : "Shorten"}
+        <div className="create-row">
+          <label className="field" aria-label="URL to shorten">
+            <span className="glyph">↳</span>
+            <input
+              type="text"
+              placeholder="Paste a long URL to shorten…"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+          </label>
+          <button className="btn btn-primary" disabled={creating}>
+            {creating ? <span className="spinner" /> : "Shorten"}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="schedule-toggle"
+          aria-expanded={showSchedule}
+          onClick={() => setShowSchedule((s) => !s)}
+        >
+          {showSchedule ? "▾" : "▸"} Schedule (optional)
         </button>
+
+        {showSchedule && (
+          <div className="schedule">
+            <label className="sched-field">
+              <span>Active from</span>
+              <input type="datetime-local" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+            </label>
+            <label className="sched-field">
+              <span>Expires</span>
+              <input type="datetime-local" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+            </label>
+            <span className="sched-hint">Leave blank for “active now, never expires”. Your plan may cap the maximum lifetime.</span>
+          </div>
+        )}
       </form>
 
       {!isLoggedIn && rows.length > 0 && (
