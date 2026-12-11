@@ -3,12 +3,15 @@
 
 import { session } from "../lib/session";
 import type {
+  Campaign,
   Entitlements,
   LandingPage,
   LoginResult,
+  Me,
   Organization,
   PageInput,
   PageTemplate,
+  Plan,
   ShortURL,
   Stats,
 } from "./types";
@@ -69,6 +72,10 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
+  config: () => request<{ shortUrlBase: string }>("/config", { anonymous: true }),
+
+  me: () => request<Me>("/me"),
+
   listOrganizations: () => request<Organization[]>("/organizations"),
 
   createOrganization: (name: string) =>
@@ -76,9 +83,27 @@ export const api = {
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
 
+  // the plan catalog (public) and self-service plan selection (org admin; pre-billing)
+  listPlans: () => request<Plan[]>("/plans"),
+
+  setPlan: (orgId: string, plan: number) =>
+    request<Entitlements>(`/organizations/${orgId}/plan`, { method: "PUT", body: { plan }, orgScoped: true }),
+
+  // superadmin-only plan catalog management
+  createPlan: (p: Plan) => request<Plan>("/plans", { method: "POST", body: p }),
+
+  updatePlan: (level: number, p: Plan) => request<Plan>(`/plans/${level}`, { method: "PUT", body: p }),
+
+  deletePlan: (level: number) => request<unknown>(`/plans/${level}`, { method: "DELETE" }),
+
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
 
-  createShortURL: (input: { target: string; key?: string }, opts?: { anonymous?: boolean }) =>
+  listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
+
+  createShortURL: (
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string },
+    opts?: { anonymous?: boolean },
+  ) =>
     request<ShortURL>("/shorturls", {
       method: "POST",
       body: input,

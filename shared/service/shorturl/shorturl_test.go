@@ -184,7 +184,9 @@ func TestCreateShortURLQuotaEntitlement(t *testing.T) {
 		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Quota"}`))
 		require.NoError(t, err)
 
-		quota := entitlement.For(0).MaxShortURLs
+		ent, err := entitlement.For(ctx, 0)
+		require.NoError(t, err)
+		quota := ent.MaxShortURLs
 		for i := 0; i < quota; i++ {
 			_, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
 			require.NoError(t, err)
@@ -196,6 +198,36 @@ func TestCreateShortURLQuotaEntitlement(t *testing.T) {
 		// the next one is over quota
 		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
 		assert.ErrorIs(t, err, service.ErrForbidden)
+	})
+}
+
+// With no explicit expiry, a free-plan link's validUntil is clamped to the plan's max TTL
+// (30 days) instead of the far-future default.
+func TestCreateShortURLClampsTTL(t *testing.T) {
+	db.WithTables(t, append([]string{"organization"}, statsTables...), func() {
+		ctx := context.Background()
+		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"TTL"}`))
+		require.NoError(t, err)
+
+		su, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
+		require.NoError(t, err)
+		assert.True(t, su.ValidUntil.Before(time.Now().AddDate(0, 0, 31)), "validUntil should be clamped under 31 days, got %v", su.ValidUntil)
+		assert.True(t, su.ValidUntil.After(time.Now().AddDate(0, 0, 29)), "validUntil should be ~30 days out, got %v", su.ValidUntil)
+	})
+}
+
+// An explicit expiry inside the plan's cap is preserved (round-trips through create).
+func TestCreateShortURLKeepsExplicitTTL(t *testing.T) {
+	db.WithTables(t, append([]string{"organization"}, statsTables...), func() {
+		ctx := context.Background()
+		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"TTL2"}`))
+		require.NoError(t, err)
+
+		until := time.Now().Add(24 * time.Hour).UTC()
+		body := fmt.Sprintf(`{"target":"http://example.com","validUntil":%q}`, until.Format(time.RFC3339Nano))
+		su, err := CreateShortURL(ctx, []byte(body), &org.ID, nil)
+		require.NoError(t, err)
+		assert.WithinDuration(t, until, su.ValidUntil, time.Second)
 	})
 }
 

@@ -36,11 +36,11 @@ type ShortURL struct {
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit}
+	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -100,8 +100,26 @@ func (u *ShortURL) Validate() error {
 		u.HourlyLimit = math.MaxInt32
 	}
 
+	// A short URL is valid for a time range [validFrom, validUntil). Both are optional
+	// on input: an omitted start means "now", an omitted end means "effectively forever"
+	// (matching the DB column default). Defaulted here — like the limits above — so the
+	// values are present for entitlement checks and the insert.
+	if u.ValidFrom.IsZero() {
+		u.ValidFrom = time.Now().UTC()
+	}
+	if u.ValidUntil.IsZero() {
+		u.ValidUntil = defaultValidUntil
+	}
+	if !u.ValidUntil.After(u.ValidFrom) {
+		return errors.New("validUntil must be after validFrom")
+	}
+
 	return nil
 }
+
+// defaultValidUntil is the "effectively forever" end of a short URL's validity window
+// when the caller does not specify one. It mirrors the valid_until column default.
+var defaultValidUntil = time.Date(2050, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func (u *ShortURL) Generate() {
 	if !u.custom {
@@ -124,15 +142,15 @@ func (u *ShortURL) MaxAttempts() int {
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
-	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)"
-	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
+	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
 	// %[5]s = 'YYYY-MM-DD' — all computed in UTC by the redirect and injected by RetrieveValue.
 	RetrieveValidSQL service.RetrieveSQL[*ShortURL] = `
 		SELECT
-			u.key, is_custom, target, campaign_id, organization_id, customer_id, status,
+			u.key, is_custom, target, u.valid_from, u.valid_until, campaign_id, organization_id, customer_id, status,
 			u.total_limit - COALESCE(t.total, 0) as total_limit,
 			u.daily_limit - COALESCE(d.%[1]s, 0) as daily_limit,
 			u.hourly_limit - COALESCE(h.%[2]s, 0) as hourly_limit,
@@ -142,9 +160,9 @@ var (
 		LEFT JOIN daily_count d on d.key=u.key AND d.yr=%[3]s AND d.mon=%[4]s
 		LEFT JOIN hourly_count h on h.key=u.key AND h.bucket_date='%[5]s'
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`
-	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, campaign_id = $4, organization_id = $5, customer_id = $6, status = $7, total_limit = $8, daily_limit = $9, hourly_limit = $10 WHERE key = $1 AND ($11::uuid IS NULL OR organization_id = $11)"
+	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12 WHERE key = $1 AND ($13::uuid IS NULL OR organization_id = $13)"
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
-	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
+	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -162,6 +180,22 @@ func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
 	return n, nil
 }
 
+// CountForCampaign returns the number of active short URLs in a campaign — used to enforce
+// the plan's per-campaign quota.
+func CountForCampaign(ctx context.Context, campaignID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM shorturl WHERE campaign_id = $1 AND status = 'active'", campaignID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count short URLs for campaign %v: %w", campaignID, err)
+	}
+	return n, nil
+}
+
 // enforceEntitlements rejects a create that the owning organization's plan does not
 // allow: a custom short code on a plan without it, or exceeding the plan's short-URL
 // quota. Entitlements attach to organizations; ownerless ("quick shorten") links have no
@@ -174,7 +208,10 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 	if err != nil {
 		return err
 	}
-	ent := entitlement.For(plan)
+	ent, err := entitlement.For(ctx, plan)
+	if err != nil {
+		return err
+	}
 
 	if url.IsCustom() && !ent.CustomKeys {
 		return fmt.Errorf("%w: a custom short code is not available on plan %d", service.ErrForbidden, ent.Plan)
@@ -186,6 +223,24 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 		}
 		if n >= ent.MaxShortURLs {
 			return fmt.Errorf("%w: short-URL quota of %d reached for plan %d", service.ErrForbidden, ent.MaxShortURLs, ent.Plan)
+		}
+	}
+	if url.CampaignID != nil && !entitlement.Unlimited(ent.MaxURLsPerCampaign) {
+		n, err := CountForCampaign(ctx, *url.CampaignID)
+		if err != nil {
+			return err
+		}
+		if n >= ent.MaxURLsPerCampaign {
+			return fmt.Errorf("%w: per-campaign quota of %d reached for plan %d", service.ErrForbidden, ent.MaxURLsPerCampaign, ent.Plan)
+		}
+	}
+	// Cap the link lifetime to the plan's maximum. We CLAMP rather than reject: the default
+	// validity is "forever", so rejecting would fail every create that doesn't set an expiry.
+	// Clamping hands the caller the longest window their plan allows.
+	if ent.MaxTTLSeconds > 0 {
+		maxUntil := url.ValidFrom.Add(time.Duration(ent.MaxTTLSeconds) * time.Second)
+		if url.ValidUntil.After(maxUntil) {
+			url.ValidUntil = maxUntil
 		}
 	}
 	return nil

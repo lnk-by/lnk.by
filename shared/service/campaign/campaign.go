@@ -1,9 +1,12 @@
 package campaign
 
 import (
+	"context"
+	"fmt"
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
@@ -73,4 +76,20 @@ func (c *Campaign) SetOwner(orgID, customerID *uuid.UUID) {
 
 func (c *Campaign) Owner() (orgID, customerID *uuid.UUID) {
 	return c.OrganizationID, c.CustomerID
+}
+
+// CountForOrg returns the number of active campaigns owned by an organization — used to
+// enforce the plan's campaign quota.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM campaign WHERE organization_id = $1 AND status = 'active'", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count campaigns for organization %v: %w", orgID, err)
+	}
+	return n, nil
 }

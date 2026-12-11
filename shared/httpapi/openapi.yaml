@@ -24,6 +24,7 @@ tags:
   - name: auth
   - name: customers
   - name: organizations
+  - name: plans
   - name: campaigns
   - name: shorturls
   - name: landingpages
@@ -164,12 +165,75 @@ paths:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     put:
       tags: [organizations]
-      summary: Set an organization's plan level (superadmin only)
+      summary: Set an organization's plan level (org admin self-service, or superadmin). Self-service stands in for billing checkout until Stripe lands.
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [plan], properties: { plan: { type: integer, minimum: 0 } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /config:
+    get:
+      tags: [auth]
+      summary: Public runtime config for the web app (e.g. the short-URL base)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  shortUrlBase: { type: string, description: "Prefix for a shareable short URL; append '/<key>'." }
+
+  /me:
+    get:
+      tags: [auth]
+      summary: The authenticated caller's identity and superadmin flag
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /plans:
+    get:
+      tags: [plans]
+      summary: List the plan catalog (public — for a pricing page)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Entitlements" } } } } }
+    post:
+      tags: [plans]
+      summary: Create a plan tier (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /plans/{plan}:
+    parameters: [ { name: plan, in: path, required: true, schema: { type: integer, minimum: 0 } } ]
+    put:
+      tags: [plans]
+      summary: Update a plan tier (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [plans]
+      summary: Delete a plan tier (superadmin only)
+      responses:
+        "204": { description: Removed }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -590,13 +654,26 @@ components:
         plan: { type: integer, description: "Numeric subscription level (0 = free, higher = more entitled)." }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    Me:
+      type: object
+      properties:
+        userId: { type: string, format: uuid, nullable: true }
+        email: { type: string }
+        superadmin: { type: boolean, description: "True if the caller is a platform superadmin." }
     Entitlements:
       type: object
-      description: What an organization's plan allows. Numeric limits use -1 for "unlimited".
+      description: One plan tier — its identity (name, price) and what it allows. Numeric limits use -1 for "unlimited". Also the body shape for creating/updating a plan.
       properties:
-        plan: { type: integer }
+        plan: { type: integer, description: "Numeric level (0 = free, higher = more)." }
+        name: { type: string, description: "Display name, e.g. 'Free', 'Pro'." }
+        priceCents: { type: integer, description: "Price per period in minor units (cents); 0 = free." }
+        currency: { type: string, description: "ISO 4217 code, e.g. 'USD'." }
         maxShortURLs: { type: integer, description: "Max active short URLs; -1 = unlimited." }
         customKeys: { type: boolean, description: "May choose a custom short code." }
+        maxCampaigns: { type: integer, description: "Max active campaigns per org; -1 = unlimited." }
+        maxUrlsPerCampaign: { type: integer, description: "Max short URLs per campaign; -1 = unlimited." }
+        maxTtlSeconds: { type: integer, description: "Max link lifetime in seconds; 0 = unlimited. Not yet enforced (valid_until is not settable at create)." }
+        statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
     Member:
       type: object
       properties:

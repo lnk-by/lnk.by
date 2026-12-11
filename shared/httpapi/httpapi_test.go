@@ -296,16 +296,18 @@ func TestEntitlements(t *testing.T) {
 		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com", "key": "vanity"})
 		assert.Equal(t, http.StatusForbidden, status)
 
-		// a non-superadmin cannot change the plan
-		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
-		assert.Equal(t, http.StatusForbidden, status)
-
-		// the genesis superadmin can; the response echoes the new entitlements
-		root := login(t, "root@test.io")
-		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", root, "", map[string]int{"plan": 1})
+		// an org admin can self-select a plan (pre-billing stand-in for checkout);
+		// the response echoes the new entitlements
+		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, float64(1), ent["plan"])
 		assert.Equal(t, true, ent["customKeys"])
+
+		// a superadmin can also set it (override path)
+		root := login(t, "root@test.io")
+		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", root, "", map[string]int{"plan": 2})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(2), ent["plan"])
 
 		// now the custom key is allowed
 		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com", "key": "vanity"})

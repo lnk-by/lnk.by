@@ -1,23 +1,48 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
-import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { anonStore } from "../lib/anonStore";
+import { loadEntitlements } from "../lib/entitlements";
+import { getShortUrlBase, shortUrl } from "../lib/config";
+import { UpgradeButton } from "../components/Upgrade";
+import type { Entitlements } from "../api/types";
 
 interface Row {
   key: string;
   target: string;
   // number = click total; undefined = still loading; null = withheld from guests
   clicks: number | null | undefined;
+  created: number; // epoch ms, for sorting + display
 }
 
-// Ensure the signed-in caller has an active org (create one if they have none).
-async function ensureOrg(): Promise<void> {
-  if (session.orgId) return;
-  const orgs = await api.listOrganizations();
-  const org = orgs[0] ?? (await api.createOrganization("My organization"));
-  session.setActiveOrg(org.id);
+type SortCol = "short" | "target" | "clicks" | "created";
+
+const YEAR_SEC = 365 * 24 * 3600;
+
+function clickRank(c: number | null | undefined): number {
+  return typeof c === "number" ? c : -1;
+}
+
+// datetime-local inputs use local wall-clock, "YYYY-MM-DDTHH:MM".
+function toLocalInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function humanDuration(sec: number): string {
+  const d = Math.floor(sec / 86400);
+  if (d >= 1) return d === 1 ? "1 day" : `${d} days`;
+  const h = Math.floor(sec / 3600);
+  if (h >= 1) return h === 1 ? "1 hour" : `${h} hours`;
+  return `${Math.max(1, Math.floor(sec / 60))} minutes`;
+}
+
+// Default validity window: start now, end at the plan cap (or a year if uncapped).
+function scheduleDefaults(capSec: number): { from: string; until: string } {
+  const now = new Date();
+  const span = capSec > 0 ? Math.min(capSec, YEAR_SEC) : YEAR_SEC;
+  return { from: toLocalInput(now), until: toLocalInput(new Date(now.getTime() + span * 1000)) };
 }
 
 export default function Links() {
@@ -28,20 +53,44 @@ export default function Links() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
+  const [customKey, setCustomKey] = useState("");
   const [creating, setCreating] = useState(false);
+  const [ent, setEnt] = useState<Entitlements | null>(null);
+  const [shortBase, setShortBase] = useState("");
+  const [validFrom, setValidFrom] = useState("");
+  const [validUntil, setValidUntil] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
+
+  const customAllowed = ent?.customKeys ?? false;
+  const capSec = ent?.maxTtlSeconds ?? 0;
+
+  const resetSchedule = useCallback((capsec: number) => {
+    const d = scheduleDefaults(capsec);
+    setValidFrom(d.from);
+    setValidUntil(d.until);
+  }, []);
 
   const load = useCallback(async () => {
     setError(null);
+    setShortBase(await getShortUrlBase().catch(() => ""));
+
     if (!isLoggedIn) {
-      setRows(anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null })));
+      setEnt(null);
+      resetSchedule(0);
+      setRows(anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt })));
       setLoading(false);
       return;
     }
+
     setLoading(true);
     try {
-      await ensureOrg();
+      const e = await loadEntitlements(); // also ensures an active org
+      setEnt(e);
+      resetSchedule(e?.maxTtlSeconds ?? 0);
+
       const list = await api.listShortURLs();
-      setRows(list.map((s) => ({ key: s.key, target: s.target, clicks: undefined })));
+      setRows(list.map((s) => ({ key: s.key, target: s.target, clicks: undefined, created: Date.parse(s.createdAt) })));
       setLoading(false);
 
       // fill click totals from the stats endpoint, matched by key
@@ -56,7 +105,7 @@ export default function Links() {
       setError(e instanceof Error ? e.message : "Failed to load links.");
       setLoading(false);
     }
-  }, [isLoggedIn]);
+  }, [isLoggedIn, resetSchedule]);
 
   useEffect(() => {
     void load();
@@ -66,20 +115,94 @@ export default function Links() {
     e.preventDefault();
     const target = input.trim();
     if (!target) return;
+
+    const fromDate = new Date(validFrom);
+    const untilDate = new Date(validUntil);
+    if (untilDate <= fromDate) {
+      setError("The expiry must be after the start time.");
+      return;
+    }
+    if (capSec > 0 && (untilDate.getTime() - fromDate.getTime()) / 1000 > capSec) {
+      setError(
+        `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(
+          capSec,
+        )}. Choose an earlier expiry or upgrade your plan.`,
+      );
+      return;
+    }
+
     setCreating(true);
     setError(null);
     try {
+      const body = {
+        target,
+        validFrom: fromDate.toISOString(),
+        validUntil: untilDate.toISOString(),
+        ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
+      };
       const su = isLoggedIn
-        ? await api.createShortURL({ target })
-        : await api.createShortURL({ target }, { anonymous: true });
+        ? await api.createShortURL(body)
+        : await api.createShortURL(body, { anonymous: true });
       if (!isLoggedIn) anonStore.add({ key: su.key, target: su.target, createdAt: Date.now() });
-      setRows((prev) => [{ key: su.key, target: su.target, clicks: isLoggedIn ? 0 : null }, ...prev]);
+      setRows((prev) => [
+        {
+          key: su.key,
+          target: su.target,
+          clicks: isLoggedIn ? 0 : null,
+          created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
+        },
+        ...prev,
+      ]);
       setInput("");
+      setCustomKey("");
+      resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
     } finally {
       setCreating(false);
     }
+  }
+
+  function toggleSort(col: SortCol) {
+    setSort((s) =>
+      s.col === col
+        ? { col, dir: s.dir === "asc" ? "desc" : "asc" }
+        : { col, dir: col === "short" || col === "target" ? "asc" : "desc" },
+    );
+  }
+
+  const q = query.trim().toLowerCase();
+  const visibleRows = rows
+    .filter((r) => !q || r.key.toLowerCase().includes(q) || r.target.toLowerCase().includes(q))
+    .sort((a, b) => {
+      const dir = sort.dir === "asc" ? 1 : -1;
+      switch (sort.col) {
+        case "short":
+          return a.key.localeCompare(b.key) * dir;
+        case "target":
+          return a.target.localeCompare(b.target) * dir;
+        case "clicks":
+          return (clickRank(a.clicks) - clickRank(b.clicks)) * dir;
+        case "created":
+          return (a.created - b.created) * dir;
+      }
+    });
+
+  const capHint =
+    capSec > 0
+      ? `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(capSec)}.`
+      : "Links can stay active indefinitely on your plan.";
+
+  function Th({ col, label }: { col: SortCol; label: string }) {
+    const active = sort.col === col;
+    return (
+      <th>
+        <button type="button" className={"th-sort" + (active ? " active" : "")} onClick={() => toggleSort(col)}>
+          {label}
+          {active && <span className="th-arrow">{sort.dir === "asc" ? "▲" : "▼"}</span>}
+        </button>
+      </th>
+    );
   }
 
   return (
@@ -92,18 +215,57 @@ export default function Links() {
       </div>
 
       <form className="card create" onSubmit={create}>
-        <label className="field" aria-label="URL to shorten">
-          <span className="glyph">↳</span>
-          <input
-            type="text"
-            placeholder="Paste a long URL to shorten…"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-          />
-        </label>
-        <button className="btn btn-primary" disabled={creating}>
-          {creating ? <span className="spinner" /> : "Shorten"}
-        </button>
+        <div className="create-row">
+          <label className="field" aria-label="URL to shorten">
+            <span className="glyph">↳</span>
+            <input
+              type="text"
+              placeholder="Paste a long URL to shorten…"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+          </label>
+          <button className="btn btn-primary" disabled={creating}>
+            {creating ? <span className="spinner" /> : "Shorten"}
+          </button>
+        </div>
+
+        <div className="schedule">
+          {customAllowed ? (
+            <label className="sched-field">
+              <span>Custom code</span>
+              <input
+                type="text"
+                placeholder="my-code (optional)"
+                value={customKey}
+                onChange={(e) => setCustomKey(e.target.value)}
+              />
+            </label>
+          ) : (
+            <div
+              className="locked-field"
+              title="Custom short codes are a premium feature — upgrade to choose your own."
+            >
+              <label className="sched-field">
+                <span>
+                  Custom code <span className="lk">🔒</span>
+                </span>
+                <input type="text" placeholder="Premium feature" disabled />
+              </label>
+              <UpgradeButton label="Upgrade" />
+            </div>
+          )}
+
+          <label className="sched-field">
+            <span>Active from</span>
+            <input type="datetime-local" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
+          </label>
+          <label className="sched-field">
+            <span>Expires</span>
+            <input type="datetime-local" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+          </label>
+        </div>
+        <div className="sched-hint">{capHint}</div>
       </form>
 
       {!isLoggedIn && rows.length > 0 && (
@@ -129,54 +291,77 @@ export default function Links() {
         ) : rows.length === 0 ? (
           <div className="empty">No links yet — paste a URL above to make your first one.</div>
         ) : (
-          <div className="table-wrap">
-            <table className="links">
-              <thead>
-                <tr>
-                  <th>Short link</th>
-                  <th>Points to</th>
-                  <th>Clicks</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.key}>
-                    <td>
-                      <span className="lk-short">lnk.by/{r.key}</span>
-                    </td>
-                    <td>
-                      <div className="lk-target" title={r.target}>
-                        {r.target}
-                      </div>
-                    </td>
-                    <td>
-                      {r.clicks === null ? (
-                        <span className="pending">Sign in to see</span>
-                      ) : r.clicks === undefined ? (
-                        <span className="pending">…</span>
-                      ) : (
-                        <span className="clicks">{r.clicks.toLocaleString()}</span>
-                      )}
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        {isLoggedIn && (
-                          <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
-                        )}
-                        <button
-                          className="iconbtn"
-                          onClick={() => void navigator.clipboard?.writeText(`lnk.by/${r.key}`)}
-                        >
-                          Copy
-                        </button>
-                      </div>
-                    </td>
+          <>
+            <div className="list-toolbar">
+              <input
+                className="search"
+                type="search"
+                placeholder="Search short or long URL…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <span className="muted" style={{ fontSize: 13 }}>
+                {visibleRows.length} of {rows.length}
+              </span>
+            </div>
+            <div className="table-wrap">
+              <table className="links">
+                <thead>
+                  <tr>
+                    <Th col="short" label="Short link" />
+                    <Th col="target" label="Points to" />
+                    <Th col="clicks" label="Clicks" />
+                    <Th col="created" label="Created" />
+                    <th />
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visibleRows.map((r) => {
+                    const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
+                    return (
+                      <tr key={r.key}>
+                        <td>
+                          <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
+                            {full}
+                          </a>
+                        </td>
+                        <td>
+                          <div className="lk-target" title={r.target}>
+                            {r.target}
+                          </div>
+                        </td>
+                        <td>
+                          {r.clicks === null ? (
+                            <span className="pending">Sign in to see</span>
+                          ) : r.clicks === undefined ? (
+                            <span className="pending">…</span>
+                          ) : (
+                            <span className="clicks">{r.clicks.toLocaleString()}</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className="muted" title={new Date(r.created).toLocaleString()}>
+                            {new Date(r.created).toLocaleDateString()}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            {isLoggedIn && (
+                              <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
+                            )}
+                            <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(full)}>
+                              Copy
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {visibleRows.length === 0 && <div className="empty">No links match “{query}”.</div>}
+          </>
         )}
       </div>
     </>
