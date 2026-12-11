@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
-import { canWebShare, inviteUrl, mailtoInvite, webShareInvite } from "../lib/share";
+import { gmailCompose, inviteUrl, mailtoInvite, outlookCompose, smsInvite, whatsappInvite } from "../lib/share";
 import type { Member, Organization, OrgRole } from "../api/types";
 
 function switchOrg(id: string) {
@@ -267,10 +267,11 @@ export default function Organizations() {
                 <div className="invite-result">
                   <div className="mono invite-link" title={url}>{url}</div>
                   <div className="invite-actions">
-                    {canWebShare() && (
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void webShareInvite(orgName, url)}>📤 Share</button>
-                    )}
-                    <a className="btn btn-ghost btn-sm" href={mailtoInvite(invite.email, orgName, url)}>📧 Email</a>
+                    <a className="btn btn-ghost btn-sm" href={gmailCompose(invite.email, orgName, url)} target="_blank" rel="noreferrer">Gmail</a>
+                    <a className="btn btn-ghost btn-sm" href={outlookCompose(invite.email, orgName, url)} target="_blank" rel="noreferrer">Outlook</a>
+                    <a className="btn btn-ghost btn-sm" href={mailtoInvite(invite.email, orgName, url)}>✉️ Email</a>
+                    <a className="btn btn-ghost btn-sm" href={smsInvite(orgName, url)}>💬 SMS</a>
+                    <a className="btn btn-ghost btn-sm" href={whatsappInvite(orgName, url)} target="_blank" rel="noreferrer">WhatsApp</a>
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"

@@ -9,10 +9,40 @@ export function inviteMessage(orgName: string, url: string): string {
   return `You're invited to join ${orgName} on lnk.by.\nAccept here: ${url}`;
 }
 
+function subjectOf(orgName: string): string {
+  return `Join ${orgName} on lnk.by`;
+}
+
+// mailto: → the OS default mail client (does nothing if none is configured).
 export function mailtoInvite(email: string, orgName: string, url: string): string {
-  const subject = encodeURIComponent(`Join ${orgName} on lnk.by`);
+  const subject = encodeURIComponent(subjectOf(orgName));
   const body = encodeURIComponent(inviteMessage(orgName, url));
-  return `mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
+  return `mailto:${email}?subject=${subject}&body=${body}`;
+}
+
+// Gmail web composer — opens in a browser tab, no mail-client config needed.
+export function gmailCompose(email: string, orgName: string, url: string): string {
+  const su = encodeURIComponent(subjectOf(orgName));
+  const body = encodeURIComponent(inviteMessage(orgName, url));
+  return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}&su=${su}&body=${body}`;
+}
+
+// Outlook web composer.
+export function outlookCompose(email: string, orgName: string, url: string): string {
+  const subject = encodeURIComponent(subjectOf(orgName));
+  const body = encodeURIComponent(inviteMessage(orgName, url));
+  return `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(email)}&subject=${subject}&body=${body}`;
+}
+
+// SMS app with the message prefilled (recipient chosen by the user). "?&body" is the form
+// that works across iOS and Android.
+export function smsInvite(orgName: string, url: string): string {
+  return `sms:?&body=${encodeURIComponent(inviteMessage(orgName, url))}`;
+}
+
+// WhatsApp (app or web) with the text prefilled; the user picks the contact.
+export function whatsappInvite(orgName: string, url: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(inviteMessage(orgName, url))}`;
 }
 
 export function canWebShare(): boolean {
