@@ -5,10 +5,13 @@ import { session } from "../lib/session";
 import type {
   Campaign,
   Entitlements,
+  InvitationDisplay,
   LandingPage,
   LoginResult,
   Me,
+  Member,
   Organization,
+  OrgRole,
   PageInput,
   PageTemplate,
   Plan,
@@ -79,8 +82,41 @@ export const api = {
 
   listOrganizations: () => request<Organization[]>("/organizations"),
 
+  getOrganization: (id: string) => request<Organization>(`/organizations/${id}`),
+
   createOrganization: (name: string) =>
     request<Organization>("/organizations", { method: "POST", body: { name } }),
+
+  // update replaces fields, so send status alongside the new name
+  updateOrganization: (id: string, body: { name: string; status: Status }) =>
+    request<Organization>(`/organizations/${id}`, { method: "PUT", body }),
+
+  deleteOrganization: (id: string) => request<unknown>(`/organizations/${id}`, { method: "DELETE" }),
+
+  // --- members (scoped to the given org) ---
+  listMembers: (orgId: string) =>
+    request<Member[]>(`/organizations/${orgId}/members`, { orgScoped: true }),
+
+  changeMemberRole: (orgId: string, cid: string, role: OrgRole) =>
+    request<unknown>(`/organizations/${orgId}/members/${cid}`, { method: "PATCH", body: { role }, orgScoped: true }),
+
+  removeMember: (orgId: string, cid: string) =>
+    request<unknown>(`/organizations/${orgId}/members/${cid}`, { method: "DELETE", orgScoped: true }),
+
+  // --- invitations ---
+  // creates an invite into the ACTIVE org; returns the token (link is built client-side)
+  createInvitation: (email: string, role: OrgRole) =>
+    request<{ token: string; acceptPath: string }>("/invitations", {
+      method: "POST",
+      body: { email, role },
+      orgScoped: true,
+    }),
+
+  describeInvitation: (token: string) =>
+    request<InvitationDisplay>(`/invitations/${token}`, { anonymous: true }),
+
+  acceptInvitation: (token: string) =>
+    request<{ organizationId: string }>("/invitations/accept", { method: "POST", body: { token } }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
 

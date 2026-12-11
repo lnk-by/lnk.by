@@ -5,6 +5,35 @@ import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
 import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
+import type { Organization } from "../api/types";
+
+function switchActiveOrg(id: string) {
+  if (id === session.orgId) return;
+  session.setActiveOrg(id);
+  window.location.reload(); // re-scope every view to the newly selected org
+}
+
+// Active-organization switcher. Lists the caller's orgs; changing it re-scopes the app.
+function OrgSwitcher() {
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  useEffect(() => {
+    api.listOrganizations().then(setOrgs).catch(() => {});
+  }, []);
+  if (orgs.length === 0) return null;
+  return (
+    <select
+      className="org-switch"
+      aria-label="Active organization"
+      title="Active organization"
+      value={session.orgId ?? orgs[0]?.id ?? ""}
+      onChange={(e) => switchActiveOrg(e.target.value)}
+    >
+      {orgs.map((o) => (
+        <option key={o.id} value={o.id}>{o.name}</option>
+      ))}
+    </select>
+  );
+}
 
 // Theme switcher: System (follows the OS) + four concrete themes. Available signed-in or out.
 function ThemeSelect() {
@@ -82,6 +111,7 @@ export default function AppShell() {
           <ThemeSelect />
           {isLoggedIn ? (
             <>
+              <OrgSwitcher />
               <PlanBadge />
               <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>
                 {email}
@@ -113,6 +143,7 @@ export default function AppShell() {
             <SideLink to="/" icon="🔗" label="Links" end />
             <SideLink to="/analytics" icon="📊" label="Analytics" />
             <SideLink to="/pages" icon="📄" label="Pages" />
+            <SideLink to="/organizations" icon="🏢" label="Organization" />
             <SideLink to="/plan" icon="⭐" label="Plan" />
             <span className="navlabel">Grow</span>
             <SideLink to="/campaigns" icon="🎯" label="Campaigns" />

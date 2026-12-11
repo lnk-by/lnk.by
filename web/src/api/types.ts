@@ -20,6 +20,23 @@ export interface ShortURL {
   updatedAt: string;
 }
 
+export type OrgRole = "admin" | "member";
+
+export interface Member {
+  customerId: string;
+  email: string;
+  name: string;
+  role: OrgRole;
+}
+
+export interface InvitationDisplay {
+  organizationId: string;
+  organizationName: string;
+  role: OrgRole;
+  email: string;
+  expired: boolean;
+}
+
 export interface Campaign {
   id: string;
   name: string;
