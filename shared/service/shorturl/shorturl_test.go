@@ -201,6 +201,12 @@ func TestCreateShortURLQuotaEntitlement(t *testing.T) {
 	})
 }
 
+// A target the risk screener flags (here a digit-typosquat of google) is refused up front.
+func TestCreateShortURLRejectsPhishing(t *testing.T) {
+	_, err := CreateShortURL(context.Background(), []byte(`{"target":"https://g00gle.com/login"}`), nil, nil)
+	assert.ErrorIs(t, err, service.ErrUnsafeURL)
+}
+
 // With no explicit expiry, a free-plan link's validUntil is clamped to the plan's max TTL
 // (30 days) instead of the far-future default.
 func TestCreateShortURLClampsTTL(t *testing.T) {

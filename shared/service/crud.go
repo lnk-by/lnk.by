@@ -31,7 +31,8 @@ var (
 	ErrValidation   = errors.New("validation failed")
 	ErrNotFound     = errors.New("not found")
 	ErrConflict     = errors.New("conflict")
-	ErrForbidden    = errors.New("forbidden") // not allowed by the caller's plan / role
+	ErrForbidden    = errors.New("forbidden")  // not allowed by the caller's plan / role
+	ErrUnsafeURL    = errors.New("unsafe URL") // target refused by phishing/malware screening
 
 	ErrNameRequired      = errors.New("name is required")
 	ErrIDManagedByServer = errors.New("ID is managed by the server")

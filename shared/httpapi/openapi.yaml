@@ -339,6 +339,7 @@ paths:
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ShortURL" } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "422": { description: Target refused by phishing/malware screening, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /shorturls/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:

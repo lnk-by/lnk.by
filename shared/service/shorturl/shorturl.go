@@ -251,6 +251,13 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	if err != nil {
 		return nil, err
 	}
+
+	// Refuse phishing/malware targets up front — a known-bad link must never live under our
+	// domain (it would get the whole domain blocklisted).
+	if err := screenTarget(ctx, url.Target); err != nil {
+		return nil, err
+	}
+
 	url.SetOwner(orgID, userID)
 
 	if err := enforceEntitlements(ctx, url, orgID); err != nil {
