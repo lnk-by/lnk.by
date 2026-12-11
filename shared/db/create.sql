@@ -36,6 +36,20 @@ INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_cam
 	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3)
 ON CONFLICT (plan) DO NOTHING;
 
+-- Cached URL-risk verdicts (phishing/malware screening). Keyed by scope-prefixed normalized
+-- target ('h:<host>' or 'u:<url>'); dedupes across short URLs and persists external (paid)
+-- verdicts so popular/repeat targets aren't re-queried. expires_at drives TTL + re-scan.
+CREATE TABLE IF NOT EXISTS url_verdict (
+	cache_key  TEXT PRIMARY KEY,
+	risk       SMALLINT NOT NULL,      -- urlrisk.Risk (0 unknown,1 safe,2 suspicious,3 malicious)
+	scope      SMALLINT NOT NULL,      -- urlrisk.Scope (0 url, 1 host)
+	detector   VARCHAR(32) NOT NULL DEFAULT '',
+	reason     TEXT NOT NULL DEFAULT '',
+	expires_at TIMESTAMPTZ NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_url_verdict_expires ON url_verdict (expires_at);
+
 CREATE TABLE IF NOT EXISTS customer (
 	id UUID PRIMARY KEY,
 	email VARCHAR(255) NOT NULL,

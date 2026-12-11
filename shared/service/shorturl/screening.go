@@ -10,10 +10,22 @@ import (
 	"github.com/lnk.by/shared/service/urlrisk"
 )
 
-// screener runs the URL-risk detector chain over shorten targets. The heuristic detector is
-// offline and cheap; external reputation detectors (e.g. Google Web Risk) get appended here
-// later, gated by their own API-key env vars. Verdicts are cached.
-var screener = urlrisk.NewChecker(urlrisk.NewMemCache(12*time.Hour, 50000), urlrisk.Heuristic{})
+// screener runs the URL-risk detector chain over shorten targets, built once from the
+// environment: the offline heuristic always; Google Web Risk when its API key is set. With a
+// paid reputation detector we add a persistent DB cache (tiered behind memory) so repeat/
+// popular targets aren't re-billed; heuristics alone are free to recompute, so memory suffices.
+var screener = buildScreener()
+
+func buildScreener() *urlrisk.Checker {
+	detectors := []urlrisk.Detector{urlrisk.Heuristic{}}
+	mem := urlrisk.NewMemCache(12*time.Hour, 50000)
+	var cache urlrisk.Cache = mem
+	if wr, ok := urlrisk.NewWebRiskFromEnv(); ok {
+		detectors = append(detectors, wr)
+		cache = urlrisk.NewTiered(mem, urlrisk.NewDBCache(12*time.Hour))
+	}
+	return urlrisk.NewChecker(cache, detectors...)
+}
 
 // screeningEnabled reports whether target screening runs. On by default; set URL_SCREENING=off
 // to disable (e.g. for local testing with odd URLs).

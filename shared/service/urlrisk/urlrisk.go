@@ -86,13 +86,14 @@ func (c *Checker) Check(ctx context.Context, rawURL string) Verdict {
 	host := u.Hostname()
 
 	// A cached host verdict wins (covers every URL on that host); else a cached URL verdict.
-	if v, ok := c.cache.Get(hostKey(host)); ok && v.Flagged() {
+	if v, ok := c.cache.Get(ctx, hostKey(host)); ok && v.Flagged() {
 		return v
 	}
-	if v, ok := c.cache.Get(urlKey(u)); ok {
+	if v, ok := c.cache.Get(ctx, urlKey(u)); ok {
 		return v
 	}
 
+	// Detectors run cheap-first (heuristics before paid reputation lookups).
 	worst := Verdict{Risk: Unknown, Scope: ScopeURL, Detector: "none"}
 	for _, d := range c.detectors {
 		v, err := d.Check(ctx, u)
@@ -106,13 +107,16 @@ func (c *Checker) Check(ctx context.Context, rawURL string) Verdict {
 		if v.Risk > worst.Risk {
 			worst = v
 		}
+		if worst.Risk == Malicious {
+			break // definitive — no later detector can raise it, and it saves paid calls
+		}
 	}
 
 	key := urlKey(u)
 	if worst.Scope == ScopeHost {
 		key = hostKey(host)
 	}
-	c.cache.Set(key, worst)
+	c.cache.Set(ctx, key, worst)
 	return worst
 }
 

@@ -66,10 +66,11 @@ func TestSharedHostDemotesHostVerdictToURL(t *testing.T) {
 	v := c.Check(context.Background(), "https://bit.ly/badlink")
 	require.Equal(t, Malicious, v.Risk)
 
-	_, hostCached := cache.Get(hostKey("bit.ly"))
+	ctx := context.Background()
+	_, hostCached := cache.Get(ctx, hostKey("bit.ly"))
 	assert.False(t, hostCached, "shared host must not get a host-scoped cache entry")
 	u, _ := normalize("https://bit.ly/badlink")
-	_, urlCached := cache.Get(urlKey(u))
+	_, urlCached := cache.Get(ctx, urlKey(u))
 	assert.True(t, urlCached, "verdict should be cached per-URL for a shared host")
 }
 
@@ -81,7 +82,7 @@ func TestHostVerdictCachedForNormalHost(t *testing.T) {
 	// a different path on the same (non-shared) host is covered by the host-scoped cache
 	v := c.Check(context.Background(), "https://evil.example/b")
 	assert.Equal(t, Malicious, v.Risk)
-	_, hostCached := cache.Get(hostKey("evil.example"))
+	_, hostCached := cache.Get(context.Background(), hostKey("evil.example"))
 	assert.True(t, hostCached)
 }
 
