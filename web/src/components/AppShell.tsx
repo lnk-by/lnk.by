@@ -9,12 +9,17 @@ import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
 // Theme switcher: System (follows the OS) + four concrete themes. Available signed-in or out.
 function ThemeSelect() {
   const theme = useTheme();
+  const label = THEMES.find((t) => t.value === theme)?.label ?? "Theme";
+  const tip =
+    theme === "system"
+      ? "Theme: System — follows your device’s light/dark setting"
+      : `Theme: ${label}`;
   return (
-    <label className="theme-switch" title="Appearance — “System (auto)” follows your device’s light/dark setting">
+    <label className="theme-switch" title={tip}>
       <span className="theme-ico" aria-hidden="true">🎨</span>
       <select
         className="theme-select"
-        aria-label="Appearance theme"
+        aria-label="Theme"
         value={theme}
         onChange={(e) => setTheme(e.target.value as ThemeChoice)}
       >
