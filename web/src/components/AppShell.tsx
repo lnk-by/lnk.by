@@ -1,6 +1,27 @@
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { api } from "../api/client";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
+
+// The plan badge links to the Plan screen and shows the org's current tier name
+// (best-effort — falls back to "Free" before an org/entitlements are known).
+function PlanBadge() {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    const orgId = session.orgId;
+    if (!orgId) return;
+    api
+      .entitlements(orgId)
+      .then((e) => setName(e.name))
+      .catch(() => {});
+  }, []);
+  return (
+    <NavLink to="/plan" className="plan-badge" title="Manage plan">
+      ● {name ?? "Free"} plan
+    </NavLink>
+  );
+}
 
 export default function AppShell() {
   const { isLoggedIn, email } = useSession();
@@ -15,7 +36,7 @@ export default function AppShell() {
         <div className="right">
           {isLoggedIn ? (
             <>
-              <span className="plan-badge">● Free plan</span>
+              <PlanBadge />
               <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>
                 {email}
               </span>
@@ -46,6 +67,7 @@ export default function AppShell() {
             <SideLink to="/" icon="🔗" label="Links" end />
             <SideLink to="/analytics" icon="📊" label="Analytics" />
             <SideLink to="/pages" icon="📄" label="Pages" />
+            <SideLink to="/plan" icon="⭐" label="Plan" />
             <span className="navlabel">Grow</span>
             <SideStub icon="🎯" label="Campaigns" />
             <SideStub icon="🌐" label="Custom domain" />

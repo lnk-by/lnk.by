@@ -28,18 +28,34 @@ type Entitlements struct {
 	Currency     string `json:"currency"`     // ISO 4217 code, e.g. "USD"
 	MaxShortURLs int    `json:"maxShortURLs"` // max active short URLs per org; -1 = unlimited
 	CustomKeys   bool   `json:"customKeys"`   // may choose a custom short code
+	// MaxCampaigns and MaxURLsPerCampaign cap campaign usage; -1 = unlimited.
+	MaxCampaigns       int `json:"maxCampaigns"`
+	MaxURLsPerCampaign int `json:"maxUrlsPerCampaign"`
+	// MaxTTLSeconds caps a link's lifetime; 0 = unlimited. NOT yet enforced — valid_until
+	// is not settable at create (see the shorturl TODO); carried for the catalog/UI.
+	MaxTTLSeconds int `json:"maxTtlSeconds"`
+	// StatsLevel controls how much of the (always-collected) stats the UI reveals:
+	// 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only — no backend gating.
+	StatsLevel int `json:"statsLevel"`
 }
 
 // columns is the plans column list, in struct-field order, shared by every query.
-const columns = "plan, name, price_cents, currency, max_short_urls, custom_keys"
+const columns = "plan, name, price_cents, currency, max_short_urls, custom_keys, " +
+	"max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level"
 
 func (e *Entitlements) ptrs() []any {
-	return []any{&e.Plan, &e.Name, &e.PriceCents, &e.Currency, &e.MaxShortURLs, &e.CustomKeys}
+	return []any{
+		&e.Plan, &e.Name, &e.PriceCents, &e.Currency, &e.MaxShortURLs, &e.CustomKeys,
+		&e.MaxCampaigns, &e.MaxURLsPerCampaign, &e.MaxTTLSeconds, &e.StatsLevel,
+	}
 }
 
 // free is the built-in fallback used only when the plans table has no row at or below the
 // requested level (e.g. an empty table). It guarantees resolution never fails closed.
-var free = Entitlements{Plan: 0, Name: "Free", Currency: "USD", MaxShortURLs: 25, CustomKeys: false}
+var free = Entitlements{
+	Plan: 0, Name: "Free", Currency: "USD", MaxShortURLs: 25, CustomKeys: false,
+	MaxCampaigns: 1, MaxURLsPerCampaign: 5, MaxTTLSeconds: 0, StatsLevel: 1,
+}
 
 // For resolves the entitlements for a plan level: the highest defined tier at or below the
 // level, so a level above the top tier gets the top tier (never under-served) and the
@@ -103,6 +119,14 @@ func (e *Entitlements) validate() error {
 		return fmt.Errorf("%w: priceCents must be >= 0", service.ErrValidation)
 	case e.MaxShortURLs < -1:
 		return fmt.Errorf("%w: maxShortURLs must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxCampaigns < -1:
+		return fmt.Errorf("%w: maxCampaigns must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxURLsPerCampaign < -1:
+		return fmt.Errorf("%w: maxUrlsPerCampaign must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxTTLSeconds < 0:
+		return fmt.Errorf("%w: maxTtlSeconds must be >= 0 (0 = unlimited)", service.ErrValidation)
+	case e.StatsLevel < 0 || e.StatsLevel > 3:
+		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
 	default:
 		return nil
 	}
@@ -123,8 +147,9 @@ func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
 	defer conn.Release()
 
 	tag, err := conn.Exec(ctx,
-		"INSERT INTO plans ("+columns+") VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (plan) DO NOTHING",
-		e.Plan, e.Name, e.PriceCents, e.Currency, e.MaxShortURLs, e.CustomKeys)
+		"INSERT INTO plans ("+columns+") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (plan) DO NOTHING",
+		e.Plan, e.Name, e.PriceCents, e.Currency, e.MaxShortURLs, e.CustomKeys,
+		e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel)
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to create plan: %w", err)
 	}
@@ -151,8 +176,10 @@ func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error)
 	defer conn.Release()
 
 	tag, err := conn.Exec(ctx,
-		"UPDATE plans SET name = $2, price_cents = $3, currency = $4, max_short_urls = $5, custom_keys = $6 WHERE plan = $1",
-		e.Plan, e.Name, e.PriceCents, e.Currency, e.MaxShortURLs, e.CustomKeys)
+		"UPDATE plans SET name = $2, price_cents = $3, currency = $4, max_short_urls = $5, custom_keys = $6, "+
+			"max_campaigns = $7, max_urls_per_campaign = $8, max_ttl_seconds = $9, stats_level = $10 WHERE plan = $1",
+		e.Plan, e.Name, e.PriceCents, e.Currency, e.MaxShortURLs, e.CustomKeys,
+		e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel)
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to update plan: %w", err)
 	}

@@ -161,9 +161,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			orgEntitlements(c, orgID)
 		}
 	})
+	// Set the org's plan. Allowed for a superadmin (override) OR an org admin (self-service).
+	// The self-service path stands in for billing checkout until Stripe lands — re-gate to
+	// superadmin-only, and route selection through checkout, when billing is real.
 	router.PUT("/organizations/:id/plan", func(c *gin.Context) {
 		orgID, ok := parseUUIDParam(c, "id")
-		if ok && requireSuperadmin(c) {
+		if ok && requireOrgAdmin(c, orgID) {
 			setOrgPlan(c, orgID)
 		}
 	})
@@ -189,6 +192,10 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// Campaigns are org-owned: any member of the active org has full CRUD.
 	router.POST("/campaigns", func(c *gin.Context) {
 		if requireActiveOrg(c) {
+			if err := enforceCampaignQuota(c); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
 			createOwned(c, campaign.CreateSQL)
 		}
 	})
@@ -788,6 +795,35 @@ func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 	}
 	ent, err := entitlement.For(c.Request.Context(), plan)
 	respond(c, http.StatusOK, ent, err)
+}
+
+// enforceCampaignQuota rejects creating a campaign beyond the owning org's plan limit.
+// An ownerless context (e.g. a superadmin with no selected org) has no plan to enforce.
+func enforceCampaignQuota(c *gin.Context) error {
+	org := authzOf(c).OwnerOrg()
+	if org == nil {
+		return nil
+	}
+	ctx := c.Request.Context()
+	plan, err := organization.PlanOf(ctx, *org)
+	if err != nil {
+		return err
+	}
+	ent, err := entitlement.For(ctx, plan)
+	if err != nil {
+		return err
+	}
+	if entitlement.Unlimited(ent.MaxCampaigns) {
+		return nil
+	}
+	n, err := campaign.CountForOrg(ctx, *org)
+	if err != nil {
+		return err
+	}
+	if n >= ent.MaxCampaigns {
+		return fmt.Errorf("%w: campaign quota of %d reached for plan %d", service.ErrForbidden, ent.MaxCampaigns, ent.Plan)
+	}
+	return nil
 }
 
 // --- Plan catalog (superadmin-managed) ---

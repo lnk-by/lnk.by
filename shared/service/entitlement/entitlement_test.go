@@ -34,6 +34,16 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	assert.Equal(t, "Free", free.Name)
 	assert.False(t, free.CustomKeys)
 	assert.Equal(t, 25, free.MaxShortURLs)
+	assert.Equal(t, 1, free.MaxCampaigns)
+	assert.Equal(t, 5, free.MaxURLsPerCampaign)
+	assert.Equal(t, 1, free.StatsLevel)
+
+	// the top seeded tier unlocks everything
+	ent, err := For(ctx, 3)
+	require.NoError(t, err)
+	assert.True(t, Unlimited(ent.MaxCampaigns))
+	assert.True(t, Unlimited(ent.MaxURLsPerCampaign))
+	assert.Equal(t, 3, ent.StatsLevel)
 
 	// a paid tier unlocks custom keys
 	starter, err := For(ctx, 1)
@@ -98,6 +108,8 @@ func TestPlanValidation(t *testing.T) {
 	_, err := Create(ctx, Entitlements{Plan: -1, Name: "x"})
 	assert.ErrorIs(t, err, service.ErrValidation)
 	_, err = Create(ctx, Entitlements{Plan: 50, Name: ""})
+	assert.ErrorIs(t, err, service.ErrValidation)
+	_, err = Create(ctx, Entitlements{Plan: 50, Name: "x", StatsLevel: 9}) // out of 0..3
 	assert.ErrorIs(t, err, service.ErrValidation)
 
 	// updating a non-existent level is a not-found, not a silent create

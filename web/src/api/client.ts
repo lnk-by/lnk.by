@@ -9,6 +9,7 @@ import type {
   Organization,
   PageInput,
   PageTemplate,
+  Plan,
   ShortURL,
   Stats,
 } from "./types";
@@ -75,6 +76,12 @@ export const api = {
     request<Organization>("/organizations", { method: "POST", body: { name } }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+
+  // the plan catalog (public) and self-service plan selection (org admin; pre-billing)
+  listPlans: () => request<Plan[]>("/plans"),
+
+  setPlan: (orgId: string, plan: number) =>
+    request<Entitlements>(`/organizations/${orgId}/plan`, { method: "PUT", body: { plan }, orgScoped: true }),
 
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
 

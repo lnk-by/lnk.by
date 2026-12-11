@@ -165,7 +165,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     put:
       tags: [organizations]
-      summary: Set an organization's plan level (superadmin only)
+      summary: Set an organization's plan level (org admin self-service, or superadmin). Self-service stands in for billing checkout until Stripe lands.
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [plan], properties: { plan: { type: integer, minimum: 0 } } } } }
@@ -642,6 +642,10 @@ components:
         currency: { type: string, description: "ISO 4217 code, e.g. 'USD'." }
         maxShortURLs: { type: integer, description: "Max active short URLs; -1 = unlimited." }
         customKeys: { type: boolean, description: "May choose a custom short code." }
+        maxCampaigns: { type: integer, description: "Max active campaigns per org; -1 = unlimited." }
+        maxUrlsPerCampaign: { type: integer, description: "Max short URLs per campaign; -1 = unlimited." }
+        maxTtlSeconds: { type: integer, description: "Max link lifetime in seconds; 0 = unlimited. Not yet enforced (valid_until is not settable at create)." }
+        statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
     Member:
       type: object
       properties:

@@ -31,9 +31,19 @@ export interface Organization {
 
 export interface Entitlements {
   plan: number;
+  name: string;
+  priceCents: number;
+  currency: string;
   maxShortURLs: number; // -1 = unlimited
   customKeys: boolean;
+  maxCampaigns: number; // -1 = unlimited
+  maxUrlsPerCampaign: number; // -1 = unlimited
+  maxTtlSeconds: number; // 0 = unlimited (not yet enforced)
+  statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — UI reveal only
 }
+
+// A plan tier in the catalog has the same shape as resolved Entitlements.
+export type Plan = Entitlements;
 
 export interface Stats {
   key: string;

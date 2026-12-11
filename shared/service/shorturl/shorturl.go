@@ -162,6 +162,22 @@ func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
 	return n, nil
 }
 
+// CountForCampaign returns the number of active short URLs in a campaign — used to enforce
+// the plan's per-campaign quota.
+func CountForCampaign(ctx context.Context, campaignID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM shorturl WHERE campaign_id = $1 AND status = 'active'", campaignID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count short URLs for campaign %v: %w", campaignID, err)
+	}
+	return n, nil
+}
+
 // enforceEntitlements rejects a create that the owning organization's plan does not
 // allow: a custom short code on a plan without it, or exceeding the plan's short-URL
 // quota. Entitlements attach to organizations; ownerless ("quick shorten") links have no
@@ -189,6 +205,15 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 		}
 		if n >= ent.MaxShortURLs {
 			return fmt.Errorf("%w: short-URL quota of %d reached for plan %d", service.ErrForbidden, ent.MaxShortURLs, ent.Plan)
+		}
+	}
+	if url.CampaignID != nil && !entitlement.Unlimited(ent.MaxURLsPerCampaign) {
+		n, err := CountForCampaign(ctx, *url.CampaignID)
+		if err != nil {
+			return err
+		}
+		if n >= ent.MaxURLsPerCampaign {
+			return fmt.Errorf("%w: per-campaign quota of %d reached for plan %d", service.ErrForbidden, ent.MaxURLsPerCampaign, ent.Plan)
 		}
 	}
 	return nil
