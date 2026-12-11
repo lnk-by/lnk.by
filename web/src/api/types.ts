@@ -45,6 +45,12 @@ export interface Entitlements {
 // A plan tier in the catalog has the same shape as resolved Entitlements.
 export type Plan = Entitlements;
 
+export interface Me {
+  userId: string | null;
+  email: string;
+  superadmin: boolean;
+}
+
 export interface Stats {
   key: string;
   total: number;

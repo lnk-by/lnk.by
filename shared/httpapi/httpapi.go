@@ -171,6 +171,13 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 
+	// Identity: who am I, and am I a superadmin? (the web app gates admin screens on this)
+	router.GET("/me", func(c *gin.Context) {
+		if requireUser(c) {
+			whoami(c)
+		}
+	})
+
 	// Plan catalog: reading is open (pricing page); the superadmin defines tiers at runtime.
 	router.GET("/plans", listPlans)
 	router.POST("/plans", func(c *gin.Context) {
@@ -824,6 +831,17 @@ func enforceCampaignQuota(c *gin.Context) error {
 		return fmt.Errorf("%w: campaign quota of %d reached for plan %d", service.ErrForbidden, ent.MaxCampaigns, ent.Plan)
 	}
 	return nil
+}
+
+// whoami returns the authenticated caller's identity and whether they are a platform
+// superadmin — the web app uses it to decide whether to show admin-only screens.
+func whoami(c *gin.Context) {
+	p := principalOf(c)
+	respond(c, http.StatusOK, gin.H{
+		"userId":     p.UserID(),
+		"email":      p.Email,
+		"superadmin": authzOf(c).IsSuperadmin(),
+	}, nil)
 }
 
 // --- Plan catalog (superadmin-managed) ---

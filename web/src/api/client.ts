@@ -6,6 +6,7 @@ import type {
   Entitlements,
   LandingPage,
   LoginResult,
+  Me,
   Organization,
   PageInput,
   PageTemplate,
@@ -70,6 +71,8 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
+  me: () => request<Me>("/me"),
+
   listOrganizations: () => request<Organization[]>("/organizations"),
 
   createOrganization: (name: string) =>
@@ -82,6 +85,13 @@ export const api = {
 
   setPlan: (orgId: string, plan: number) =>
     request<Entitlements>(`/organizations/${orgId}/plan`, { method: "PUT", body: { plan }, orgScoped: true }),
+
+  // superadmin-only plan catalog management
+  createPlan: (p: Plan) => request<Plan>("/plans", { method: "POST", body: p }),
+
+  updatePlan: (level: number, p: Plan) => request<Plan>(`/plans/${level}`, { method: "PUT", body: p }),
+
+  deletePlan: (level: number) => request<unknown>(`/plans/${level}`, { method: "DELETE" }),
 
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
 

@@ -221,3 +221,13 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .plan-feats li.off { color: var(--slate-2); }
 .plan-feats li.off::before { content: "–"; color: var(--slate-2); }
 .plan-card .btn { width: 100%; justify-content: center; }
+
+/* ---- plan catalog admin ---- */
+.admin-card { margin-bottom: 14px; }
+.admin-card-head { margin-bottom: 12px; font-size: 14px; color: var(--ink); }
+.admin-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.af { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--slate); }
+.af input[type="text"], .af input[type="number"] { padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); font-size: 13px; color: var(--ink); background: var(--surface); font-variant-numeric: tabular-nums; }
+.af input:disabled { background: var(--surface-2); color: var(--slate-2); }
+.af-check { flex-direction: row; align-items: center; gap: 8px; align-self: end; padding-bottom: 7px; }
+.admin-actions { display: flex; gap: 8px; margin-top: 14px; }

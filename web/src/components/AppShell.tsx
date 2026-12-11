@@ -26,6 +26,18 @@ function PlanBadge() {
 export default function AppShell() {
   const { isLoggedIn, email } = useSession();
   const navigate = useNavigate();
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      setIsAdmin(false);
+      return;
+    }
+    api
+      .me()
+      .then((m) => setIsAdmin(m.superadmin))
+      .catch(() => setIsAdmin(false));
+  }, [isLoggedIn]);
 
   return (
     <>
@@ -71,6 +83,12 @@ export default function AppShell() {
             <span className="navlabel">Grow</span>
             <SideStub icon="🎯" label="Campaigns" />
             <SideStub icon="🌐" label="Custom domain" />
+            {isAdmin && (
+              <>
+                <span className="navlabel">Admin</span>
+                <SideLink to="/admin/plans" icon="🛠️" label="Plan catalog" />
+              </>
+            )}
           </nav>
         </aside>
         <main className="main">
