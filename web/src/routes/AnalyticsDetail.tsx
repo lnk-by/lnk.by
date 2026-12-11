@@ -30,12 +30,20 @@ function agentLabel(key: string): string {
   return (g + name).replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// byDay is a {YYYY-MM-DD -> clicks} map; show the most recent `limit` days in order.
-function dailySeries(byDay: Record<string, number>, limit = 30): Datum[] {
-  return Object.keys(byDay)
-    .sort()
-    .slice(-limit)
-    .map((date) => ({ label: date, value: byDay[date], tick: date.slice(5) })); // tick = MM-DD
+// byDay is a {YYYY-MM-DD -> clicks} map. Render a continuous window of the last `days`
+// calendar days (UTC, to match the backend buckets), filling 0 for days with no clicks —
+// so a single active day shows as one thin bar in context, not a full-width rectangle.
+function dailySeries(byDay: Record<string, number>, days = 30): Datum[] {
+  const today = new Date();
+  const out: Datum[] = [];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
+    const date = d.toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+    const idx = days - 1 - i; // 0 (oldest) → days-1 (today), left→right
+    const showTick = idx % 5 === 0 || i === 0; // sparse ticks + always today
+    out.push({ label: date, value: byDay[date] ?? 0, tick: showTick ? date.slice(5) : undefined });
+  }
+  return out;
 }
 
 // byHour is a {"00".."23" -> clicks} map; render all 24 hours, filling gaps with 0.
@@ -145,7 +153,7 @@ export default function AnalyticsDetail() {
 
       <Gated need={2} level={statsLevel}>
         <div className="card pad" style={{ marginBottom: 16 }}>
-          <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days with activity</span></div>
+          <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days (UTC)</span></div>
           <BarChart data={dailySeries(stats.byDay)} />
         </div>
       </Gated>

@@ -3,6 +3,7 @@
 
 import { session } from "../lib/session";
 import type {
+  Campaign,
   Entitlements,
   LandingPage,
   LoginResult,
@@ -96,6 +97,8 @@ export const api = {
   deletePlan: (level: number) => request<unknown>(`/plans/${level}`, { method: "DELETE" }),
 
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
+
+  listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 
   createShortURL: (
     input: { target: string; key?: string; validFrom?: string; validUntil?: string },

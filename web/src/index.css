@@ -118,6 +118,13 @@ table.links th { text-align: left; font-size: 11.5px; letter-spacing: 0.06em; te
 table.links td { padding: 14px 16px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
 table.links tr:last-child td { border-bottom: 0; }
 table.links tr:hover td { background: var(--surface-2); }
+.list-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.search { flex: 0 1 320px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.search:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
+.th-sort { background: none; border: 0; padding: 0; margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.th-sort:hover { color: var(--slate); }
+.th-sort.active { color: var(--primary); }
+.th-arrow { font-size: 9px; }
 .lk-short { font-family: var(--font-mono); font-weight: 600; color: var(--primary); font-size: 14px; text-decoration: none; word-break: break-all; }
 .lk-short:hover { text-decoration: underline; }
 .lk-target { font-size: 13px; color: var(--slate); font-family: var(--font-mono); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

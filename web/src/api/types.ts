@@ -20,6 +20,16 @@ export interface ShortURL {
   updatedAt: string;
 }
 
+export interface Campaign {
+  id: string;
+  name: string;
+  organizationId: string | null;
+  customerId: string | null;
+  status: Status;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Organization {
   id: string;
   name: string;

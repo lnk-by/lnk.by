@@ -13,9 +13,16 @@ interface Row {
   target: string;
   // number = click total; undefined = still loading; null = withheld from guests
   clicks: number | null | undefined;
+  created: number; // epoch ms, for sorting + display
 }
 
+type SortCol = "short" | "target" | "clicks" | "created";
+
 const YEAR_SEC = 365 * 24 * 3600;
+
+function clickRank(c: number | null | undefined): number {
+  return typeof c === "number" ? c : -1;
+}
 
 // datetime-local inputs use local wall-clock, "YYYY-MM-DDTHH:MM".
 function toLocalInput(d: Date): string {
@@ -52,6 +59,8 @@ export default function Links() {
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
   const customAllowed = ent?.customKeys ?? false;
   const capSec = ent?.maxTtlSeconds ?? 0;
@@ -69,7 +78,7 @@ export default function Links() {
     if (!isLoggedIn) {
       setEnt(null);
       resetSchedule(0);
-      setRows(anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null })));
+      setRows(anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt })));
       setLoading(false);
       return;
     }
@@ -81,7 +90,7 @@ export default function Links() {
       resetSchedule(e?.maxTtlSeconds ?? 0);
 
       const list = await api.listShortURLs();
-      setRows(list.map((s) => ({ key: s.key, target: s.target, clicks: undefined })));
+      setRows(list.map((s) => ({ key: s.key, target: s.target, clicks: undefined, created: Date.parse(s.createdAt) })));
       setLoading(false);
 
       // fill click totals from the stats endpoint, matched by key
@@ -113,7 +122,6 @@ export default function Links() {
       setError("The expiry must be after the start time.");
       return;
     }
-    // Enforce the plan's max lifetime in the UI (the server also caps it).
     if (capSec > 0 && (untilDate.getTime() - fromDate.getTime()) / 1000 > capSec) {
       setError(
         `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(
@@ -136,7 +144,15 @@ export default function Links() {
         ? await api.createShortURL(body)
         : await api.createShortURL(body, { anonymous: true });
       if (!isLoggedIn) anonStore.add({ key: su.key, target: su.target, createdAt: Date.now() });
-      setRows((prev) => [{ key: su.key, target: su.target, clicks: isLoggedIn ? 0 : null }, ...prev]);
+      setRows((prev) => [
+        {
+          key: su.key,
+          target: su.target,
+          clicks: isLoggedIn ? 0 : null,
+          created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
+        },
+        ...prev,
+      ]);
       setInput("");
       setCustomKey("");
       resetSchedule(capSec);
@@ -147,10 +163,47 @@ export default function Links() {
     }
   }
 
+  function toggleSort(col: SortCol) {
+    setSort((s) =>
+      s.col === col
+        ? { col, dir: s.dir === "asc" ? "desc" : "asc" }
+        : { col, dir: col === "short" || col === "target" ? "asc" : "desc" },
+    );
+  }
+
+  const q = query.trim().toLowerCase();
+  const visibleRows = rows
+    .filter((r) => !q || r.key.toLowerCase().includes(q) || r.target.toLowerCase().includes(q))
+    .sort((a, b) => {
+      const dir = sort.dir === "asc" ? 1 : -1;
+      switch (sort.col) {
+        case "short":
+          return a.key.localeCompare(b.key) * dir;
+        case "target":
+          return a.target.localeCompare(b.target) * dir;
+        case "clicks":
+          return (clickRank(a.clicks) - clickRank(b.clicks)) * dir;
+        case "created":
+          return (a.created - b.created) * dir;
+      }
+    });
+
   const capHint =
     capSec > 0
       ? `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(capSec)}.`
       : "Links can stay active indefinitely on your plan.";
+
+  function Th({ col, label }: { col: SortCol; label: string }) {
+    const active = sort.col === col;
+    return (
+      <th>
+        <button type="button" className={"th-sort" + (active ? " active" : "")} onClick={() => toggleSort(col)}>
+          {label}
+          {active && <span className="th-arrow">{sort.dir === "asc" ? "▲" : "▼"}</span>}
+        </button>
+      </th>
+    );
+  }
 
   return (
     <>
@@ -238,56 +291,77 @@ export default function Links() {
         ) : rows.length === 0 ? (
           <div className="empty">No links yet — paste a URL above to make your first one.</div>
         ) : (
-          <div className="table-wrap">
-            <table className="links">
-              <thead>
-                <tr>
-                  <th>Short link</th>
-                  <th>Points to</th>
-                  <th>Clicks</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => {
-                  const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
-                  return (
-                    <tr key={r.key}>
-                      <td>
-                        <a className="lk-short" href={full} target="_blank" rel="noreferrer">
-                          {full}
-                        </a>
-                      </td>
-                      <td>
-                        <div className="lk-target" title={r.target}>
-                          {r.target}
-                        </div>
-                      </td>
-                      <td>
-                        {r.clicks === null ? (
-                          <span className="pending">Sign in to see</span>
-                        ) : r.clicks === undefined ? (
-                          <span className="pending">…</span>
-                        ) : (
-                          <span className="clicks">{r.clicks.toLocaleString()}</span>
-                        )}
-                      </td>
-                      <td>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          {isLoggedIn && (
-                            <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
+          <>
+            <div className="list-toolbar">
+              <input
+                className="search"
+                type="search"
+                placeholder="Search short or long URL…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <span className="muted" style={{ fontSize: 13 }}>
+                {visibleRows.length} of {rows.length}
+              </span>
+            </div>
+            <div className="table-wrap">
+              <table className="links">
+                <thead>
+                  <tr>
+                    <Th col="short" label="Short link" />
+                    <Th col="target" label="Points to" />
+                    <Th col="clicks" label="Clicks" />
+                    <Th col="created" label="Created" />
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((r) => {
+                    const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
+                    return (
+                      <tr key={r.key}>
+                        <td>
+                          <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
+                            {full}
+                          </a>
+                        </td>
+                        <td>
+                          <div className="lk-target" title={r.target}>
+                            {r.target}
+                          </div>
+                        </td>
+                        <td>
+                          {r.clicks === null ? (
+                            <span className="pending">Sign in to see</span>
+                          ) : r.clicks === undefined ? (
+                            <span className="pending">…</span>
+                          ) : (
+                            <span className="clicks">{r.clicks.toLocaleString()}</span>
                           )}
-                          <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(full)}>
-                            Copy
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        </td>
+                        <td>
+                          <span className="muted" title={new Date(r.created).toLocaleString()}>
+                            {new Date(r.created).toLocaleDateString()}
+                          </span>
+                        </td>
+                        <td>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            {isLoggedIn && (
+                              <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
+                            )}
+                            <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(full)}>
+                              Copy
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {visibleRows.length === 0 && <div className="empty">No links match “{query}”.</div>}
+          </>
         )}
       </div>
     </>
