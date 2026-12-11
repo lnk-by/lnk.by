@@ -3,6 +3,33 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
+import { useTheme } from "../lib/useTheme";
+import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
+
+// Theme switcher: System (follows the OS) + four concrete themes. Available signed-in or out.
+function ThemeSelect() {
+  const theme = useTheme();
+  const label = THEMES.find((t) => t.value === theme)?.label ?? "Theme";
+  const tip =
+    theme === "system"
+      ? "Theme: System — follows your device’s light/dark setting"
+      : `Theme: ${label}`;
+  return (
+    <label className="theme-switch" title={tip}>
+      <span className="theme-ico" aria-hidden="true">🎨</span>
+      <select
+        className="theme-select"
+        aria-label="Theme"
+        value={theme}
+        onChange={(e) => setTheme(e.target.value as ThemeChoice)}
+      >
+        {THEMES.map((t) => (
+          <option key={t.value} value={t.value}>{t.label}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 // The plan badge links to the Plan screen and shows the org's current tier name
 // (best-effort — falls back to "Free" before an org/entitlements are known).
@@ -52,6 +79,7 @@ export default function AppShell() {
           lnk<span className="dot">.</span>by
         </span>
         <div className="right">
+          <ThemeSelect />
           {isLoggedIn ? (
             <>
               <PlanBadge />
