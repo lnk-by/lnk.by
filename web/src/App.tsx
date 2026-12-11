@@ -10,13 +10,16 @@ import Plan from "./routes/Plan";
 import PlanAdmin from "./routes/PlanAdmin";
 import Campaigns from "./routes/Campaigns";
 import CampaignDetail from "./routes/CampaignDetail";
+import Organizations from "./routes/Organizations";
+import AcceptInvite from "./routes/AcceptInvite";
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
-      {/* the editor is full-screen (its own canvas), outside the app shell */}
+      {/* full-screen pages outside the app shell */}
       <Route path="/pages/:id" element={<PageEditor />} />
+      <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />
@@ -24,6 +27,7 @@ export default function App() {
         <Route path="/pages" element={<Pages />} />
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
+        <Route path="/organizations" element={<Organizations />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
       </Route>

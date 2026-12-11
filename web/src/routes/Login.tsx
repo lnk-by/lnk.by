@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { session } from "../lib/session";
 
 // Dev login (AUTH_MODE=dev on the server): enter an email, get a token. Cognito / OIDC
 // sign-in comes later; this is the local-development and demo path.
 export default function Login() {
-  const [email, setEmail] = useState("");
+  const [params] = useSearchParams();
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
@@ -19,7 +20,7 @@ export default function Login() {
     try {
       const result = await api.devLogin(email.trim());
       session.signIn(result.accessToken, email.trim());
-      navigate("/");
+      navigate(params.get("next") || "/"); // return to an invite accept page, etc.
     } catch (err) {
       const msg =
         err instanceof ApiError && err.status === 404

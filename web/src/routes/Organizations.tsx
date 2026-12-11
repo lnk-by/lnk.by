@@ -1,0 +1,333 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api/client";
+import { session } from "../lib/session";
+import { ensureActiveOrg } from "../lib/org";
+import { useSession } from "../lib/useSession";
+import { canWebShare, inviteUrl, mailtoInvite, webShareInvite } from "../lib/share";
+import type { Member, Organization, OrgRole } from "../api/types";
+
+function switchOrg(id: string) {
+  session.setActiveOrg(id);
+  window.location.reload(); // simplest reliable way to re-scope every view to the new org
+}
+
+export default function Organizations() {
+  const { isLoggedIn } = useSession();
+  const navigate = useNavigate();
+
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [myId, setMyId] = useState<string | null>(null);
+  const [members, setMembers] = useState<Member[]>([]);
+  const [myRole, setMyRole] = useState<OrgRole | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [orgQuery, setOrgQuery] = useState("");
+  const [newOrgName, setNewOrgName] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState<OrgRole>("member");
+  const [invite, setInvite] = useState<{ token: string; email: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const activeId = session.orgId;
+  const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
+  const isAdmin = myRole === "admin";
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await ensureActiveOrg();
+      const [me, list] = await Promise.all([api.me(), api.listOrganizations()]);
+      setMyId(me.userId);
+      setOrgs(list);
+      if (session.orgId) {
+        const mem = await api.listMembers(session.orgId).catch(() => [] as Member[]);
+        setMembers(mem);
+        setMyRole(mem.find((m) => m.customerId === me.userId)?.role ?? null);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load organizations.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isLoggedIn) void load();
+    else setLoading(false);
+  }, [isLoggedIn, load]);
+
+  async function createOrg(e: FormEvent) {
+    e.preventDefault();
+    const name = newOrgName.trim();
+    if (!name) return;
+    setError(null);
+    try {
+      const o = await api.createOrganization(name);
+      setOrgs((prev) => [...prev, o]);
+      setNewOrgName("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't create the organization.");
+    }
+  }
+
+  async function saveRename(o: Organization) {
+    const name = editName.trim();
+    if (!name || name === o.name) {
+      setEditingId(null);
+      return;
+    }
+    setError(null);
+    try {
+      const u = await api.updateOrganization(o.id, { name, status: o.status });
+      setOrgs((prev) => prev.map((x) => (x.id === u.id ? u : x)));
+      setEditingId(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Rename failed.");
+    }
+  }
+
+  async function deleteOrg(o: Organization) {
+    if (!window.confirm(`Delete “${o.name}”? This removes the organization and its membership.`)) return;
+    setError(null);
+    try {
+      await api.deleteOrganization(o.id);
+      if (o.id === activeId) {
+        session.setActiveOrg(null);
+        window.location.reload();
+        return;
+      }
+      setOrgs((prev) => prev.filter((x) => x.id !== o.id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Delete failed.");
+    }
+  }
+
+  async function sendInvite(e: FormEvent) {
+    e.preventDefault();
+    const email = inviteEmail.trim();
+    if (!email || !activeId) return;
+    setError(null);
+    setInvite(null);
+    try {
+      const res = await api.createInvitation(email, inviteRole);
+      setInvite({ token: res.token, email });
+      setInviteEmail("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't create the invitation.");
+    }
+  }
+
+  async function setRole(m: Member, role: OrgRole) {
+    if (!activeId || role === m.role) return;
+    setError(null);
+    try {
+      await api.changeMemberRole(activeId, m.customerId, role);
+      setMembers((prev) => prev.map((x) => (x.customerId === m.customerId ? { ...x, role } : x)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't change the role.");
+    }
+  }
+
+  async function removeMember(m: Member) {
+    if (!activeId) return;
+    const self = m.customerId === myId;
+    if (!window.confirm(self ? "Leave this organization?" : `Remove ${m.email} from the organization?`)) return;
+    setError(null);
+    try {
+      await api.removeMember(activeId, m.customerId);
+      if (self) {
+        session.setActiveOrg(null);
+        window.location.reload();
+        return;
+      }
+      setMembers((prev) => prev.filter((x) => x.customerId !== m.customerId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't remove the member.");
+    }
+  }
+
+  if (!isLoggedIn) {
+    return (
+      <>
+        <div className="page-head"><h1>Organization</h1></div>
+        <div className="card"><div className="empty">Sign in to manage your organizations.</div></div>
+      </>
+    );
+  }
+
+  const q = orgQuery.trim().toLowerCase();
+  const visibleOrgs = orgs.filter((o) => !q || o.name.toLowerCase().includes(q));
+  const url = invite ? inviteUrl(invite.token) : "";
+  const orgName = activeOrg?.name ?? "the organization";
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Organization</h1>
+          <div className="sub">Switch between organizations, manage the active one, and invite teammates.</div>
+        </div>
+      </div>
+
+      {error && <div className="err">{error}</div>}
+
+      {/* --- your organizations --- */}
+      <form className="card create" onSubmit={createOrg}>
+        <div className="create-row">
+          <label className="field" aria-label="New organization name">
+            <span className="glyph">🏢</span>
+            <input type="text" placeholder="New organization name…" value={newOrgName} onChange={(e) => setNewOrgName(e.target.value)} />
+          </label>
+          <button className="btn btn-primary">Create</button>
+        </div>
+      </form>
+
+      <div className="card" style={{ marginBottom: 20 }}>
+        <div className="list-toolbar">
+          <h2 style={{ margin: 0, fontSize: 15 }}>Your organizations</h2>
+          {orgs.length > 4 && (
+            <input className="search" type="search" placeholder="Search…" value={orgQuery} onChange={(e) => setOrgQuery(e.target.value)} />
+          )}
+        </div>
+        {loading ? (
+          <div className="empty"><span className="spinner" /> Loading…</div>
+        ) : (
+          <div className="table-wrap">
+            <table className="links">
+              <tbody>
+                {visibleOrgs.map((o) => {
+                  const active = o.id === activeId;
+                  return (
+                    <tr key={o.id}>
+                      <td>
+                        {editingId === o.id ? (
+                          <input
+                            className="inline-edit"
+                            autoFocus
+                            value={editName}
+                            onChange={(e) => setEditName(e.target.value)}
+                            onKeyDown={(e) => e.key === "Enter" && void saveRename(o)}
+                          />
+                        ) : (
+                          <strong>{o.name}</strong>
+                        )}
+                        {active && <span className="plan-tag" style={{ position: "static", marginLeft: 8 }}>Active</span>}
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                          {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
+                          {active && isAdmin && editingId === o.id && (
+                            <>
+                              <button className="iconbtn" onClick={() => void saveRename(o)}>Save</button>
+                              <button className="iconbtn" onClick={() => setEditingId(null)}>Cancel</button>
+                            </>
+                          )}
+                          {active && isAdmin && editingId !== o.id && (
+                            <>
+                              <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>Rename</button>
+                              <button className="iconbtn danger" onClick={() => void deleteOrg(o)}>Delete</button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* --- members & invitations (active org) --- */}
+      {activeOrg && (
+        <>
+          <div className="page-head"><div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div></div>
+
+          {isAdmin && (
+            <form className="card create" onSubmit={sendInvite}>
+              <div className="create-row">
+                <label className="field" aria-label="Invite email">
+                  <span className="glyph">✉️</span>
+                  <input type="email" placeholder="teammate@email.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
+                </label>
+                <select className="filter-select" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <button className="btn btn-primary">Invite</button>
+              </div>
+              {invite && (
+                <div className="invite-result">
+                  <div className="mono invite-link" title={url}>{url}</div>
+                  <div className="invite-actions">
+                    {canWebShare() && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void webShareInvite(orgName, url)}>📤 Share</button>
+                    )}
+                    <a className="btn btn-ghost btn-sm" href={mailtoInvite(invite.email, orgName, url)}>📧 Email</a>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}
+                    >
+                      {copied ? "✓ Copied" : "🔗 Copy link"}
+                    </button>
+                  </div>
+                  <div className="sched-hint">Invite created for {invite.email}. Send it however you like — they accept by opening the link and signing in.</div>
+                </div>
+              )}
+            </form>
+          )}
+
+          <div className="card">
+            <div className="table-wrap">
+              <table className="links">
+                <thead>
+                  <tr><th>Member</th><th>Role</th><th /></tr>
+                </thead>
+                <tbody>
+                  {members.map((m) => (
+                    <tr key={m.customerId}>
+                      <td>
+                        <strong>{m.name || m.email}</strong>
+                        {m.name && <div className="muted" style={{ fontSize: 12.5 }}>{m.email}</div>}
+                        {m.customerId === myId && <span className="muted"> (you)</span>}
+                      </td>
+                      <td>
+                        {isAdmin ? (
+                          <select className="filter-select" value={m.role} onChange={(e) => void setRole(m, e.target.value as OrgRole)}>
+                            <option value="member">Member</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        ) : (
+                          <span className="muted">{m.role}</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        {(isAdmin || m.customerId === myId) && (
+                          <button className="iconbtn danger" onClick={() => void removeMember(m)}>
+                            {m.customerId === myId ? "Leave" : "Remove"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div style={{ marginTop: 16 }}>
+        <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to links</button>
+      </div>
+    </>
+  );
+}
