@@ -101,6 +101,8 @@ export const api = {
 
   listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 
+  getCampaign: (id: string) => request<Campaign>(`/campaigns/${id}`, { orgScoped: true }),
+
   createCampaign: (name: string) =>
     request<Campaign>("/campaigns", { method: "POST", body: { name }, orgScoped: true }),
 

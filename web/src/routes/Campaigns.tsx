@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -19,6 +20,7 @@ function CampaignRow({
   onChanged: (c: Campaign) => void;
   onDeleted: (id: string) => void;
 }) {
+  const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(c.name);
   const [busy, setBusy] = useState<null | "save" | "del">(null);
@@ -90,6 +92,7 @@ function CampaignRow({
             </>
           ) : (
             <>
+              <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>Analytics →</button>
               <button className="iconbtn" onClick={() => setEditing(true)}>Rename</button>
               <button className="iconbtn" disabled={busy !== null} onClick={() => void del()}>
                 {busy === "del" ? "…" : "Delete"}
