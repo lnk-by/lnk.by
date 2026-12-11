@@ -4,7 +4,17 @@ import { api } from "../api/client";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
-import { gmailCompose, inviteUrl, mailtoInvite, outlookCompose, smsInvite, whatsappInvite } from "../lib/share";
+import {
+  canWebShare,
+  gmailCompose,
+  inviteUrl,
+  isTouchDevice,
+  mailtoInvite,
+  outlookCompose,
+  smsInvite,
+  webShareInvite,
+  whatsappInvite,
+} from "../lib/share";
 import type { Member, Organization, OrgRole } from "../api/types";
 
 function switchOrg(id: string) {
@@ -267,11 +277,19 @@ export default function Organizations() {
                 <div className="invite-result">
                   <div className="mono invite-link" title={url}>{url}</div>
                   <div className="invite-actions">
+                    {/* Native share sheet where supported — the OS lists only the apps the
+                        user actually has (the one reliable "show only what works"). */}
+                    {canWebShare() && (
+                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void webShareInvite(orgName, url)}>📤 Share…</button>
+                    )}
+                    {/* Web composers always open (no mail-client config needed). */}
                     <a className="btn btn-ghost btn-sm" href={gmailCompose(invite.email, orgName, url)} target="_blank" rel="noreferrer">Gmail</a>
                     <a className="btn btn-ghost btn-sm" href={outlookCompose(invite.email, orgName, url)} target="_blank" rel="noreferrer">Outlook</a>
-                    <a className="btn btn-ghost btn-sm" href={mailtoInvite(invite.email, orgName, url)}>✉️ Email</a>
-                    <a className="btn btn-ghost btn-sm" href={smsInvite(orgName, url)}>💬 SMS</a>
                     <a className="btn btn-ghost btn-sm" href={whatsappInvite(orgName, url)} target="_blank" rel="noreferrer">WhatsApp</a>
+                    {/* mailto depends on a configured desktop client (can't be detected). */}
+                    <a className="btn btn-ghost btn-sm" href={mailtoInvite(invite.email, orgName, url)}>✉️ Email</a>
+                    {/* SMS only where there's plausibly a messaging app (touch devices). */}
+                    {isTouchDevice() && <a className="btn btn-ghost btn-sm" href={smsInvite(orgName, url)}>💬 SMS</a>}
                     <button
                       type="button"
                       className="btn btn-ghost btn-sm"

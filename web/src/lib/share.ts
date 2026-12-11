@@ -6,7 +6,17 @@ export function inviteUrl(token: string): string {
 }
 
 export function inviteMessage(orgName: string, url: string): string {
-  return `You're invited to join ${orgName} on lnk.by.\nAccept here: ${url}`;
+  return (
+    `Hi,\n\n` +
+    `I'd like to add you to the "${orgName}" workspace on lnk.by, a link-management tool we use.\n\n` +
+    `Open this link to accept the invitation:\n${url}\n\n` +
+    `If you weren't expecting this, you can safely ignore this email.`
+  );
+}
+
+// True on touch devices — a heuristic to decide whether to offer the SMS deep link.
+export function isTouchDevice(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
 }
 
 function subjectOf(orgName: string): string {
