@@ -5,7 +5,7 @@
 export type ThemeChoice = "system" | "light" | "dark" | "slate" | "midnight";
 
 export const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: "system", label: "System" },
+  { value: "system", label: "System (auto)" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
   { value: "slate", label: "Slate" },

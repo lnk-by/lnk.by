@@ -10,16 +10,19 @@ import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
 function ThemeSelect() {
   const theme = useTheme();
   return (
-    <select
-      className="theme-select"
-      aria-label="Theme"
-      value={theme}
-      onChange={(e) => setTheme(e.target.value as ThemeChoice)}
-    >
-      {THEMES.map((t) => (
-        <option key={t.value} value={t.value}>{t.label}</option>
-      ))}
-    </select>
+    <label className="theme-switch" title="Appearance — “System (auto)” follows your device’s light/dark setting">
+      <span className="theme-ico" aria-hidden="true">🎨</span>
+      <select
+        className="theme-select"
+        aria-label="Appearance theme"
+        value={theme}
+        onChange={(e) => setTheme(e.target.value as ThemeChoice)}
+      >
+        {THEMES.map((t) => (
+          <option key={t.value} value={t.value}>{t.label}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
