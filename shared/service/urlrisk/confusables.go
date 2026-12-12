@@ -15,10 +15,11 @@ var confusable = map[rune]rune{
 	'0': 'o', '1': 'l', '5': 's',
 }
 
-// skeleton reduces a string to its confusable "skeleton": lowercase, common digraphs folded,
+// Skeleton reduces a string to its confusable "skeleton": lowercase, common digraphs folded,
 // each rune mapped through the confusable table, non-letters dropped. Two strings with the
-// same skeleton look alike (e.g. "paypal", "pаypal", "paypa1" all → "paypal").
-func skeleton(s string) string {
+// same skeleton look alike (e.g. "paypal", "pаypal", "paypa1" all → "paypal"). Exported so
+// the protection service can compute the same skeleton it stores for matching.
+func Skeleton(s string) string {
 	s = strings.ToLower(s)
 	s = strings.ReplaceAll(s, "rn", "m")
 	s = strings.ReplaceAll(s, "vv", "w")
@@ -35,51 +36,70 @@ func skeleton(s string) string {
 	return b.String()
 }
 
-// brand is a protected name plus the registrable domains that legitimately own it.
-type brand struct {
-	name  string
-	skel  string
-	legit map[string]bool
+// Brand is a protected name (by its confusable skeleton) plus the registrable domains that
+// legitimately own it — so the real domain and its subdomains are never flagged.
+type Brand struct {
+	Name  string
+	Skel  string
+	Legit map[string]bool
 }
 
-func mkBrand(name string, legit ...string) brand {
+// NewBrand builds a Brand from a human name and its legitimate registrable domains (used for
+// the built-in list). Customer-registered brands are built directly from a stored skeleton.
+func NewBrand(name string, legit ...string) Brand {
 	m := make(map[string]bool, len(legit))
 	for _, d := range legit {
 		m[d] = true
 	}
-	return brand{name: name, skel: skeleton(name), legit: m}
+	return Brand{Name: name, Skel: Skeleton(name), Legit: m}
 }
 
-// A small list of frequent phishing targets. Extend as needed (or make it data-driven).
-var brands = []brand{
-	mkBrand("google", "google.com"),
-	mkBrand("paypal", "paypal.com"),
-	mkBrand("apple", "apple.com"),
-	mkBrand("microsoft", "microsoft.com"),
-	mkBrand("amazon", "amazon.com"),
-	mkBrand("facebook", "facebook.com"),
-	mkBrand("instagram", "instagram.com"),
-	mkBrand("netflix", "netflix.com"),
-	mkBrand("whatsapp", "whatsapp.com"),
-	mkBrand("linkedin", "linkedin.com"),
-	mkBrand("github", "github.com"),
-	mkBrand("dropbox", "dropbox.com"),
-	mkBrand("coinbase", "coinbase.com"),
-	mkBrand("binance", "binance.com"),
-	mkBrand("wellsfargo", "wellsfargo.com"),
-	mkBrand("chase", "chase.com"),
+// A small built-in list of frequent phishing targets. Customer-registered brands are added
+// dynamically via Heuristic.Extra.
+var brands = []Brand{
+	NewBrand("google", "google.com"),
+	NewBrand("paypal", "paypal.com"),
+	NewBrand("apple", "apple.com"),
+	NewBrand("microsoft", "microsoft.com"),
+	NewBrand("amazon", "amazon.com"),
+	NewBrand("facebook", "facebook.com"),
+	NewBrand("instagram", "instagram.com"),
+	NewBrand("netflix", "netflix.com"),
+	NewBrand("whatsapp", "whatsapp.com"),
+	NewBrand("linkedin", "linkedin.com"),
+	NewBrand("github", "github.com"),
+	NewBrand("dropbox", "dropbox.com"),
+	NewBrand("coinbase", "coinbase.com"),
+	NewBrand("binance", "binance.com"),
+	NewBrand("wellsfargo", "wellsfargo.com"),
+	NewBrand("chase", "chase.com"),
 }
 
-// matchesBrand returns a brand name if labelSkel is the skeleton of a protected brand and
-// the registrable domain is not one the brand legitimately owns (so the real domain and its
-// subdomains are never flagged).
-func matchesBrand(labelSkel, registrable string) (string, bool) {
+// matchesBrand returns a brand name if labelSkel is the skeleton of a protected brand (built-in
+// or in extra) and registrable is not a domain that brand legitimately owns.
+func matchesBrand(labelSkel, registrable string, extra []Brand) (string, bool) {
 	for _, b := range brands {
-		if labelSkel == b.skel && !b.legit[registrable] {
-			return b.name, true
+		if labelSkel == b.Skel && !b.Legit[registrable] {
+			return b.Name, true
+		}
+	}
+	for _, b := range extra {
+		if labelSkel == b.Skel && !b.Legit[registrable] {
+			name := b.Name
+			if name == "" {
+				name = registrableOwner(b)
+			}
+			return name, true
 		}
 	}
 	return "", false
+}
+
+func registrableOwner(b Brand) string {
+	for d := range b.Legit {
+		return d
+	}
+	return "a protected brand"
 }
 
 // sharedHosts: multi-tenant hosts where a host-scoped verdict must be demoted to URL-scoped

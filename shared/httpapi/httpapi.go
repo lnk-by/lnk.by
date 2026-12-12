@@ -32,6 +32,7 @@ import (
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
+	"github.com/lnk.by/shared/service/protection"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
@@ -196,6 +197,50 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.DELETE("/plans/:plan", func(c *gin.Context) {
 		if level, ok := parsePlanLevel(c); ok && requireSuperadmin(c) {
 			deletePlan(c, level)
+		}
+	})
+
+	// Brand/short-code protections. An org admin requests + views its own; a superadmin
+	// reviews all and approves/rejects.
+	router.POST("/protections", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		requestProtection(c)
+	})
+	router.GET("/protections", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			listOrgProtections(c)
+		}
+	})
+	router.DELETE("/protections/:id", func(c *gin.Context) {
+		id, ok := parseUUIDParam(c, "id")
+		if !ok || !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		deleteProtection(c, id)
+	})
+	router.GET("/admin/protections", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listAllProtections(c)
+		}
+	})
+	router.POST("/protections/:id/approve", func(c *gin.Context) {
+		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			reviewProtection(c, id, true)
+		}
+	})
+	router.POST("/protections/:id/reject", func(c *gin.Context) {
+		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			reviewProtection(c, id, false)
 		}
 	})
 
@@ -912,6 +957,66 @@ func parsePlanLevel(c *gin.Context) (int, bool) {
 		return 0, false
 	}
 	return level, true
+}
+
+// --- Brand / short-code protections ---
+
+func requestProtection(c *gin.Context) {
+	var body struct {
+		Kind  string `json:"kind"`
+		Value string `json:"value"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: kind and value are required", service.ErrValidation))
+		return
+	}
+	org := authzOf(c).OwnerOrg()
+	if org == nil {
+		abort(c, http.StatusForbidden, "an active organization is required")
+		return
+	}
+	var reqBy uuid.UUID
+	if id := principalOf(c).UserID(); id != nil {
+		reqBy = *id
+	}
+	e, err := protection.Request(c.Request.Context(), *org, reqBy, body.Kind, body.Value)
+	respond(c, http.StatusCreated, e, err)
+}
+
+func listOrgProtections(c *gin.Context) {
+	org := authzOf(c).OwnerOrg()
+	if org == nil {
+		respond(c, http.StatusOK, []any{}, nil)
+		return
+	}
+	list, err := protection.ListForOrg(c.Request.Context(), *org)
+	respond(c, http.StatusOK, list, err)
+}
+
+func deleteProtection(c *gin.Context, id uuid.UUID) {
+	err := protection.Delete(c.Request.Context(), id, authzOf(c).OrgScope())
+	respond(c, http.StatusNoContent, nil, err)
+}
+
+func listAllProtections(c *gin.Context) {
+	list, err := protection.ListByStatus(c.Request.Context(), c.Query("status"))
+	respond(c, http.StatusOK, list, err)
+}
+
+func reviewProtection(c *gin.Context, id uuid.UUID, approve bool) {
+	var reviewer uuid.UUID
+	if pid := principalOf(c).UserID(); pid != nil {
+		reviewer = *pid
+	}
+	if approve {
+		respond(c, http.StatusOK, nil, protection.Approve(c.Request.Context(), id, reviewer))
+		return
+	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&body)
+	respond(c, http.StatusOK, nil, protection.Reject(c.Request.Context(), id, reviewer, body.Note))
 }
 
 // createInvitation mints an email-bound invite into the caller's active org. Admin-gated.

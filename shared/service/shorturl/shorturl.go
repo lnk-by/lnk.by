@@ -142,8 +142,8 @@ func (u *ShortURL) MaxAttempts() int {
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
-	CreateSQL        service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
-	RetrieveSQL      service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	CreateSQL   service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
+	RetrieveSQL service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
@@ -256,6 +256,13 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	// domain (it would get the whole domain blocklisted).
 	if err := screenTarget(ctx, url.Target); err != nil {
 		return nil, err
+	}
+
+	// Block custom codes reserved by a brand (unless this org is the owner).
+	if url.IsCustom() {
+		if err := screenCustomKey(ctx, url.Key, orgID); err != nil {
+			return nil, err
+		}
 	}
 
 	url.SetOwner(orgID, userID)

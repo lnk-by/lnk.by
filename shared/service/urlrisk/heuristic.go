@@ -15,11 +15,15 @@ import (
 // of phishing: credentials in the URL, bare-IP hosts, mixed-script homographs, and
 // confusable typosquats of protected brands. It only ever returns up to Suspicious —
 // heuristics warn (interstitial), they don't hard-block.
-type Heuristic struct{}
+type Heuristic struct {
+	// Extra, if set, returns customer-registered protected brands consulted alongside the
+	// built-in list. Called per-check, so implementations should cache.
+	Extra func(ctx context.Context) []Brand
+}
 
 func (Heuristic) Name() string { return "heuristic" }
 
-func (Heuristic) Check(_ context.Context, u *url.URL) (Verdict, error) {
+func (h Heuristic) Check(ctx context.Context, u *url.URL) (Verdict, error) {
 	// Credentials embedded in the URL — classic obfuscation (http://paypal.com@evil.com).
 	if u.User != nil {
 		return suspicious(ScopeURL, "the link embeds credentials (user@host), a common disguise"), nil
@@ -44,11 +48,27 @@ func (Heuristic) Check(_ context.Context, u *url.URL) (Verdict, error) {
 	// Confusable skeleton of the registrable label matches a protected brand it doesn't own.
 	reg := registrableDomain(uni)
 	label := registrableLabel(uni, reg)
-	if brand, ok := matchesBrand(skeleton(label), reg); ok {
+	var extra []Brand
+	if h.Extra != nil {
+		extra = h.Extra(ctx)
+	}
+	if brand, ok := matchesBrand(Skeleton(label), reg, extra); ok {
 		return suspicious(ScopeHost, fmt.Sprintf("the domain looks like %q but isn't (%s)", brand, reg)), nil
 	}
 
 	return Verdict{Risk: Unknown}, nil
+}
+
+// DomainSkeleton returns the registrable domain and the confusable skeleton of its brandable
+// label for a domain or URL — used by the protection service to compute what to store so the
+// heuristic can match look-alikes against it.
+func DomainSkeleton(domainOrURL string) (registrable, skel string) {
+	s := strings.ToLower(strings.TrimSpace(domainOrURL))
+	if u, err := url.Parse(s); err == nil && u.Host != "" {
+		s = u.Hostname()
+	}
+	reg := registrableDomain(s)
+	return reg, Skeleton(registrableLabel(s, reg))
 }
 
 func suspicious(scope Scope, reason string) Verdict {

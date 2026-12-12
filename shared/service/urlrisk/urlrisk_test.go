@@ -38,12 +38,24 @@ func TestHeuristicFlags(t *testing.T) {
 	}
 }
 
+// A customer-registered brand (e.g. Bank Hapoalim) is matched like a built-in: look-alikes
+// are flagged, the real domain is not.
+func TestHeuristicExtraBrands(t *testing.T) {
+	h := Heuristic{Extra: func(context.Context) []Brand {
+		return []Brand{{Name: "bankhapoalim.co.il", Skel: Skeleton("bankhapoalim"), Legit: map[string]bool{"bankhapoalim.co.il": true}}}
+	}}
+	c := NewChecker(NoCache{}, h)
+	assert.Equal(t, Suspicious, c.Check(context.Background(), "https://bankhapoa1im.co.il/login").Risk) // 1→l typosquat
+	assert.Equal(t, Suspicious, c.Check(context.Background(), "https://bank-hapoalim.co.il/x").Risk)    // hyphen
+	assert.Equal(t, Unknown, c.Check(context.Background(), "https://bankhapoalim.co.il/login").Risk)    // the real one
+}
+
 func TestSkeleton(t *testing.T) {
 	cyr := "pаypаl" // paypal written with Cyrillic a's
-	assert.Equal(t, skeleton("paypal"), skeleton("paypa1"))
-	assert.Equal(t, skeleton("paypal"), skeleton(cyr))
-	assert.Equal(t, "google", skeleton("g00gle"))
-	assert.NotEqual(t, skeleton("paypal"), skeleton("amazon"))
+	assert.Equal(t, Skeleton("paypal"), Skeleton("paypa1"))
+	assert.Equal(t, Skeleton("paypal"), Skeleton(cyr))
+	assert.Equal(t, "google", Skeleton("g00gle"))
+	assert.NotEqual(t, Skeleton("paypal"), Skeleton("amazon"))
 }
 
 // A fake reputation detector to exercise the checker's scope/shared-host/caching logic.

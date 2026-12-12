@@ -201,6 +201,28 @@ func TestCreateShortURLQuotaEntitlement(t *testing.T) {
 	})
 }
 
+// A custom code reserved (approved) by a brand can't be registered by a stranger.
+func TestCreateShortURLRejectsReservedCode(t *testing.T) {
+	db.WithTables(t, append([]string{"organization", "protected_entry"}, statsTables...), func() {
+		ctx := context.Background()
+		owner, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"CNN"}`))
+		require.NoError(t, err)
+
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		_, err = conn.Exec(ctx,
+			"INSERT INTO protected_entry (id, kind, value, skeleton, organization_id, status) VALUES ($1, 'shortcode', 'cnn', 'cnn', $2, 'approved')",
+			service.UUID(), owner.ID)
+		conn.Release()
+		require.NoError(t, err)
+
+		other, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Other"}`))
+		require.NoError(t, err)
+		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com","key":"cnn"}`), &other.ID, nil)
+		assert.ErrorIs(t, err, service.ErrForbidden)
+	})
+}
+
 // A target the risk screener flags (here a digit-typosquat of google) is refused up front.
 func TestCreateShortURLRejectsPhishing(t *testing.T) {
 	_, err := CreateShortURL(context.Background(), []byte(`{"target":"https://g00gle.com/login"}`), nil, nil)
