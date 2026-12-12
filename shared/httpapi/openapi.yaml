@@ -333,6 +333,35 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProtectedEntry" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/blocked:
+    get:
+      tags: [protections]
+      summary: List auto-blocked shorten attempts, optionally by status (superadmin)
+      parameters: [ { name: status, in: query, required: false, schema: { type: string, enum: [blocked, allowed] } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BlockedAttempt" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/blocked/{id}/allow:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [protections]
+      summary: Override a block as a false positive — allow this value (superadmin)
+      responses:
+        "200": { description: Allowed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/blocked/{id}/block:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [protections]
+      summary: Re-block a previously-allowed value (superadmin)
+      responses:
+        "200": { description: Blocked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /campaigns:
     get:
@@ -726,6 +755,20 @@ components:
         userId: { type: string, format: uuid, nullable: true }
         email: { type: string }
         superadmin: { type: boolean, description: "True if the caller is a platform superadmin." }
+    BlockedAttempt:
+      type: object
+      description: A shorten attempt screening refused, logged for superadmin review/override.
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [target, shortcode] }
+        value: { type: string }
+        reason: { type: string }
+        detector: { type: string }
+        organizationId: { type: string, format: uuid, nullable: true }
+        attempts: { type: integer }
+        status: { type: string, enum: [blocked, allowed] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     ProtectedEntry:
       type: object
       description: A brand/short-code protection request and its review state.

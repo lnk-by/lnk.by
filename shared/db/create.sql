@@ -98,6 +98,26 @@ CREATE INDEX IF NOT EXISTS idx_protected_entry_org ON protected_entry (organizat
 CREATE INDEX IF NOT EXISTS idx_protected_entry_lookup ON protected_entry (kind, status, skeleton);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_protected_entry_approved ON protected_entry (kind, skeleton) WHERE status = 'approved';
 
+-- Automatically-blocked shorten attempts (phishing/malware target, or a reserved short code),
+-- logged so a superadmin can review and OVERRIDE false positives. status='allowed' is an
+-- override: the screening then lets that value through. norm is the match key (lowercased
+-- target, or code skeleton); deduped per (kind, norm) with an attempt counter.
+CREATE TABLE IF NOT EXISTS blocked_attempt (
+	id              UUID PRIMARY KEY,
+	kind            VARCHAR(16) NOT NULL CHECK (kind IN ('target', 'shortcode')),
+	value           VARCHAR(2048) NOT NULL,  -- the target URL or the short code, as submitted
+	norm            VARCHAR(2048) NOT NULL,  -- normalized match key
+	reason          TEXT NOT NULL DEFAULT '',
+	detector        VARCHAR(32) NOT NULL DEFAULT '',
+	organization_id UUID REFERENCES organization(id) ON DELETE SET NULL,
+	attempts        INT NOT NULL DEFAULT 1,
+	status          VARCHAR(16) NOT NULL DEFAULT 'blocked' CHECK (status IN ('blocked', 'allowed')),
+	reviewed_by     UUID REFERENCES customer(id),
+	created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_blocked_attempt_norm ON blocked_attempt (kind, norm);
+
 CREATE TABLE IF NOT EXISTS campaign (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,

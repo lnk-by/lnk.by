@@ -25,6 +25,7 @@ import (
 	"github.com/lnk.by/shared/authz"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/campaign"
 	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/service/entitlement"
@@ -32,8 +33,8 @@ import (
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
-	"github.com/lnk.by/shared/service/protection"
 	"github.com/lnk.by/shared/service/platformrole"
+	"github.com/lnk.by/shared/service/protection"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
@@ -231,6 +232,23 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.GET("/admin/protections", func(c *gin.Context) {
 		if requireSuperadmin(c) {
 			listAllProtections(c)
+		}
+	})
+
+	// Auto-blocked shorten attempts — superadmin review + override of false positives.
+	router.GET("/admin/blocked", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listBlocked(c)
+		}
+	})
+	router.POST("/admin/blocked/:id/allow", func(c *gin.Context) {
+		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			reviewBlocked(c, id, true)
+		}
+	})
+	router.POST("/admin/blocked/:id/block", func(c *gin.Context) {
+		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			reviewBlocked(c, id, false)
 		}
 	})
 	router.POST("/protections/:id/approve", func(c *gin.Context) {
@@ -1001,6 +1019,23 @@ func deleteProtection(c *gin.Context, id uuid.UUID) {
 func listAllProtections(c *gin.Context) {
 	list, err := protection.ListByStatus(c.Request.Context(), c.Query("status"))
 	respond(c, http.StatusOK, list, err)
+}
+
+func listBlocked(c *gin.Context) {
+	list, err := blocked.List(c.Request.Context(), c.Query("status"))
+	respond(c, http.StatusOK, list, err)
+}
+
+func reviewBlocked(c *gin.Context, id uuid.UUID, allow bool) {
+	var reviewer uuid.UUID
+	if pid := principalOf(c).UserID(); pid != nil {
+		reviewer = *pid
+	}
+	status := blocked.StatusBlocked
+	if allow {
+		status = blocked.StatusAllowed
+	}
+	respond(c, http.StatusOK, nil, blocked.SetStatus(c.Request.Context(), id, status, reviewer))
 }
 
 func reviewProtection(c *gin.Context, id uuid.UUID, approve bool) {

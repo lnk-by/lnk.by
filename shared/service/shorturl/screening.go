@@ -8,6 +8,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/protection"
 	"github.com/lnk.by/shared/service/urlrisk"
 )
@@ -47,7 +48,7 @@ func supportContact() string {
 // error is user-facing: it says why and offers an appeal path. We reject at creation (rather
 // than warn at redirect) so a known-bad link never lives under our domain — which would get
 // the whole domain blocklisted. Protecting our reputation is the point.
-func screenTarget(ctx context.Context, target string) error {
+func screenTarget(ctx context.Context, target string, orgID *uuid.UUID) error {
 	if !screeningEnabled() {
 		return nil
 	}
@@ -55,6 +56,12 @@ func screenTarget(ctx context.Context, target string) error {
 	if !v.Flagged() {
 		return nil
 	}
+	// A superadmin may have overridden this as a false positive → let it through.
+	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
+		return nil
+	}
+	// Log the block for superadmin review, then refuse.
+	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID)
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
 		service.ErrUnsafeURL, v.Reason, supportContact())
@@ -77,5 +84,9 @@ func screenCustomKey(ctx context.Context, key string, orgID *uuid.UUID) error {
 	if orgID != nil && *orgID == owner {
 		return nil // the brand owner may use its own reserved code
 	}
+	if blocked.IsAllowed(ctx, blocked.KindShortcode, key) {
+		return nil // superadmin override
+	}
+	_ = blocked.Record(ctx, blocked.KindShortcode, key, "reserved by a brand", "reservation", orgID)
 	return fmt.Errorf("%w: the short code %q is reserved by its brand owner and can't be used", service.ErrForbidden, key)
 }

@@ -11,6 +11,7 @@ import (
 
 	sdb "github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/organization"
@@ -227,6 +228,32 @@ func TestCreateShortURLRejectsReservedCode(t *testing.T) {
 func TestCreateShortURLRejectsPhishing(t *testing.T) {
 	_, err := CreateShortURL(context.Background(), []byte(`{"target":"https://g00gle.com/login"}`), nil, nil)
 	assert.ErrorIs(t, err, service.ErrUnsafeURL)
+}
+
+// A blocked target is logged; after a superadmin override it shortens successfully.
+func TestBlockedAttemptLoggedAndOverridable(t *testing.T) {
+	db.WithTables(t, append([]string{"blocked_attempt", "customer"}, statsTables...), func() {
+		ctx := context.Background()
+		const target = `https://g00gle.com/login`
+
+		reviewer, err := service.Create(ctx, customer.CreateSQL, []byte(`{"email":"su@test.io","name":"SU"}`))
+		require.NoError(t, err)
+
+		_, err = CreateShortURL(ctx, []byte(`{"target":"`+target+`"}`), nil, nil)
+		require.ErrorIs(t, err, service.ErrUnsafeURL)
+
+		// it was logged for review
+		list, err := blocked.List(ctx, blocked.StatusBlocked)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, blocked.KindTarget, list[0].Kind)
+
+		// superadmin overrides it → now it shortens
+		require.NoError(t, blocked.SetStatus(ctx, list[0].ID, blocked.StatusAllowed, reviewer.ID))
+		su, err := CreateShortURL(ctx, []byte(`{"target":"`+target+`"}`), nil, nil)
+		require.NoError(t, err)
+		assert.NotEmpty(t, su.Key)
+	})
 }
 
 // With no explicit expiry, a free-plan link's validUntil is clamped to the plan's max TTL
