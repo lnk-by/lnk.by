@@ -32,6 +32,7 @@ export default function Pages() {
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,6 +53,19 @@ export default function Pages() {
     if (isLoggedIn) void load();
     else setLoading(false);
   }, [isLoggedIn, load]);
+
+  // Render a live thumbnail of each existing page from its own configuration,
+  // so the card shows the real page (not just a template icon).
+  useEffect(() => {
+    let alive = true;
+    for (const pg of pages) {
+      api
+        .previewPage(pg.template, pg.configuration as Record<string, unknown>)
+        .then((html) => { if (alive) setPreviews((prev) => ({ ...prev, [pg.id]: html })); })
+        .catch(() => { /* keep the icon fallback */ });
+    }
+    return () => { alive = false; };
+  }, [pages]);
 
   async function createFrom(template: PageTemplate) {
     if (creating) return;
@@ -119,7 +133,13 @@ export default function Pages() {
           {pages.map((page) => (
             <div className="card pagecard" key={page.id}>
               <button className="pagecard-open" onClick={() => navigate(`/pages/${page.id}`)} aria-label={`Edit ${page.name}`}>
-                <div className="pagecard-thumb">{TEMPLATE_ICON[page.template] ?? "📄"}</div>
+                <div className="tpl-thumb">
+                  {previews[page.id] ? (
+                    <iframe className="tpl-frame" srcDoc={previews[page.id]} sandbox="" scrolling="no" tabIndex={-1} title={page.name} />
+                  ) : (
+                    <div className="tpl-thumb-fallback pagecard-thumb">{TEMPLATE_ICON[page.template] ?? "📄"}</div>
+                  )}
+                </div>
               </button>
               <div className="pagecard-meta">
                 <div className="pagecard-name">{page.name}</div>
