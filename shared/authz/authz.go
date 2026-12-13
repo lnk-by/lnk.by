@@ -70,6 +70,17 @@ func (a *Context) SelfScope() *uuid.UUID {
 	return a.Principal.UserID()
 }
 
+// AdminOrOwnerScope is the owner (customer.id) filter for member-destructive org operations
+// (e.g. deleting a campaign or short URL): nil for an org admin or superadmin — who may act on
+// any item in the org — otherwise the caller's own id, so a regular member can only act on
+// items they created. Pair it with OrgScope() (organization_id) for org-owned resources.
+func (a *Context) AdminOrOwnerScope() *uuid.UUID {
+	if a.IsOrgAdmin() {
+		return nil
+	}
+	return a.Principal.UserID()
+}
+
 // Resolve enriches the principal with its platform roles and, when an active org is
 // requested, loads the caller's membership role in it. Anonymous principals get an
 // empty context (no roles, no membership).

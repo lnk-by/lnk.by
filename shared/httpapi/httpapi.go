@@ -290,7 +290,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	router.DELETE("/campaigns/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			deleteEntity(c, campaign.DeleteSQL, authzOf(c).OrgScope())
+			// Owner-or-admin: the org scope plus an owner scope that is nil for an admin and the
+			// caller's id otherwise, so a regular member can only delete campaigns they created.
+			deleteEntityScoped(c, campaign.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope())
 		}
 	})
 
@@ -315,7 +317,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	router.DELETE("/shorturls/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			deleteEntity(c, shorturl.DeleteSQL, authzOf(c).OrgScope())
+			// Owner-or-admin: only the creator or an org admin may delete a short URL.
+			deleteEntityScoped(c, shorturl.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope())
 		}
 	})
 	router.GET("/shorturls/:id/stats", func(c *gin.Context) {
@@ -747,6 +750,13 @@ func updateAndFinalize[K any, T service.Updatable[K]](c *gin.Context, sql servic
 
 func deleteEntity[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID) {
 	deleteEntityAndFinalize(c, sql, scope, func(id K) error { return nil })
+}
+
+// deleteEntityScoped deletes with an org scope AND an owner scope ($3) — for resources where a
+// regular member may only delete their own rows while an admin may delete any in the org.
+func deleteEntityScoped[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope, ownerScope *uuid.UUID) {
+	err := service.DeleteScoped(c.Request.Context(), sql, c.Param("id"), scope, ownerScope, func(id K) error { return nil })
+	respond(c, http.StatusNoContent, nil, err)
 }
 
 func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID, finalizer func(id K) error) {
@@ -1444,6 +1454,10 @@ func redirect(c *gin.Context) {
 		slog.Warn("Failed to send stats", "error", err)
 	}
 
+	// Don't leak the short-URL origin as the Referer to the destination. Besides being good
+	// privacy hygiene for a shortener, many WAFs (e.g. Akamai in front of nba.com) return an
+	// "Access Denied" when the Referer is an unexpected/localhost origin.
+	c.Header("Referrer-Policy", "no-referrer")
 	c.Redirect(http.StatusFound, url.Target)
 }
 

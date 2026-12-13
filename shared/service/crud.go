@@ -314,14 +314,31 @@ func UpdateOwned[K any, T interface {
 }
 
 func Delete[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, scope *uuid.UUID, finalizer func(id K) error) error {
+	return deleteWith(ctx, deleteSQL, idString, finalizer, scope)
+}
+
+// DeleteScoped is Delete with a second optional-filter scope bound as $3 — e.g. an owner scope
+// so a non-admin can only delete rows they created (customer_id = caller). A nil scope means
+// "no filter" at that position (so an admin may delete any matching row in the org).
+func DeleteScoped[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, scope, ownerScope *uuid.UUID, finalizer func(id K) error) error {
+	return deleteWith(ctx, deleteSQL, idString, finalizer, scope, ownerScope)
+}
+
+func deleteWith[K any, T Identifiable[K]](ctx context.Context, deleteSQL DeleteSQL[T], idString string, finalizer func(id K) error, scopes ...*uuid.UUID) error {
 	var t T
 	id, err := t.ParseID(idString) // it is OK if t is nil
 	if err != nil {
 		return fmt.Errorf("%w: failed to parse %T ID %v: %w", ErrNotFound, t, idString, err)
 	}
 
+	args := make([]any, 0, len(scopes)+1)
+	args = append(args, id)
+	for _, s := range scopes {
+		args = append(args, s)
+	}
+
 	_, err = withConn(ctx, func(conn *pgxpool.Conn) (struct{}, error) {
-		commandTag, err := conn.Exec(ctx, string(deleteSQL), id, scope)
+		commandTag, err := conn.Exec(ctx, string(deleteSQL), args...)
 		switch {
 		case err != nil:
 			return struct{}{}, fmt.Errorf("failed to delete %T with id %v: %w", t, id, err)
