@@ -38,3 +38,8 @@ Thumbs.db
 server/__debug_bin*
 # compiled standalone server binary (e.g. `go build -o server/server ./server`)
 /server/server
+
+# Landing-page runtime artifacts: user-uploaded images and baked static pages.
+# (landingpages/templates/ is source and stays tracked.)
+/landingpages/images/
+/landingpages/pages/
