@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { SignInPrompt } from "../components/SignInPrompt";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -179,7 +180,7 @@ export default function Organizations() {
     return (
       <>
         <div className="page-head"><h1>Organization</h1></div>
-        <div className="card"><div className="empty">Sign in to manage your organizations.</div></div>
+        <SignInPrompt note="Manage your organizations, members and invitations." />
       </>
     );
   }
@@ -361,7 +362,13 @@ export default function Organizations() {
                       </td>
                       <td>
                         {isAdmin ? (
-                          <select className="filter-select" value={m.role} onChange={(e) => void setRole(m, e.target.value as OrgRole)}>
+                          <select
+                            className="filter-select"
+                            value={m.role}
+                            disabled={m.customerId === myId}
+                            title={m.customerId === myId ? "You can't change your own role — ask another admin" : undefined}
+                            onChange={(e) => void setRole(m, e.target.value as OrgRole)}
+                          >
                             <option value="member">Member</option>
                             <option value="admin">Admin</option>
                           </select>

@@ -87,6 +87,25 @@ func createOrg(t *testing.T, token, name string) string {
 	return body["id"].(string)
 }
 
+// joinOrg invites email into org with the given role (using the admin token) and accepts it,
+// returning the new member's token.
+func joinOrg(t *testing.T, adminToken, org, email, role string) string {
+	t.Helper()
+	status, inv := do(t, http.MethodPost, "/invitations", adminToken, org, map[string]string{"email": email, "role": role})
+	require.Equal(t, http.StatusCreated, status)
+	token := login(t, email)
+	status, _ = do(t, http.MethodPost, "/invitations/accept", token, "", map[string]string{"token": inv["token"].(string)})
+	require.Equal(t, http.StatusOK, status)
+	return token
+}
+
+// selfID returns the caller's own customer id (via /me).
+func selfID(t *testing.T, token string) string {
+	t.Helper()
+	_, me := do(t, http.MethodGet, "/me", token, "", nil)
+	return me["userId"].(string)
+}
+
 func TestOrgScopingAndGating(t *testing.T) {
 	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "campaign"}, func() {
 		alice := login(t, "alice@acme.test")
@@ -168,6 +187,95 @@ func TestSuperadminGrantGating(t *testing.T) {
 		root := login(t, "root@test.io")
 		status, _ = do(t, http.MethodPost, "/superadmins", root, "", map[string]string{"customerId": bobID})
 		assert.Equal(t, http.StatusCreated, status)
+	})
+}
+
+// A regular member may edit/delete only resources they created; the owner and an org admin may
+// act on any resource in the org.
+func TestCampaignOwnerOrAdmin(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "campaign"}, func() {
+		alice := login(t, "alice@own.test") // org creator → admin
+		org := createOrg(t, alice, "OwnCorp")
+		bob := joinOrg(t, alice, org, "bob@own.test", "member")
+		dave := joinOrg(t, alice, org, "dave@own.test", "member")
+
+		// bob creates a campaign → bob owns it
+		status, camp := do(t, http.MethodPost, "/campaigns", bob, org, map[string]string{"name": "BobCamp"})
+		require.Equal(t, http.StatusCreated, status)
+		id := camp["id"].(string)
+
+		// dave (member, not the owner) can neither edit nor delete it
+		status, _ = do(t, http.MethodPut, "/campaigns/"+id, dave, org, map[string]string{"name": "Hijacked", "status": "active"})
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodDelete, "/campaigns/"+id, dave, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// bob (owner) can edit his own
+		status, _ = do(t, http.MethodPut, "/campaigns/"+id, bob, org, map[string]string{"name": "BobCamp2", "status": "active"})
+		assert.Equal(t, http.StatusOK, status)
+
+		// alice (admin) can delete another member's campaign
+		status, _ = do(t, http.MethodDelete, "/campaigns/"+id, alice, org, nil)
+		assert.Equal(t, http.StatusNoContent, status)
+	})
+}
+
+func TestShortURLOwnerOrAdminDelete(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@su.test")
+		org := createOrg(t, alice, "SUCorp")
+		bob := joinOrg(t, alice, org, "bob@su.test", "member")
+		dave := joinOrg(t, alice, org, "dave@su.test", "member")
+
+		status, link := do(t, http.MethodPost, "/shorturls", bob, org, map[string]string{"target": "http://example.com/path"})
+		require.Equal(t, http.StatusCreated, status)
+		key := link["key"].(string)
+
+		// dave (member, not owner) cannot delete bob's link
+		status, _ = do(t, http.MethodDelete, "/shorturls/"+key, dave, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// bob (owner) can delete his own
+		status, _ = do(t, http.MethodDelete, "/shorturls/"+key, bob, org, nil)
+		assert.Equal(t, http.StatusNoContent, status)
+
+		// a fresh link by bob can be deleted by alice (admin)
+		status, link2 := do(t, http.MethodPost, "/shorturls", bob, org, map[string]string{"target": "http://example.org/x"})
+		require.Equal(t, http.StatusCreated, status)
+		status, _ = do(t, http.MethodDelete, "/shorturls/"+link2["key"].(string), alice, org, nil)
+		assert.Equal(t, http.StatusNoContent, status)
+	})
+}
+
+// Neither an org admin nor a superadmin may demote/revoke themselves; they can still act on peers.
+func TestSelfDemotionGuards(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {
+		alice := login(t, "alice@sd.test")
+		org := createOrg(t, alice, "SDCorp")
+		bob := joinOrg(t, alice, org, "bob@sd.test", "admin") // a second admin, so last-admin is not the blocker
+		aliceID := selfID(t, alice)
+		bobID := selfID(t, bob)
+
+		// an admin cannot demote themselves
+		status, _ := do(t, http.MethodPatch, "/organizations/"+org+"/members/"+aliceID, alice, org, map[string]string{"role": "member"})
+		assert.Equal(t, http.StatusConflict, status)
+		// but may demote another admin
+		status, _ = do(t, http.MethodPatch, "/organizations/"+org+"/members/"+bobID, alice, org, map[string]string{"role": "member"})
+		assert.Equal(t, http.StatusOK, status)
+
+		// a superadmin cannot revoke their own role, but may revoke another
+		root := login(t, "root@test.io")
+		rootID := selfID(t, root)
+		carol := login(t, "carol@sd.test")
+		carolID := selfID(t, carol)
+		status, _ = do(t, http.MethodPost, "/superadmins", root, "", map[string]string{"customerId": carolID})
+		require.Equal(t, http.StatusCreated, status)
+
+		status, _ = do(t, http.MethodDelete, "/superadmins/"+rootID, root, "", nil)
+		assert.Equal(t, http.StatusConflict, status)
+		status, _ = do(t, http.MethodDelete, "/superadmins/"+carolID, root, "", nil)
+		assert.Equal(t, http.StatusNoContent, status)
 	})
 }
 

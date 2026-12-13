@@ -76,7 +76,7 @@ func TestCRUDL(t *testing.T) {
 		strangerOrg := uuid.Must(uuid.NewV4())
 		assert.Len(t, service.List(t, ListSQL, &strangerOrg, 0, 10), 0)
 
-		service.Delete(t, DeleteSQL, id.String())
+		service.DeleteScoped(t, DeleteSQL, id.String(), nil, nil)
 
 		listed = service.List(t, ListSQL, &org.ID, 0, 10)
 		assert.Len(t, listed, 0)

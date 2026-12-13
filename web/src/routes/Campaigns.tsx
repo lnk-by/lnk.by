@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { SignInPrompt } from "../components/SignInPrompt";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { loadEntitlements } from "../lib/entitlements";
@@ -165,7 +166,7 @@ export default function Campaigns() {
     return (
       <>
         <div className="page-head"><h1>Campaigns</h1></div>
-        <div className="card"><div className="empty">Sign in to group your links into campaigns.</div></div>
+        <SignInPrompt note="Group your links into campaigns and track them together." />
       </>
     );
   }

@@ -6,6 +6,7 @@ import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { mergeStats } from "../lib/statsview";
 import { StatsView } from "../components/StatsView";
+import { SignInPrompt } from "../components/SignInPrompt";
 import type { Campaign, ShortURL, Stats } from "../api/types";
 
 // A tri-state checkbox (checked / unchecked / indeterminate) — React can't set indeterminate
@@ -69,7 +70,7 @@ export default function Analytics() {
     return (
       <>
         <div className="page-head"><h1>Analytics</h1></div>
-        <div className="card"><div className="empty">Sign in to see link analytics.</div></div>
+        <SignInPrompt note="See clicks, campaigns and per-link analytics for your account." />
       </>
     );
   }

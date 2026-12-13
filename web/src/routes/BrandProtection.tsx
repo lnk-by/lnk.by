@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api/client";
+import { SignInPrompt } from "../components/SignInPrompt";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { ProtectedEntry, ProtectionKind } from "../api/types";
@@ -71,7 +72,7 @@ export default function BrandProtection() {
     return (
       <>
         <div className="page-head"><h1>Brand protection</h1></div>
-        <div className="card"><div className="empty">Sign in to protect your brand.</div></div>
+        <SignInPrompt note="Protect your brand domains and reserve short codes." />
       </>
     );
   }

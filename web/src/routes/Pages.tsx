@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { SignInPrompt } from "../components/SignInPrompt";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { LandingPage, PageTemplate } from "../api/types";
@@ -64,7 +65,7 @@ export default function Pages() {
     return (
       <>
         <div className="page-head"><h1>Pages</h1></div>
-        <div className="card"><div className="empty">Sign in to create landing and visit-card pages.</div></div>
+        <SignInPrompt note="Create landing pages and visit-card pages for your links." />
       </>
     );
   }

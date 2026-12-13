@@ -187,6 +187,8 @@ export default function AdminSettings() {
                   <td style={{ textAlign: "right" }}>
                     <button
                       className="iconbtn danger"
+                      disabled={a.customerId === meId}
+                      title={a.customerId === meId ? "You can't revoke your own superadmin role — ask another superadmin" : undefined}
                       onClick={() => {
                         if (!window.confirm(`Revoke superadmin from ${a.email}?`)) return;
                         void act(() => api.revokeSuperadmin(a.customerId), loadAdmins);

@@ -38,6 +38,12 @@ func Delete[K any, T service.Identifiable[K]](t *testing.T, deleteSQL service.De
 	assert.NoError(t, err)
 }
 
+// DeleteScoped exercises the two-scope delete (org scope + owner scope); nil disables a filter.
+func DeleteScoped[K any, T service.Identifiable[K]](t *testing.T, deleteSQL service.DeleteSQL[T], id string, scope, ownerScope *uuid.UUID) {
+	err := service.DeleteScoped(t.Context(), deleteSQL, id, scope, ownerScope, func(id K) error { return nil })
+	assert.NoError(t, err)
+}
+
 func List[K any, T service.Retrievable[K]](t *testing.T, listSQL service.ListSQL[T], scope *uuid.UUID, offset int, limit int) []T {
 	value, err := service.List(t.Context(), listSQL, scope, offset, limit, func(t T) (T, error) { return t, nil })
 	assert.NoError(t, err)

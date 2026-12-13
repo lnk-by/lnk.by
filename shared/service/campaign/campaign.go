@@ -63,7 +63,9 @@ var (
 	CreateSQL   service.CreateSQL[*Campaign]   = "INSERT INTO campaign (id, name, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5)"
 	RetrieveSQL service.RetrieveSQL[*Campaign] = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE id = $1 AND status='active' AND now() BETWEEN valid_from AND valid_until AND ($2::uuid IS NULL OR organization_id = $2)"
 	UpdateSQL   service.UpdateSQL[*Campaign]   = "UPDATE campaign SET name = $2, organization_id = $3, customer_id = $4, status = $5 WHERE id = $1 AND ($6::uuid IS NULL OR organization_id = $6)"
-	DeleteSQL   service.DeleteSQL[*Campaign]   = "DELETE FROM campaign WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
+	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
+	// so only the creator or an admin can delete.
+	DeleteSQL   service.DeleteSQL[*Campaign]   = "DELETE FROM campaign WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
 	ListSQL     service.ListSQL[*Campaign]     = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
