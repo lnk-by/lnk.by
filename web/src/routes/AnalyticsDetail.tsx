@@ -85,8 +85,8 @@ export default function AnalyticsDetail() {
       <div className="page-head">
         <div>
           <h1>Analytics</h1>
-          <div className="sub mono" style={{ color: "var(--primary)" }}>
-            {shortBase ? shortUrl(shortBase, stats.key) : stats.key}
+          <div className="sub">
+            Single link · <span className="mono" style={{ color: "var(--primary)" }}>{shortBase ? shortUrl(shortBase, stats.key) : stats.key}</span>
           </div>
         </div>
         <div className="right" style={{ display: "flex", gap: 8 }}>

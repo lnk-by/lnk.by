@@ -121,6 +121,34 @@ export default function Analytics() {
   const statsReady = allStats.length > 0;
   const allState = groupState(links.map((l) => l.key));
 
+  // Human description of the selection for the combined-stats subtitle: name whole campaigns
+  // that are fully ticked, then any leftover individual links. Long lists collapse to a count,
+  // with the full list kept in the tooltip.
+  let selLabel = "all links — tick rows below to compare a subset";
+  let selTitle = "";
+  if (selected.size > 0) {
+    if (selected.size === links.length) {
+      selLabel = "all links";
+    } else {
+      const remaining = new Set(selected);
+      const parts: string[] = [];
+      for (const c of campaigns) {
+        const keys = campaignKeys(c.id);
+        if (keys.length && keys.every((k) => remaining.has(k))) {
+          parts.push(c.name);
+          keys.forEach((k) => remaining.delete(k));
+        }
+      }
+      if (noCampaignKeys.length && noCampaignKeys.every((k) => remaining.has(k))) {
+        parts.push("No campaign");
+        noCampaignKeys.forEach((k) => remaining.delete(k));
+      }
+      for (const k of remaining) parts.push(k);
+      selTitle = parts.join(", ");
+      selLabel = parts.length <= 3 && selTitle.length <= 48 ? selTitle : `${parts.length} selected`;
+    }
+  }
+
   const q = query.trim().toLowerCase();
   const visible = links
     .filter((l) => !q || l.key.toLowerCase().includes(q) || l.target.toLowerCase().includes(q))
@@ -163,9 +191,7 @@ export default function Analytics() {
             <div className="list-toolbar">
               <h2 style={{ margin: 0, fontSize: 15 }}>Combined statistics</h2>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                <span className="muted" style={{ fontSize: 13 }}>
-                  {selected.size > 0 ? `${selected.size} selected` : "all links — tick rows below to compare a subset"}
-                </span>
+                <span className="muted sel-label" style={{ fontSize: 13 }} title={selTitle || undefined}>{selLabel}</span>
                 {selected.size > 0 && <button className="iconbtn" onClick={clearSel}>Clear</button>}
               </div>
             </div>
@@ -206,7 +232,7 @@ export default function Analytics() {
                           </td>
                           <td><span className="clicks">{c.clicks.toLocaleString()}</span></td>
                           <td>
-                            <a className="iconbtn key" href={`/campaigns/${c.id}`} target="_blank" rel="noreferrer">View stats →</a>
+                            <a className="iconbtn key" href={`/campaigns/${c.id}`} target="_blank" rel="noreferrer" title="Opens in a new tab">View stats ↗</a>
                           </td>
                         </tr>
                       );
@@ -224,7 +250,7 @@ export default function Analytics() {
                           </td>
                           <td><span className="clicks">{noCampaignClicks.toLocaleString()}</span></td>
                           <td>
-                            <a className="iconbtn key" href="/campaigns/none" target="_blank" rel="noreferrer">View stats →</a>
+                            <a className="iconbtn key" href="/campaigns/none" target="_blank" rel="noreferrer" title="Opens in a new tab">View stats ↗</a>
                           </td>
                         </tr>
                       );
@@ -275,7 +301,7 @@ export default function Analytics() {
                           )}
                         </td>
                         <td>
-                          <a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer">View stats →</a>
+                          <a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer" title="Opens in a new tab">View stats ↗</a>
                         </td>
                       </tr>
                     );

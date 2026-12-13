@@ -340,6 +340,9 @@ textarea.fld-input { resize: vertical; }
 /* anchors styled as iconbtn (e.g. "View stats" opening in a new tab) */
 a.iconbtn { text-decoration: none; display: inline-flex; align-items: center; }
 
+/* combined-stats selection label (ellipsize a long list; full text in the tooltip) */
+.sel-label { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* multi-select on the Analytics tables */
 .links th.col-check, .links td.col-check { width: 28px; text-align: center; padding-right: 0; }
 .links td.col-check input, .links th.col-check input { cursor: pointer; }
