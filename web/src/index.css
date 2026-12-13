@@ -337,6 +337,11 @@ textarea.fld-input { resize: vertical; }
 /* horizontally-scrolling wrapper for dense charts (e.g. the hourly timeline) */
 .chart-scroll { overflow-x: auto; overflow-y: hidden; }
 
+/* multi-select on the Analytics tables */
+.links th.col-check, .links td.col-check { width: 28px; text-align: center; padding-right: 0; }
+.links td.col-check input, .links th.col-check input { cursor: pointer; }
+.links tr.row-sel { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+
 .breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .breakdown { grid-template-columns: 1fr; } }
 .footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--slate-2); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
