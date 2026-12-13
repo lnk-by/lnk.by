@@ -148,3 +148,55 @@ func scan(row pgx.Row) (*SealedContext, error) {
 	}
 	return &s, nil
 }
+
+const listPendingSQL = `SELECT ` + selectCols + ` FROM sealed_context
+	WHERE kind = $1 AND now() < valid_until AND used_count < max_uses
+	AND ($2::uuid IS NULL OR organization_id = $2)
+	ORDER BY created_at DESC`
+
+// ListPending returns the un-expired, un-consumed contexts of a kind, optionally scoped to an
+// org (nil = unscoped / all orgs). Powers the "see pending invitations" views.
+func ListPending(ctx context.Context, kind string, orgID *uuid.UUID) ([]*SealedContext, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	rows, err := conn.Query(ctx, listPendingSQL, kind, orgID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list sealed contexts: %w", err)
+	}
+	defer rows.Close()
+
+	out := []*SealedContext{}
+	for rows.Next() {
+		sc, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sc)
+	}
+	return out, rows.Err()
+}
+
+const revokeSQL = `DELETE FROM sealed_context WHERE token = $1 AND ($2::uuid IS NULL OR organization_id = $2)`
+
+// Revoke deletes a sealed context by token, optionally scoped to an org (nil = any). A missing
+// row yields ErrNotFound — so an admin can only cancel contexts in scope.
+func Revoke(ctx context.Context, token string, orgScope *uuid.UUID) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	tag, err := conn.Exec(ctx, revokeSQL, token, orgScope)
+	if err != nil {
+		return fmt.Errorf("failed to revoke sealed context: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

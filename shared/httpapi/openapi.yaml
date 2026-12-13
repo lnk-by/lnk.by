@@ -573,6 +573,14 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /invitations:
+    get:
+      tags: [invitations]
+      summary: List the active org's outstanding invitations (admin only)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingInvitation" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [invitations]
       summary: Create an email-bound invitation into the active org (admin only)
@@ -600,6 +608,15 @@ paths:
       security: []
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationDisplay" } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [invitations]
+      summary: Cancel an outstanding invitation in the active org (admin only)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "204": { description: Cancelled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
   /invitations/accept:
     post:
@@ -894,6 +911,16 @@ components:
         role: { $ref: "#/components/schemas/OrgRole" }
         email: { type: string }
         expired: { type: boolean }
+    PendingInvitation:
+      type: object
+      description: An outstanding invitation, for the admin's list/cancel view.
+      properties:
+        token: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/OrgRole" }
+        invitedBy: { type: string, description: "Email of the admin who created it." }
+        createdAt: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
     Stats:
       type: object
       description: Click statistics for a short URL; each "by*" map is bucket -> clicks.

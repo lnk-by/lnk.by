@@ -392,7 +392,27 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 		createInvitation(c)
 	})
+	router.GET("/invitations", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		listInvitations(c)
+	})
 	router.GET("/invitations/:token", describeInvitation)
+	router.DELETE("/invitations/:token", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		cancelInvitation(c)
+	})
 	router.POST("/invitations/accept", func(c *gin.Context) {
 		if requireUser(c) {
 			acceptInvitation(c)
@@ -1097,6 +1117,18 @@ func createInvitation(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusCreated, gin.H{"token": token, "acceptPath": "/ui/invite.html?token=" + token}, nil)
+}
+
+// listInvitations returns the active org's outstanding invitations (org admin only).
+func listInvitations(c *gin.Context) {
+	items, err := invitation.List(c.Request.Context(), *authzOf(c).OrgID)
+	respond(c, http.StatusOK, items, err)
+}
+
+// cancelInvitation revokes an outstanding invitation in the active org (org admin only).
+func cancelInvitation(c *gin.Context) {
+	err := invitation.Cancel(c.Request.Context(), c.Param("token"), *authzOf(c).OrgID)
+	respond(c, http.StatusNoContent, nil, err)
 }
 
 func describeInvitation(c *gin.Context) {

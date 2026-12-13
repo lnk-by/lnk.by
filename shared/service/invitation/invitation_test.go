@@ -63,6 +63,33 @@ func TestCreateDescribeAccept(t *testing.T) {
 	})
 }
 
+func TestListAndCancel(t *testing.T) {
+	testdb.WithTables(t, tables, func() {
+		ctx := context.Background()
+		owner, err := tenant.RegisterCustomer(ctx, "owner3@example.com", "Owner", false)
+		require.NoError(t, err)
+		org, err := tenant.CreateOrganizationWithOwner(ctx, "Acme3", owner.ID)
+		require.NoError(t, err)
+
+		token, err := Create(ctx, org.ID, owner.ID, "pending@example.com", membership.RoleMember)
+		require.NoError(t, err)
+
+		pend, err := List(ctx, org.ID)
+		require.NoError(t, err)
+		require.Len(t, pend, 1)
+		assert.Equal(t, "pending@example.com", pend[0].Email)
+		assert.Equal(t, membership.RoleMember, pend[0].Role)
+		assert.Equal(t, "owner3@example.com", pend[0].InvitedBy)
+
+		// Cancel removes it from the pending list; cancelling again is a no-op not-found.
+		require.NoError(t, Cancel(ctx, token, org.ID))
+		pend, err = List(ctx, org.ID)
+		require.NoError(t, err)
+		assert.Empty(t, pend)
+		assert.Error(t, Cancel(ctx, token, org.ID))
+	})
+}
+
 func TestAcceptWrongEmailDoesNotJoin(t *testing.T) {
 	testdb.WithTables(t, tables, func() {
 		ctx := context.Background()
