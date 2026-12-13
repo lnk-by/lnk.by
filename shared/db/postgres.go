@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -119,21 +120,29 @@ func BulkUpdateWithID[T any](
 	}
 	defer conn.Release()
 
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
+	// Pipeline all statements in a single round-trip instead of one Exec per receiver (plus a
+	// separate Begin and Commit). pgx sends the whole batch in one network write and reads the
+	// results back together, so this hot path — every redirect records a click here — drops from
+	// Begin + N×Exec + Commit round-trips to one. BEGIN/COMMIT are queued around the receivers to
+	// keep the set atomic: without an explicit transaction, pgx runs each pipelined statement in
+	// its own implicit transaction. If a statement fails mid-batch the transaction aborts and the
+	// queued COMMIT executes as a rollback, so there is no partial write.
+	batch := &pgx.Batch{}
+	batch.Queue("BEGIN")
 	for _, receiver := range receivers {
-		_, err = tx.Exec(ctx, receiver(ctx, t), id) // `$1` will be replaced with `id`
-		if err != nil {
-			return fmt.Errorf("failed to execute statement: %w", err)
-		}
+		batch.Queue(receiver(ctx, t), id) // `$1` will be replaced with `id`
 	}
+	batch.Queue("COMMIT")
 
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("failed to commit transaction: %w", err)
+	br := conn.SendBatch(ctx, batch)
+	defer func() { _ = br.Close() }()
+
+	// Read every queued result in order and surface the first failure. Once a statement errors
+	// the rest fail too ("current transaction is aborted"), so the first error is the real cause.
+	for i := 0; i < batch.Len(); i++ {
+		if _, err := br.Exec(); err != nil {
+			return fmt.Errorf("failed to execute statement %d: %w", i, err)
+		}
 	}
 
 	return nil
