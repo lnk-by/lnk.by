@@ -1031,11 +1031,15 @@ func reviewBlocked(c *gin.Context, id uuid.UUID, allow bool) {
 	if pid := principalOf(c).UserID(); pid != nil {
 		reviewer = *pid
 	}
+	var body struct {
+		Note string `json:"note"`
+	}
+	_ = c.ShouldBindJSON(&body)
 	status := blocked.StatusBlocked
 	if allow {
 		status = blocked.StatusAllowed
 	}
-	respond(c, http.StatusOK, nil, blocked.SetStatus(c.Request.Context(), id, status, reviewer))
+	respond(c, http.StatusOK, nil, blocked.SetStatus(c.Request.Context(), id, status, reviewer, body.Note))
 }
 
 func reviewProtection(c *gin.Context, id uuid.UUID, approve bool) {

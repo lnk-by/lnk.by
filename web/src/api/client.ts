@@ -12,6 +12,10 @@ import type {
   Member,
   Organization,
   OrgRole,
+  ProtectedEntry,
+  ProtectionKind,
+  ProtectionStatus,
+  BlockedAttempt,
   PageInput,
   PageTemplate,
   Plan,
@@ -124,6 +128,31 @@ export const api = {
     request<{ organizationId: string }>("/invitations/accept", { method: "POST", body: { token } }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+
+  // --- brand / short-code protections ---
+  listProtections: () => request<ProtectedEntry[]>("/protections", { orgScoped: true }),
+
+  requestProtection: (kind: ProtectionKind, value: string) =>
+    request<ProtectedEntry>("/protections", { method: "POST", body: { kind, value }, orgScoped: true }),
+
+  deleteProtection: (id: string) => request<unknown>(`/protections/${id}`, { method: "DELETE", orgScoped: true }),
+
+  // superadmin
+  listAllProtections: (status?: ProtectionStatus) =>
+    request<ProtectedEntry[]>(`/admin/protections${status ? `?status=${status}` : ""}`),
+
+  approveProtection: (id: string) => request<unknown>(`/protections/${id}/approve`, { method: "POST" }),
+
+  rejectProtection: (id: string, note: string) =>
+    request<unknown>(`/protections/${id}/reject`, { method: "POST", body: { note } }),
+
+  listBlocked: (status?: "blocked" | "allowed") =>
+    request<BlockedAttempt[]>(`/admin/blocked${status ? `?status=${status}` : ""}`),
+
+  allowBlocked: (id: string, note: string) =>
+    request<unknown>(`/admin/blocked/${id}/allow`, { method: "POST", body: { note } }),
+
+  reblockBlocked: (id: string) => request<unknown>(`/admin/blocked/${id}/block`, { method: "POST" }),
 
   // the plan catalog (public) and self-service plan selection (org admin; pre-billing)
   listPlans: () => request<Plan[]>("/plans"),

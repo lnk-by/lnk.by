@@ -347,6 +347,8 @@ paths:
     post:
       tags: [protections]
       summary: Override a block as a false positive — allow this value (superadmin)
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string } } } } }
       responses:
         "200": { description: Allowed }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -765,8 +767,11 @@ components:
         reason: { type: string }
         detector: { type: string }
         organizationId: { type: string, format: uuid, nullable: true }
+        organizationName: { type: string }
         attempts: { type: integer }
         status: { type: string, enum: [blocked, allowed] }
+        reviewNote: { type: string, description: "Superadmin's note when overriding." }
+        reviewedBy: { type: string, description: "Reviewer's email." }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     ProtectedEntry:
@@ -777,6 +782,7 @@ components:
         kind: { type: string, enum: [domain, shortcode] }
         value: { type: string, description: "Registrable domain or the reserved short code." }
         organizationId: { type: string, format: uuid }
+        organizationName: { type: string }
         status: { type: string, enum: [pending, approved, rejected] }
         reviewNote: { type: string }
         createdAt: { type: string, format: date-time }

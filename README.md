@@ -113,14 +113,18 @@ design is in [`docs/AUTHZ.md`](docs/AUTHZ.md). Two things matter when calling th
 Walk the whole flow locally against a throwaway database (keeps any existing data safe):
 
 ```sh
-# 1. throwaway DB with the schema
+# 1. create a database for the demo and load the schema.
+#    "shorturl" is just the database name — pick any name you like; it only has
+#    to match the database in DB_URL below. (TEMPLATE template0 is not a name you
+#    choose: it tells Postgres to clone its built-in pristine template, so you
+#    start from a clean, empty database and leave any existing data untouched.)
 export PGPASSWORD=postgres
-psql -h localhost -U postgres -c "CREATE DATABASE lnkby_demo TEMPLATE template0;" postgres
-psql -h localhost -U postgres -d lnkby_demo -f shared/db/create.sql
+psql -h localhost -U postgres -c "CREATE DATABASE shorturl TEMPLATE template0;" postgres
+psql -h localhost -U postgres -d shorturl -f shared/db/create.sql
 
-# 2. run the server in dev mode against it
+# 2. run the server in dev mode against it (DB_URL ends with the database name)
 cd server
-DB_URL=postgres://postgres:postgres@localhost:5432/lnkby_demo \
+DB_URL=postgres://postgres:postgres@localhost:5432/shorturl \
 DB_USER=postgres DB_PASSWORD=postgres \
 AUTH_MODE=dev DEV_AUTH_SECRET=demo-secret \
 SUPERADMIN_EMAILS=root@acme.test \

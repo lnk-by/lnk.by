@@ -217,6 +217,16 @@ table.links tr:hover td { background: var(--surface-2); }
 .th-sort:hover { color: var(--slate); }
 .th-sort.active { color: var(--primary); }
 .th-arrow { font-size: 9px; }
+/* a column-header that is itself a filter dropdown (keeps the uppercase header look) */
+.th-filter { border: 0; background: transparent; font: inherit; font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--slate-2); cursor: pointer; padding: 0 16px 0 0; margin: 0; max-width: 150px; appearance: none; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: right 6px top 6px, right 2px top 6px; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; }
+.th-filter:hover { color: var(--slate); }
+.th-filter:focus { outline: 0; color: var(--primary); }
+/* status pills (protection / blocked review) */
+.pill { display: inline-block; font-size: 11px; font-weight: 600; text-transform: capitalize; padding: 2px 9px; border-radius: 999px; border: 1px solid transparent; }
+.pill-pending { color: #9a6a00; background: color-mix(in srgb, #f0a500 18%, var(--surface)); border-color: color-mix(in srgb, #f0a500 35%, var(--line)); }
+.pill-approved, .pill-allowed { color: var(--good); background: color-mix(in srgb, var(--good) 15%, var(--surface)); border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
+.pill-rejected, .pill-blocked { color: var(--bad); background: var(--bad-wash); border-color: var(--bad-line); }
+.flagged-value { color: var(--bad); font-weight: 600; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-short { font-family: var(--font-mono); font-weight: 600; color: var(--primary); font-size: 14px; text-decoration: none; word-break: break-all; }
 .lk-short:hover { text-decoration: underline; }
 .lk-target { font-size: 13px; color: var(--slate); font-family: var(--font-mono); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

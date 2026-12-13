@@ -147,11 +147,13 @@ export default function AppShell() {
             <SideLink to="/plan" icon="⭐" label="Plan" />
             <span className="navlabel">Grow</span>
             <SideLink to="/campaigns" icon="🎯" label="Campaigns" />
+            <SideLink to="/protections" icon="🛡️" label="Brand protection" />
             <SideStub icon="🌐" label="Custom domain" onClick={() => comingSoon("Custom domains")} />
             {isAdmin && (
               <>
                 <span className="navlabel">Admin</span>
                 <SideLink to="/admin/plans" icon="🛠️" label="Plan catalog" />
+                <SideLink to="/admin/safety" icon="🚦" label="Safety review" />
               </>
             )}
           </nav>
