@@ -4,9 +4,7 @@ import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { session } from "../lib/session";
 import { getShortUrlBase, shortUrl } from "../lib/config";
-import { agentLabel, dailySeries, hourSeries } from "../lib/statsview";
-import { Gated } from "../components/Gated";
-import { BarChart, RankedBars, ranked } from "../components/charts";
+import { StatsView } from "../components/StatsView";
 import type { Stats } from "../api/types";
 
 function download(name: string, text: string, type: string) {
@@ -87,8 +85,8 @@ export default function AnalyticsDetail() {
       <div className="page-head">
         <div>
           <h1>Analytics</h1>
-          <div className="sub mono" style={{ color: "var(--primary)" }}>
-            {shortBase ? shortUrl(shortBase, stats.key) : stats.key}
+          <div className="sub">
+            Single link · <span className="mono" style={{ color: "var(--primary)" }}>{shortBase ? shortUrl(shortBase, stats.key) : stats.key}</span>
           </div>
         </div>
         <div className="right" style={{ display: "flex", gap: 8 }}>
@@ -106,32 +104,7 @@ export default function AnalyticsDetail() {
         </div>
       </div>
 
-      <Gated need={2} level={statsLevel}>
-        <div className="card pad" style={{ marginBottom: 16 }}>
-          <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days (UTC)</span></div>
-          <BarChart data={dailySeries(stats.byDay)} />
-        </div>
-      </Gated>
-
-      <Gated need={3} level={statsLevel}>
-        <div className="card pad" style={{ marginBottom: 16 }}>
-          <div className="chart-head"><h2>By hour of day</h2><span className="muted">summed across all days (UTC)</span></div>
-          <BarChart data={hourSeries(stats.byHour)} />
-        </div>
-      </Gated>
-
-      <Gated need={3} level={statsLevel}>
-        <div className="breakdown">
-          <div className="card pad">
-            <div className="chart-head"><h2>Top countries</h2></div>
-            <RankedBars data={ranked(stats.byCountry, 8)} />
-          </div>
-          <div className="card pad">
-            <div className="chart-head"><h2>Devices &amp; browsers</h2></div>
-            <RankedBars data={ranked(stats.byAgent, 8).map((d) => ({ ...d, label: agentLabel(d.label) }))} />
-          </div>
-        </div>
-      </Gated>
+      <StatsView stats={stats} level={statsLevel} />
 
       <div className="footnote">
         <span className="mono">GET /shorturls/{stats.key}/stats</span>

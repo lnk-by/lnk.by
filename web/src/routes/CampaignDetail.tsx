@@ -4,9 +4,8 @@ import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { session } from "../lib/session";
 import { getShortUrlBase, shortUrl } from "../lib/config";
-import { agentLabel, dailySeries, hourSeries, mergeStats } from "../lib/statsview";
-import { Gated } from "../components/Gated";
-import { BarChart, RankedBars, ranked } from "../components/charts";
+import { mergeStats } from "../lib/statsview";
+import { StatsView } from "../components/StatsView";
 import type { Stats } from "../api/types";
 
 interface LinkRow {
@@ -32,11 +31,15 @@ export default function CampaignDetail() {
     let alive = true;
     (async () => {
       if (!id) return;
+      const ungrouped = id === "none"; // sentinel: aggregate links with no campaign
       try {
         setShortBase(await getShortUrlBase().catch(() => ""));
         await ensureActiveOrg();
-        const campaign = await api.getCampaign(id);
-        const links = (await api.listShortURLs()).filter((l) => l.campaignId === id);
+        const [campaign, allLinks] = await Promise.all([
+          ungrouped ? Promise.resolve(null) : api.getCampaign(id),
+          api.listShortURLs(),
+        ]);
+        const links = allLinks.filter((l) => (ungrouped ? !l.campaignId : l.campaignId === id));
 
         const results = await Promise.allSettled(links.map((l) => api.stats(l.key)));
         const statsList: Stats[] = [];
@@ -55,7 +58,7 @@ export default function CampaignDetail() {
         }
 
         if (alive) {
-          setName(campaign.name);
+          setName(ungrouped ? "No campaign" : (campaign?.name ?? ""));
           setMerged(mergeStats(statsList, id));
           setRows(linkRows.sort((a, b) => b.total - a.total));
           setStatsLevel(lvl);
@@ -91,8 +94,8 @@ export default function CampaignDetail() {
     <>
       <div className="page-head">
         <div>
-          <h1>{name}</h1>
-          <div className="sub">Campaign · {rows.length} link{rows.length === 1 ? "" : "s"}</div>
+          <h1>{id === "none" ? "Analytics of ungrouped links" : `Analytics of campaign “${name}”`}</h1>
+          <div className="sub">{rows.length} link{rows.length === 1 ? "" : "s"}</div>
         </div>
         <div className="right">
           <button className="iconbtn" onClick={() => navigate("/campaigns")}>← Campaigns</button>
@@ -100,7 +103,7 @@ export default function CampaignDetail() {
       </div>
 
       {rows.length === 0 ? (
-        <div className="card"><div className="empty">No links in this campaign yet — assign one on the Links page.</div></div>
+        <div className="card"><div className="empty">{id === "none" ? "No ungrouped links — every link belongs to a campaign." : "No links in this campaign yet — assign one on the Links page."}</div></div>
       ) : (
         <>
           <div className="tiles">
@@ -114,32 +117,7 @@ export default function CampaignDetail() {
             </div>
           </div>
 
-          <Gated need={2} level={statsLevel}>
-            <div className="card pad" style={{ marginBottom: 16 }}>
-              <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days (UTC)</span></div>
-              <BarChart data={dailySeries(merged.byDay)} />
-            </div>
-          </Gated>
-
-          <Gated need={3} level={statsLevel}>
-            <div className="card pad" style={{ marginBottom: 16 }}>
-              <div className="chart-head"><h2>By hour of day</h2><span className="muted">summed across all days (UTC)</span></div>
-              <BarChart data={hourSeries(merged.byHour)} />
-            </div>
-          </Gated>
-
-          <Gated need={3} level={statsLevel}>
-            <div className="breakdown">
-              <div className="card pad">
-                <div className="chart-head"><h2>Top countries</h2></div>
-                <RankedBars data={ranked(merged.byCountry, 8)} />
-              </div>
-              <div className="card pad">
-                <div className="chart-head"><h2>Devices &amp; browsers</h2></div>
-                <RankedBars data={ranked(merged.byAgent, 8).map((d) => ({ ...d, label: agentLabel(d.label) }))} />
-              </div>
-            </div>
-          </Gated>
+          <StatsView stats={merged} level={statsLevel} />
 
           <div className="card" style={{ marginTop: 16 }}>
             <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Links in this campaign</h2></div>

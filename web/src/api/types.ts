@@ -114,6 +114,7 @@ export interface Stats {
   total: number;
   byDay: Record<string, number>;
   byHour: Record<string, number>;
+  byHourDate: Record<string, number[]>; // "YYYY-MM-DD" -> 24 clicks-per-hour (UTC)
   byAgent: Record<string, number>;
   byCountry: Record<string, number>;
 }

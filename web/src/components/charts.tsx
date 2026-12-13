@@ -7,12 +7,13 @@ export interface Datum {
   tick?: string;
 }
 
-/** A vertical bar chart. Bars scale to the max value; the last bar is emphasized. */
-export function BarChart({ data, emptyText = "No data yet" }: { data: Datum[]; emptyText?: string }) {
+/** A vertical bar chart. Bars scale to the max value; the last bar is emphasized. Pass minWidth
+ * (px) to keep bars legible for dense series — the caller wraps it in a horizontally-scrolling box. */
+export function BarChart({ data, emptyText = "No data yet", minWidth }: { data: Datum[]; emptyText?: string; minWidth?: number }) {
   if (data.length === 0) return <div className="chart-empty">{emptyText}</div>;
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
-    <div className="vbars">
+    <div className="vbars" style={minWidth ? { minWidth } : undefined}>
       {data.map((d, i) => (
         <div className="vbar" key={d.label} title={`${d.label}: ${d.value.toLocaleString()}`}>
           <span className="vbar-fill" style={{ height: `${Math.round((d.value / max) * 100)}%` }} data-last={i === data.length - 1 || undefined} />

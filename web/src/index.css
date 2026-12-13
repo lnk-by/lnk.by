@@ -320,6 +320,51 @@ textarea.fld-input { resize: vertical; }
 .hbar-fill { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
 .hbar-value { text-align: right; font-family: var(--font-mono); color: var(--slate); }
 
+/* inline proportional bar inside a table cell (e.g. Analytics "By campaign") */
+.links th.col-bar, .links td.col-bar { width: 34%; }
+.links td.col-bar .hbar-track { display: block; width: 100%; }
+
+/* analytics date-range selector */
+.range-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px; margin: 2px 0 14px; }
+.range-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--slate); }
+.range-field span { text-transform: uppercase; letter-spacing: 0.04em; }
+.range-field input { padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+.range-presets { display: flex; gap: 6px; margin-left: auto; align-items: center; }
+.year-stepper { margin-left: 0; }
+.year-label { font-weight: 600; min-width: 52px; text-align: center; }
+.chart-sub { font-size: 12.5px; color: var(--slate); margin: 0 0 12px; }
+
+/* horizontally-scrolling wrapper for dense charts (e.g. the hourly timeline) */
+.chart-scroll { overflow-x: auto; overflow-y: hidden; }
+
+/* anchors styled as iconbtn (e.g. "View stats" opening in a new tab) */
+a.iconbtn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* combined-stats selection label (ellipsize a long list; full text in the tooltip) */
+.sel-label { max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* multi-select on the Analytics tables */
+.links th.col-check, .links td.col-check { width: 28px; text-align: center; padding-right: 0; }
+.links td.col-check input, .links th.col-check input { cursor: pointer; }
+.links tr.row-sel { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+
+/* device / OS / browser / country breakdown panes */
+.breakdown-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.ua-rows { display: flex; flex-direction: column; gap: 10px; }
+.ua-row { display: grid; grid-template-columns: 20px minmax(64px, auto) 1fr auto auto; align-items: center; gap: 10px; font-size: 13.5px; }
+.ua-icon { display: flex; align-items: center; color: var(--slate); }
+.ua-icon.flag { font-size: 16px; line-height: 1; }
+.stat-glyph { display: block; }
+.ua-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ua-val { text-align: right; font-family: var(--font-mono); }
+.ua-pct { text-align: right; font-family: var(--font-mono); color: var(--slate); min-width: 34px; }
+
+/* choropleth world map */
+.worldmap { width: 100%; }
+.worldmap svg { width: 100%; height: auto; display: block; }
+.worldmap path { fill: var(--line-2); stroke: var(--bg); stroke-width: 0.3; transition: fill 0.15s ease; }
+.worldmap path:hover { stroke: var(--primary); stroke-width: 0.8; }
+
 .breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .breakdown { grid-template-columns: 1fr; } }
 .footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--slate-2); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
