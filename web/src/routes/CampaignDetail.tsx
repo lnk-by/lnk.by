@@ -4,9 +4,8 @@ import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { session } from "../lib/session";
 import { getShortUrlBase, shortUrl } from "../lib/config";
-import { agentLabel, dailySeries, hourSeries, mergeStats } from "../lib/statsview";
-import { Gated } from "../components/Gated";
-import { BarChart, RankedBars, ranked } from "../components/charts";
+import { mergeStats } from "../lib/statsview";
+import { StatsView } from "../components/StatsView";
 import type { Stats } from "../api/types";
 
 interface LinkRow {
@@ -114,32 +113,7 @@ export default function CampaignDetail() {
             </div>
           </div>
 
-          <Gated need={2} level={statsLevel}>
-            <div className="card pad" style={{ marginBottom: 16 }}>
-              <div className="chart-head"><h2>Clicks per day</h2><span className="muted">last 30 days (UTC)</span></div>
-              <BarChart data={dailySeries(merged.byDay)} />
-            </div>
-          </Gated>
-
-          <Gated need={3} level={statsLevel}>
-            <div className="card pad" style={{ marginBottom: 16 }}>
-              <div className="chart-head"><h2>By hour of day</h2><span className="muted">summed across all days (UTC)</span></div>
-              <BarChart data={hourSeries(merged.byHour)} />
-            </div>
-          </Gated>
-
-          <Gated need={3} level={statsLevel}>
-            <div className="breakdown">
-              <div className="card pad">
-                <div className="chart-head"><h2>Top countries</h2></div>
-                <RankedBars data={ranked(merged.byCountry, 8)} />
-              </div>
-              <div className="card pad">
-                <div className="chart-head"><h2>Devices &amp; browsers</h2></div>
-                <RankedBars data={ranked(merged.byAgent, 8).map((d) => ({ ...d, label: agentLabel(d.label) }))} />
-              </div>
-            </div>
-          </Gated>
+          <StatsView stats={merged} level={statsLevel} />
 
           <div className="card" style={{ marginTop: 16 }}>
             <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Links in this campaign</h2></div>
