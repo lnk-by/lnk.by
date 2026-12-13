@@ -94,8 +94,8 @@ export default function CampaignDetail() {
     <>
       <div className="page-head">
         <div>
-          <h1>{name}</h1>
-          <div className="sub">{id === "none" ? "Ungrouped links" : "Campaign"} · {rows.length} link{rows.length === 1 ? "" : "s"}</div>
+          <h1>{id === "none" ? "Analytics of ungrouped links" : `Analytics of campaign “${name}”`}</h1>
+          <div className="sub">{rows.length} link{rows.length === 1 ? "" : "s"}</div>
         </div>
         <div className="right">
           <button className="iconbtn" onClick={() => navigate("/campaigns")}>← Campaigns</button>
