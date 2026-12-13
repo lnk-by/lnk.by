@@ -10,24 +10,47 @@ import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../ap
 // so they stay in the side panel. Edits post up to the parent via postMessage.
 const EDITOR_SCRIPT = `<script>
 (function () {
+  function humanize(k) { return k.replace(/[_-]+/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); }); }
   var style = document.createElement('style');
-  style.textContent = '[data-field]{outline:1px dashed transparent;outline-offset:3px;transition:outline-color .12s, box-shadow .12s}.lnkby-text{cursor:text}.lnkby-text:hover{outline-color:rgba(27,53,224,.45)}.lnkby-text:focus{outline:2px solid #1b35e0;outline-offset:3px}.lnkby-img{cursor:pointer}.lnkby-img:hover{outline-color:rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}';
+  style.textContent =
+    '[data-field]{outline:1px dashed transparent;outline-offset:3px;transition:outline-color .12s, box-shadow .12s}' +
+    '.lnkby-text{cursor:text;min-width:1ch}' +
+    '.lnkby-text:hover{outline-color:rgba(27,53,224,.45)}' +
+    '.lnkby-text:focus{outline:2px solid #1b35e0;outline-offset:3px}' +
+    '.lnkby-text:empty::before{content:attr(data-placeholder);color:rgba(27,53,224,.5);font-style:italic;font-weight:400}' +
+    '.lnkby-img{cursor:pointer;min-width:64px;min-height:64px}' +
+    '.lnkby-img:hover{outline-color:rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}' +
+    '.lnkby-img:not([src]),.lnkby-img[src=""]{outline:2px dashed rgba(27,53,224,.45);border-radius:10px}';
   document.head.appendChild(style);
   document.querySelectorAll('[data-field]').forEach(function (el) {
     var key = el.getAttribute('data-field');
     if (el.tagName === 'IMG') {
       el.classList.add('lnkby-img');
-      el.setAttribute('title', 'Click to replace the image');
+      el.setAttribute('title', 'Click to add or replace the photo');
       el.addEventListener('click', function (e) { e.preventDefault(); parent.postMessage({ lnkbyField: key, lnkbyImage: true }, '*'); });
     } else {
       el.setAttribute('contenteditable', 'true');
       el.setAttribute('spellcheck', 'false');
+      el.setAttribute('data-placeholder', humanize(key)); // replaced by the real field label when it arrives
       el.classList.add('lnkby-text');
       // keep anchor clicks (tel:/mailto:) from navigating while editing
       el.addEventListener('click', function (e) { e.preventDefault(); }, true);
-      el.addEventListener('input', function () { parent.postMessage({ lnkbyField: key, lnkbyValue: el.innerText }, '*'); });
+      el.addEventListener('input', function () {
+        if (el.innerText.trim() === '') el.innerHTML = ''; // drop the stray <br> so :empty (and the placeholder) apply
+        parent.postMessage({ lnkbyField: key, lnkbyValue: el.innerText }, '*');
+      });
     }
   });
+  // the parent sends the proper field labels to use as placeholders
+  window.addEventListener('message', function (e) {
+    var labels = e.data && e.data.lnkbyLabels;
+    if (!labels) return;
+    document.querySelectorAll('[data-field]').forEach(function (el) {
+      var k = el.getAttribute('data-field');
+      if (labels[k]) el.setAttribute('data-placeholder', labels[k]);
+    });
+  });
+  parent.postMessage({ lnkbyReady: true }, '*');
 })();
 </script>`;
 
@@ -52,6 +75,7 @@ export default function PageEditor() {
   const skipPreview = useRef(false);
   const imgInput = useRef<HTMLInputElement>(null);
   const pendingImgField = useRef<string | null>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
 
   // ---- load ----
   useEffect(() => {
@@ -100,8 +124,16 @@ export default function PageEditor() {
   // ---- edits coming from the preview (inline text, image click, field focus) ----
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean } | null;
-      if (!d || typeof d.lnkbyField !== "string") return;
+      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean; lnkbyReady?: boolean } | null;
+      if (!d) return;
+      if (d.lnkbyReady) {
+        // the preview loaded (or reloaded) — hand it the field labels to use as placeholders
+        const labels: Record<string, string> = {};
+        (schema?.fields ?? []).forEach((f) => { labels[f.key] = f.label; });
+        frameRef.current?.contentWindow?.postMessage({ lnkbyLabels: labels }, "*");
+        return;
+      }
+      if (typeof d.lnkbyField !== "string") return;
       const key = d.lnkbyField;
 
       if (d.lnkbyImage) {
@@ -122,7 +154,7 @@ export default function PageEditor() {
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, []);
+  }, [schema]);
 
   // upload picked for an image field clicked in the preview
   async function onImagePicked(e: ChangeEvent<HTMLInputElement>) {
@@ -193,7 +225,7 @@ export default function PageEditor() {
           {previewErr ? (
             <div className="empty">{previewErr}</div>
           ) : (
-            <iframe title="Page preview" className="preview-frame" srcDoc={previewHtml} sandbox="allow-scripts" />
+            <iframe ref={frameRef} title="Page preview" className="preview-frame" srcDoc={previewHtml} sandbox="allow-scripts" />
           )}
           <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
         </div>
