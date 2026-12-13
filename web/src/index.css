@@ -342,6 +342,16 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .plan-feats li.off::before { content: "–"; color: var(--slate-2); }
 .plan-card .btn { width: 100%; justify-content: center; }
 
+/* Hover affordance: lift + sharpen a plan card (a neutral frame, deliberately NOT the primary
+   ring that marks .current), and make its call-to-action pop so it's clearly the thing to click. */
+.plan-card { transition: transform 0.14s ease, box-shadow 0.18s ease, border-color 0.18s ease; }
+.plan-card:hover { transform: translateY(-3px); border-color: var(--slate-2); box-shadow: 0 12px 28px -12px rgba(21, 23, 28, 0.28), var(--shadow); }
+.plan-card.current:hover { border-color: var(--primary); } /* keep the current ring colour while it lifts */
+.plan-card .btn { transition: background 0.15s, border-color 0.15s, transform 0.1s ease, box-shadow 0.18s ease; }
+.plan-card:hover .btn-primary:not(:disabled) { transform: translateY(-1px); box-shadow: 0 8px 18px -6px color-mix(in srgb, var(--primary) 55%, transparent); }
+.plan-card .btn-primary:hover:not(:disabled) { transform: translateY(-1px) scale(1.015); box-shadow: 0 10px 22px -6px color-mix(in srgb, var(--primary) 68%, transparent); }
+.plan-card .btn-ghost:hover:not(:disabled) { transform: translateY(-1px); }
+
 /* ---- plan catalog admin ---- */
 .admin-card { margin-bottom: 14px; }
 .admin-card-head { margin-bottom: 12px; font-size: 14px; color: var(--ink); }
