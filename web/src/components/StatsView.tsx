@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { Gated } from "./Gated";
-import { BarChart, RankedBars, ranked } from "./charts";
-import { agentLabel, dailyRange, hourOfDayRange, hourlyTimeline, monthlyYear, yearSpan } from "../lib/statsview";
+import { BarChart } from "./charts";
+import { AgentBreakdown } from "./AgentBreakdown";
+import { CountryBreakdown } from "./CountryBreakdown";
+import { dailyRange, hourOfDayRange, hourlyTimeline, monthlyYear, yearSpan } from "../lib/statsview";
 import type { Stats } from "../api/types";
 
 const DAY_MS = 86_400_000;
@@ -153,16 +155,11 @@ export function StatsView({ stats, level }: { stats: Stats; level: number }) {
       </Gated>
 
       <Gated need={3} level={level}>
-        <div className="breakdown">
-          <div className="card pad">
-            <div className="chart-head"><h2>Top countries</h2></div>
-            <RankedBars data={ranked(stats.byCountry, 8)} />
-          </div>
-          <div className="card pad">
-            <div className="chart-head"><h2>Devices &amp; browsers</h2></div>
-            <RankedBars data={ranked(stats.byAgent, 8).map((d) => ({ ...d, label: agentLabel(d.label) }))} />
-          </div>
-        </div>
+        <AgentBreakdown byAgent={stats.byAgent} />
+      </Gated>
+
+      <Gated need={3} level={level}>
+        <CountryBreakdown byCountry={stats.byCountry} />
       </Gated>
     </>
   );
