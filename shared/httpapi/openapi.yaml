@@ -25,6 +25,7 @@ tags:
   - name: customers
   - name: organizations
   - name: plans
+  - name: protections
   - name: campaigns
   - name: shorturls
   - name: landingpages
@@ -269,6 +270,99 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /protections:
+    post:
+      tags: [protections]
+      summary: Request a brand/short-code protection for the active org (org admin)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [kind, value], properties: { kind: { type: string, enum: [domain, shortcode] }, value: { type: string } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ProtectedEntry" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    get:
+      tags: [protections]
+      summary: List the active org's protection requests
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProtectedEntry" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /protections/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    delete:
+      tags: [protections]
+      summary: Withdraw a protection request (org admin; superadmin any)
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /protections/{id}/approve:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [protections]
+      summary: Approve a pending protection (superadmin)
+      responses:
+        "200": { description: Approved }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /protections/{id}/reject:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [protections]
+      summary: Reject a pending protection, with an optional note (superadmin)
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { note: { type: string } } } } }
+      responses:
+        "200": { description: Rejected }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/protections:
+    get:
+      tags: [protections]
+      summary: List all protection requests, optionally by status (superadmin review queue)
+      parameters: [ { name: status, in: query, required: false, schema: { type: string, enum: [pending, approved, rejected] } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ProtectedEntry" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/blocked:
+    get:
+      tags: [protections]
+      summary: List auto-blocked shorten attempts, optionally by status (superadmin)
+      parameters: [ { name: status, in: query, required: false, schema: { type: string, enum: [blocked, allowed] } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/BlockedAttempt" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/blocked/{id}/allow:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [protections]
+      summary: Override a block as a false positive — allow this value (superadmin)
+      responses:
+        "200": { description: Allowed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/blocked/{id}/block:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [protections]
+      summary: Re-block a previously-allowed value (superadmin)
+      responses:
+        "200": { description: Blocked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /campaigns:
     get:
       tags: [campaigns]
@@ -339,6 +433,7 @@ paths:
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ShortURL" } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "422": { description: Target refused by phishing/malware screening, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /shorturls/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:
@@ -660,6 +755,32 @@ components:
         userId: { type: string, format: uuid, nullable: true }
         email: { type: string }
         superadmin: { type: boolean, description: "True if the caller is a platform superadmin." }
+    BlockedAttempt:
+      type: object
+      description: A shorten attempt screening refused, logged for superadmin review/override.
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [target, shortcode] }
+        value: { type: string }
+        reason: { type: string }
+        detector: { type: string }
+        organizationId: { type: string, format: uuid, nullable: true }
+        attempts: { type: integer }
+        status: { type: string, enum: [blocked, allowed] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ProtectedEntry:
+      type: object
+      description: A brand/short-code protection request and its review state.
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [domain, shortcode] }
+        value: { type: string, description: "Registrable domain or the reserved short code." }
+        organizationId: { type: string, format: uuid }
+        status: { type: string, enum: [pending, approved, rejected] }
+        reviewNote: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
     Entitlements:
       type: object
       description: One plan tier — its identity (name, price) and what it allows. Numeric limits use -1 for "unlimited". Also the body shape for creating/updating a plan.

@@ -11,6 +11,7 @@ import (
 
 	sdb "github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/organization"
@@ -198,6 +199,60 @@ func TestCreateShortURLQuotaEntitlement(t *testing.T) {
 		// the next one is over quota
 		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com"}`), &org.ID, nil)
 		assert.ErrorIs(t, err, service.ErrForbidden)
+	})
+}
+
+// A custom code reserved (approved) by a brand can't be registered by a stranger.
+func TestCreateShortURLRejectsReservedCode(t *testing.T) {
+	db.WithTables(t, append([]string{"organization", "protected_entry"}, statsTables...), func() {
+		ctx := context.Background()
+		owner, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"CNN"}`))
+		require.NoError(t, err)
+
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		_, err = conn.Exec(ctx,
+			"INSERT INTO protected_entry (id, kind, value, skeleton, organization_id, status) VALUES ($1, 'shortcode', 'cnn', 'cnn', $2, 'approved')",
+			service.UUID(), owner.ID)
+		conn.Release()
+		require.NoError(t, err)
+
+		other, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Other"}`))
+		require.NoError(t, err)
+		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com","key":"cnn"}`), &other.ID, nil)
+		assert.ErrorIs(t, err, service.ErrForbidden)
+	})
+}
+
+// A target the risk screener flags (here a digit-typosquat of google) is refused up front.
+func TestCreateShortURLRejectsPhishing(t *testing.T) {
+	_, err := CreateShortURL(context.Background(), []byte(`{"target":"https://g00gle.com/login"}`), nil, nil)
+	assert.ErrorIs(t, err, service.ErrUnsafeURL)
+}
+
+// A blocked target is logged; after a superadmin override it shortens successfully.
+func TestBlockedAttemptLoggedAndOverridable(t *testing.T) {
+	db.WithTables(t, append([]string{"blocked_attempt", "customer"}, statsTables...), func() {
+		ctx := context.Background()
+		const target = `https://g00gle.com/login`
+
+		reviewer, err := service.Create(ctx, customer.CreateSQL, []byte(`{"email":"su@test.io","name":"SU"}`))
+		require.NoError(t, err)
+
+		_, err = CreateShortURL(ctx, []byte(`{"target":"`+target+`"}`), nil, nil)
+		require.ErrorIs(t, err, service.ErrUnsafeURL)
+
+		// it was logged for review
+		list, err := blocked.List(ctx, blocked.StatusBlocked)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, blocked.KindTarget, list[0].Kind)
+
+		// superadmin overrides it → now it shortens
+		require.NoError(t, blocked.SetStatus(ctx, list[0].ID, blocked.StatusAllowed, reviewer.ID))
+		su, err := CreateShortURL(ctx, []byte(`{"target":"`+target+`"}`), nil, nil)
+		require.NoError(t, err)
+		assert.NotEmpty(t, su.Key)
 	})
 }
 

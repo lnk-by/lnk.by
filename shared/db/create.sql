@@ -36,6 +36,20 @@ INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_cam
 	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3)
 ON CONFLICT (plan) DO NOTHING;
 
+-- Cached URL-risk verdicts (phishing/malware screening). Keyed by scope-prefixed normalized
+-- target ('h:<host>' or 'u:<url>'); dedupes across short URLs and persists external (paid)
+-- verdicts so popular/repeat targets aren't re-queried. expires_at drives TTL + re-scan.
+CREATE TABLE IF NOT EXISTS url_verdict (
+	cache_key  TEXT PRIMARY KEY,
+	risk       SMALLINT NOT NULL,      -- urlrisk.Risk (0 unknown,1 safe,2 suspicious,3 malicious)
+	scope      SMALLINT NOT NULL,      -- urlrisk.Scope (0 url, 1 host)
+	detector   VARCHAR(32) NOT NULL DEFAULT '',
+	reason     TEXT NOT NULL DEFAULT '',
+	expires_at TIMESTAMPTZ NOT NULL,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_url_verdict_expires ON url_verdict (expires_at);
+
 CREATE TABLE IF NOT EXISTS customer (
 	id UUID PRIMARY KEY,
 	email VARCHAR(255) NOT NULL,
@@ -62,6 +76,47 @@ CREATE TABLE IF NOT EXISTS membership (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	PRIMARY KEY (customer_id, organization_id)
 );
+
+-- Brand/short-code protections. An org requests to protect its own domain (so look-alike
+-- TARGETS are flagged) or a short code (so nobody else can register e.g. 302.ws/cnn). A
+-- superadmin approves/rejects; only 'approved' rows are enforced. skeleton is the confusable
+-- skeleton used for matching. A kind+skeleton may only be approved once (first brand wins).
+CREATE TABLE IF NOT EXISTS protected_entry (
+	id              UUID PRIMARY KEY,
+	kind            VARCHAR(16) NOT NULL CHECK (kind IN ('domain', 'shortcode')),
+	value           VARCHAR(255) NOT NULL,  -- registrable domain or the short code
+	skeleton        VARCHAR(255) NOT NULL,  -- confusable skeleton for matching
+	organization_id UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	status          VARCHAR(16) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+	requested_by    UUID REFERENCES customer(id),
+	reviewed_by     UUID REFERENCES customer(id),
+	review_note     TEXT NOT NULL DEFAULT '',
+	created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_protected_entry_org ON protected_entry (organization_id);
+CREATE INDEX IF NOT EXISTS idx_protected_entry_lookup ON protected_entry (kind, status, skeleton);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_protected_entry_approved ON protected_entry (kind, skeleton) WHERE status = 'approved';
+
+-- Automatically-blocked shorten attempts (phishing/malware target, or a reserved short code),
+-- logged so a superadmin can review and OVERRIDE false positives. status='allowed' is an
+-- override: the screening then lets that value through. norm is the match key (lowercased
+-- target, or code skeleton); deduped per (kind, norm) with an attempt counter.
+CREATE TABLE IF NOT EXISTS blocked_attempt (
+	id              UUID PRIMARY KEY,
+	kind            VARCHAR(16) NOT NULL CHECK (kind IN ('target', 'shortcode')),
+	value           VARCHAR(2048) NOT NULL,  -- the target URL or the short code, as submitted
+	norm            VARCHAR(2048) NOT NULL,  -- normalized match key
+	reason          TEXT NOT NULL DEFAULT '',
+	detector        VARCHAR(32) NOT NULL DEFAULT '',
+	organization_id UUID REFERENCES organization(id) ON DELETE SET NULL,
+	attempts        INT NOT NULL DEFAULT 1,
+	status          VARCHAR(16) NOT NULL DEFAULT 'blocked' CHECK (status IN ('blocked', 'allowed')),
+	reviewed_by     UUID REFERENCES customer(id),
+	created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_blocked_attempt_norm ON blocked_attempt (kind, norm);
 
 CREATE TABLE IF NOT EXISTS campaign (
 	id UUID PRIMARY KEY,

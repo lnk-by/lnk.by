@@ -1,0 +1,92 @@
+package shorturl
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/blocked"
+	"github.com/lnk.by/shared/service/protection"
+	"github.com/lnk.by/shared/service/urlrisk"
+)
+
+// screener runs the URL-risk detector chain over shorten targets, built once from the
+// environment: the offline heuristic always; Google Web Risk when its API key is set. With a
+// paid reputation detector we add a persistent DB cache (tiered behind memory) so repeat/
+// popular targets aren't re-billed; heuristics alone are free to recompute, so memory suffices.
+var screener = buildScreener()
+
+func buildScreener() *urlrisk.Checker {
+	// The heuristic also consults customer-registered protected domains (brand protection).
+	detectors := []urlrisk.Detector{urlrisk.Heuristic{Extra: protection.ApprovedBrands}}
+	mem := urlrisk.NewMemCache(12*time.Hour, 50000)
+	var cache urlrisk.Cache = mem
+	if wr, ok := urlrisk.NewWebRiskFromEnv(); ok {
+		detectors = append(detectors, wr)
+		cache = urlrisk.NewTiered(mem, urlrisk.NewDBCache(12*time.Hour))
+	}
+	return urlrisk.NewChecker(cache, detectors...)
+}
+
+// screeningEnabled reports whether target screening runs. On by default; set URL_SCREENING=off
+// to disable (e.g. for local testing with odd URLs).
+func screeningEnabled() bool {
+	return os.Getenv("URL_SCREENING") != "off"
+}
+
+func supportContact() string {
+	if s := os.Getenv("SUPPORT_EMAIL"); s != "" {
+		return s
+	}
+	return "support@lnk.by"
+}
+
+// screenTarget refuses to shorten a target our screening flags as phishing/malware. The
+// error is user-facing: it says why and offers an appeal path. We reject at creation (rather
+// than warn at redirect) so a known-bad link never lives under our domain — which would get
+// the whole domain blocklisted. Protecting our reputation is the point.
+func screenTarget(ctx context.Context, target string, orgID *uuid.UUID) error {
+	if !screeningEnabled() {
+		return nil
+	}
+	v := screener.Check(ctx, target)
+	if !v.Flagged() {
+		return nil
+	}
+	// A superadmin may have overridden this as a false positive → let it through.
+	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
+		return nil
+	}
+	// Log the block for superadmin review, then refuse.
+	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID)
+	return fmt.Errorf(
+		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
+		service.ErrUnsafeURL, v.Reason, supportContact())
+}
+
+// screenCustomKey blocks a custom short code that a brand has reserved (approved protection),
+// unless the creating org is the one that reserved it. Prevents impersonation like a stranger
+// registering 302.ws/cnn. Ownerless (anonymous) creates can never use a reserved code.
+func screenCustomKey(ctx context.Context, key string, orgID *uuid.UUID) error {
+	if key == "" {
+		return nil
+	}
+	owner, protectedCode, err := protection.LookupShortcode(ctx, key)
+	if err != nil {
+		return err
+	}
+	if !protectedCode {
+		return nil
+	}
+	if orgID != nil && *orgID == owner {
+		return nil // the brand owner may use its own reserved code
+	}
+	if blocked.IsAllowed(ctx, blocked.KindShortcode, key) {
+		return nil // superadmin override
+	}
+	_ = blocked.Record(ctx, blocked.KindShortcode, key, "reserved by a brand", "reservation", orgID)
+	return fmt.Errorf("%w: the short code %q is reserved by its brand owner and can't be used", service.ErrForbidden, key)
+}
