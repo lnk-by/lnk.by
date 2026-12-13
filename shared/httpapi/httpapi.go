@@ -458,7 +458,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 
-	// Superadmin grant / revoke (platform superadmin only).
+	// Superadmin management (platform superadmin only).
+	router.GET("/superadmins", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listSuperadmins(c)
+		}
+	})
 	router.POST("/superadmins", func(c *gin.Context) {
 		if requireSuperadmin(c) {
 			grantSuperadmin(c)
@@ -468,6 +473,30 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		cid, ok := parseUUIDParam(c, "cid")
 		if ok && requireSuperadmin(c) {
 			revokeSuperadmin(c, cid)
+		}
+	})
+
+	// Superadmin invitations: invite an email that may not have an account yet; the invitee
+	// signs up normally, then accepts to be elevated (explicit acceptance, like org invites).
+	router.GET("/superadmin-invites", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listSuperadminInvites(c)
+		}
+	})
+	router.POST("/superadmin-invites", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			inviteSuperadmin(c)
+		}
+	})
+	router.GET("/superadmin-invites/:token", describeSuperadminInvite) // public (accept page)
+	router.DELETE("/superadmin-invites/:token", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			cancelSuperadminInvite(c)
+		}
+	})
+	router.POST("/superadmin-invites/accept", func(c *gin.Context) {
+		if requireUser(c) {
+			acceptSuperadminInvite(c)
 		}
 	})
 
@@ -1188,16 +1217,76 @@ func removeMember(c *gin.Context, orgID, customerID uuid.UUID) {
 func grantSuperadmin(c *gin.Context) {
 	var body struct {
 		CustomerID string `json:"customerId"`
+		Email      string `json:"email"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: customerId is required", service.ErrValidation))
+	_ = c.ShouldBindJSON(&body)
+	ctx := c.Request.Context()
+	switch {
+	case strings.TrimSpace(body.Email) != "":
+		// Grant to an existing account by email (resolves email -> customer id).
+		respond(c, http.StatusCreated, nil, platformrole.GrantByEmail(ctx, body.Email))
+	case body.CustomerID != "":
+		cid, ok := uuidOrErr(c, body.CustomerID)
+		if !ok {
+			return
+		}
+		respond(c, http.StatusCreated, nil, platformrole.Grant(ctx, cid))
+	default:
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: customerId or email is required", service.ErrValidation))
+	}
+}
+
+// listSuperadmins returns the current platform superadmins.
+func listSuperadmins(c *gin.Context) {
+	items, err := platformrole.ListSuperadmins(c.Request.Context())
+	respond(c, http.StatusOK, items, err)
+}
+
+// inviteSuperadmin mints a superadmin invitation for an email that may not have an account yet.
+func inviteSuperadmin(c *gin.Context) {
+	var body struct {
+		Email string `json:"email"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Email) == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email is required", service.ErrValidation))
 		return
 	}
-	cid, ok := uuidOrErr(c, body.CustomerID)
-	if !ok {
+	token, err := platformrole.Invite(c.Request.Context(), principalOf(c).ID, body.Email)
+	if err != nil {
+		respond(c, http.StatusCreated, nil, err)
 		return
 	}
-	respond(c, http.StatusCreated, nil, platformrole.Grant(c.Request.Context(), cid))
+	respond(c, http.StatusCreated, gin.H{"token": token, "acceptPath": "/ui/superadmin-invite.html?token=" + token}, nil)
+}
+
+// listSuperadminInvites returns outstanding superadmin invitations.
+func listSuperadminInvites(c *gin.Context) {
+	items, err := platformrole.ListPendingInvites(c.Request.Context())
+	respond(c, http.StatusOK, items, err)
+}
+
+// cancelSuperadminInvite revokes an outstanding superadmin invitation.
+func cancelSuperadminInvite(c *gin.Context) {
+	respond(c, http.StatusNoContent, nil, platformrole.CancelInvite(c.Request.Context(), c.Param("token")))
+}
+
+// describeSuperadminInvite returns display info for a superadmin invite (public accept page).
+func describeSuperadminInvite(c *gin.Context) {
+	email, expired, err := platformrole.DescribeInvite(c.Request.Context(), c.Param("token"))
+	respond(c, http.StatusOK, gin.H{"email": email, "expired": expired}, err)
+}
+
+// acceptSuperadminInvite consumes a superadmin invite and elevates the authenticated caller.
+func acceptSuperadminInvite(c *gin.Context) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Token == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: token is required", service.ErrValidation))
+		return
+	}
+	p := principalOf(c)
+	respond(c, http.StatusOK, gin.H{"ok": true}, platformrole.AcceptInvite(c.Request.Context(), body.Token, p.ID, p.Email))
 }
 
 func revokeSuperadmin(c *gin.Context, customerID uuid.UUID) {

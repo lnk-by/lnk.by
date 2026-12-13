@@ -24,8 +24,13 @@ import (
 	"github.com/lnk.by/shared/service"
 )
 
-// KindOrgInvite is the sealed-context kind backing organization invitations.
-const KindOrgInvite = "org_invite"
+// Sealed-context kinds.
+const (
+	// KindOrgInvite backs organization invitations.
+	KindOrgInvite = "org_invite"
+	// KindSuperadminInvite backs platform-superadmin invitations (accept → grant superadmin).
+	KindSuperadminInvite = "superadmin_invite"
+)
 
 // Sentinels wrap the domain errors so transports map them to HTTP statuses:
 // not found -> 404, expired/used -> 409, email mismatch -> 400.

@@ -634,16 +634,25 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
 
   /superadmins:
-    post:
+    get:
       tags: [superadmins]
-      summary: Grant the platform superadmin role (superadmin only)
-      requestBody:
-        required: true
-        content: { application/json: { schema: { type: object, required: [customerId], properties: { customerId: { type: string, format: uuid } } } } }
+      summary: List current platform superadmins (superadmin only)
       responses:
-        "201": { description: Granted }
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Superadmin" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [superadmins]
+      summary: Grant the platform superadmin role to an existing account, by customerId or email (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { customerId: { type: string, format: uuid }, email: { type: string, format: email } } } } }
+      responses:
+        "201": { description: Granted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /superadmins/{cid}:
     parameters: [ { $ref: "#/components/parameters/Cid" } ]
     delete:
@@ -653,6 +662,57 @@ paths:
         "204": { description: Revoked }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /superadmin-invites:
+    get:
+      tags: [superadmins]
+      summary: List outstanding superadmin invitations (superadmin only)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingSuperadminInvite" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [superadmins]
+      summary: Invite an email to become superadmin; they sign up then accept (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } }
+      responses:
+        "201":
+          description: Invitation created
+          content: { application/json: { schema: { type: object, properties: { token: { type: string }, acceptPath: { type: string } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /superadmin-invites/{token}:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    get:
+      tags: [superadmins]
+      summary: Describe a superadmin invitation (public, display-only)
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { email: { type: string }, expired: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [superadmins]
+      summary: Cancel an outstanding superadmin invitation (superadmin only)
+      responses:
+        "204": { description: Cancelled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /superadmin-invites/accept:
+    post:
+      tags: [superadmins]
+      summary: Accept a superadmin invitation (elevates the authenticated caller)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } }
+      responses:
+        "200": { description: Elevated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "409": { $ref: "#/components/responses/Conflict" }
 
   /settings:
@@ -811,6 +871,20 @@ components:
         value: { type: string, description: "Effective value; secret values are masked." }
         source: { type: string, enum: [db, env, default] }
         updatedAt: { type: string, format: date-time, nullable: true }
+    Superadmin:
+      type: object
+      properties:
+        customerId: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+    PendingSuperadminInvite:
+      type: object
+      properties:
+        token: { type: string }
+        email: { type: string }
+        invitedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
     BlockedAttempt:
       type: object
       description: A shorten attempt screening refused, logged for superadmin review/override.
