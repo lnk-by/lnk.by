@@ -353,6 +353,12 @@ textarea.fld-input { resize: vertical; }
 .ua-val { text-align: right; font-family: var(--font-mono); }
 .ua-pct { text-align: right; font-family: var(--font-mono); color: var(--slate); min-width: 34px; }
 
+/* choropleth world map */
+.worldmap { width: 100%; }
+.worldmap svg { width: 100%; height: auto; display: block; }
+.worldmap path { fill: var(--line-2); stroke: var(--bg); stroke-width: 0.3; transition: fill 0.15s ease; }
+.worldmap path:hover { stroke: var(--primary); stroke-width: 0.8; }
+
 .breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .breakdown { grid-template-columns: 1fr; } }
 .footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--slate-2); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

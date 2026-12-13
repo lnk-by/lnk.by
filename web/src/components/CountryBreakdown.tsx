@@ -1,6 +1,9 @@
-// Country breakdown: a ranked list with flag, name, share bar, absolute count and percentage.
-// Country keys are ISO alpha-2 (or "UNKNOWN"); names come from the built-in Intl.DisplayNames
-// (no bundled country table) and flags from the regional-indicator codepoints.
+import { WorldMap } from "./WorldMap";
+
+// Country breakdown: a choropleth map plus a ranked list with flag, name, share bar, absolute
+// count and percentage. Country keys are ISO alpha-2 (or "UNKNOWN"); names come from the
+// built-in Intl.DisplayNames (no bundled country table) and flags from the regional-indicator
+// codepoints.
 
 const regionNames = typeof Intl !== "undefined" && "DisplayNames" in Intl
   ? new Intl.DisplayNames(["en"], { type: "region" })
@@ -34,7 +37,9 @@ export function CountryBreakdown({ byCountry, top = 12 }: { byCountry: Record<st
   const shown = rows.slice(0, top);
 
   return (
-    <div className="card pad">
+    <>
+      <WorldMap byCountry={byCountry} />
+      <div className="card pad" style={{ marginTop: 16 }}>
       <div className="chart-head">
         <h2>Top countries</h2>
         {rows.length > top && <span className="muted">top {top} of {rows.length}</span>}
@@ -54,6 +59,7 @@ export function CountryBreakdown({ byCountry, top = 12 }: { byCountry: Record<st
           ))}
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
