@@ -674,14 +674,21 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [superadmins]
-      summary: Invite an email to become superadmin; they sign up then accept (superadmin only)
+      summary: Add a superadmin by email — grant if the account exists, else invite (superadmin only)
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } }
       responses:
-        "201":
-          description: Invitation created
-          content: { application/json: { schema: { type: object, properties: { token: { type: string }, acceptPath: { type: string } } } } }
+        "200":
+          description: "Outcome: granted (existing account elevated), already (was already superadmin), or invited (token returned)."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [granted, already, invited] }
+                  token: { type: string }
+                  acceptPath: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }

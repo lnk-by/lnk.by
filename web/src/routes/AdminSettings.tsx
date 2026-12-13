@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { canWebShare } from "../lib/share";
 import type { PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
@@ -9,6 +10,22 @@ function msg(e: unknown, fallback: string): string {
 
 function normBool(v: string): string {
   return ["on", "true", "1", "yes"].includes(v.trim().toLowerCase()) ? "on" : "off";
+}
+
+// Superadmin-invite delivery (no server email needed) — web composers + mailto + copy.
+type Link = { email: string; url: string };
+const INVITE_SUBJECT = "You're invited as an admin on lnk.by";
+function inviteBody(l: Link): string {
+  return `You've been invited to become an administrator on lnk.by.\n\nSign in (or create an account with ${l.email}), then open this link to accept:\n${l.url}`;
+}
+function gmailUrl(l: Link): string {
+  return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(l.email)}&su=${encodeURIComponent(INVITE_SUBJECT)}&body=${encodeURIComponent(inviteBody(l))}`;
+}
+function outlookUrl(l: Link): string {
+  return `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(l.email)}&subject=${encodeURIComponent(INVITE_SUBJECT)}&body=${encodeURIComponent(inviteBody(l))}`;
+}
+function mailtoUrl(l: Link): string {
+  return `mailto:${l.email}?subject=${encodeURIComponent(INVITE_SUBJECT)}&body=${encodeURIComponent(inviteBody(l))}`;
 }
 
 // One editable configuration row.
@@ -66,9 +83,9 @@ export default function AdminSettings() {
   const [invites, setInvites] = useState<PendingSuperadminInvite[]>([]);
   const [meId, setMeId] = useState<string | null>(null);
 
-  const [grantEmail, setGrantEmail] = useState("");
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteLink, setInviteLink] = useState<{ email: string; url: string } | null>(null);
+  const [addEmail, setAddEmail] = useState("");
+  const [inviteLink, setInviteLink] = useState<Link | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const loadAdmins = useCallback(async () => {
     const [a, i] = await Promise.all([api.listSuperadmins(), api.listSuperadminInvites()]);
@@ -123,31 +140,26 @@ export default function AdminSettings() {
     );
   }
 
-  async function grant(e: FormEvent) {
+  async function add(e: FormEvent) {
     e.preventDefault();
-    const email = grantEmail.trim();
+    const email = addEmail.trim();
     if (!email) return;
     await act(async () => {
-      await api.grantSuperadmin(email);
-      setGrantEmail("");
-      setNotice(`Granted superadmin to ${email}.`);
+      const res = await api.addSuperadmin(email);
+      setAddEmail("");
+      if (res.status === "invited" && res.token) {
+        setNotice(null);
+        setInviteLink({ email, url: `${window.location.origin}/superadmin-invite/${res.token}` });
+      } else {
+        setInviteLink(null);
+        setNotice(
+          res.status === "already"
+            ? `${email} is already a superadmin.`
+            : `${email} already has an account — granted superadmin.`,
+        );
+      }
     }, loadAdmins);
   }
-
-  async function invite(e: FormEvent) {
-    e.preventDefault();
-    const email = inviteEmail.trim();
-    if (!email) return;
-    await act(async () => {
-      const res = await api.inviteSuperadmin(email);
-      setInviteEmail("");
-      setInviteLink({ email, url: `${window.location.origin}/superadmin-invite/${res.token}` });
-    }, loadAdmins);
-  }
-
-  const inviteBody = inviteLink
-    ? `You've been invited to become an administrator on lnk.by.\n\nSign in (or create an account with ${inviteLink.email}), then open this link to accept:\n${inviteLink.url}`
-    : "";
 
   return (
     <>
@@ -189,30 +201,42 @@ export default function AdminSettings() {
           </table>
         </div>
 
-        <div className="pad" style={{ display: "flex", flexWrap: "wrap", gap: 20, borderTop: "1px solid var(--line)" }}>
-          <form onSubmit={grant} style={{ flex: "1 1 260px" }}>
-            <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>Grant an existing account</div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input className="fld-input" type="email" placeholder="user@company.com" value={grantEmail} onChange={(e) => setGrantEmail(e.target.value)} />
-              <button className="btn btn-primary btn-sm">Grant</button>
-            </div>
-          </form>
-          <form onSubmit={invite} style={{ flex: "1 1 260px" }}>
-            <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>Invite someone (they sign up, then accept)</div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <input className="fld-input" type="email" placeholder="future-admin@company.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
-              <button className="btn btn-primary btn-sm">Invite</button>
-            </div>
-          </form>
-        </div>
+        <form className="pad" onSubmit={add} style={{ borderTop: "1px solid var(--line)" }}>
+          <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>
+            Add a superadmin by email. If they already have an account they're granted immediately; otherwise they get an invitation to accept.
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input className="fld-input" type="email" placeholder="user@company.com" value={addEmail} onChange={(e) => setAddEmail(e.target.value)} style={{ flex: "1 1 280px" }} />
+            <button className="btn btn-primary btn-sm">Add</button>
+          </div>
+        </form>
 
         {inviteLink && (
           <div className="invite-result" style={{ margin: "0 16px 16px" }}>
-            <div style={{ marginBottom: 8 }}>Invitation for <strong>{inviteLink.email}</strong> — send them this link:</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <input className="fld-input" readOnly value={inviteLink.url} style={{ flex: "1 1 280px" }} onFocus={(e) => e.currentTarget.select()} />
-              <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(inviteLink.url)}>Copy</button>
-              <a className="iconbtn" href={`mailto:${inviteLink.email}?subject=${encodeURIComponent("You're invited as an admin on lnk.by")}&body=${encodeURIComponent(inviteBody)}`}>Email</a>
+            <div style={{ marginBottom: 8 }}>
+              <strong>{inviteLink.email}</strong> doesn't have an account yet — send them this link to sign up and accept:
+            </div>
+            <div className="mono invite-link" title={inviteLink.url} style={{ marginBottom: 10 }}>{inviteLink.url}</div>
+            <div className="invite-actions">
+              {canWebShare() && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => { void navigator.share({ title: "Admin invitation", text: inviteBody(inviteLink), url: inviteLink.url }).catch(() => {}); }}
+                >
+                  📤 Share…
+                </button>
+              )}
+              <a className="btn btn-ghost btn-sm" href={gmailUrl(inviteLink)} target="_blank" rel="noreferrer">Gmail</a>
+              <a className="btn btn-ghost btn-sm" href={outlookUrl(inviteLink)} target="_blank" rel="noreferrer">Outlook</a>
+              <a className="btn btn-ghost btn-sm" href={mailtoUrl(inviteLink)}>✉️ Email</a>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => { void navigator.clipboard?.writeText(inviteLink.url); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}
+              >
+                {copied ? "✓ Copied" : "🔗 Copy link"}
+              </button>
             </div>
           </div>
         )}

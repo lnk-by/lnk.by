@@ -55,28 +55,70 @@ func ListSuperadmins(ctx context.Context) ([]*Superadmin, error) {
 // GrantByEmail grants superadmin to the existing customer with this email. ErrNotFound if no
 // such account exists — use Invite for someone who has not signed up yet.
 func GrantByEmail(ctx context.Context, email string) error {
-	id, err := customerIDByEmail(ctx, email)
+	id, found, err := customerByEmail(ctx, email)
 	if err != nil {
 		return err
+	}
+	if !found {
+		return fmt.Errorf("%w: no account with email %q", service.ErrNotFound, email)
 	}
 	return Grant(ctx, id)
 }
 
-func customerIDByEmail(ctx context.Context, email string) (uuid.UUID, error) {
+func customerByEmail(ctx context.Context, email string) (id uuid.UUID, found bool, err error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("failed to get DB connection: %w", err)
+		return uuid.Nil, false, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 
-	var id uuid.UUID
 	switch err := conn.QueryRow(ctx, "SELECT id FROM customer WHERE lower(email) = lower($1) AND status = 'active'", email).Scan(&id); {
 	case errors.Is(err, pgx.ErrNoRows):
-		return uuid.Nil, fmt.Errorf("%w: no account with email %q", service.ErrNotFound, email)
+		return uuid.Nil, false, nil
 	case err != nil:
-		return uuid.Nil, fmt.Errorf("failed to look up customer: %w", err)
+		return uuid.Nil, false, fmt.Errorf("failed to look up customer: %w", err)
 	}
-	return id, nil
+	return id, true, nil
+}
+
+// AddResult is the outcome of AddByEmail: "granted" (existing account elevated now), "already"
+// (was already a superadmin), or "invited" (no account yet — Token holds the invite).
+type AddResult struct {
+	Status string `json:"status"`
+	Token  string `json:"token,omitempty"`
+}
+
+// AddByEmail is the one-call "add a superadmin by email": grant immediately if the account
+// exists (or report it is already a superadmin), otherwise mint an invitation to accept.
+func AddByEmail(ctx context.Context, createdBy uuid.UUID, email string) (*AddResult, error) {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return nil, fmt.Errorf("%w: email is required", service.ErrValidation)
+	}
+	id, found, err := customerByEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		roles, err := Roles(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range roles {
+			if r == RoleSuperadmin {
+				return &AddResult{Status: "already"}, nil
+			}
+		}
+		if err := Grant(ctx, id); err != nil {
+			return nil, err
+		}
+		return &AddResult{Status: "granted"}, nil
+	}
+	token, err := Invite(ctx, createdBy, email)
+	if err != nil {
+		return nil, err
+	}
+	return &AddResult{Status: "invited", Token: token}, nil
 }
 
 // Invite mints a superadmin invitation bound to email. The invitee signs up normally, then

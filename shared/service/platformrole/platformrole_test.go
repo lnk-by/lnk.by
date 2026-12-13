@@ -60,6 +60,30 @@ func TestGrantRevokeAndLastSuperadminGuard(t *testing.T) {
 	})
 }
 
+func TestAddByEmail(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "platform_role", "sealed_context", "platform_setting"}, func() {
+		ctx := context.Background()
+		root := testsvc.Create(t, customer.CreateSQL, &customer.Customer{Email: "root@x.io", Name: "Root"})
+		testsvc.Create(t, customer.CreateSQL, &customer.Customer{Email: "dev@x.io", Name: "Dev"})
+
+		// Existing account, not yet superadmin → granted immediately.
+		r, err := AddByEmail(ctx, root.ID, "dev@x.io")
+		require.NoError(t, err)
+		assert.Equal(t, "granted", r.Status)
+
+		// Same account again (case-insensitive) → already.
+		r, err = AddByEmail(ctx, root.ID, "DEV@x.io")
+		require.NoError(t, err)
+		assert.Equal(t, "already", r.Status)
+
+		// No account yet → invited, with a token.
+		r, err = AddByEmail(ctx, root.ID, "fresh@x.io")
+		require.NoError(t, err)
+		assert.Equal(t, "invited", r.Status)
+		assert.NotEmpty(t, r.Token)
+	})
+}
+
 func TestGrantByEmailAndInviteFlow(t *testing.T) {
 	testdb.WithTables(t, []string{"customer", "platform_role", "sealed_context", "platform_setting"}, func() {
 		ctx := context.Background()

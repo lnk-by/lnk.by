@@ -154,8 +154,13 @@ export const api = {
 
   listSuperadminInvites: () => request<PendingSuperadminInvite[]>("/superadmin-invites"),
 
-  inviteSuperadmin: (email: string) =>
-    request<{ token: string; acceptPath: string }>("/superadmin-invites", { method: "POST", body: { email } }),
+  // Add a superadmin by email: grants now if the account exists ("granted"/"already"), else
+  // mints an invitation ("invited", with a token).
+  addSuperadmin: (email: string) =>
+    request<{ status: "granted" | "already" | "invited"; token?: string; acceptPath?: string }>("/superadmin-invites", {
+      method: "POST",
+      body: { email },
+    }),
 
   cancelSuperadminInvite: (token: string) =>
     request<unknown>(`/superadmin-invites/${token}`, { method: "DELETE" }),

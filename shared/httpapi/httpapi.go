@@ -1242,7 +1242,8 @@ func listSuperadmins(c *gin.Context) {
 	respond(c, http.StatusOK, items, err)
 }
 
-// inviteSuperadmin mints a superadmin invitation for an email that may not have an account yet.
+// inviteSuperadmin adds a superadmin by email: grants immediately if the account already exists
+// (or reports they already are one), otherwise mints an invitation for them to accept.
 func inviteSuperadmin(c *gin.Context) {
 	var body struct {
 		Email string `json:"email"`
@@ -1251,12 +1252,17 @@ func inviteSuperadmin(c *gin.Context) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email is required", service.ErrValidation))
 		return
 	}
-	token, err := platformrole.Invite(c.Request.Context(), principalOf(c).ID, body.Email)
+	res, err := platformrole.AddByEmail(c.Request.Context(), principalOf(c).ID, body.Email)
 	if err != nil {
-		respond(c, http.StatusCreated, nil, err)
+		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	respond(c, http.StatusCreated, gin.H{"token": token, "acceptPath": "/ui/superadmin-invite.html?token=" + token}, nil)
+	out := gin.H{"status": res.Status}
+	if res.Token != "" {
+		out["token"] = res.Token
+		out["acceptPath"] = "/ui/superadmin-invite.html?token=" + res.Token
+	}
+	respond(c, http.StatusOK, out, nil)
 }
 
 // listSuperadminInvites returns outstanding superadmin invitations.
