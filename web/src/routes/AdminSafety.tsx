@@ -113,28 +113,35 @@ export default function AdminSafety() {
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="list-toolbar">
           <h2 style={{ margin: 0, fontSize: 15 }}>Protection requests</h2>
-          <div className="filters">
-            <input className="search" type="search" placeholder="Search value…" value={protQuery} onChange={(e) => setProtQuery(e.target.value)} />
-            <select className="filter-select" value={protOrg} onChange={(e) => setProtOrg(e.target.value)}>
-              <option value="">All orgs</option>
-              {orgOptions(protections).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-            <select
-              className="filter-select"
-              value={protStatus}
-              onChange={(e) => { const s = e.target.value as ProtectionStatus | ""; setProtStatus(s); void loadProtections(s); }}
-            >
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="rejected">Rejected</option>
-              <option value="">All status</option>
-            </select>
-          </div>
+          <input className="search" type="search" placeholder="Search value…" value={protQuery} onChange={(e) => setProtQuery(e.target.value)} />
         </div>
         <div className="table-wrap">
           <table className="links">
             <thead>
-              <tr><th>Value</th><th>Kind</th><th>Organization</th><th>Status</th><th /></tr>
+              <tr>
+                <th>Value</th>
+                <th>Kind</th>
+                <th>
+                  <select className="th-filter" aria-label="Filter by organization" value={protOrg} onChange={(e) => setProtOrg(e.target.value)}>
+                    <option value="">Organization</option>
+                    {orgOptions(protections).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  </select>
+                </th>
+                <th>
+                  <select
+                    className="th-filter"
+                    aria-label="Filter by status"
+                    value={protStatus}
+                    onChange={(e) => { const s = e.target.value as ProtectionStatus | ""; setProtStatus(s); void loadProtections(s); }}
+                  >
+                    <option value="">Status (all)</option>
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                </th>
+                <th />
+              </tr>
             </thead>
             <tbody>
               {visibleProt.map((p) => (
@@ -172,27 +179,36 @@ export default function AdminSafety() {
       <div className="card">
         <div className="list-toolbar">
           <h2 style={{ margin: 0, fontSize: 15 }}>Blocked attempts</h2>
-          <div className="filters">
-            <input className="search" type="search" placeholder="Search URL / reason…" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} />
-            <select className="filter-select" value={blockOrg} onChange={(e) => setBlockOrg(e.target.value)}>
-              <option value="">All orgs</option>
-              {orgOptions(blocked).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </select>
-            <select
-              className="filter-select"
-              value={blockStatus}
-              onChange={(e) => { const s = e.target.value as "blocked" | "allowed" | ""; setBlockStatus(s); void loadBlocked(s); }}
-            >
-              <option value="blocked">Blocked</option>
-              <option value="allowed">Allowed (overridden)</option>
-              <option value="">All status</option>
-            </select>
-          </div>
+          <input className="search" type="search" placeholder="Search URL / reason…" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} />
         </div>
         <div className="table-wrap">
           <table className="links">
             <thead>
-              <tr><th>Value</th><th>Reason</th><th>Org</th><th>Tries</th><th>Status</th><th>Reviewer</th><th /></tr>
+              <tr>
+                <th>Value</th>
+                <th>Reason</th>
+                <th>
+                  <select className="th-filter" aria-label="Filter by organization" value={blockOrg} onChange={(e) => setBlockOrg(e.target.value)}>
+                    <option value="">Org</option>
+                    {orgOptions(blocked).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                  </select>
+                </th>
+                <th>Tries</th>
+                <th>
+                  <select
+                    className="th-filter"
+                    aria-label="Filter by status"
+                    value={blockStatus}
+                    onChange={(e) => { const s = e.target.value as "blocked" | "allowed" | ""; setBlockStatus(s); void loadBlocked(s); }}
+                  >
+                    <option value="blocked">Blocked</option>
+                    <option value="allowed">Allowed</option>
+                    <option value="">Status (all)</option>
+                  </select>
+                </th>
+                <th>Reviewer</th>
+                <th />
+              </tr>
             </thead>
             <tbody>
               {visibleBlocked.map((b) => (
