@@ -337,6 +337,9 @@ textarea.fld-input { resize: vertical; }
 /* horizontally-scrolling wrapper for dense charts (e.g. the hourly timeline) */
 .chart-scroll { overflow-x: auto; overflow-y: hidden; }
 
+/* anchors styled as iconbtn (e.g. "View stats" opening in a new tab) */
+a.iconbtn { text-decoration: none; display: inline-flex; align-items: center; }
+
 /* multi-select on the Analytics tables */
 .links th.col-check, .links td.col-check { width: 28px; text-align: center; padding-right: 0; }
 .links td.col-check input, .links th.col-check input { cursor: pointer; }

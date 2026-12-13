@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -25,7 +24,6 @@ function TriCheck({ checked, indeterminate, onChange, label }: { checked: boolea
 
 export default function Analytics() {
   const { isLoggedIn } = useSession();
-  const navigate = useNavigate();
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [statsByKey, setStatsByKey] = useState<Record<string, Stats>>({});
@@ -112,11 +110,15 @@ export default function Analytics() {
     });
   const toggleKey = (key: string) => setMany([key], !selected.has(key));
   const toggleGroup = (keys: string[]) => setMany(keys, !groupState(keys).checked);
-  const selectAll = () => setSelected(new Set(links.map((l) => l.key)));
   const clearSel = () => setSelected(new Set());
 
+  // The combined panel shows the selection, or ALL links when nothing is ticked, so the screen
+  // lands on a full dashboard rather than an empty prompt.
+  const allStats = links.map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
   const selectedStats = links.filter((l) => selected.has(l.key)).map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
-  const merged = selectedStats.length ? mergeStats(selectedStats) : null;
+  const activeStats = selected.size > 0 ? selectedStats : allStats;
+  const merged = activeStats.length ? mergeStats(activeStats) : null;
+  const statsReady = allStats.length > 0;
   const allState = groupState(links.map((l) => l.key));
 
   const q = query.trim().toLowerCase();
@@ -156,21 +158,23 @@ export default function Analytics() {
             </div>
           </div>
 
-          {/* combined / all-together statistics for the current selection */}
+          {/* combined statistics — all links by default, or just the ticked selection */}
           <div className="card pad" style={{ marginBottom: 16 }}>
             <div className="list-toolbar">
-              <h2 style={{ margin: 0, fontSize: 15 }}>
-                {merged ? `Combined statistics · ${selected.size} link${selected.size === 1 ? "" : "s"} selected` : "Combined statistics"}
-              </h2>
-              <div style={{ display: "flex", gap: 6 }}>
-                <button className="iconbtn key" onClick={selectAll}>All together</button>
-                {merged && <button className="iconbtn" onClick={clearSel}>Clear</button>}
+              <h2 style={{ margin: 0, fontSize: 15 }}>Combined statistics</h2>
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <span className="muted" style={{ fontSize: 13 }}>
+                  {selected.size > 0 ? `${selected.size} selected` : "all links — tick rows below to compare a subset"}
+                </span>
+                {selected.size > 0 && <button className="iconbtn" onClick={clearSel}>Clear</button>}
               </div>
             </div>
-            {merged ? (
+            {!statsReady ? (
+              <div className="empty"><span className="spinner" /> Loading…</div>
+            ) : merged ? (
               <StatsView stats={merged} level={statsLevel} />
             ) : (
-              <div className="empty">Tick campaigns or links below to compare them here, or “All together” for everything.</div>
+              <div className="empty">No clicks yet.</div>
             )}
           </div>
 
@@ -182,7 +186,10 @@ export default function Analytics() {
               <div className="table-wrap">
                 <table className="links">
                   <thead>
-                    <tr><th className="col-check" /><th>Campaign</th><th className="col-bar">Share</th><th>Clicks</th><th /></tr>
+                    <tr>
+                      <th className="col-check"><TriCheck checked={allState.checked} indeterminate={allState.indeterminate} onChange={() => toggleGroup(links.map((l) => l.key))} label="Select all campaigns" /></th>
+                      <th>Campaign</th><th className="col-bar">Share</th><th>Clicks</th><th />
+                    </tr>
                   </thead>
                   <tbody>
                     {campRows.map((c) => {
@@ -199,7 +206,7 @@ export default function Analytics() {
                           </td>
                           <td><span className="clicks">{c.clicks.toLocaleString()}</span></td>
                           <td>
-                            <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>View stats →</button>
+                            <a className="iconbtn key" href={`/campaigns/${c.id}`} target="_blank" rel="noreferrer">View stats →</a>
                           </td>
                         </tr>
                       );
@@ -217,7 +224,7 @@ export default function Analytics() {
                           </td>
                           <td><span className="clicks">{noCampaignClicks.toLocaleString()}</span></td>
                           <td>
-                            <button className="iconbtn key" onClick={() => navigate("/campaigns/none")}>View stats →</button>
+                            <a className="iconbtn key" href="/campaigns/none" target="_blank" rel="noreferrer">View stats →</a>
                           </td>
                         </tr>
                       );
@@ -268,7 +275,7 @@ export default function Analytics() {
                           )}
                         </td>
                         <td>
-                          <button className="iconbtn key" onClick={() => navigate(`/analytics/${l.key}`)}>View stats →</button>
+                          <a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer">View stats →</a>
                         </td>
                       </tr>
                     );
