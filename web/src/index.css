@@ -320,6 +320,10 @@ textarea.fld-input { resize: vertical; }
 .hbar-fill { display: block; height: 100%; background: var(--primary); border-radius: 999px; }
 .hbar-value { text-align: right; font-family: var(--font-mono); color: var(--slate); }
 
+/* inline proportional bar inside a table cell (e.g. Analytics "By campaign") */
+.links th.col-bar, .links td.col-bar { width: 34%; }
+.links td.col-bar .hbar-track { display: block; width: 100%; }
+
 .breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .breakdown { grid-template-columns: 1fr; } }
 .footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--slate-2); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

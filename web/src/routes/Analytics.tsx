@@ -4,7 +4,6 @@ import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { getShortUrlBase, shortUrl } from "../lib/config";
-import { RankedBars, ranked } from "../components/charts";
 import type { Campaign, ShortURL } from "../api/types";
 
 export default function Analytics() {
@@ -59,12 +58,23 @@ export default function Analytics() {
 
   const totalClicks = Object.values(totals).reduce((a, b) => a + b, 0);
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
-  const byCampaign: Record<string, number> = {};
+
+  // Per-campaign click totals keyed by id, so each row can link through to its stats view.
+  // Links whose campaign is missing/unknown fall into an un-linkable "No campaign" bucket.
+  const campClicks = new Map<string, number>();
+  let noCampaignClicks = 0;
   for (const l of links) {
-    const name = l.campaignId ? campaignName.get(l.campaignId) ?? "Unknown campaign" : "No campaign";
-    byCampaign[name] = (byCampaign[name] ?? 0) + (totals[l.key] ?? 0);
+    const clicks = totals[l.key] ?? 0;
+    if (l.campaignId && campaignName.has(l.campaignId)) {
+      campClicks.set(l.campaignId, (campClicks.get(l.campaignId) ?? 0) + clicks);
+    } else {
+      noCampaignClicks += clicks;
+    }
   }
-  const campaignData = ranked(byCampaign);
+  const campRows = campaigns
+    .map((c) => ({ id: c.id, name: c.name, clicks: campClicks.get(c.id) ?? 0 }))
+    .sort((a, b) => b.clicks - a.clicks);
+  const maxCampClicks = Math.max(1, noCampaignClicks, ...campRows.map((c) => c.clicks));
 
   const q = query.trim().toLowerCase();
   const visible = links
@@ -103,10 +113,48 @@ export default function Analytics() {
             </div>
           </div>
 
-          <div className="card pad" style={{ marginBottom: 16 }}>
-            <div className="chart-head"><h2>Clicks by campaign</h2></div>
-            <RankedBars data={campaignData} emptyText="No clicks yet" />
-          </div>
+          {campaigns.length > 0 && (
+            <div className="card" style={{ marginBottom: 16 }}>
+              <div className="list-toolbar">
+                <h2 style={{ margin: 0, fontSize: 15 }}>By campaign</h2>
+              </div>
+              <div className="table-wrap">
+                <table className="links">
+                  <thead>
+                    <tr><th>Campaign</th><th className="col-bar">Share</th><th>Clicks</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {campRows.map((c) => (
+                      <tr key={c.id}>
+                        <td><strong>{c.name}</strong></td>
+                        <td className="col-bar">
+                          <span className="hbar-track">
+                            <span className="hbar-fill" style={{ width: `${Math.round((c.clicks / maxCampClicks) * 100)}%` }} />
+                          </span>
+                        </td>
+                        <td><span className="clicks">{c.clicks.toLocaleString()}</span></td>
+                        <td>
+                          <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>View stats →</button>
+                        </td>
+                      </tr>
+                    ))}
+                    {noCampaignClicks > 0 && (
+                      <tr>
+                        <td><span className="muted">No campaign</span></td>
+                        <td className="col-bar">
+                          <span className="hbar-track">
+                            <span className="hbar-fill" style={{ width: `${Math.round((noCampaignClicks / maxCampClicks) * 100)}%` }} />
+                          </span>
+                        </td>
+                        <td><span className="clicks">{noCampaignClicks.toLocaleString()}</span></td>
+                        <td />
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           <div className="card">
             <div className="list-toolbar">
