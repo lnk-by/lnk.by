@@ -1,15 +1,34 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 
-// Injected into the preview so a click on an element maps to the field that drives it.
-const CLICK_SCRIPT = `<script>
-document.addEventListener('click', function (e) {
-  var el = e.target.closest('[data-field]');
-  if (el) { e.preventDefault(); parent.postMessage({ lnkbyField: el.getAttribute('data-field') }, '*'); }
-}, true);
+// Injected into the preview to make it edit-in-place (WYSIWYG): every element with a data-field
+// becomes editable — text elements get contenteditable (keystrokes post the new value back),
+// images post a click so the editor opens the file picker. Colours have no data-field element,
+// so they stay in the side panel. Edits post up to the parent via postMessage.
+const EDITOR_SCRIPT = `<script>
+(function () {
+  var style = document.createElement('style');
+  style.textContent = '[data-field]{outline:1px dashed transparent;outline-offset:3px;transition:outline-color .12s, box-shadow .12s}.lnkby-text{cursor:text}.lnkby-text:hover{outline-color:rgba(27,53,224,.45)}.lnkby-text:focus{outline:2px solid #1b35e0;outline-offset:3px}.lnkby-img{cursor:pointer}.lnkby-img:hover{outline-color:rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}';
+  document.head.appendChild(style);
+  document.querySelectorAll('[data-field]').forEach(function (el) {
+    var key = el.getAttribute('data-field');
+    if (el.tagName === 'IMG') {
+      el.classList.add('lnkby-img');
+      el.setAttribute('title', 'Click to replace the image');
+      el.addEventListener('click', function (e) { e.preventDefault(); parent.postMessage({ lnkbyField: key, lnkbyImage: true }, '*'); });
+    } else {
+      el.setAttribute('contenteditable', 'true');
+      el.setAttribute('spellcheck', 'false');
+      el.classList.add('lnkby-text');
+      // keep anchor clicks (tel:/mailto:) from navigating while editing
+      el.addEventListener('click', function (e) { e.preventDefault(); }, true);
+      el.addEventListener('input', function () { parent.postMessage({ lnkbyField: key, lnkbyValue: el.innerText }, '*'); });
+    }
+  });
+})();
 </script>`;
 
 export default function PageEditor() {
@@ -27,6 +46,12 @@ export default function PageEditor() {
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
+
+  // Inline text edits already show in the iframe, so skip the next server re-render (which would
+  // reload the iframe and lose the caret). Non-text changes (image/colour/side-form) re-render.
+  const skipPreview = useRef(false);
+  const imgInput = useRef<HTMLInputElement>(null);
+  const pendingImgField = useRef<string | null>(null);
 
   // ---- load ----
   useEffect(() => {
@@ -55,10 +80,14 @@ export default function PageEditor() {
   // ---- live preview (debounced) ----
   useEffect(() => {
     if (!page) return;
+    if (skipPreview.current) {
+      skipPreview.current = false; // an inline text edit already reflects in the iframe
+      return;
+    }
     const handle = setTimeout(async () => {
       try {
         const html = await api.previewPage(page.template, config);
-        const injected = html.includes("</body>") ? html.replace("</body>", CLICK_SCRIPT + "</body>") : html + CLICK_SCRIPT;
+        const injected = html.includes("</body>") ? html.replace("</body>", EDITOR_SCRIPT + "</body>") : html + EDITOR_SCRIPT;
         setPreviewHtml(injected);
         setPreviewErr(null);
       } catch {
@@ -68,18 +97,47 @@ export default function PageEditor() {
     return () => clearTimeout(handle);
   }, [page, config]);
 
-  // ---- click-in-preview focuses the matching field ----
+  // ---- edits coming from the preview (inline text, image click, field focus) ----
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      const key = (e.data as { lnkbyField?: string } | null)?.lnkbyField;
-      if (typeof key !== "string") return;
+      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean } | null;
+      if (!d || typeof d.lnkbyField !== "string") return;
+      const key = d.lnkbyField;
+
+      if (d.lnkbyImage) {
+        pendingImgField.current = key; // open the file picker for this image field
+        imgInput.current?.click();
+        return;
+      }
+      if (typeof d.lnkbyValue === "string") {
+        skipPreview.current = true; // the iframe already shows the typed text; don't reload it
+        setConfig((c) => ({ ...c, [key]: d.lnkbyValue! }));
+        setDirty(true);
+        return;
+      }
+      // a bare field focus/click — reveal the matching side-panel control
       const el = document.getElementById(`fld-${key}`);
       el?.scrollIntoView({ block: "center", behavior: "smooth" });
-      (el as HTMLElement | null)?.focus();
+      (el as HTMLElement | null)?.focus?.();
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  // upload picked for an image field clicked in the preview
+  async function onImagePicked(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    const key = pendingImgField.current;
+    e.target.value = ""; // allow re-selecting the same file
+    pendingImgField.current = null;
+    if (!file || !key) return;
+    try {
+      const { path } = await api.uploadImage(file);
+      setField(key, path); // re-renders the preview with the new image
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : "Image upload failed.");
+    }
+  }
 
   const setField = useCallback((key: string, value: string) => {
     setConfig((c) => ({ ...c, [key]: value }));
@@ -131,12 +189,13 @@ export default function PageEditor() {
 
       <div className="editor-body">
         <div className="editor-canvas">
-          <div className="hint-pill">👆 Click an element in the preview to jump to its field</div>
+          <div className="hint-pill">✏️ Click any text to edit it here · click the photo to replace it</div>
           {previewErr ? (
             <div className="empty">{previewErr}</div>
           ) : (
             <iframe title="Page preview" className="preview-frame" srcDoc={previewHtml} sandbox="allow-scripts" />
           )}
+          <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
         </div>
 
         <aside className="editor-panel">
