@@ -54,6 +54,10 @@ const EDITOR_SCRIPT = `<script>
 })();
 </script>`;
 
+function toHex(v: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#1b35e0";
+}
+
 export default function PageEditor() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -203,6 +207,8 @@ export default function PageEditor() {
     );
   }
 
+  const colorFields = schema?.fields.filter((f) => f.type === "color") ?? [];
+
   return (
     <div className="editor">
       <header className="editor-top">
@@ -221,13 +227,25 @@ export default function PageEditor() {
 
       <div className="editor-body">
         <div className="editor-canvas">
-          <div className="hint-pill">✏️ Click any text to edit it here · click the photo to replace it</div>
+          <div className="hint-pill">✏️ Click any text to edit · the photo to replace · a swatch below to recolor</div>
           {previewErr ? (
             <div className="empty">{previewErr}</div>
           ) : (
             <iframe ref={frameRef} title="Page preview" className="preview-frame" srcDoc={previewHtml} sandbox="allow-scripts" />
           )}
           <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
+
+          {colorFields.length > 0 && (
+            <div className="color-bar">
+              <span className="color-bar-label">🎨</span>
+              {colorFields.map((f) => (
+                <label key={f.key} className="color-chip" title={f.label}>
+                  <input type="color" value={toHex((config[f.key] as string) ?? "")} onChange={(e) => setField(f.key, e.target.value)} />
+                  <span>{f.label}</span>
+                </label>
+              ))}
+            </div>
+          )}
         </div>
 
         <aside className="editor-panel">
