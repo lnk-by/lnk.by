@@ -101,6 +101,40 @@ daily_count(
 > 31 columns is the nicer engineering choice. `mon` goes in the PK and the `WHERE`/join, exactly
 > like `yr`.
 
+### Why not go wider still (one row per year / per month)
+
+A recurring suggestion is to collapse rows further: for daily, one row **per year** with 366
+calendar-named columns (`jan01…dec31`, `feb29` always 0 except leap years); for hourly, one
+row **per month** with `24 × 31 = 744` columns. The stated goal is "fewer rows." We don't do
+this, for one root reason: **row count is not a cost driver here, and width is.**
+
+Postgres doesn't care about 3M vs 36M rows — it runs fine into the billions, and anything that
+would strain row count (partitioning, columnar) we'd reach for regardless. What actually costs
+on these tables — and all three get *worse* as the row gets wider — is:
+
+1. **Per-click write amplification (the decisive one).** MVCC rewrites the *entire row* on every
+   `UPDATE` and leaves the old version as a dead tuple to vacuum. This is the busiest write path
+   in the product (every redirect). So row width ≈ cost per click. B's hourly row is 24 columns
+   (~100 B); a 744-column monthly row is ~3 KB → **~30× the write amplification and dead-tuple
+   churn on the hottest write**, to save a row count that didn't need saving.
+2. **Hot-row contention.** One row per (key, period) is a lock hotspot for concurrent clicks; the
+   wider the period a row covers, the longer it stays hot. A month-wide hourly row is a month-long
+   hotspot per popular URL.
+3. **Sparse-storage waste (long tail).** Clicks are power-law — most URLs are low-traffic. A fat
+   row materializes its full width on the *first* click: a URL clicked once pays for a 366-column
+   (~1.5 KB) yearly row under the daily "per-year" idea vs a single 31-column (~120 B) row under
+   B. The row-count "saving" is eaten by width — you only save ~23 B of tuple header per collapsed
+   row.
+
+The daily "per-year" variant is exactly **Option C** above — *statistically correct* (calendar
+columns align across years), just not worth the 366-column table for a non-benefit. The hourly
+"per-month" variant is worse than non-benefit: it's an active regression on the hot path. B is
+already the wide-table design the suggestion is reaching for — wide enough that a day of hourly /
+a month of daily for one URL is a single row with an O(1) limit lookup, but deliberately **not so
+wide that the per-click rewrite and the hotspot blow up.** If single-URL full-range *reads* ever
+become a concern, the answer is a read-side rollup (e.g. the optional `day_total` column under
+Open decisions) or a cache — never a wider write table.
+
 ## Write path (`stats.Process`)
 
 The day/hour receivers can't use a blind `UPDATE` — the row for today / this-month may not
