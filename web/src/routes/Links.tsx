@@ -425,7 +425,7 @@ export default function Links() {
           </>
         )}
       </div>
-      {qr && <QRPanel url={qr.url} shortKey={qr.key} onClose={() => setQr(null)} />}
+      {qr && <QRPanel url={qr.url} shortKey={qr.key} canBrand={(ent?.plan ?? 0) > 0} onClose={() => setQr(null)} />}
     </>
   );
 }
