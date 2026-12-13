@@ -78,19 +78,25 @@ export default function AdminSettings() {
 
   useEffect(() => {
     (async () => {
+      let ok = false;
       try {
         const me = await api.me();
-        if (!me.superadmin) {
-          setAllowed(false);
-          return;
-        }
-        setAllowed(true);
+        ok = me.superadmin;
+        setAllowed(ok);
         setMeId(me.userId);
-        const [s] = await Promise.all([api.listSettings(), loadAdmins()]);
-        setSettings(s);
       } catch (e) {
         setError(msg(e, "Failed to load."));
         setAllowed(false);
+        return;
+      }
+      if (!ok) return;
+      // A data-load failure (e.g. an unapplied migration) must NOT masquerade as "not a
+      // superadmin" — keep access and surface the real error.
+      try {
+        const [s] = await Promise.all([api.listSettings(), loadAdmins()]);
+        setSettings(s);
+      } catch (e) {
+        setError(msg(e, "Failed to load settings — is the platform_setting migration applied?"));
       }
     })();
   }, [loadAdmins]);
