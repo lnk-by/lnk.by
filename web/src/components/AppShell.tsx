@@ -5,7 +5,8 @@ import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
 import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
-import type { Organization } from "../api/types";
+import { UserMenu } from "./UserMenu";
+import type { Me, Organization } from "../api/types";
 
 function switchActiveOrg(id: string) {
   if (id === session.orgId) return;
@@ -82,8 +83,9 @@ function PlanBadge() {
 export default function AppShell() {
   const { isLoggedIn, email } = useSession();
   const navigate = useNavigate();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const isAdmin = me?.superadmin ?? false;
 
   function comingSoon(label: string) {
     setToast(`${label} is coming soon.`);
@@ -92,13 +94,10 @@ export default function AppShell() {
 
   useEffect(() => {
     if (!isLoggedIn) {
-      setIsAdmin(false);
+      setMe(null);
       return;
     }
-    api
-      .me()
-      .then((m) => setIsAdmin(m.superadmin))
-      .catch(() => setIsAdmin(false));
+    api.me().then(setMe).catch(() => setMe(null));
   }, [isLoggedIn]);
 
   return (
@@ -113,18 +112,11 @@ export default function AppShell() {
             <>
               <OrgSwitcher />
               <PlanBadge />
-              <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>
-                {email}
-              </span>
-              <button
-                className="btn btn-ghost btn-sm"
-                onClick={() => {
-                  session.signOut();
-                  navigate("/");
-                }}
-              >
-                Sign out
-              </button>
+              {me ? (
+                <UserMenu me={me} onSignOut={() => { session.signOut(); navigate("/"); }} />
+              ) : (
+                <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>{email}</span>
+              )}
             </>
           ) : (
             <>
@@ -149,11 +141,13 @@ export default function AppShell() {
             <SideLink to="/campaigns" icon="🎯" label="Campaigns" />
             <SideLink to="/protections" icon="🛡️" label="Brand protection" />
             <SideStub icon="🌐" label="Custom domain" onClick={() => comingSoon("Custom domains")} />
+            <SideLink to="/settings" icon="⚙️" label="Settings" />
             {isAdmin && (
               <>
                 <span className="navlabel">Admin</span>
                 <SideLink to="/admin/plans" icon="🛠️" label="Plan catalog" />
                 <SideLink to="/admin/safety" icon="🚦" label="Safety review" />
+                <SideLink to="/admin/settings" icon="⚙️" label="System settings" />
               </>
             )}
           </nav>

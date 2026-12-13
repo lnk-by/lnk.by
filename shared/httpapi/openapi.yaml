@@ -32,6 +32,7 @@ tags:
   - name: invitations
   - name: members
   - name: superadmins
+  - name: settings
   - name: redirect
 
 security:
@@ -572,6 +573,14 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
 
   /invitations:
+    get:
+      tags: [invitations]
+      summary: List the active org's outstanding invitations (admin only)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingInvitation" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     post:
       tags: [invitations]
       summary: Create an email-bound invitation into the active org (admin only)
@@ -600,6 +609,15 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/InvitationDisplay" } } } }
         "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [invitations]
+      summary: Cancel an outstanding invitation in the active org (admin only)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "204": { description: Cancelled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /invitations/accept:
     post:
       tags: [invitations]
@@ -616,16 +634,25 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
 
   /superadmins:
-    post:
+    get:
       tags: [superadmins]
-      summary: Grant the platform superadmin role (superadmin only)
-      requestBody:
-        required: true
-        content: { application/json: { schema: { type: object, required: [customerId], properties: { customerId: { type: string, format: uuid } } } } }
+      summary: List current platform superadmins (superadmin only)
       responses:
-        "201": { description: Granted }
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Superadmin" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [superadmins]
+      summary: Grant the platform superadmin role to an existing account, by customerId or email (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { customerId: { type: string, format: uuid }, email: { type: string, format: email } } } } }
+      responses:
+        "201": { description: Granted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /superadmins/{cid}:
     parameters: [ { $ref: "#/components/parameters/Cid" } ]
     delete:
@@ -636,6 +663,86 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+
+  /superadmin-invites:
+    get:
+      tags: [superadmins]
+      summary: List outstanding superadmin invitations (superadmin only)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PendingSuperadminInvite" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [superadmins]
+      summary: Add a superadmin by email — grant if the account exists, else invite (superadmin only)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string, format: email } } } } }
+      responses:
+        "200":
+          description: "Outcome: granted (existing account elevated), already (was already superadmin), or invited (token returned)."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [granted, already, invited] }
+                  token: { type: string }
+                  acceptPath: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /superadmin-invites/{token}:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    get:
+      tags: [superadmins]
+      summary: Describe a superadmin invitation (public, display-only)
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { email: { type: string }, expired: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [superadmins]
+      summary: Cancel an outstanding superadmin invitation (superadmin only)
+      responses:
+        "204": { description: Cancelled }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /superadmin-invites/accept:
+    post:
+      tags: [superadmins]
+      summary: Accept a superadmin invitation (elevates the authenticated caller)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } }
+      responses:
+        "200": { description: Elevated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /settings:
+    get:
+      tags: [settings]
+      summary: List platform settings with their effective values (superadmin only)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Setting" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /settings/{key}:
+    parameters: [ { name: key, in: path, required: true, schema: { type: string } } ]
+    put:
+      tags: [settings]
+      summary: Update one platform setting (superadmin only; validated against the catalog)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [value], properties: { value: { type: string } } } } }
+      responses:
+        "200": { description: Saved }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /go/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
@@ -756,7 +863,35 @@ components:
       properties:
         userId: { type: string, format: uuid, nullable: true }
         email: { type: string }
+        name: { type: string, description: "Display name (falls back to the email)." }
         superadmin: { type: boolean, description: "True if the caller is a platform superadmin." }
+    Setting:
+      type: object
+      description: A platform-setting catalog entry with its current effective value.
+      properties:
+        key: { type: string }
+        label: { type: string }
+        kind: { type: string, enum: [string, duration, bool, email] }
+        secret: { type: boolean }
+        default: { type: string }
+        help: { type: string }
+        value: { type: string, description: "Effective value; secret values are masked." }
+        source: { type: string, enum: [db, env, default] }
+        updatedAt: { type: string, format: date-time, nullable: true }
+    Superadmin:
+      type: object
+      properties:
+        customerId: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string }
+    PendingSuperadminInvite:
+      type: object
+      properties:
+        token: { type: string }
+        email: { type: string }
+        invitedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
     BlockedAttempt:
       type: object
       description: A shorten attempt screening refused, logged for superadmin review/override.
@@ -857,6 +992,16 @@ components:
         role: { $ref: "#/components/schemas/OrgRole" }
         email: { type: string }
         expired: { type: boolean }
+    PendingInvitation:
+      type: object
+      description: An outstanding invitation, for the admin's list/cancel view.
+      properties:
+        token: { type: string }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/OrgRole" }
+        invitedBy: { type: string, description: "Email of the admin who created it." }
+        createdAt: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
     Stats:
       type: object
       description: Click statistics for a short URL; each "by*" map is bucket -> clicks.

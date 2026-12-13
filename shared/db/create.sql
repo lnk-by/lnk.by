@@ -67,6 +67,17 @@ CREATE TABLE IF NOT EXISTS platform_role (
 	PRIMARY KEY (customer_id, role)
 );
 
+-- Operator-editable platform configuration. Values override env vars at runtime (env is the
+-- fallback). Non-secret settings only for now; secret values (e.g. API keys) are postponed
+-- and stay env-only. See docs/SETTINGS note in the roadmap.
+CREATE TABLE IF NOT EXISTS platform_setting (
+	key        TEXT PRIMARY KEY,
+	value      TEXT NOT NULL,
+	is_secret  BOOLEAN NOT NULL DEFAULT FALSE,
+	updated_by UUID REFERENCES customer(id) ON DELETE SET NULL,
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Org-scoped roles: the many-to-many access source of truth between users and orgs.
 CREATE TABLE IF NOT EXISTS membership (
 	customer_id UUID NOT NULL REFERENCES customer(id) ON DELETE CASCADE,

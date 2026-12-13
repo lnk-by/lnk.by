@@ -68,6 +68,41 @@ export interface InvitationDisplay {
   expired: boolean;
 }
 
+export interface PendingInvitation {
+  token: string;
+  email: string;
+  role: OrgRole;
+  invitedBy?: string;
+  createdAt: string;
+  validUntil: string;
+}
+
+export interface Setting {
+  key: string;
+  label: string;
+  kind: "string" | "duration" | "bool" | "email";
+  secret: boolean;
+  default: string;
+  help?: string;
+  value: string;
+  source: "db" | "env" | "default";
+  updatedAt?: string | null;
+}
+
+export interface Superadmin {
+  customerId: string;
+  email: string;
+  name: string;
+}
+
+export interface PendingSuperadminInvite {
+  token: string;
+  email: string;
+  invitedBy?: string;
+  createdAt: string;
+  validUntil: string;
+}
+
 export interface Campaign {
   id: string;
   name: string;
@@ -106,6 +141,7 @@ export type Plan = Entitlements;
 export interface Me {
   userId: string | null;
   email: string;
+  name: string;
   superadmin: boolean;
 }
 

@@ -14,6 +14,9 @@ import Organizations from "./routes/Organizations";
 import AcceptInvite from "./routes/AcceptInvite";
 import BrandProtection from "./routes/BrandProtection";
 import AdminSafety from "./routes/AdminSafety";
+import AdminSettings from "./routes/AdminSettings";
+import Settings from "./routes/Settings";
+import SuperadminAccept from "./routes/SuperadminAccept";
 
 export default function App() {
   return (
@@ -22,6 +25,7 @@ export default function App() {
       {/* full-screen pages outside the app shell */}
       <Route path="/pages/:id" element={<PageEditor />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
+      <Route path="/superadmin-invite/:token" element={<SuperadminAccept />} />
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />
@@ -30,10 +34,12 @@ export default function App() {
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
         <Route path="/organizations" element={<Organizations />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
         <Route path="/admin/safety" element={<AdminSafety />} />
+        <Route path="/admin/settings" element={<AdminSettings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

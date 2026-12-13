@@ -18,10 +18,14 @@ import type {
   BlockedAttempt,
   PageInput,
   PageTemplate,
+  PendingInvitation,
+  PendingSuperadminInvite,
   Plan,
+  Setting,
   ShortURL,
   Stats,
   Status,
+  Superadmin,
 } from "./types";
 
 const BASE = import.meta.env.VITE_API_BASE ?? "/api";
@@ -127,7 +131,45 @@ export const api = {
   acceptInvitation: (token: string) =>
     request<{ organizationId: string }>("/invitations/accept", { method: "POST", body: { token } }),
 
+  // outstanding invitations in the active org (admin) + cancel one
+  listInvitations: () => request<PendingInvitation[]>("/invitations", { orgScoped: true }),
+
+  cancelInvitation: (token: string) =>
+    request<unknown>(`/invitations/${token}`, { method: "DELETE", orgScoped: true }),
+
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+
+  // --- platform settings (superadmin) ---
+  listSettings: () => request<Setting[]>("/settings"),
+
+  setSetting: (key: string, value: string) =>
+    request<unknown>(`/settings/${encodeURIComponent(key)}`, { method: "PUT", body: { value } }),
+
+  // --- superadmin management (superadmin) ---
+  listSuperadmins: () => request<Superadmin[]>("/superadmins"),
+
+  grantSuperadmin: (email: string) => request<unknown>("/superadmins", { method: "POST", body: { email } }),
+
+  revokeSuperadmin: (cid: string) => request<unknown>(`/superadmins/${cid}`, { method: "DELETE" }),
+
+  listSuperadminInvites: () => request<PendingSuperadminInvite[]>("/superadmin-invites"),
+
+  // Add a superadmin by email: grants now if the account exists ("granted"/"already"), else
+  // mints an invitation ("invited", with a token).
+  addSuperadmin: (email: string) =>
+    request<{ status: "granted" | "already" | "invited"; token?: string; acceptPath?: string }>("/superadmin-invites", {
+      method: "POST",
+      body: { email },
+    }),
+
+  cancelSuperadminInvite: (token: string) =>
+    request<unknown>(`/superadmin-invites/${token}`, { method: "DELETE" }),
+
+  describeSuperadminInvite: (token: string) =>
+    request<{ email: string; expired: boolean }>(`/superadmin-invites/${token}`, { anonymous: true }),
+
+  acceptSuperadminInvite: (token: string) =>
+    request<{ ok: boolean }>("/superadmin-invites/accept", { method: "POST", body: { token } }),
 
   // --- brand / short-code protections ---
   listProtections: () => request<ProtectedEntry[]>("/protections", { orgScoped: true }),

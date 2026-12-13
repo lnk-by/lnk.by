@@ -16,9 +16,11 @@ import (
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/sealedcontext"
+	"github.com/lnk.by/shared/service/settings"
 )
 
-// DefaultTTL is how long an invitation link stays valid.
+// DefaultTTL is the fallback invitation lifetime; the effective org-invite TTL is configurable
+// via settings.KeyInviteTTLOrg (whose catalog default is the same 7 days).
 const DefaultTTL = 7 * 24 * time.Hour
 
 // Create mints an org invitation bound to email and returns its opaque token. The
@@ -33,7 +35,8 @@ func Create(ctx context.Context, orgID, createdBy uuid.UUID, email, role string)
 		return "", fmt.Errorf("%w: email is required", service.ErrValidation)
 	}
 	payload := map[string]any{"organization_id": orgID.String(), "role": role}
-	return sealedcontext.Mint(ctx, sealedcontext.KindOrgInvite, payload, &email, &orgID, &createdBy, DefaultTTL, 1)
+	ttl := settings.Duration(ctx, settings.KeyInviteTTLOrg)
+	return sealedcontext.Mint(ctx, sealedcontext.KindOrgInvite, payload, &email, &orgID, &createdBy, ttl, 1)
 }
 
 // Display is the display-safe view of an invitation — what the invitee is accepting.
@@ -120,4 +123,53 @@ func invitePayload(sc *sealedcontext.SealedContext) (uuid.UUID, string, error) {
 		return uuid.Nil, "", fmt.Errorf("%w: invalid invitation payload", service.ErrValidation)
 	}
 	return orgID, role, nil
+}
+
+// Pending is an org admin's view of an outstanding (un-accepted, un-expired) invitation.
+type Pending struct {
+	Token      string    `json:"token"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
+	InvitedBy  string    `json:"invitedBy,omitempty"` // email of the admin who created it
+	CreatedAt  time.Time `json:"createdAt"`
+	ValidUntil time.Time `json:"validUntil"`
+}
+
+// List returns the org's outstanding invitations (for the member-management screen).
+func List(ctx context.Context, orgID uuid.UUID) ([]*Pending, error) {
+	scs, err := sealedcontext.ListPending(ctx, sealedcontext.KindOrgInvite, &orgID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Pending, 0, len(scs))
+	for _, sc := range scs {
+		_, role, _ := invitePayload(sc)
+		p := &Pending{Token: sc.Token, Role: role, CreatedAt: sc.CreatedAt, ValidUntil: sc.ValidUntil}
+		if sc.Email != nil {
+			p.Email = *sc.Email
+		}
+		if sc.CreatedBy != nil {
+			p.InvitedBy = creatorEmail(ctx, *sc.CreatedBy)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// Cancel revokes an outstanding invitation, scoped to the org so an admin can only cancel
+// invites into their own organization.
+func Cancel(ctx context.Context, token string, orgID uuid.UUID) error {
+	return sealedcontext.Revoke(ctx, token, &orgID)
+}
+
+// creatorEmail best-effort resolves a customer id to an email (for "invited by" display).
+func creatorEmail(ctx context.Context, id uuid.UUID) string {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return ""
+	}
+	defer conn.Release()
+	var email string
+	_ = conn.QueryRow(ctx, "SELECT email FROM customer WHERE id = $1", id).Scan(&email)
+	return email
 }
