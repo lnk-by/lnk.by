@@ -113,6 +113,7 @@ CREATE TABLE IF NOT EXISTS blocked_attempt (
 	attempts        INT NOT NULL DEFAULT 1,
 	status          VARCHAR(16) NOT NULL DEFAULT 'blocked' CHECK (status IN ('blocked', 'allowed')),
 	reviewed_by     UUID REFERENCES customer(id),
+	review_note     TEXT NOT NULL DEFAULT '',  -- superadmin's note when overriding
 	created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );

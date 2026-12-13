@@ -37,6 +37,7 @@ export interface ProtectedEntry {
   kind: ProtectionKind;
   value: string;
   organizationId: string;
+  organizationName?: string;
   status: ProtectionStatus;
   reviewNote?: string;
   createdAt: string;
@@ -50,8 +51,11 @@ export interface BlockedAttempt {
   reason: string;
   detector: string;
   organizationId: string | null;
+  organizationName?: string;
   attempts: number;
   status: "blocked" | "allowed";
+  reviewNote?: string;
+  reviewedBy?: string;
   createdAt: string;
   updatedAt: string;
 }

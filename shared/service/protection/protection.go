@@ -30,17 +30,18 @@ const (
 
 // Entry is one protection request/record.
 type Entry struct {
-	ID             uuid.UUID  `json:"id"`
-	Kind           string     `json:"kind"`
-	Value          string     `json:"value"`
-	Skeleton       string     `json:"-"`
-	OrganizationID uuid.UUID  `json:"organizationId"`
-	Status         string     `json:"status"`
-	RequestedBy    *uuid.UUID `json:"-"`
-	ReviewedBy     *uuid.UUID `json:"-"`
-	ReviewNote     string     `json:"reviewNote,omitempty"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	ID               uuid.UUID  `json:"id"`
+	Kind             string     `json:"kind"`
+	Value            string     `json:"value"`
+	Skeleton         string     `json:"-"`
+	OrganizationID   uuid.UUID  `json:"organizationId"`
+	OrganizationName string     `json:"organizationName,omitempty"` // resolved for display/filtering
+	Status           string     `json:"status"`
+	RequestedBy      *uuid.UUID `json:"-"`
+	ReviewedBy       *uuid.UUID `json:"-"`
+	ReviewNote       string     `json:"reviewNote,omitempty"`
+	CreatedAt        time.Time  `json:"createdAt"`
+	UpdatedAt        time.Time  `json:"updatedAt"`
 }
 
 const cols = "id, kind, value, skeleton, organization_id, status, requested_by, reviewed_by, review_note, created_at, updated_at"
@@ -49,6 +50,18 @@ func scanEntry(row pgx.Row) (*Entry, error) {
 	var e Entry
 	err := row.Scan(&e.ID, &e.Kind, &e.Value, &e.Skeleton, &e.OrganizationID, &e.Status,
 		&e.RequestedBy, &e.ReviewedBy, &e.ReviewNote, &e.CreatedAt, &e.UpdatedAt)
+	return &e, err
+}
+
+// list queries additionally resolve the requesting org's name (for display + filtering).
+const listSQL = "SELECT p.id, p.kind, p.value, p.skeleton, p.organization_id, p.status, " +
+	"p.requested_by, p.reviewed_by, p.review_note, p.created_at, p.updated_at, COALESCE(o.name, '') " +
+	"FROM protected_entry p LEFT JOIN organization o ON o.id = p.organization_id "
+
+func scanList(row pgx.Row) (*Entry, error) {
+	var e Entry
+	err := row.Scan(&e.ID, &e.Kind, &e.Value, &e.Skeleton, &e.OrganizationID, &e.Status,
+		&e.RequestedBy, &e.ReviewedBy, &e.ReviewNote, &e.CreatedAt, &e.UpdatedAt, &e.OrganizationName)
 	return &e, err
 }
 
@@ -94,12 +107,12 @@ func Request(ctx context.Context, orgID, requestedBy uuid.UUID, kind, value stri
 
 // ListForOrg returns an org's own protection entries (all statuses).
 func ListForOrg(ctx context.Context, orgID uuid.UUID) ([]*Entry, error) {
-	return query(ctx, "SELECT "+cols+" FROM protected_entry WHERE organization_id = $1 ORDER BY created_at DESC", orgID)
+	return query(ctx, listSQL+"WHERE p.organization_id = $1 ORDER BY p.created_at DESC", orgID)
 }
 
 // ListByStatus returns all entries, optionally filtered by status (superadmin review queue).
 func ListByStatus(ctx context.Context, status string) ([]*Entry, error) {
-	return query(ctx, "SELECT "+cols+" FROM protected_entry WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC", status)
+	return query(ctx, listSQL+"WHERE ($1 = '' OR p.status = $1) ORDER BY p.created_at DESC", status)
 }
 
 func query(ctx context.Context, sql string, args ...any) ([]*Entry, error) {
@@ -117,7 +130,7 @@ func query(ctx context.Context, sql string, args ...any) ([]*Entry, error) {
 
 	out := []*Entry{}
 	for rows.Next() {
-		e, err := scanEntry(rows)
+		e, err := scanList(rows)
 		if err != nil {
 			return nil, err
 		}

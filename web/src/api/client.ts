@@ -149,7 +149,8 @@ export const api = {
   listBlocked: (status?: "blocked" | "allowed") =>
     request<BlockedAttempt[]>(`/admin/blocked${status ? `?status=${status}` : ""}`),
 
-  allowBlocked: (id: string) => request<unknown>(`/admin/blocked/${id}/allow`, { method: "POST" }),
+  allowBlocked: (id: string, note: string) =>
+    request<unknown>(`/admin/blocked/${id}/allow`, { method: "POST", body: { note } }),
 
   reblockBlocked: (id: string) => request<unknown>(`/admin/blocked/${id}/block`, { method: "POST" }),
 

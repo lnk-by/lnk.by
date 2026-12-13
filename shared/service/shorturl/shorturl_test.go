@@ -249,7 +249,7 @@ func TestBlockedAttemptLoggedAndOverridable(t *testing.T) {
 		assert.Equal(t, blocked.KindTarget, list[0].Kind)
 
 		// superadmin overrides it → now it shortens
-		require.NoError(t, blocked.SetStatus(ctx, list[0].ID, blocked.StatusAllowed, reviewer.ID))
+		require.NoError(t, blocked.SetStatus(ctx, list[0].ID, blocked.StatusAllowed, reviewer.ID, "false positive"))
 		su, err := CreateShortURL(ctx, []byte(`{"target":"`+target+`"}`), nil, nil)
 		require.NoError(t, err)
 		assert.NotEmpty(t, su.Key)

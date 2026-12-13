@@ -222,6 +222,7 @@ table.links tr:hover td { background: var(--surface-2); }
 .pill-pending { color: #9a6a00; background: color-mix(in srgb, #f0a500 18%, var(--surface)); border-color: color-mix(in srgb, #f0a500 35%, var(--line)); }
 .pill-approved, .pill-allowed { color: var(--good); background: color-mix(in srgb, var(--good) 15%, var(--surface)); border-color: color-mix(in srgb, var(--good) 35%, var(--line)); }
 .pill-rejected, .pill-blocked { color: var(--bad); background: var(--bad-wash); border-color: var(--bad-line); }
+.flagged-value { color: var(--bad); font-weight: 600; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-short { font-family: var(--font-mono); font-weight: 600; color: var(--primary); font-size: 14px; text-decoration: none; word-break: break-all; }
 .lk-short:hover { text-decoration: underline; }
 .lk-target { font-size: 13px; color: var(--slate); font-family: var(--font-mono); max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
