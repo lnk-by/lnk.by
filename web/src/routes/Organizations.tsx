@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { SignInPrompt } from "../components/SignInPrompt";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -179,7 +180,7 @@ export default function Organizations() {
     return (
       <>
         <div className="page-head"><h1>Organization</h1></div>
-        <div className="card"><div className="empty">Sign in to manage your organizations.</div></div>
+        <SignInPrompt note="Manage your organizations, members and invitations." />
       </>
     );
   }

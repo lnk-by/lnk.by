@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { SignInPrompt } from "../components/SignInPrompt";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
@@ -29,7 +30,7 @@ export default function Settings() {
     return (
       <>
         <div className="page-head"><h1>Settings</h1></div>
-        <div className="card"><div className="empty">Sign in to manage your settings.</div></div>
+        <SignInPrompt note="Manage your profile, appearance, plan and organizations." />
       </>
     );
   }
