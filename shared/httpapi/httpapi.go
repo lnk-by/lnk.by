@@ -275,7 +275,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	router.PUT("/campaigns/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			updateOwned(c, campaign.RetrieveSQL, campaign.UpdateSQL)
+			updateOwnedScoped(c, campaign.RetrieveSQL, campaign.UpdateSQL)
 		}
 	})
 	router.GET("/campaigns", func(c *gin.Context) {
@@ -302,7 +302,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.POST("/shorturls", createShortURL)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			updateOwned(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
+			updateOwnedScoped(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
 		}
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
@@ -727,6 +727,28 @@ func updateOwned[K any, T interface {
 	service.OrgOwned
 }](c *gin.Context, retrieveSQL service.RetrieveSQL[T], updateSQL service.UpdateSQL[T]) {
 	updateOwnedAndFinalize(c, retrieveSQL, updateSQL, func(id K, t T) error { return nil })
+}
+
+// updateOwnedScoped is updateOwned with an owner-or-admin gate: a non-admin may only edit a
+// resource they created; an org admin or superadmin may edit any resource in the org.
+func updateOwnedScoped[K any, T interface {
+	service.Retrievable[K]
+	service.Updatable[K]
+	service.OrgOwned
+}](c *gin.Context, retrieveSQL service.RetrieveSQL[T], updateSQL service.UpdateSQL[T]) {
+	ac := authzOf(c)
+	if !ac.IsOrgAdmin() {
+		existing, err := service.Retrieve(c.Request.Context(), retrieveSQL, c.Param("id"), ac.OrgScope(), func(t T) (T, error) { return t, nil })
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if _, ownerID := existing.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can edit this")
+			return
+		}
+	}
+	updateOwned(c, retrieveSQL, updateSQL)
 }
 
 func updateOwnedAndFinalize[K any, T interface {
@@ -1206,8 +1228,12 @@ func updateMember(c *gin.Context, orgID, customerID uuid.UUID) {
 		return
 	}
 	ctx := c.Request.Context()
-	if body.Role == membership.RoleMember { // a demotion could orphan the org
-		if err := membership.EnsureNotLastAdmin(ctx, customerID, orgID); err != nil {
+	if body.Role == membership.RoleMember { // a demotion
+		if customerID == principalOf(c).ID {
+			respond(c, http.StatusOK, nil, fmt.Errorf("%w: you cannot remove your own admin role — ask another admin", service.ErrConflict))
+			return
+		}
+		if err := membership.EnsureNotLastAdmin(ctx, customerID, orgID); err != nil { // could orphan the org
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
@@ -1307,6 +1333,10 @@ func acceptSuperadminInvite(c *gin.Context) {
 
 func revokeSuperadmin(c *gin.Context, customerID uuid.UUID) {
 	ctx := c.Request.Context()
+	if customerID == principalOf(c).ID {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: you cannot revoke your own superadmin role — ask another superadmin", service.ErrConflict))
+		return
+	}
 	if err := platformrole.EnsureNotLastSuperadmin(ctx, customerID); err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return

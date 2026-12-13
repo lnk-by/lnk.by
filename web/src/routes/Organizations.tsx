@@ -362,7 +362,13 @@ export default function Organizations() {
                       </td>
                       <td>
                         {isAdmin ? (
-                          <select className="filter-select" value={m.role} onChange={(e) => void setRole(m, e.target.value as OrgRole)}>
+                          <select
+                            className="filter-select"
+                            value={m.role}
+                            disabled={m.customerId === myId}
+                            title={m.customerId === myId ? "You can't change your own role — ask another admin" : undefined}
+                            onChange={(e) => void setRole(m, e.target.value as OrgRole)}
+                          >
                             <option value="member">Member</option>
                             <option value="admin">Admin</option>
                           </select>
