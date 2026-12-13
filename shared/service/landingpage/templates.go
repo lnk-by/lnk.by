@@ -8,12 +8,14 @@ type Field struct {
 	Type  string `json:"type"` // text | textarea | color | url | tel | email | image
 }
 
-// TemplateInfo is the editor-facing description of a page type: its layout name and the
-// fields it lets a user edit. It is the schema the editor builds its form from.
+// TemplateInfo is the editor-facing description of a page type: its layout name, the fields it
+// lets a user edit, and sensible Defaults seeded into a new page's config so it looks styled from
+// the start (especially colours — an un-set colour renders as empty and looks broken).
 type TemplateInfo struct {
-	Name   string  `json:"name"`
-	Label  string  `json:"label"`
-	Fields []Field `json:"fields"`
+	Name     string            `json:"name"`
+	Label    string            `json:"label"`
+	Fields   []Field           `json:"fields"`
+	Defaults map[string]string `json:"defaults,omitempty"`
 }
 
 // Templates is the registry the editor reads. Each entry must stay in sync with the matching
@@ -33,6 +35,11 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
+		Defaults: map[string]string{
+			"headline": "Welcome", "subtitle": "A short sentence about what this page is for.",
+			"buttonLabel": "Get started",
+			"bg":          "#ffffff", "headerColor": "#15171c", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
+		},
 	},
 	{
 		Name:  "visit-card",
@@ -48,6 +55,62 @@ var Templates = []TemplateInfo{
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"name": "Your name", "title": "Job title", "company": "Company",
+			"subtitle": "A short tagline about what you do.",
+			"bg":       "#0e1326", "textColor": "#f6f8ff", "accent": "#6e8bff",
+		},
+	},
+	{
+		Name:  "links",
+		Label: "Link in bio",
+		Fields: []Field{
+			{Key: "avatar", Label: "Avatar", Type: "image"},
+			{Key: "name", Label: "Name", Type: "text"},
+			{Key: "bio", Label: "Bio", Type: "textarea"},
+			{Key: "link1Label", Label: "Link 1 text", Type: "text"},
+			{Key: "link1Url", Label: "Link 1 URL", Type: "url"},
+			{Key: "link2Label", Label: "Link 2 text", Type: "text"},
+			{Key: "link2Url", Label: "Link 2 URL", Type: "url"},
+			{Key: "link3Label", Label: "Link 3 text", Type: "text"},
+			{Key: "link3Url", Label: "Link 3 URL", Type: "url"},
+			{Key: "link4Label", Label: "Link 4 text", Type: "text"},
+			{Key: "link4Url", Label: "Link 4 URL", Type: "url"},
+			{Key: "link5Label", Label: "Link 5 text", Type: "text"},
+			{Key: "link5Url", Label: "Link 5 URL", Type: "url"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"name": "Your name", "bio": "Everything in one place.",
+			"link1Label": "Website", "link1Url": "https://example.com",
+			"link2Label": "Instagram", "link2Url": "https://instagram.com/",
+			"link3Label": "Contact", "link3Url": "mailto:you@example.com",
+			"bg": "#0f1220", "textColor": "#f5f6ff", "buttonBg": "#6e8bff", "buttonColor": "#0f1220",
+		},
+	},
+	{
+		Name:  "event",
+		Label: "Event",
+		Fields: []Field{
+			{Key: "title", Label: "Event title", Type: "text"},
+			{Key: "date", Label: "Date & time", Type: "text"},
+			{Key: "location", Label: "Location", Type: "text"},
+			{Key: "description", Label: "Description", Type: "textarea"},
+			{Key: "buttonLabel", Label: "Button label", Type: "text"},
+			{Key: "buttonHref", Label: "Button link", Type: "url"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"title": "Event name", "date": "Fri, 1 Aug · 7:00 PM", "location": "Venue, City",
+			"description": "A sentence or two about the event.",
+			"buttonLabel": "RSVP", "buttonHref": "https://example.com",
+			"bg": "#fff7f2", "textColor": "#1c1205", "accent": "#ff6a3d",
 		},
 	},
 }
