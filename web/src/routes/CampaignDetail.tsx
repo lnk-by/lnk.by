@@ -31,11 +31,15 @@ export default function CampaignDetail() {
     let alive = true;
     (async () => {
       if (!id) return;
+      const ungrouped = id === "none"; // sentinel: aggregate links with no campaign
       try {
         setShortBase(await getShortUrlBase().catch(() => ""));
         await ensureActiveOrg();
-        const campaign = await api.getCampaign(id);
-        const links = (await api.listShortURLs()).filter((l) => l.campaignId === id);
+        const [campaign, allLinks] = await Promise.all([
+          ungrouped ? Promise.resolve(null) : api.getCampaign(id),
+          api.listShortURLs(),
+        ]);
+        const links = allLinks.filter((l) => (ungrouped ? !l.campaignId : l.campaignId === id));
 
         const results = await Promise.allSettled(links.map((l) => api.stats(l.key)));
         const statsList: Stats[] = [];
@@ -54,7 +58,7 @@ export default function CampaignDetail() {
         }
 
         if (alive) {
-          setName(campaign.name);
+          setName(ungrouped ? "No campaign" : (campaign?.name ?? ""));
           setMerged(mergeStats(statsList, id));
           setRows(linkRows.sort((a, b) => b.total - a.total));
           setStatsLevel(lvl);
@@ -91,7 +95,7 @@ export default function CampaignDetail() {
       <div className="page-head">
         <div>
           <h1>{name}</h1>
-          <div className="sub">Campaign · {rows.length} link{rows.length === 1 ? "" : "s"}</div>
+          <div className="sub">{id === "none" ? "Ungrouped links" : "Campaign"} · {rows.length} link{rows.length === 1 ? "" : "s"}</div>
         </div>
         <div className="right">
           <button className="iconbtn" onClick={() => navigate("/campaigns")}>← Campaigns</button>
@@ -99,7 +103,7 @@ export default function CampaignDetail() {
       </div>
 
       {rows.length === 0 ? (
-        <div className="card"><div className="empty">No links in this campaign yet — assign one on the Links page.</div></div>
+        <div className="card"><div className="empty">{id === "none" ? "No ungrouped links — every link belongs to a campaign." : "No links in this campaign yet — assign one on the Links page."}</div></div>
       ) : (
         <>
           <div className="tiles">

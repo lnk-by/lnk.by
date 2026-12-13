@@ -39,19 +39,23 @@ export function dailyRange(byDay: Record<string, number>, from: string, to: stri
   }));
 }
 
-// Sum byDay into month buckets (YYYY-MM), chronological, all-time — the long-range overview.
-export function monthlySeries(byDay: Record<string, number>): Datum[] {
-  const m: Record<string, number> = {};
+// Clicks per month for a single calendar year (Jan–Dec), zero-filled — the by-month overview.
+// Showing all twelve months keeps a one-month spike as one bar among twelve, not a full block.
+export function monthlyYear(byDay: Record<string, number>, year: number): Datum[] {
+  const sums = new Array<number>(12).fill(0);
   for (const [date, n] of Object.entries(byDay)) {
-    const ym = date.slice(0, 7);
-    m[ym] = (m[ym] ?? 0) + n;
+    if (Number(date.slice(0, 4)) === year) sums[Number(date.slice(5, 7)) - 1] += n;
   }
-  return Object.keys(m)
-    .sort()
-    .map((ym) => {
-      const [y, mo] = ym.split("-");
-      return { label: ym, value: m[ym], tick: `${MONTHS[Number(mo) - 1]} '${y.slice(2)}` };
-    });
+  return sums.map((value, i) => ({ label: `${MONTHS[i]} ${year}`, value, tick: MONTHS[i] }));
+}
+
+// Earliest data year .. current year, to bound the month-view year stepper.
+export function yearSpan(byDay: Record<string, number>): { min: number; max: number } {
+  const cur = new Date().getUTCFullYear();
+  const years = Object.keys(byDay)
+    .map((d) => Number(d.slice(0, 4)))
+    .filter((y) => !Number.isNaN(y));
+  return { min: years.length ? Math.min(...years) : cur, max: cur };
 }
 
 // byHourDate is {YYYY-MM-DD -> [24] clicks/hour}. The chronological per-hour timeline over the

@@ -147,7 +147,9 @@ export default function Analytics() {
                           </span>
                         </td>
                         <td><span className="clicks">{noCampaignClicks.toLocaleString()}</span></td>
-                        <td />
+                        <td>
+                          <button className="iconbtn key" onClick={() => navigate("/campaigns/none")}>View stats →</button>
+                        </td>
                       </tr>
                     )}
                   </tbody>
