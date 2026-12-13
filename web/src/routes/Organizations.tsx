@@ -15,7 +15,7 @@ import {
   webShareInvite,
   whatsappInvite,
 } from "../lib/share";
-import type { Member, Organization, OrgRole } from "../api/types";
+import type { Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 
 function switchOrg(id: string) {
   session.setActiveOrg(id);
@@ -41,6 +41,7 @@ export default function Organizations() {
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<OrgRole>("member");
   const [invite, setInvite] = useState<{ token: string; email: string } | null>(null);
+  const [invites, setInvites] = useState<PendingInvitation[]>([]);
   const [copied, setCopied] = useState(false);
 
   const activeId = session.orgId;
@@ -59,6 +60,7 @@ export default function Organizations() {
         const mem = await api.listMembers(session.orgId).catch(() => [] as Member[]);
         setMembers(mem);
         setMyRole(mem.find((m) => m.customerId === me.userId)?.role ?? null);
+        setInvites(await api.listInvitations().catch(() => [])); // admin-only; 403 → []
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load organizations.");
@@ -128,8 +130,19 @@ export default function Organizations() {
       const res = await api.createInvitation(email, inviteRole);
       setInvite({ token: res.token, email });
       setInviteEmail("");
+      setInvites(await api.listInvitations().catch(() => []));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't create the invitation.");
+    }
+  }
+
+  async function cancelInvite(token: string) {
+    setError(null);
+    try {
+      await api.cancelInvitation(token);
+      setInvites((prev) => prev.filter((i) => i.token !== token));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't cancel the invitation.");
     }
   }
 
@@ -302,6 +315,34 @@ export default function Organizations() {
                 </div>
               )}
             </form>
+          )}
+
+          {isAdmin && invites.length > 0 && (
+            <div className="card" style={{ marginBottom: 16 }}>
+              <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Pending invitations</h2></div>
+              <div className="table-wrap">
+                <table className="links">
+                  <thead>
+                    <tr><th>Email</th><th>Role</th><th>Expires</th><th /></tr>
+                  </thead>
+                  <tbody>
+                    {invites.map((i) => (
+                      <tr key={i.token}>
+                        <td>
+                          <strong>{i.email}</strong>
+                          {i.invitedBy && <div className="muted" style={{ fontSize: 12 }}>invited by {i.invitedBy}</div>}
+                        </td>
+                        <td><span className="muted">{i.role}</span></td>
+                        <td><span className="muted" title={new Date(i.validUntil).toLocaleString()}>{new Date(i.validUntil).toLocaleDateString()}</span></td>
+                        <td style={{ textAlign: "right" }}>
+                          <button className="iconbtn danger" onClick={() => void cancelInvite(i.token)}>Cancel</button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
 
           <div className="card">
