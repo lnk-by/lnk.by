@@ -865,5 +865,9 @@ components:
         total: { type: integer }
         byDay: { type: object, additionalProperties: { type: integer } }
         byHour: { type: object, additionalProperties: { type: integer } }
+        byHourDate:
+          type: object
+          description: Calendar date -> 24-element array of clicks per hour (UTC); powers range-scoped hourly charts.
+          additionalProperties: { type: array, items: { type: integer } }
         byAgent: { type: object, additionalProperties: { type: integer } }
         byCountry: { type: object, additionalProperties: { type: integer } }

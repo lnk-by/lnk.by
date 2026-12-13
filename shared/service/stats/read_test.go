@@ -36,14 +36,16 @@ func TestRetrieveAndCSV(t *testing.T) {
 		s, err := Retrieve(ctx, key)
 		require.NoError(t, err)
 		assert.Equal(t, 2, s.Total)
-		assert.Equal(t, 2, s.ByDay[now.Format("2006-01-02")])          // calendar-date series
-		assert.Equal(t, 2, s.ByHour[fmt.Sprintf("%02d", now.Hour())])  // hour-of-day histogram
-		assert.NotEmpty(t, s.ByCountry)                                // "UNKNOWN" without a GeoLite DB in tests
+		assert.Equal(t, 2, s.ByDay[now.Format("2006-01-02")])                  // calendar-date series
+		assert.Equal(t, 2, s.ByHour[fmt.Sprintf("%02d", now.Hour())])          // hour-of-day histogram
+		assert.Equal(t, 2, s.ByHourDate[now.Format("2006-01-02")][now.Hour()]) // date-resolved hourly
+		assert.NotEmpty(t, s.ByCountry)                                        // "UNKNOWN" without a GeoLite DB in tests
 
 		out, err := CSV(s)
 		require.NoError(t, err)
 		assert.Contains(t, out, "dimension,bucket,count")
 		assert.Contains(t, out, "total,,2")
+		assert.Contains(t, out, fmt.Sprintf("hourdate,%s %02d,2", now.Format("2006-01-02"), now.Hour())) // date-resolved hourly in CSV
 
 		_, err = Retrieve(ctx, "no-such-key")
 		assert.ErrorIs(t, err, service.ErrNotFound)

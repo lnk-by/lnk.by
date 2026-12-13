@@ -36,7 +36,7 @@ export function hourSeries(byHour: Record<string, number>): Datum[] {
 
 // Merge many links' Stats into one aggregate (summing total and each breakdown map).
 export function mergeStats(all: Stats[], key = ""): Stats {
-  const out: Stats = { key, total: 0, byDay: {}, byHour: {}, byAgent: {}, byCountry: {} };
+  const out: Stats = { key, total: 0, byDay: {}, byHour: {}, byHourDate: {}, byAgent: {}, byCountry: {} };
   const add = (into: Record<string, number>, from: Record<string, number>) => {
     for (const [k, v] of Object.entries(from)) into[k] = (into[k] ?? 0) + v;
   };
@@ -46,6 +46,10 @@ export function mergeStats(all: Stats[], key = ""): Stats {
     add(out.byHour, s.byHour);
     add(out.byAgent, s.byAgent);
     add(out.byCountry, s.byCountry);
+    for (const [date, hours] of Object.entries(s.byHourDate)) {
+      const into = (out.byHourDate[date] ??= new Array(24).fill(0));
+      hours.forEach((n, h) => { into[h] += n; });
+    }
   }
   return out;
 }
