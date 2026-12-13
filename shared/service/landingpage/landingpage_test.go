@@ -245,6 +245,31 @@ func TestCreateLandingPage(t *testing.T) {
 	})
 }
 
+// The page editor's PUT carries no status; the update must preserve the existing one rather
+// than write an empty status (which violates the status CHECK constraint). Regression for the
+// landingpage_status_check 23514 error.
+func TestUpdateLandingPagePreservesStatus(t *testing.T) {
+	withStore(t, newFakeStore())
+
+	db.WithTable(t, "landingpage", func() {
+		ctx := context.Background()
+		page, err := CreateLandingPage(ctx, `{"name":"Card","template":"landing","style":"","configuration":{"name":"Alex"}}`, nil, nil)
+		require.NoError(t, err)
+		require.Equal(t, utils.StatusActive, page.Status)
+
+		body := `{"name":"Card v2","template":"landing","style":"","configuration":{"name":"Alex R"}}` // no status
+		updated, err := service.UpdateOwned(ctx, RetrieveSQL, UpdateSQL, page.ID.String(), []byte(body), nil,
+			func(id uuid.UUID, p *LandingPage) error { return nil })
+		require.NoError(t, err)
+		assert.Equal(t, "Card v2", updated.Name)
+
+		got, err := service.Retrieve(ctx, RetrieveSQL, page.ID.String(), nil, func(p *LandingPage) (*LandingPage, error) { return p, nil })
+		require.NoError(t, err)
+		assert.Equal(t, utils.StatusActive, got.Status) // preserved, not blanked
+		assert.Equal(t, "Alex R", got.Configuration["name"])
+	})
+}
+
 func TestCreateLandingPageValidationError(t *testing.T) {
 	withStore(t, newFakeStore())
 	_, err := CreateLandingPage(context.Background(), `{"template":"simple"}`, nil, nil) // no name
