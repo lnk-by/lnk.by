@@ -237,6 +237,12 @@ export const api = {
 
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
 
+  // per-link QR design (arbitrary JSON); GET for any member, PUT for owner/admin
+  getQR: (key: string) => request<Record<string, unknown>>(`/shorturls/${encodeURIComponent(key)}/qr`, { orgScoped: true }),
+
+  saveQR: (key: string, design: unknown) =>
+    request<unknown>(`/shorturls/${encodeURIComponent(key)}/qr`, { method: "PUT", body: design, orgScoped: true }),
+
   // CSV export of the stats (raw text, not JSON)
   statsCSV: async (key: string): Promise<string> => {
     const headers: Record<string, string> = {};
