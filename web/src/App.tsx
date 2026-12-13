@@ -14,6 +14,7 @@ import Organizations from "./routes/Organizations";
 import AcceptInvite from "./routes/AcceptInvite";
 import BrandProtection from "./routes/BrandProtection";
 import AdminSafety from "./routes/AdminSafety";
+import Settings from "./routes/Settings";
 
 export default function App() {
   return (
@@ -30,6 +31,7 @@ export default function App() {
         <Route path="/campaigns" element={<Campaigns />} />
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
         <Route path="/organizations" element={<Organizations />} />
+        <Route path="/settings" element={<Settings />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />

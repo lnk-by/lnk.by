@@ -921,9 +921,19 @@ func publicConfig(c *gin.Context) {
 // superadmin — the web app uses it to decide whether to show admin-only screens.
 func whoami(c *gin.Context) {
 	p := principalOf(c)
+	// Best-effort display name for the avatar/greeting; falls back to the email.
+	name := p.Email
+	if conn, err := db.Get(c.Request.Context()); err == nil {
+		var n string
+		if err := conn.QueryRow(c.Request.Context(), "SELECT name FROM customer WHERE id = $1", p.ID).Scan(&n); err == nil && n != "" {
+			name = n
+		}
+		conn.Release()
+	}
 	respond(c, http.StatusOK, gin.H{
 		"userId":     p.UserID(),
 		"email":      p.Email,
+		"name":       name,
 		"superadmin": authzOf(c).IsSuperadmin(),
 	}, nil)
 }

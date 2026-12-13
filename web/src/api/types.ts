@@ -106,6 +106,7 @@ export type Plan = Entitlements;
 export interface Me {
   userId: string | null;
   email: string;
+  name: string;
   superadmin: boolean;
 }
 

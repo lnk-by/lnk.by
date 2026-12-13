@@ -756,6 +756,7 @@ components:
       properties:
         userId: { type: string, format: uuid, nullable: true }
         email: { type: string }
+        name: { type: string, description: "Display name (falls back to the email)." }
         superadmin: { type: boolean, description: "True if the caller is a platform superadmin." }
     BlockedAttempt:
       type: object
