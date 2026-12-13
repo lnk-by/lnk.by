@@ -6,6 +6,13 @@ import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { LandingPage, PageTemplate } from "../api/types";
 
+const TEMPLATE_ICON: Record<string, string> = {
+  "visit-card": "🪪",
+  links: "🔗",
+  event: "🎟️",
+  landing: "🚀",
+};
+
 export default function Pages() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
@@ -103,7 +110,7 @@ export default function Pages() {
           {pages.map((page) => (
             <div className="card pagecard" key={page.id}>
               <button className="pagecard-open" onClick={() => navigate(`/pages/${page.id}`)} aria-label={`Edit ${page.name}`}>
-                <div className="pagecard-thumb">{page.template === "visit-card" ? "🪪" : "📄"}</div>
+                <div className="pagecard-thumb">{TEMPLATE_ICON[page.template] ?? "📄"}</div>
               </button>
               <div className="pagecard-meta">
                 <div className="pagecard-name">{page.name}</div>

@@ -270,6 +270,19 @@ func TestUpdateLandingPagePreservesStatus(t *testing.T) {
 	})
 }
 
+// A new page is seeded with its template's defaults for any key the request didn't set, so it
+// renders styled (colours in particular) instead of blank — but request values win.
+func TestCreateSeedsTemplateDefaults(t *testing.T) {
+	withStore(t, newFakeStore())
+	db.WithTable(t, "landingpage", func() {
+		page, err := CreateLandingPage(context.Background(), `{"name":"Card","template":"visit-card","configuration":{"name":"Alex"}}`, nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, "Alex", page.Configuration["name"])     // request value kept, not overwritten
+		assert.Equal(t, "#0e1326", page.Configuration["bg"])    // colour default seeded
+		assert.Equal(t, "#6e8bff", page.Configuration["accent"]) // colour default seeded
+	})
+}
+
 func TestCreateLandingPageValidationError(t *testing.T) {
 	withStore(t, newFakeStore())
 	_, err := CreateLandingPage(context.Background(), `{"template":"simple"}`, nil, nil) // no name

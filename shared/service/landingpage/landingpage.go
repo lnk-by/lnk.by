@@ -99,6 +99,7 @@ func CreateLandingPage(ctx context.Context, body string, orgID, userID *uuid.UUI
 		return nil, err
 	}
 	page.SetOwner(orgID, userID)
+	applyDefaults(page) // seed the template's defaults for any config key the body didn't set
 
 	created, err := service.CreateRecord(ctx, CreateSQL, page, 0)
 	if err != nil {
@@ -109,4 +110,21 @@ func CreateLandingPage(ctx context.Context, body string, orgID, userID *uuid.UUI
 		return nil, err
 	}
 	return created, nil
+}
+
+// applyDefaults seeds the page's template defaults into its config for any key the request did
+// not set, so a freshly created page renders styled (especially colours) rather than blank.
+func applyDefaults(page *LandingPage) {
+	tmpl, ok := TemplateByName(page.Template)
+	if !ok || len(tmpl.Defaults) == 0 {
+		return
+	}
+	if page.Configuration == nil {
+		page.Configuration = Config{}
+	}
+	for k, v := range tmpl.Defaults {
+		if _, exists := page.Configuration[k]; !exists {
+			page.Configuration[k] = v
+		}
+	}
 }
