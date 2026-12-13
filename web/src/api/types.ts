@@ -29,6 +29,33 @@ export interface Member {
   role: OrgRole;
 }
 
+export type ProtectionKind = "domain" | "shortcode";
+export type ProtectionStatus = "pending" | "approved" | "rejected";
+
+export interface ProtectedEntry {
+  id: string;
+  kind: ProtectionKind;
+  value: string;
+  organizationId: string;
+  status: ProtectionStatus;
+  reviewNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BlockedAttempt {
+  id: string;
+  kind: "target" | "shortcode";
+  value: string;
+  reason: string;
+  detector: string;
+  organizationId: string | null;
+  attempts: number;
+  status: "blocked" | "allowed";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface InvitationDisplay {
   organizationId: string;
   organizationName: string;
