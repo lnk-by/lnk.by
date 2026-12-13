@@ -6,6 +6,7 @@ import { anonStore } from "../lib/anonStore";
 import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
+import { QRPanel } from "../components/QRPanel";
 import type { Campaign, Entitlements } from "../api/types";
 
 interface Row {
@@ -57,6 +58,7 @@ export default function Links() {
   const [customKey, setCustomKey] = useState("");
   const [creating, setCreating] = useState(false);
   const [ent, setEnt] = useState<Entitlements | null>(null);
+  const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [shortBase, setShortBase] = useState("");
@@ -407,6 +409,7 @@ export default function Links() {
                             {isLoggedIn && (
                               <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
                             )}
+                            <button className="iconbtn" onClick={() => setQr({ url: full, key: r.key })}>QR</button>
                             <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(full)}>
                               Copy
                             </button>
@@ -422,6 +425,7 @@ export default function Links() {
           </>
         )}
       </div>
+      {qr && <QRPanel url={qr.url} shortKey={qr.key} canBrand={(ent?.plan ?? 0) > 0} onClose={() => setQr(null)} />}
     </>
   );
 }

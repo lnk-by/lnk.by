@@ -248,6 +248,44 @@ func TestShortURLOwnerOrAdminDelete(t *testing.T) {
 	})
 }
 
+// A link's QR design: any org member can read it; only the owner or an org admin can save it.
+func TestShortURLQRDesign(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "shorturl_qr", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@qr.test")
+		org := createOrg(t, alice, "QRCorp")
+		bob := joinOrg(t, alice, org, "bob@qr.test", "member")
+		dave := joinOrg(t, alice, org, "dave@qr.test", "member")
+
+		status, link := do(t, http.MethodPost, "/shorturls", bob, org, map[string]string{"target": "http://example.com/x"})
+		require.Equal(t, http.StatusCreated, status)
+		key := link["key"].(string)
+
+		// no design yet → empty object
+		status, cfg := do(t, http.MethodGet, "/shorturls/"+key+"/qr", bob, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Empty(t, cfg)
+
+		// owner saves a design and reads it back
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key+"/qr", bob, org, map[string]any{"dotStyle": "rounded", "fg": "#112233"})
+		require.Equal(t, http.StatusOK, status)
+		status, cfg = do(t, http.MethodGet, "/shorturls/"+key+"/qr", bob, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "rounded", cfg["dotStyle"])
+
+		// a non-owner member may read but not save
+		status, cfg = do(t, http.MethodGet, "/shorturls/"+key+"/qr", dave, org, nil)
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "rounded", cfg["dotStyle"])
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key+"/qr", dave, org, map[string]any{"fg": "#000"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// an org admin may save
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key+"/qr", alice, org, map[string]any{"fg": "#ffffff"})
+		assert.Equal(t, http.StatusOK, status)
+	})
+}
+
 // Neither an org admin nor a superadmin may demote/revoke themselves; they can still act on peers.
 func TestSelfDemotionGuards(t *testing.T) {
 	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {

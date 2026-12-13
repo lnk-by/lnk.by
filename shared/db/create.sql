@@ -159,6 +159,14 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Per-link QR-code design (colours, logo, frame, dot style…). The QR encodes the short URL;
+-- this stores only its visual styling so it reopens as saved. One row per short URL.
+CREATE TABLE IF NOT EXISTS shorturl_qr (
+	key TEXT PRIMARY KEY REFERENCES shorturl(key) ON DELETE CASCADE,
+	config JSONB NOT NULL DEFAULT '{}',
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS landingpage (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,

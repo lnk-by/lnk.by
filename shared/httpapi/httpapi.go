@@ -326,6 +326,17 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			shortURLStats(c)
 		}
 	})
+	// Per-link QR-code design: any org member may read it; owner-or-admin may change it.
+	router.GET("/shorturls/:id/qr", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			getShortURLQR(c)
+		}
+	})
+	router.PUT("/shorturls/:id/qr", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			setShortURLQR(c)
+		}
+	})
 
 	// Landing pages are org-owned, like campaigns.
 	router.POST("/landingpages", func(c *gin.Context) {
@@ -918,6 +929,48 @@ func shortURLStats(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, st, nil)
+}
+
+// retrieveShortURLInOrg returns the short URL if the caller can access it in the active org
+// (404 via respond otherwise). Used by the QR endpoints to gate access to a link.
+func retrieveShortURLInOrg(c *gin.Context) (*shorturl.ShortURL, bool) {
+	su, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(),
+		func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil })
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return nil, false
+	}
+	return su, true
+}
+
+// getShortURLQR returns the saved QR design for a link (any member of its org).
+func getShortURLQR(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	cfg, err := shorturl.GetQR(c.Request.Context(), su.Key)
+	respond(c, http.StatusOK, cfg, err)
+}
+
+// setShortURLQR saves the QR design for a link (owner or org admin only).
+func setShortURLQR(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change the QR design")
+			return
+		}
+	}
+	body, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
 }
 
 // createOrganization is the "0 memberships → create mine" path: any authenticated user

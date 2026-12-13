@@ -458,3 +458,27 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .profile-name { font-weight: 600; font-size: 15px; }
 .field-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .field-row select { padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+
+/* modal */
+.modal-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(10, 12, 18, 0.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); max-width: 100%; max-height: 90vh; overflow: auto; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+
+/* QR design panel */
+.qr-modal { width: 640px; }
+.qr-body { display: flex; gap: 22px; padding: 18px; flex-wrap: wrap; }
+.qr-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; flex: 0 0 240px; }
+.qr-canvas { width: 240px; min-height: 240px; display: flex; align-items: center; justify-content: center; }
+.qr-canvas-el { max-width: 240px; max-height: 330px; width: auto; height: auto; border-radius: 8px; }
+.qr-downloads { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.qr-premium { border-top: 1px solid var(--line); padding-top: 11px; display: flex; flex-direction: column; gap: 11px; }
+.qr-premium-head { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--slate-2); display: flex; align-items: center; gap: 8px; }
+.qr-lock { font-size: 11px; font-weight: 600; color: var(--coral); text-transform: none; letter-spacing: 0; }
+.btn.is-disabled { opacity: 0.55; pointer-events: none; }
+.qr-warn { font-size: 12.5px; color: var(--bad); background: var(--bad-wash); border: 1px solid var(--bad-line); border-radius: 8px; padding: 7px 10px; text-align: center; max-width: 240px; }
+.qr-tip { font-size: 12px; }
+.qr-controls { flex: 1 1 250px; display: flex; flex-direction: column; gap: 11px; min-width: 240px; }
+.qr-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13.5px; }
+.qr-field > span:first-child { color: var(--slate); }
+.qr-field select { padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; text-transform: capitalize; }
+.qr-field input[type="color"] { width: 36px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
