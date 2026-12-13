@@ -231,21 +231,22 @@ export default function PageEditor() {
           {previewErr ? (
             <div className="empty">{previewErr}</div>
           ) : (
-            <iframe ref={frameRef} title="Page preview" className="preview-frame" srcDoc={previewHtml} sandbox="allow-scripts" />
-          )}
-          <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
-
-          {colorFields.length > 0 && (
-            <div className="color-bar">
-              <span className="color-bar-label">🎨</span>
-              {colorFields.map((f) => (
-                <label key={f.key} className="color-chip" title={f.label}>
-                  <input type="color" value={toHex((config[f.key] as string) ?? "")} onChange={(e) => setField(f.key, e.target.value)} />
-                  <span>{f.label}</span>
-                </label>
-              ))}
+            <div className="preview-stage">
+              <iframe ref={frameRef} title="Page preview" className="preview-frame" srcDoc={previewHtml} sandbox="allow-scripts" />
+              {colorFields.length > 0 && (
+                <div className="color-bar">
+                  <span className="color-bar-label">🎨</span>
+                  {colorFields.map((f) => (
+                    <label key={f.key} className="color-chip" title={f.label}>
+                      <input type="color" value={toHex((config[f.key] as string) ?? "")} onChange={(e) => setField(f.key, e.target.value)} />
+                      <span>{f.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           )}
+          <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
         </div>
 
         <aside className="editor-panel">
