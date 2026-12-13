@@ -32,6 +32,7 @@ tags:
   - name: invitations
   - name: members
   - name: superadmins
+  - name: settings
   - name: redirect
 
 security:
@@ -637,6 +638,28 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /settings:
+    get:
+      tags: [settings]
+      summary: List platform settings with their effective values (superadmin only)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Setting" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /settings/{key}:
+    parameters: [ { name: key, in: path, required: true, schema: { type: string } } ]
+    put:
+      tags: [settings]
+      summary: Update one platform setting (superadmin only; validated against the catalog)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [value], properties: { value: { type: string } } } } }
+      responses:
+        "200": { description: Saved }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /go/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -758,6 +781,19 @@ components:
         email: { type: string }
         name: { type: string, description: "Display name (falls back to the email)." }
         superadmin: { type: boolean, description: "True if the caller is a platform superadmin." }
+    Setting:
+      type: object
+      description: A platform-setting catalog entry with its current effective value.
+      properties:
+        key: { type: string }
+        label: { type: string }
+        kind: { type: string, enum: [string, duration, bool, email] }
+        secret: { type: boolean }
+        default: { type: string }
+        help: { type: string }
+        value: { type: string, description: "Effective value; secret values are masked." }
+        source: { type: string, enum: [db, env, default] }
+        updatedAt: { type: string, format: date-time, nullable: true }
     BlockedAttempt:
       type: object
       description: A shorten attempt screening refused, logged for superadmin review/override.

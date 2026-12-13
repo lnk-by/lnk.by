@@ -35,6 +35,7 @@ import (
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/protection"
+	"github.com/lnk.by/shared/service/settings"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
@@ -447,6 +448,18 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		cid, ok := parseUUIDParam(c, "cid")
 		if ok && requireSuperadmin(c) {
 			revokeSuperadmin(c, cid)
+		}
+	})
+
+	// Platform settings (superadmin only).
+	router.GET("/settings", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listSettings(c)
+		}
+	})
+	router.PUT("/settings/:key", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			setSetting(c)
 		}
 	})
 
@@ -1162,6 +1175,28 @@ func revokeSuperadmin(c *gin.Context, customerID uuid.UUID) {
 		return
 	}
 	respond(c, http.StatusNoContent, nil, platformrole.Revoke(ctx, customerID))
+}
+
+// listSettings returns the platform-setting catalog with each entry's effective value.
+func listSettings(c *gin.Context) {
+	items, err := settings.List(c.Request.Context())
+	respond(c, http.StatusOK, items, err)
+}
+
+// setSetting upserts one platform setting (validated against the catalog).
+func setSetting(c *gin.Context) {
+	var body struct {
+		Value string `json:"value"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: value is required", service.ErrValidation))
+		return
+	}
+	if err := settings.Set(c.Request.Context(), c.Param("key"), body.Value, principalOf(c).ID); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusOK, gin.H{"key": c.Param("key"), "value": body.Value}, nil)
 }
 
 func uuidOrErr(c *gin.Context, s string) (uuid.UUID, bool) {

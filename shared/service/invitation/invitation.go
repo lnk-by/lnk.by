@@ -16,9 +16,11 @@ import (
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/sealedcontext"
+	"github.com/lnk.by/shared/service/settings"
 )
 
-// DefaultTTL is how long an invitation link stays valid.
+// DefaultTTL is the fallback invitation lifetime; the effective org-invite TTL is configurable
+// via settings.KeyInviteTTLOrg (whose catalog default is the same 7 days).
 const DefaultTTL = 7 * 24 * time.Hour
 
 // Create mints an org invitation bound to email and returns its opaque token. The
@@ -33,7 +35,8 @@ func Create(ctx context.Context, orgID, createdBy uuid.UUID, email, role string)
 		return "", fmt.Errorf("%w: email is required", service.ErrValidation)
 	}
 	payload := map[string]any{"organization_id": orgID.String(), "role": role}
-	return sealedcontext.Mint(ctx, sealedcontext.KindOrgInvite, payload, &email, &orgID, &createdBy, DefaultTTL, 1)
+	ttl := settings.Duration(ctx, settings.KeyInviteTTLOrg)
+	return sealedcontext.Mint(ctx, sealedcontext.KindOrgInvite, payload, &email, &orgID, &createdBy, ttl, 1)
 }
 
 // Display is the display-safe view of an invitation — what the invitee is accepting.
