@@ -147,6 +147,7 @@ export default function AppShell() {
                 <span className="navlabel">Admin</span>
                 <SideLink to="/admin/plans" icon="🛠️" label="Plan catalog" />
                 <SideLink to="/admin/safety" icon="🚦" label="Safety review" />
+                <SideLink to="/admin/settings" icon="⚙️" label="System settings" />
               </>
             )}
           </nav>

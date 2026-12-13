@@ -1,0 +1,281 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { api } from "../api/client";
+import type { PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
+
+function msg(e: unknown, fallback: string): string {
+  return e instanceof Error ? e.message : fallback;
+}
+
+function normBool(v: string): string {
+  return ["on", "true", "1", "yes"].includes(v.trim().toLowerCase()) ? "on" : "off";
+}
+
+// One editable configuration row.
+function SettingRow({ s, onSaved, onError }: { s: Setting; onSaved: (key: string, value: string) => void; onError: (e: unknown) => void }) {
+  const initial = s.kind === "bool" ? normBool(s.value) : s.value;
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const dirty = value !== initial;
+
+  async function save() {
+    setBusy(true);
+    try {
+      await api.setSetting(s.key, value);
+      onSaved(s.key, value);
+    } catch (e) {
+      onError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <tr>
+      <td>
+        <strong>{s.label}</strong>
+        {s.help && <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>{s.help}</div>}
+      </td>
+      <td>
+        {s.kind === "bool" ? (
+          <select className="filter-select" value={value} onChange={(e) => setValue(e.target.value)}>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </select>
+        ) : (
+          <input className="fld-input" style={{ maxWidth: 240 }} value={value} placeholder={s.default} onChange={(e) => setValue(e.target.value)} />
+        )}
+      </td>
+      <td><span className="pill" title="Where the current value comes from">{s.source}</span></td>
+      <td style={{ textAlign: "right" }}>
+        <button className="iconbtn key" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "…" : "Save"}</button>
+      </td>
+    </tr>
+  );
+}
+
+// Platform-level configuration + superadmin management. Superadmin only.
+export default function AdminSettings() {
+  const navigate = useNavigate();
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [settings, setSettings] = useState<Setting[]>([]);
+  const [admins, setAdmins] = useState<Superadmin[]>([]);
+  const [invites, setInvites] = useState<PendingSuperadminInvite[]>([]);
+  const [meId, setMeId] = useState<string | null>(null);
+
+  const [grantEmail, setGrantEmail] = useState("");
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteLink, setInviteLink] = useState<{ email: string; url: string } | null>(null);
+
+  const loadAdmins = useCallback(async () => {
+    const [a, i] = await Promise.all([api.listSuperadmins(), api.listSuperadminInvites()]);
+    setAdmins(a);
+    setInvites(i);
+  }, []);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const me = await api.me();
+        if (!me.superadmin) {
+          setAllowed(false);
+          return;
+        }
+        setAllowed(true);
+        setMeId(me.userId);
+        const [s] = await Promise.all([api.listSettings(), loadAdmins()]);
+        setSettings(s);
+      } catch (e) {
+        setError(msg(e, "Failed to load."));
+        setAllowed(false);
+      }
+    })();
+  }, [loadAdmins]);
+
+  async function act(fn: () => Promise<unknown>, reload?: () => Promise<void>) {
+    setError(null);
+    try {
+      await fn();
+      if (reload) await reload();
+    } catch (e) {
+      setError(msg(e, "Action failed."));
+    }
+  }
+
+  if (allowed === null) {
+    return <div className="card"><div className="empty"><span className="spinner" /> Loading…</div></div>;
+  }
+  if (!allowed) {
+    return (
+      <>
+        <div className="page-head"><h1>System settings</h1></div>
+        <div className="card"><div className="empty">This page is for platform superadmins only.</div></div>
+      </>
+    );
+  }
+
+  async function grant(e: FormEvent) {
+    e.preventDefault();
+    const email = grantEmail.trim();
+    if (!email) return;
+    await act(async () => {
+      await api.grantSuperadmin(email);
+      setGrantEmail("");
+      setNotice(`Granted superadmin to ${email}.`);
+    }, loadAdmins);
+  }
+
+  async function invite(e: FormEvent) {
+    e.preventDefault();
+    const email = inviteEmail.trim();
+    if (!email) return;
+    await act(async () => {
+      const res = await api.inviteSuperadmin(email);
+      setInviteEmail("");
+      setInviteLink({ email, url: `${window.location.origin}/superadmin-invite/${res.token}` });
+    }, loadAdmins);
+  }
+
+  const inviteBody = inviteLink
+    ? `You've been invited to become an administrator on lnk.by.\n\nSign in (or create an account with ${inviteLink.email}), then open this link to accept:\n${inviteLink.url}`
+    : "";
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>System settings</h1>
+          <div className="sub">Platform configuration and superadmin management.</div>
+        </div>
+      </div>
+
+      {error && <div className="err">{error}</div>}
+      {notice && <div className="banner" style={{ background: "var(--primary-wash)" }}><div>{notice}</div></div>}
+
+      {/* --- Superadmins --- */}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Superadmins</h2></div>
+        <div className="table-wrap">
+          <table className="links">
+            <thead><tr><th>Email</th><th>Name</th><th /></tr></thead>
+            <tbody>
+              {admins.map((a) => (
+                <tr key={a.customerId}>
+                  <td><strong>{a.email}</strong>{a.customerId === meId && <span className="muted"> · you</span>}</td>
+                  <td><span className="muted">{a.name}</span></td>
+                  <td style={{ textAlign: "right" }}>
+                    <button
+                      className="iconbtn danger"
+                      onClick={() => {
+                        if (!window.confirm(`Revoke superadmin from ${a.email}?`)) return;
+                        void act(() => api.revokeSuperadmin(a.customerId), loadAdmins);
+                      }}
+                    >
+                      Revoke
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="pad" style={{ display: "flex", flexWrap: "wrap", gap: 20, borderTop: "1px solid var(--line)" }}>
+          <form onSubmit={grant} style={{ flex: "1 1 260px" }}>
+            <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>Grant an existing account</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input className="fld-input" type="email" placeholder="user@company.com" value={grantEmail} onChange={(e) => setGrantEmail(e.target.value)} />
+              <button className="btn btn-primary btn-sm">Grant</button>
+            </div>
+          </form>
+          <form onSubmit={invite} style={{ flex: "1 1 260px" }}>
+            <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>Invite someone (they sign up, then accept)</div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input className="fld-input" type="email" placeholder="future-admin@company.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
+              <button className="btn btn-primary btn-sm">Invite</button>
+            </div>
+          </form>
+        </div>
+
+        {inviteLink && (
+          <div className="invite-result" style={{ margin: "0 16px 16px" }}>
+            <div style={{ marginBottom: 8 }}>Invitation for <strong>{inviteLink.email}</strong> — send them this link:</div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <input className="fld-input" readOnly value={inviteLink.url} style={{ flex: "1 1 280px" }} onFocus={(e) => e.currentTarget.select()} />
+              <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(inviteLink.url)}>Copy</button>
+              <a className="iconbtn" href={`mailto:${inviteLink.email}?subject=${encodeURIComponent("You're invited as an admin on lnk.by")}&body=${encodeURIComponent(inviteBody)}`}>Email</a>
+            </div>
+          </div>
+        )}
+
+        {invites.length > 0 && (
+          <div className="table-wrap">
+            <table className="links">
+              <thead><tr><th>Pending invite</th><th>Invited by</th><th>Expires</th><th /></tr></thead>
+              <tbody>
+                {invites.map((i) => (
+                  <tr key={i.token}>
+                    <td><strong>{i.email}</strong></td>
+                    <td><span className="muted">{i.invitedBy || "—"}</span></td>
+                    <td><span className="muted" title={new Date(i.validUntil).toLocaleString()}>{new Date(i.validUntil).toLocaleDateString()}</span></td>
+                    <td style={{ textAlign: "right" }}>
+                      <button className="iconbtn danger" onClick={() => void act(() => api.cancelSuperadminInvite(i.token), loadAdmins)}>Cancel</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* --- Configuration --- */}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Configuration</h2></div>
+        <div className="table-wrap">
+          <table className="links">
+            <thead><tr><th>Setting</th><th>Value</th><th>Source</th><th /></tr></thead>
+            <tbody>
+              {settings.map((s) => (
+                <SettingRow
+                  key={s.key}
+                  s={s}
+                  onSaved={(key, value) => {
+                    setSettings((prev) => prev.map((x) => (x.key === key ? { ...x, value, source: "db" } : x)));
+                    setNotice("Setting saved.");
+                    setError(null);
+                  }}
+                  onError={(e) => setError(msg(e, "Couldn't save the setting."))}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* --- Integrations / shortcuts --- */}
+      <div className="settings-grid">
+        <div className="card pad">
+          <div className="chart-head"><h2>Threat screening key</h2></div>
+          <div className="muted" style={{ fontSize: 13 }}>
+            The Google Web Risk API key is managed via the <span className="mono">GOOGLE_WEB_RISK_API_KEY</span> environment variable. Editing secrets
+            from the UI (encrypted at rest) is planned.
+          </div>
+        </div>
+        <div className="card pad">
+          <div className="chart-head"><h2>Safety review</h2></div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>Approve brand/short-code protections and review auto-blocked links.</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/safety")}>Open Safety review →</button>
+        </div>
+        <div className="card pad">
+          <div className="chart-head"><h2>Plan catalog</h2></div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>Define the plan tiers and their entitlements.</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/plans")}>Open Plan catalog →</button>
+        </div>
+      </div>
+    </>
+  );
+}

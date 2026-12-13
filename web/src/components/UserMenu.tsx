@@ -48,6 +48,9 @@ export function UserMenu({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           </div>
           <button className="usermenu-item" role="menuitem" onClick={() => go("/settings")}><span className="g">⚙️</span> Settings</button>
           <button className="usermenu-item" role="menuitem" onClick={() => go("/organizations")}><span className="g">🏢</span> Organizations</button>
+          {me.superadmin && (
+            <button className="usermenu-item" role="menuitem" onClick={() => go("/admin/settings")}><span className="g">🛡️</span> System settings</button>
+          )}
           <div className="usermenu-sep" />
           <button className="usermenu-item" role="menuitem" onClick={() => { setOpen(false); onSignOut(); }}><span className="g">↩</span> Sign out</button>
         </div>
