@@ -5,6 +5,23 @@
 const TOKEN = "lnkby.token";
 const EMAIL = "lnkby.email";
 const ORG = "lnkby.orgId";
+const ORG_BY_EMAIL = "lnkby.orgByEmail"; // remembers each account's last-used org
+
+function orgMemory(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(ORG_BY_EMAIL) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function rememberOrg(email: string | null, orgId: string | null) {
+  if (!email) return;
+  const m = orgMemory();
+  if (orgId) m[email] = orgId;
+  else delete m[email];
+  localStorage.setItem(ORG_BY_EMAIL, JSON.stringify(m));
+}
 
 export interface SessionSnapshot {
   isLoggedIn: boolean;
@@ -56,12 +73,18 @@ export const session = {
   signIn(token: string, email: string) {
     localStorage.setItem(TOKEN, token);
     localStorage.setItem(EMAIL, email);
+    // Restore THIS account's last-used org (ensureActiveOrg validates it before trusting it).
+    // A different user never inherits the previous one — they get their own remembered org.
+    const remembered = orgMemory()[email];
+    if (remembered) localStorage.setItem(ORG, remembered);
+    else localStorage.removeItem(ORG);
     emit();
   },
 
   setActiveOrg(orgId: string | null) {
     if (orgId) localStorage.setItem(ORG, orgId);
     else localStorage.removeItem(ORG);
+    rememberOrg(localStorage.getItem(EMAIL), orgId); // remember per account for next sign-in
     emit();
   },
 

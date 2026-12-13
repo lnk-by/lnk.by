@@ -65,6 +65,11 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    // A 401 on an authenticated call means the token is invalid/expired. Drop the stale
+    // session so the UI falls back to the signed-out state instead of looking logged-in.
+    if (res.status === 401 && token && !opts.anonymous) {
+      session.signOut();
+    }
     const errObj = data as { error?: string } | null;
     const message = (errObj && typeof errObj === "object" && errObj.error) || res.statusText || "request failed";
     throw new ApiError(res.status, message);
