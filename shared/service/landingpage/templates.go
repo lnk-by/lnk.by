@@ -86,10 +86,9 @@ var Templates = []TemplateInfo{
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
 		Defaults: map[string]string{
+			// No placeholder link URLs — an unset link would silently point at the placeholder.
+			// Links render only once their URL is filled in (see links.gohtml).
 			"name": "Your name", "bio": "Everything in one place.",
-			"link1Label": "Website", "link1Url": "https://example.com",
-			"link2Label": "Instagram", "link2Url": "https://instagram.com/",
-			"link3Label": "Contact", "link3Url": "mailto:you@example.com",
 			"bg": "#0f1220", "textColor": "#f5f6ff", "buttonBg": "#6e8bff", "buttonColor": "#0f1220",
 		},
 	},
