@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { RouterEditor } from "../components/RouterEditor";
+import { LinksEditor, type LinkRow } from "../components/LinksEditor";
 import { ensureActiveOrg } from "../lib/org";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 
@@ -182,6 +183,28 @@ export default function PageEditor() {
     setDirty(true);
   }, []);
 
+  // link-in-bio buttons <-> the link1..5 Label/Url config keys, edited via the Links modal.
+  function currentLinks(): LinkRow[] {
+    const rows: LinkRow[] = [];
+    for (let i = 1; i <= 5; i++) {
+      const text = (config[`link${i}Label`] as string) ?? "";
+      const url = (config[`link${i}Url`] as string) ?? "";
+      if (text || url) rows.push({ text, url });
+    }
+    return rows;
+  }
+  function applyLinks(rows: LinkRow[]) {
+    setConfig((c) => {
+      const next = { ...c };
+      for (let i = 0; i < 5; i++) {
+        next[`link${i + 1}Label`] = rows[i] ? rows[i].text : "";
+        next[`link${i + 1}Url`] = rows[i] ? rows[i].url : "";
+      }
+      return next;
+    });
+    setDirty(true);
+  }
+
   async function save() {
     if (!page) return;
     setSaving(true);
@@ -252,28 +275,32 @@ export default function PageEditor() {
         </div>
 
         <aside className="editor-panel">
-          {page.template === "linkhub" && (
+          {(page.template === "linkhub" || page.template === "links") && (
             <div className="fld">
-              <label>Buttons <span className="cls mono">links</span></label>
+              <label>Links <span className="cls mono">buttons</span></label>
               <button className="btn btn-ghost btn-sm" onClick={() => setLinksOpen(true)}>
-                {page.routerId ? "Manage links →" : "+ Add links"}
+                {page.template === "linkhub" && !page.routerId ? "+ Add links" : "Manage links →"}
               </button>
             </div>
           )}
           {!schema ? (
             <div className="empty">No field schema for template “{page.template}”.</div>
           ) : (
-            schema.fields.map((f) => (
-              <div className="fld" key={f.key}>
-                <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
-                <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
-              </div>
-            ))
+            // For the link-in-bio template the link* fields are edited in the Links modal (grouped
+            // text+URL rows), so hide them from the flat field list.
+            schema.fields
+              .filter((f) => page.template !== "links" || !/^link\d/.test(f.key))
+              .map((f) => (
+                <div className="fld" key={f.key}>
+                  <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
+                  <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
+                </div>
+              ))
           )}
         </aside>
       </div>
 
-      {linksOpen && (
+      {linksOpen && page.template === "linkhub" && (
         <RouterEditor
           title="Links"
           subtitle="Each button points at one of your short links. Add a condition to show it only to some visitors."
@@ -284,6 +311,9 @@ export default function PageEditor() {
           onClose={() => setLinksOpen(false)}
           onSaved={(rid) => setPage((p) => (p ? { ...p, routerId: rid } : p))}
         />
+      )}
+      {linksOpen && page.template === "links" && (
+        <LinksEditor initial={currentLinks()} onApply={applyLinks} onClose={() => setLinksOpen(false)} />
       )}
     </div>
   );

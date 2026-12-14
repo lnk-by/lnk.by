@@ -556,3 +556,13 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .linklike { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--primary); cursor: pointer; }
 .linklike:hover { text-decoration: underline; }
 .default-row { border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* link-in-bio links editor (grouped text + URL rows with icons) */
+.link-card { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
+.link-card-head { display: flex; align-items: center; gap: 8px; }
+.link-num { font-size: 12px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: 0.04em; }
+.link-card-head .link-reorder { flex-direction: row; margin-left: auto; }
+.link-field { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 0 10px; }
+.link-field:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
+.link-field-ico { font-size: 14px; width: 20px; text-align: center; opacity: 0.85; }
+.link-field-input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink); padding: 9px 0; outline: none; }
