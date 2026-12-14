@@ -752,6 +752,20 @@ func TestShortURLLandingPage(t *testing.T) {
 		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": bobPage["id"].(string)})
 		assert.Equal(t, http.StatusNotFound, status)
 
+		// an interstitial link (real target + page) resolves its onward CTA target publicly by key
+		status, tgt := do(t, http.MethodGet, "/shorturls/"+key+"/target", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "https://fallback.example", tgt["target"])
+
+		// a terminal page link (target is the page's own path) has no onward step -> empty
+		status, tgt = do(t, http.MethodGet, "/shorturls/"+su2["key"].(string)+"/target", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "", tgt["target"])
+
+		// unknown key -> 404
+		status, _ = do(t, http.MethodGet, "/shorturls/nope/target", "", "", nil)
+		assert.Equal(t, http.StatusNotFound, status)
+
 		// deleting the page detaches the link (ON DELETE SET NULL) -> redirect falls back to target
 		status, _ = do(t, http.MethodDelete, "/landingpages/"+pageID, alice, org, nil)
 		require.Equal(t, http.StatusNoContent, status)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
@@ -231,6 +232,31 @@ func ValidateLandingPage(ctx context.Context, pageID uuid.UUID, orgScope *uuid.U
 		return fmt.Errorf("%w: landing page %v", service.ErrNotFound, pageID)
 	}
 	return nil
+}
+
+// OnwardTarget returns where an interstitial landing page's CTA should continue to: the entry
+// link's own (already-screened) target. The second return is false for an unknown key (→ 404);
+// true with an empty target means "no onward step" (no page attached, or the page itself is the
+// destination), so the page simply hides its CTA. Public — the redirect already reveals the target.
+func OnwardTarget(ctx context.Context, key string) (target string, found bool, err error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", false, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var pageID *uuid.UUID
+	switch err := conn.QueryRow(ctx, "SELECT target, landing_page_id FROM shorturl WHERE key = $1 AND status = 'active'", key).Scan(&target, &pageID); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", false, nil
+	case err != nil:
+		return "", false, fmt.Errorf("failed to read short URL %q: %w", key, err)
+	}
+	// No page, or a terminal page link (target is the page's own baked path) → nothing onward.
+	if pageID == nil || target == (&ShortURL{LandingPageID: pageID}).Destination() {
+		return "", true, nil
+	}
+	return target, true, nil
 }
 
 // SetLandingPage attaches (pageID non-nil) or detaches (pageID nil) a landing page on an existing

@@ -524,6 +524,18 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /shorturls/{id}/target:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [shorturls]
+      summary: Onward target for an interstitial landing page's CTA (public, by entry key)
+      security: []
+      responses:
+        "200":
+          description: OK — the onward target ("" when there is no onward step)
+          content: { application/json: { schema: { type: object, properties: { target: { type: string } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /landingpages:
     get:
       tags: [landingpages]

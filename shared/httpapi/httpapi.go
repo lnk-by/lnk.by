@@ -302,6 +302,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// authenticated caller's link is stamped with the active org. Managing short URLs
 	// (list / get / update / delete) is org-scoped.
 	router.POST("/shorturls", createShortURL)
+	// Public: an interstitial landing page resolves its CTA's onward target by the entry key.
+	router.GET("/shorturls/:id/target", resolveShortURLTarget)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
@@ -998,6 +1000,22 @@ func setShortURLQR(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
+}
+
+// resolveShortURLTarget returns the onward target for an interstitial landing page's CTA. Public:
+// the entry key rides on the redirect to the page, whose CTA/splash fetches its destination here.
+// Empty target = no onward step (hide the CTA); 404 = unknown key.
+func resolveShortURLTarget(c *gin.Context) {
+	target, found, err := shorturl.OnwardTarget(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, err)
+		return
+	}
+	if !found {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: short URL", service.ErrNotFound))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"target": target})
 }
 
 // setShortURLLandingPage attaches or detaches the landing page a link resolves to (owner or org
