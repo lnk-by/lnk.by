@@ -1,28 +1,39 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { ConditionEditor } from "./ConditionEditor";
 import type { ShortURL } from "../api/types";
 
 interface Row {
   label: string;
   targetKey: string;
+  conditionCel: string;
 }
 
-// RouterEditor manages the links (router branches) a link-hub page renders as buttons. For P2 the
-// router is created/attached behind the scenes (mode "pick"); the user just edits a list of links.
+// RouterEditor edits a router's branches. In "pick" mode (a link-hub page) each branch is a button;
+// a condition shows it only to matching visitors. In "auto" mode (a transparent smart link) the
+// branches are ordered rules — the first whose condition matches wins, else the default. The router
+// is created/attached behind the scenes via the supplied attach callback.
 export function RouterEditor({
-  pageId,
-  pageName,
+  title,
+  subtitle,
+  name,
+  mode,
   routerId,
+  attach,
   onClose,
   onSaved,
 }: {
-  pageId: string;
-  pageName: string;
+  title: string;
+  subtitle: string;
+  name: string;
+  mode: "pick" | "auto";
   routerId: string | null;
+  attach: (routerId: string) => Promise<unknown>;
   onClose: () => void;
   onSaved: (routerId: string) => void;
 }) {
   const [rows, setRows] = useState<Row[]>([]);
+  const [def, setDef] = useState(""); // default target key (auto mode)
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -38,7 +49,10 @@ export function RouterEditor({
         ]);
         if (!alive) return;
         setLinks(ls);
-        if (router) setRows(router.branches.map((b) => ({ label: b.label ?? "", targetKey: b.targetKey ?? "" })));
+        if (router) {
+          setRows(router.branches.map((b) => ({ label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: b.conditionCel ?? "" })));
+          setDef(router.defaultTargetKey ?? "");
+        }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : "Couldn't load your links.");
       } finally {
@@ -50,9 +64,8 @@ export function RouterEditor({
     };
   }, [routerId]);
 
-  const setRow = (i: number, patch: Partial<Row>) =>
-    setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const addRow = () => setRows((rs) => [...rs, { label: "", targetKey: "" }]);
+  const setRow = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const addRow = () => setRows((rs) => [...rs, { label: "", targetKey: "", conditionCel: "" }]);
   const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
   const move = (i: number, d: number) =>
     setRows((rs) => {
@@ -65,17 +78,18 @@ export function RouterEditor({
 
   async function save() {
     const clean = rows.filter((r) => r.targetKey);
-    if (clean.some((r) => !r.label.trim())) {
-      setError("Give every link a label.");
+    if (mode === "pick" && clean.some((r) => !r.label.trim())) {
+      setError("Give every button a label.");
       return;
     }
     setSaving(true);
     setError(null);
     try {
       const body = {
-        name: pageName ? `${pageName} links` : "Page links",
-        mode: "pick",
-        branches: clean.map((r) => ({ label: r.label.trim(), targetKey: r.targetKey })),
+        name: name || (mode === "auto" ? "Smart route" : "Links"),
+        mode,
+        defaultTargetKey: mode === "auto" && def ? def : null,
+        branches: clean.map((r) => ({ label: r.label.trim(), targetKey: r.targetKey, conditionCel: r.conditionCel.trim() || null })),
       };
       let rid = routerId;
       if (rid) {
@@ -83,23 +97,27 @@ export function RouterEditor({
       } else {
         const created = await api.createRouter(body);
         rid = created.id;
-        await api.attachPageRouter(pageId, rid);
+        await attach(rid);
       }
       onSaved(rid);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save your links.");
+      setError(e instanceof Error ? e.message : "Couldn't save.");
       setSaving(false);
     }
   }
+
+  const linkOptions = links.map((l) => (
+    <option key={l.key} value={l.key}>{l.key} → {l.target}</option>
+  ));
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <h2>Links</h2>
-            <div className="sub">Each button on the page points at one of your short links.</div>
+            <h2>{title}</h2>
+            <div className="sub">{subtitle}</div>
           </div>
           <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
         </div>
@@ -110,29 +128,36 @@ export function RouterEditor({
             <div className="empty"><span className="spinner" /> Loading…</div>
           ) : (
             <>
-              {rows.length === 0 && <div className="empty">No links yet — add your first below.</div>}
+              {rows.length === 0 && <div className="empty">{mode === "auto" ? "No rules yet — add your first below." : "No links yet — add your first below."}</div>}
               {rows.map((row, i) => (
-                <div className="link-row" key={i}>
-                  <div className="link-reorder">
-                    <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">▲</button>
-                    <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Move down">▼</button>
+                <div className="branch" key={i}>
+                  <div className="link-row">
+                    <div className="link-reorder">
+                      <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">▲</button>
+                      <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Move down">▼</button>
+                    </div>
+                    {mode === "pick" && (
+                      <input className="fld-input" placeholder="Button label" value={row.label} onChange={(e) => setRow(i, { label: e.target.value })} />
+                    )}
+                    <select className="fld-input" value={row.targetKey} onChange={(e) => setRow(i, { targetKey: e.target.value })}>
+                      <option value="">Choose a short link…</option>
+                      {linkOptions}
+                    </select>
+                    <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label="Remove">✕</button>
                   </div>
-                  <input
-                    className="fld-input"
-                    placeholder="Button label"
-                    value={row.label}
-                    onChange={(e) => setRow(i, { label: e.target.value })}
-                  />
-                  <select className="fld-input" value={row.targetKey} onChange={(e) => setRow(i, { targetKey: e.target.value })}>
-                    <option value="">Choose a short link…</option>
-                    {links.map((l) => (
-                      <option key={l.key} value={l.key}>{l.key} → {l.target}</option>
-                    ))}
-                  </select>
-                  <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label="Remove">✕</button>
+                  <ConditionEditor value={row.conditionCel} onChange={(cel) => setRow(i, { conditionCel: cel })} />
                 </div>
               ))}
-              <button className="btn btn-ghost btn-sm" onClick={addRow}>+ Add link</button>
+              <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? "+ Add rule" : "+ Add link"}</button>
+              {mode === "auto" && (
+                <label className="sched-field default-row">
+                  <span>Otherwise →</span>
+                  <select className="fld-input" value={def} onChange={(e) => setDef(e.target.value)}>
+                    <option value="">(no fallback)</option>
+                    {linkOptions}
+                  </select>
+                </label>
+              )}
               {links.length === 0 && <div className="qr-tip">You have no short links yet — create one on the Links page first.</div>}
             </>
           )}
@@ -141,7 +166,7 @@ export function RouterEditor({
         <div className="links-foot">
           <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
           <button className="btn btn-primary" onClick={() => void save()} disabled={saving || loading}>
-            {saving ? <span className="spinner" /> : "Save links"}
+            {saving ? <span className="spinner" /> : "Save"}
           </button>
         </div>
       </div>

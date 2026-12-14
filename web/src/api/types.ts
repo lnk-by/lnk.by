@@ -11,6 +11,7 @@ export interface ShortURL {
   target: string;
   campaignId: string | null;
   landingPageId: string | null;
+  routerId: string | null;
   organizationId: string | null;
   customerId: string | null;
   status: Status;

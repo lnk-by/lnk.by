@@ -7,6 +7,7 @@ import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
+import { RouterEditor } from "../components/RouterEditor";
 import type { Campaign, Entitlements, LandingPage } from "../api/types";
 
 interface Row {
@@ -17,6 +18,7 @@ interface Row {
   created: number; // epoch ms, for sorting + display
   campaignId: string | null;
   landingPageId: string | null;
+  routerId: string | null;
 }
 
 type SortCol = "short" | "target" | "campaign" | "clicks" | "created";
@@ -60,6 +62,7 @@ export default function Links() {
   const [creating, setCreating] = useState(false);
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
+  const [smart, setSmart] = useState<{ key: string; routerId: string | null } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [pages, setPages] = useState<LandingPage[]>([]);
@@ -88,7 +91,7 @@ export default function Links() {
       setEnt(null);
       resetSchedule(0);
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null, landingPageId: null })),
+        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null, landingPageId: null, routerId: null })),
       );
       setLoading(false);
       return;
@@ -115,6 +118,7 @@ export default function Links() {
           created: Date.parse(s.createdAt),
           campaignId: s.campaignId,
           landingPageId: s.landingPageId,
+          routerId: s.routerId,
         })),
       );
       setLoading(false);
@@ -183,6 +187,7 @@ export default function Links() {
           created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
           campaignId: su.campaignId ?? null,
           landingPageId: su.landingPageId ?? null,
+          routerId: su.routerId ?? null,
         },
         ...prev,
       ]);
@@ -439,6 +444,16 @@ export default function Links() {
                                 🪪
                               </button>
                             )}
+                            {isLoggedIn && (
+                              <button
+                                className={"iconbtn icon" + (r.routerId ? " on" : "")}
+                                title={r.routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
+                                aria-label="Smart route"
+                                onClick={() => setSmart({ key: r.key, routerId: r.routerId })}
+                              >
+                                🔀
+                              </button>
+                            )}
                             <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>
                               <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
                                 <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
@@ -458,6 +473,18 @@ export default function Links() {
         )}
       </div>
       {qr && <QRPanel url={qr.url} shortKey={qr.key} canBrand={(ent?.plan ?? 0) > 0} onClose={() => setQr(null)} />}
+      {smart && (
+        <RouterEditor
+          title="Smart route"
+          subtitle="Send this one link to different destinations by device, country or language. The first matching rule wins; otherwise the fallback is used."
+          name={`Smart route ${smart.key}`}
+          mode="auto"
+          routerId={smart.routerId}
+          attach={(rid) => api.attachShortURLRouter(smart.key, rid)}
+          onClose={() => setSmart(null)}
+          onSaved={(rid) => setRows((prev) => prev.map((r) => (r.key === smart.key ? { ...r, routerId: rid } : r)))}
+        />
+      )}
     </>
   );
 }

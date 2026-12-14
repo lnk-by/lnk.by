@@ -282,6 +282,10 @@ export const api = {
   attachPageRouter: (pageId: string, routerId: string | null) =>
     request<unknown>(`/landingpages/${pageId}/router`, { method: "PUT", body: { routerId }, orgScoped: true }),
 
+  // Attach (routerId) or detach (null) the router a short link resolves through (transparent).
+  attachShortURLRouter: (key: string, routerId: string | null) =>
+    request<unknown>(`/shorturls/${encodeURIComponent(key)}/router`, { method: "PUT", body: { routerId }, orgScoped: true }),
+
   // ---- routers (decision graph of short-URL targets) ----
   listRouters: () => request<Router[]>("/routers", { orgScoped: true }),
   getRouter: (id: string) => request<Router>(`/routers/${id}`, { orgScoped: true }),

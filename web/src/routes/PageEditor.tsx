@@ -275,9 +275,12 @@ export default function PageEditor() {
 
       {linksOpen && (
         <RouterEditor
-          pageId={page.id}
-          pageName={name}
+          title="Links"
+          subtitle="Each button points at one of your short links. Add a condition to show it only to some visitors."
+          name={`${name} links`}
+          mode="pick"
           routerId={page.routerId}
+          attach={(rid) => api.attachPageRouter(page.id, rid)}
           onClose={() => setLinksOpen(false)}
           onSaved={(rid) => setPage((p) => (p ? { ...p, routerId: rid } : p))}
         />
