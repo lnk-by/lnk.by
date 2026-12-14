@@ -135,6 +135,7 @@ export interface Entitlements {
   maxUrlsPerCampaign: number; // -1 = unlimited
   maxTtlSeconds: number; // 0 = unlimited (not yet enforced)
   statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — UI reveal only
+  smartRouting: boolean; // conditional / transparent routing (routers with conditions or auto mode)
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.

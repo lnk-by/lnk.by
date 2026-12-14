@@ -17,6 +17,8 @@ import (
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/utils"
 )
@@ -68,6 +70,40 @@ func (r *Router) validate() error {
 	return nil
 }
 
+// needsSmartRouting reports whether a router uses the gated capability: transparent (auto) mode or
+// any conditional branch. A plain pick hub with no conditions is free.
+func needsSmartRouting(r *Router) bool {
+	if r.Mode == "auto" {
+		return true
+	}
+	for _, b := range r.Branches {
+		if b.ConditionCEL != nil && strings.TrimSpace(*b.ConditionCEL) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// enforceSmartRouting rejects conditional/transparent routing when the owning org's plan doesn't
+// include it. Ownerless (nil org) routers are not plan-gated.
+func enforceSmartRouting(ctx context.Context, r *Router, orgID *uuid.UUID) error {
+	if orgID == nil || !needsSmartRouting(r) {
+		return nil
+	}
+	plan, err := organization.PlanOf(ctx, *orgID)
+	if err != nil {
+		return err
+	}
+	ent, err := entitlement.For(ctx, plan)
+	if err != nil {
+		return err
+	}
+	if !ent.SmartRouting {
+		return fmt.Errorf("%w: conditional/transparent routing is not available on plan %d", service.ErrForbidden, ent.Plan)
+	}
+	return nil
+}
+
 const selectCols = "id, name, mode, organization_id, customer_id, status, default_target_key, created_at, updated_at"
 
 func scanRouter(row pgx.Row, r *Router) error {
@@ -77,6 +113,9 @@ func scanRouter(row pgx.Row, r *Router) error {
 // CreateRouter inserts a router and its branches atomically, stamping the owning org + creator.
 func CreateRouter(ctx context.Context, r *Router, orgID, userID *uuid.UUID) (*Router, error) {
 	if err := r.validate(); err != nil {
+		return nil, err
+	}
+	if err := enforceSmartRouting(ctx, r, orgID); err != nil {
 		return nil, err
 	}
 	r.ID = service.UUID()
@@ -213,6 +252,9 @@ func UpdateRouter(ctx context.Context, id string, r *Router, orgScope *uuid.UUID
 		return nil, fmt.Errorf("%w: router %s", service.ErrNotFound, id)
 	}
 	if err := r.validate(); err != nil {
+		return nil, err
+	}
+	if err := enforceSmartRouting(ctx, r, orgScope); err != nil {
 		return nil, err
 	}
 

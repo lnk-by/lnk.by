@@ -719,14 +719,21 @@ func TestTransparentRouterRedirect(t *testing.T) {
 		}
 		ios, and, web, entry := mk("https://apps.apple.com/app"), mk("https://play.google.com/app"), mk("https://example.com/web"), mk("https://example.com/entry")
 
-		// auto router: iOS -> App Store, Android -> Play, else -> web
-		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+		routerBody := map[string]any{
 			"name": "App splitter", "mode": "auto", "defaultTargetKey": web,
 			"branches": []map[string]any{
 				{"label": "iOS", "targetKey": ios, "conditionCel": `os == "ios"`},
 				{"label": "Android", "targetKey": and, "conditionCel": `os == "android"`},
 			},
-		})
+		}
+		// the free plan can't use conditional/transparent routing
+		status, _ := do(t, http.MethodPost, "/routers", alice, org, routerBody)
+		require.Equal(t, http.StatusForbidden, status)
+
+		// upgrade to a paid plan → allowed
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
+		require.Equal(t, http.StatusOK, status)
+		status, r := do(t, http.MethodPost, "/routers", alice, org, routerBody)
 		require.Equal(t, http.StatusCreated, status)
 		rid := r["id"].(string)
 

@@ -25,15 +25,16 @@ CREATE TABLE IF NOT EXISTS plans (
 	max_urls_per_campaign INT NOT NULL DEFAULT 5,   -- short URLs per campaign; -1 = unlimited
 	max_ttl_seconds       INT NOT NULL DEFAULT 0,   -- max link lifetime; 0 = unlimited (not yet enforced: valid_until is not settable at create — see shorturl TODO)
 	stats_level           INT NOT NULL DEFAULT 1,   -- UI reveal only (stats are always collected): 0 none, 1 total, 2 +daily, 3 +hourly/geo
+	smart_routing         BOOLEAN NOT NULL DEFAULT false, -- conditional / transparent routing (routers with conditions or auto mode)
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level) VALUES
-	(0, 'Free',       0,    25,    false, 1,   5,    2592000,  1),
-	(1, 'Starter',    900,  500,   true,  10,  100,  31536000, 2),
-	(2, 'Pro',        2900, 10000, true,  100, 1000, 0,        3),
-	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3)
+INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing) VALUES
+	(0, 'Free',       0,    25,    false, 1,   5,    2592000,  1, false),
+	(1, 'Starter',    900,  500,   true,  10,  100,  31536000, 2, true),
+	(2, 'Pro',        2900, 10000, true,  100, 1000, 0,        3, true),
+	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3, true)
 ON CONFLICT (plan) DO NOTHING;
 
 -- Cached URL-risk verdicts (phishing/malware screening). Keyed by scope-prefixed normalized
