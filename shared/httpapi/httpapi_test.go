@@ -873,6 +873,13 @@ func TestRouterAPI(t *testing.T) {
 		})
 		assert.Equal(t, http.StatusNotFound, status)
 
+		// an invalid CEL condition is rejected on save (400, not a silently-broken branch)
+		status, _ = do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "Bad", "mode": "auto",
+			"branches": []map[string]any{{"label": "x", "targetKey": k1, "conditionCel": "os =="}},
+		})
+		assert.Equal(t, http.StatusBadRequest, status)
+
 		// a non-owner member can't mutate the router (owner-or-admin)
 		carol := login(t, "carol@rt.test")
 		joinOrg(t, alice, org, "carol@rt.test", "member")

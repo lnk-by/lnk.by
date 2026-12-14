@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -54,6 +56,14 @@ func (r *Router) validate() error {
 	}
 	if r.Mode != "auto" && r.Mode != "pick" {
 		return fmt.Errorf("%w: router mode must be 'auto' or 'pick'", service.ErrValidation)
+	}
+	// Reject a bad condition up front so it's a clean 400, not a branch that silently never matches.
+	for i, b := range r.Branches {
+		if b.ConditionCEL != nil && strings.TrimSpace(*b.ConditionCEL) != "" {
+			if err := routing.Validate(*b.ConditionCEL); err != nil {
+				return fmt.Errorf("%w: branch %d condition: %w", service.ErrValidation, i+1, err)
+			}
+		}
 	}
 	return nil
 }
