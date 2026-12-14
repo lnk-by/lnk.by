@@ -1,8 +1,9 @@
 {{define "interstitial"}}
 <script>
-// Interstitial behaviour: when the page is reached via a short link (?s=<key>), resolve that
-// link's onward target and point the CTA at it; with autoRedirectSeconds>0, count down then go
-// (splash). Never auto-navigates inside an iframe, so the editor preview stays put.
+// Interstitial behaviour: an explicit button link is always used as-is. Only when the button link
+// is left blank AND the page was reached via a short link (?s=<key>) does the CTA inherit that
+// link's own target. With autoRedirectSeconds>0, count down then go (splash). Never auto-navigates
+// inside an iframe, so the editor preview stays put.
 (function () {
   var cta = document.querySelector("[data-cta]");
   var note = document.querySelector("[data-countdown]");
@@ -30,14 +31,16 @@
     })();
   }
 
-  var fallback = cta ? cta.getAttribute("href") : "";
-  if (s) {
+  var explicit = cta ? cta.getAttribute("href") : "";
+  if (s && !explicit) {
+    // Button link left blank → inherit the entry short link's own target.
     fetch(API + "/shorturls/" + encodeURIComponent(s) + "/target")
       .then(function (r) { return r.ok ? r.json() : {}; })
-      .then(function (d) { finish(d && d.target ? d.target : fallback); })
-      .catch(function () { finish(fallback); });
+      .then(function (d) { finish(d && d.target ? d.target : ""); })
+      .catch(function () { finish(""); });
   } else {
-    finish(fallback);
+    // An explicit button link was set (or there's no entry key) → use it as-is, never override.
+    finish(explicit);
   }
 })();
 </script>
