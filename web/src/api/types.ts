@@ -175,8 +175,30 @@ export interface LandingPage {
   configuration: PageConfig;
   organizationId: string | null;
   customerId: string | null;
+  routerId: string | null; // a router whose branches become the page's buttons
   status: Status;
   url?: string; // public path to the baked static HTML
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RouterBranch {
+  position?: number;
+  label: string;
+  targetKey: string | null; // a short-URL key
+  conditionCel?: string | null; // P3
+  conditionUi?: unknown; // P3
+}
+
+export interface Router {
+  id: string;
+  name: string;
+  mode: "auto" | "pick";
+  organizationId: string | null;
+  customerId: string | null;
+  status: Status;
+  defaultTargetKey: string | null;
+  branches: RouterBranch[];
   createdAt: string;
   updatedAt: string;
 }

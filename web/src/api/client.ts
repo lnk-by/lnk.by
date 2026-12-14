@@ -21,6 +21,8 @@ import type {
   PendingInvitation,
   PendingSuperadminInvite,
   Plan,
+  Router,
+  RouterBranch,
   Setting,
   ShortURL,
   Stats,
@@ -275,6 +277,19 @@ export const api = {
     request<LandingPage>(`/landingpages/${id}`, { method: "PUT", body, orgScoped: true }),
 
   deletePage: (id: string) => request<unknown>(`/landingpages/${id}`, { method: "DELETE", orgScoped: true }),
+
+  // Attach (routerId) or detach (null) the router a page sources its buttons from.
+  attachPageRouter: (pageId: string, routerId: string | null) =>
+    request<unknown>(`/landingpages/${pageId}/router`, { method: "PUT", body: { routerId }, orgScoped: true }),
+
+  // ---- routers (decision graph of short-URL targets) ----
+  listRouters: () => request<Router[]>("/routers", { orgScoped: true }),
+  getRouter: (id: string) => request<Router>(`/routers/${id}`, { orgScoped: true }),
+  createRouter: (body: { name: string; mode?: string; defaultTargetKey?: string | null; branches: RouterBranch[] }) =>
+    request<Router>("/routers", { method: "POST", body, orgScoped: true }),
+  updateRouter: (id: string, body: { name: string; mode?: string; defaultTargetKey?: string | null; branches: RouterBranch[] }) =>
+    request<Router>(`/routers/${id}`, { method: "PUT", body, orgScoped: true }),
+  deleteRouter: (id: string) => request<unknown>(`/routers/${id}`, { method: "DELETE", orgScoped: true }),
 
   // preview returns raw HTML (not JSON), so it bypasses the JSON wrapper
   previewPage: async (template: string, configuration: Record<string, unknown>): Promise<string> => {

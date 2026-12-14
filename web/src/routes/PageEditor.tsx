@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { RouterEditor } from "../components/RouterEditor";
 import { ensureActiveOrg } from "../lib/org";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 
@@ -70,6 +71,7 @@ export default function PageEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(false);
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -250,6 +252,14 @@ export default function PageEditor() {
         </div>
 
         <aside className="editor-panel">
+          {page.template === "linkhub" && (
+            <div className="fld">
+              <label>Buttons <span className="cls mono">links</span></label>
+              <button className="btn btn-ghost btn-sm" onClick={() => setLinksOpen(true)}>
+                {page.routerId ? "Manage links →" : "+ Add links"}
+              </button>
+            </div>
+          )}
           {!schema ? (
             <div className="empty">No field schema for template “{page.template}”.</div>
           ) : (
@@ -262,6 +272,16 @@ export default function PageEditor() {
           )}
         </aside>
       </div>
+
+      {linksOpen && (
+        <RouterEditor
+          pageId={page.id}
+          pageName={name}
+          routerId={page.routerId}
+          onClose={() => setLinksOpen(false)}
+          onSaved={(rid) => setPage((p) => (p ? { ...p, routerId: rid } : p))}
+        />
+      )}
     </div>
   );
 }
