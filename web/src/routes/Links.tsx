@@ -7,7 +7,7 @@ import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
-import type { Campaign, Entitlements } from "../api/types";
+import type { Campaign, Entitlements, LandingPage } from "../api/types";
 
 interface Row {
   key: string;
@@ -16,6 +16,7 @@ interface Row {
   clicks: number | null | undefined;
   created: number; // epoch ms, for sorting + display
   campaignId: string | null;
+  landingPageId: string | null;
 }
 
 type SortCol = "short" | "target" | "campaign" | "clicks" | "created";
@@ -61,6 +62,9 @@ export default function Links() {
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
+  const [pages, setPages] = useState<LandingPage[]>([]);
+  const [destType, setDestType] = useState<"url" | "page">("url");
+  const [landingPageId, setLandingPageId] = useState("");
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -86,7 +90,7 @@ export default function Links() {
       setEnt(null);
       resetSchedule(0);
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null })),
+        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null, landingPageId: null })),
       );
       setLoading(false);
       return;
@@ -98,8 +102,13 @@ export default function Links() {
       setEnt(e);
       resetSchedule(e?.maxTtlSeconds ?? 0);
 
-      const [list, camps] = await Promise.all([api.listShortURLs(), api.listCampaigns().catch(() => [])]);
+      const [list, camps, pgs] = await Promise.all([
+        api.listShortURLs(),
+        api.listCampaigns().catch(() => []),
+        api.listPages().catch(() => []),
+      ]);
       setCampaigns(camps);
+      setPages(pgs);
       setRows(
         list.map((s) => ({
           key: s.key,
@@ -107,6 +116,7 @@ export default function Links() {
           clicks: undefined,
           created: Date.parse(s.createdAt),
           campaignId: s.campaignId,
+          landingPageId: s.landingPageId,
         })),
       );
       setLoading(false);
@@ -131,7 +141,17 @@ export default function Links() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
-    const target = input.trim();
+
+    // Destination is either a pasted URL or one of the org's landing pages. When a page is
+    // chosen we still send a target (its public path) as the post-detach fallback; the server
+    // resolves the live page URL from landingPageId on redirect.
+    const usePage = destType === "page" && isLoggedIn;
+    const page = usePage ? pages.find((p) => p.id === landingPageId) : undefined;
+    if (usePage && !page) {
+      setError("Choose a landing page, or switch to an external URL.");
+      return;
+    }
+    const target = usePage ? page!.url || `/landingpages/pages/${page!.id}.html` : input.trim();
     if (!target) return;
 
     const fromDate = new Date(validFrom);
@@ -158,6 +178,7 @@ export default function Links() {
         validUntil: untilDate.toISOString(),
         ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
         ...(campaignId && { campaignId }),
+        ...(usePage && page && { landingPageId: page.id }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -170,12 +191,15 @@ export default function Links() {
           clicks: isLoggedIn ? 0 : null,
           created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
           campaignId: su.campaignId ?? null,
+          landingPageId: su.landingPageId ?? null,
         },
         ...prev,
       ]);
       setInput("");
       setCustomKey("");
       setCampaignId("");
+      setLandingPageId("");
+      setDestType("url");
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
@@ -193,6 +217,7 @@ export default function Links() {
   }
 
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
+  const pageName = new Map(pages.map((p) => [p.id, p.name]));
   const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
   const visibleRows = rows
@@ -245,16 +270,38 @@ export default function Links() {
       </div>
 
       <form className="card create" onSubmit={create}>
+        {isLoggedIn && pages.length > 0 && (
+          <div className="dest-toggle" role="group" aria-label="Destination type">
+            <button type="button" className={destType === "url" ? "on" : ""} onClick={() => setDestType("url")}>
+              External URL
+            </button>
+            <button type="button" className={destType === "page" ? "on" : ""} onClick={() => setDestType("page")}>
+              Landing page
+            </button>
+          </div>
+        )}
         <div className="create-row">
-          <label className="field" aria-label="URL to shorten">
-            <span className="glyph">↳</span>
-            <input
-              type="text"
-              placeholder="Paste a long URL to shorten…"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-            />
-          </label>
+          {destType === "page" && isLoggedIn ? (
+            <label className="field" aria-label="Landing page">
+              <span className="glyph">🪪</span>
+              <select value={landingPageId} onChange={(e) => setLandingPageId(e.target.value)}>
+                <option value="">Choose a landing page…</option>
+                {pages.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="field" aria-label="URL to shorten">
+              <span className="glyph">↳</span>
+              <input
+                type="text"
+                placeholder="Paste a long URL to shorten…"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+              />
+            </label>
+          )}
           <button className="btn btn-primary" disabled={creating}>
             {creating ? <span className="spinner" /> : "Shorten"}
           </button>
@@ -383,9 +430,15 @@ export default function Links() {
                           </a>
                         </td>
                         <td>
-                          <div className="lk-target" title={r.target}>
-                            {r.target}
-                          </div>
+                          {r.landingPageId ? (
+                            <div className="lk-target">
+                              <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
+                            </div>
+                          ) : (
+                            <div className="lk-target" title={r.target}>
+                              {r.target}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span className="muted">{nameOf(r.campaignId) || "—"}</span>
@@ -405,14 +458,12 @@ export default function Links() {
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: "flex", gap: 6 }}>
+                          <div className="row-actions">
                             {isLoggedIn && (
-                              <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
+                              <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
                             )}
-                            <button className="iconbtn" onClick={() => setQr({ url: full, key: r.key })}>QR</button>
-                            <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(full)}>
-                              Copy
-                            </button>
+                            <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>▦</button>
+                            <button className="iconbtn icon" title="Copy short link" aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
                           </div>
                         </td>
                       </tr>

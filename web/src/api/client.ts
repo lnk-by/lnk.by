@@ -225,7 +225,7 @@ export const api = {
   deleteCampaign: (id: string) => request<unknown>(`/campaigns/${id}`, { method: "DELETE", orgScoped: true }),
 
   createShortURL: (
-    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string },
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string; landingPageId?: string },
     opts?: { anonymous?: boolean },
   ) =>
     request<ShortURL>("/shorturls", {

@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
+import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useSession } from "../lib/useSession";
 import type { LandingPage, PageTemplate } from "../api/types";
 
@@ -33,15 +34,23 @@ export default function Pages() {
   const [picking, setPicking] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [shortBase, setShortBase] = useState("");
+  const [linking, setLinking] = useState<string | null>(null);
+  const [linkResult, setLinkResult] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       await ensureActiveOrg();
-      const [p, t] = await Promise.all([api.listPages(), api.pageTemplates()]);
+      const [p, t, base] = await Promise.all([
+        api.listPages(),
+        api.pageTemplates(),
+        getShortUrlBase().catch(() => ""),
+      ]);
       setPages(p);
       setTemplates(t);
+      setShortBase(base);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load pages.");
     } finally {
@@ -82,6 +91,25 @@ export default function Pages() {
       setError(e instanceof Error ? e.message : "Couldn't create the page.");
       setCreating(null);
       setPicking(false);
+    }
+  }
+
+  // Flow 2: mint a short link that points at this page. target is the page's public path as a
+  // post-detach fallback; the server resolves the live page URL from landingPageId on redirect.
+  async function createLink(page: LandingPage) {
+    if (linking) return;
+    setLinking(page.id);
+    setError(null);
+    try {
+      const target = page.url || `/landingpages/pages/${page.id}.html`;
+      const su = await api.createShortURL({ target, landingPageId: page.id });
+      const full = shortBase ? shortUrl(shortBase, su.key) : su.key;
+      setLinkResult((prev) => ({ ...prev, [page.id]: full }));
+      void navigator.clipboard?.writeText(full);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't create a short link.");
+    } finally {
+      setLinking(null);
     }
   }
 
@@ -148,8 +176,24 @@ export default function Pages() {
               <div className="pagecard-actions">
                 <button className="iconbtn" onClick={() => navigate(`/pages/${page.id}`)}>Edit</button>
                 {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">Open ↗</a>}
+                <button className="iconbtn" disabled={linking === page.id} onClick={() => void createLink(page)}>
+                  {linking === page.id ? "…" : "🔗 Short link"}
+                </button>
                 <button className="iconbtn danger" onClick={() => void remove(page)}>Delete</button>
               </div>
+              {linkResult[page.id] && (
+                <div className="pagecard-link">
+                  <span className="mono" title={linkResult[page.id]}>{linkResult[page.id]}</span>
+                  <button
+                    className="iconbtn icon"
+                    title="Copy short link"
+                    aria-label="Copy short link"
+                    onClick={() => void navigator.clipboard?.writeText(linkResult[page.id])}
+                  >
+                    ⧉
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
