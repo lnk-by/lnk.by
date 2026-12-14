@@ -504,6 +504,26 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /shorturls/{id}/landingpage:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    put:
+      tags: [shorturls]
+      summary: Attach or detach the landing page a short URL resolves to (owner or org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                landingPageId: { type: string, format: uuid, nullable: true, description: Page to attach; null detaches }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /landingpages:
     get:
       tags: [landingpages]

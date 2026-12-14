@@ -734,6 +734,24 @@ func TestShortURLLandingPage(t *testing.T) {
 		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://x.example", "landingPageId": bobPage["id"].(string)})
 		assert.Equal(t, http.StatusNotFound, status)
 
+		// attach/detach a page on an EXISTING plain-URL link without clobbering its target
+		status, plain := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://plain.example"})
+		require.Equal(t, http.StatusCreated, status)
+		plainKey := plain["key"].(string)
+		assert.Equal(t, "https://plain.example", redirectLocation(t, plainKey)) // starts as a URL link
+
+		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": pageID})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, plainKey)) // now the page
+
+		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": nil})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "https://plain.example", redirectLocation(t, plainKey)) // detached -> original target
+
+		// can't attach a page from another org
+		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": bobPage["id"].(string)})
+		assert.Equal(t, http.StatusNotFound, status)
+
 		// deleting the page detaches the link (ON DELETE SET NULL) -> redirect falls back to target
 		status, _ = do(t, http.MethodDelete, "/landingpages/"+pageID, alice, org, nil)
 		require.Equal(t, http.StatusNoContent, status)

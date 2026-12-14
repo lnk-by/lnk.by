@@ -233,6 +233,27 @@ func ValidateLandingPage(ctx context.Context, pageID uuid.UUID, orgScope *uuid.U
 	return nil
 }
 
+// SetLandingPage attaches (pageID non-nil) or detaches (pageID nil) a landing page on an existing
+// short URL, touching only that column so the link's target/limits/schedule are preserved. The
+// caller must have verified owner-or-admin access and, when attaching, the page's org (see
+// ValidateLandingPage). Detaching leaves the original target as the redirect fallback.
+func SetLandingPage(ctx context.Context, key string, pageID *uuid.UUID) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	tag, err := conn.Exec(ctx, "UPDATE shorturl SET landing_page_id = $2, updated_at = now() WHERE key = $1 AND status = 'active'", key, pageID)
+	if err != nil {
+		return fmt.Errorf("failed to set landing page for %q: %w", key, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: short URL %s", service.ErrNotFound, key)
+	}
+	return nil
+}
+
 // enforceEntitlements rejects a create that the owning organization's plan does not
 // allow: a custom short code on a plan without it, or exceeding the plan's short-URL
 // quota. Entitlements attach to organizations; ownerless ("quick shorten") links have no
