@@ -3,8 +3,10 @@ package landingpage
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
@@ -18,13 +20,16 @@ type LandingPage struct {
 	OrganizationID *uuid.UUID   `json:"organizationId"`
 	CustomerID     *uuid.UUID   `json:"customerId"`
 	Status         utils.Status `json:"status"`
+	// RouterID attaches a router whose branches become the page's buttons. Read here but written
+	// only via SetRouter (a dedicated attach endpoint), so a normal page save never clobbers it.
+	RouterID *uuid.UUID `json:"routerId"`
 	// URL is the public path to the baked static page. Computed on publish, not stored.
 	URL string `json:"url,omitempty"`
 	service.Timestamps
 }
 
 func (p *LandingPage) FieldsPtrs() []any {
-	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.Configuration, &p.CreatedAt, &p.UpdatedAt}
+	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.Configuration, &p.RouterID, &p.CreatedAt, &p.UpdatedAt}
 }
 
 func (p *LandingPage) FieldsVals() []any {
@@ -76,13 +81,13 @@ func (p *LandingPage) Generate() {
 // the editable page data (JSONB); the served page is a baked static HTML generated from it.
 var (
 	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status, config) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
-	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, config, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// The editor's PUT carries no status, so keep the existing one when $7 is empty (an empty
 	// status would violate the status CHECK constraint).
 	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = COALESCE(NULLIF($7, ''), status), config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)"
 	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
 	ListSQL     service.ListSQL[*LandingPage]     = `
-		SELECT id, name, template, style, organization_id, customer_id, status, config, created_at, updated_at
+		SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, created_at, updated_at
 		FROM landingpage
 		WHERE status = 'active'
 		AND ($1::uuid IS NULL OR organization_id = $1)
@@ -90,6 +95,31 @@ var (
 		OFFSET $2 LIMIT $3
 	`
 )
+
+// SetRouter attaches (routerID non-nil) or detaches (nil) the router a page sources its buttons
+// from, touching only that column — no re-bake needed since buttons are resolved live by page id.
+func SetRouter(ctx context.Context, pageID string, routerID, orgScope *uuid.UUID) error {
+	pid, err := uuid.FromString(pageID)
+	if err != nil {
+		return fmt.Errorf("%w: landing page %s", service.ErrNotFound, pageID)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	tag, err := conn.Exec(ctx,
+		"UPDATE landingpage SET router_id = $2, updated_at = now() WHERE id = $1 AND status != 'deleted' AND ($3::uuid IS NULL OR organization_id = $3)",
+		pid, routerID, orgScope)
+	if err != nil {
+		return fmt.Errorf("failed to set router for page %s: %w", pageID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: landing page %s", service.ErrNotFound, pageID)
+	}
+	return nil
+}
 
 // CreateLandingPage parses the page, stamps the owner, stores it (config and all) in the DB,
 // then publishes the baked static HTML.

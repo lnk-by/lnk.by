@@ -581,6 +581,36 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /landingpages/{id}/router:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    put:
+      tags: [landingpages]
+      summary: Attach or detach the router a page sources its buttons from (owner or org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                routerId: { type: string, format: uuid, nullable: true, description: Router to attach; null detaches }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /landingpages/{id}/buttons:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [landingpages]
+      summary: A page's action buttons (label + short URL) resolved from its router (public)
+      security: []
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { buttons: { type: array, items: { type: object, properties: { label: { type: string }, href: { type: string } } } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /routers:
     get:
@@ -1108,6 +1138,7 @@ components:
         configuration: { type: object, additionalProperties: true }
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
+        routerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }

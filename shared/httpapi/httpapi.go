@@ -401,6 +401,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
 	})
+	// Attach/detach the router a page sources its buttons from (owner-or-admin).
+	router.PUT("/landingpages/:id/router", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			setPageRouter(c)
+		}
+	})
+	// Public: a baked page resolves its router-backed buttons by its own id.
+	router.GET("/landingpages/:id/buttons", resolvePageButtons)
 
 	// Routers (P2): a page-less decision graph of short-URL targets. Org-scoped; owner-or-admin to
 	// mutate. A page sources its buttons from one (pick); P3 adds conditions + transparent (auto).
@@ -1171,6 +1179,71 @@ func deleteRouter(c *gin.Context) {
 	respond(c, http.StatusNoContent, nil, routersvc.DeleteRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope()))
 }
 
+func identityPage(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil }
+
+// resolvePageButtons returns a page's action buttons (label + public short URL), sourced from its
+// attached router. Public: the baked page fetches this by its own id to render buttons live, so
+// changing the router needs no re-bake.
+func resolvePageButtons(c *gin.Context) {
+	page, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, c.Param("id"), nil, identityPage)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	type button struct {
+		Label string `json:"label"`
+		Href  string `json:"href"`
+	}
+	buttons := []button{}
+	if page.RouterID != nil {
+		if r, err := routersvc.GetRouter(c.Request.Context(), page.RouterID.String(), nil); err == nil {
+			base := shortURLBase(c)
+			for _, b := range r.Branches {
+				if b.TargetKey == nil || *b.TargetKey == "" {
+					continue
+				}
+				buttons = append(buttons, button{Label: b.Label, Href: base + "/" + *b.TargetKey})
+			}
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"buttons": buttons})
+}
+
+// setPageRouter attaches or detaches the router a page sources its buttons from (owner or org admin
+// only). Body: {"routerId": "<uuid>"} to attach, {"routerId": null} to detach.
+func setPageRouter(c *gin.Context) {
+	page, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), identityPage)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := page.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this page's router")
+			return
+		}
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var body struct {
+		RouterID *uuid.UUID `json:"routerId"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return
+	}
+	if body.RouterID != nil {
+		if _, err := routersvc.GetRouter(c.Request.Context(), body.RouterID.String(), authzOf(c).OrgScope()); err != nil {
+			respond(c, http.StatusOK, nil, err) // router not in the caller's org -> 404
+			return
+		}
+	}
+	respond(c, http.StatusOK, nil, landingpage.SetRouter(c.Request.Context(), page.ID.String(), body.RouterID, authzOf(c).OrgScope()))
+}
+
 // createOrganization is the "0 memberships → create mine" path: any authenticated user
 // may create an org and becomes its admin (org + membership in one transaction).
 func createOrganization(c *gin.Context) {
@@ -1248,7 +1321,7 @@ func enforceCampaignQuota(c *gin.Context) error {
 // chiefly the base for building a shareable short URL. In the standalone server redirects
 // live under /go (so the default is scheme://host/go); in production the redirect service
 // owns its own domain, so set SHORT_URL_BASE to it (e.g. https://302.ws, no /go prefix).
-func publicConfig(c *gin.Context) {
+func shortURLBase(c *gin.Context) string {
 	base := strings.TrimRight(os.Getenv("SHORT_URL_BASE"), "/")
 	if base == "" {
 		scheme := "http"
@@ -1259,7 +1332,11 @@ func publicConfig(c *gin.Context) {
 		}
 		base = scheme + "://" + c.Request.Host + "/go"
 	}
-	respond(c, http.StatusOK, gin.H{"shortUrlBase": base}, nil)
+	return base
+}
+
+func publicConfig(c *gin.Context) {
+	respond(c, http.StatusOK, gin.H{"shortUrlBase": shortURLBase(c)}, nil)
 }
 
 // whoami returns the authenticated caller's identity and whether they are a platform

@@ -183,6 +183,8 @@ CREATE TABLE IF NOT EXISTS landingpage (
 	-- Editable page data (texts, colors, image URLs) — the source of truth the editor
 	-- reads/writes. The served page is a baked static HTML generated from this.
 	config JSONB NOT NULL DEFAULT '{}',
+	-- Optional: a page sources its action buttons from this router. FK added after router below.
+	router_id UUID,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -225,6 +227,13 @@ CREATE TABLE IF NOT EXISTS router_branch (
 );
 CREATE INDEX IF NOT EXISTS idx_router_branch_router ON router_branch(router_id);
 CREATE INDEX IF NOT EXISTS idx_router_branch_target ON router_branch(target_key);
+
+-- landingpage.router_id -> router (a page sources its buttons from a router). Declared here because
+-- router is created after landingpage. Idempotent plain statements (no DO block).
+ALTER TABLE landingpage DROP CONSTRAINT IF EXISTS landingpage_router_id_fkey;
+ALTER TABLE landingpage ADD CONSTRAINT landingpage_router_id_fkey
+	FOREIGN KEY (router_id) REFERENCES router(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_landingpage_router ON landingpage(router_id);
 
 -- Sealed context: an opaque token mapped to server-trusted parameters, consumed
 -- SERVER-SIDE only (never redirected to — that would expose the payload). Reuses the

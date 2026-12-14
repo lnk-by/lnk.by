@@ -116,6 +116,23 @@ var Templates = []TemplateInfo{
 		},
 	},
 	{
+		Name:  "linkhub",
+		Label: "Link hub (router)",
+		Fields: []Field{
+			{Key: "name", Label: "Name", Type: "text"},
+			{Key: "bio", Label: "Bio", Type: "textarea"},
+			{Key: "avatar", Label: "Avatar", Type: "image"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"name": "Your name", "bio": "A short line about you.",
+			"bg": "#0e0f13", "textColor": "#e9ebef", "buttonBg": "#5c78ff", "buttonColor": "#ffffff",
+		},
+	},
+	{
 		Name:  "splash",
 		Label: "Splash / redirect",
 		Fields: []Field{

@@ -837,3 +837,69 @@ func TestRouterAPI(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, status)
 	})
 }
+
+func TestPageRouterButtons(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@hub.test")
+		org := createOrg(t, alice, "HubCorp")
+
+		mk := func(target string) string {
+			status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		k1, k2 := mk("https://one.example"), mk("https://two.example")
+
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "Hub", "mode": "pick",
+			"branches": []map[string]any{{"label": "One", "targetKey": k1}, {"label": "Two", "targetKey": k2}},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+
+		status, page := do(t, http.MethodPost, "/landingpages", alice, org, map[string]any{"name": "My hub", "template": "linkhub", "configuration": map[string]any{"name": "Me"}})
+		require.Equal(t, http.StatusCreated, status)
+		pid := page["id"].(string)
+
+		// before attach: no buttons (public resolve by page id)
+		status, b := do(t, http.MethodGet, "/landingpages/"+pid+"/buttons", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Empty(t, b["buttons"])
+
+		// attach the router → buttons resolve from its branches
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+		status, b = do(t, http.MethodGet, "/landingpages/"+pid+"/buttons", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		buttons := b["buttons"].([]any)
+		require.Len(t, buttons, 2)
+		assert.Equal(t, "One", buttons[0].(map[string]any)["label"])
+		assert.Contains(t, buttons[0].(map[string]any)["href"], k1)
+
+		// the page JSON exposes routerId, and a normal save must not clobber it
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid, alice, org, map[string]any{"name": "Renamed", "template": "linkhub", "configuration": map[string]any{"name": "Me2"}})
+		require.Equal(t, http.StatusOK, status)
+		status, got := do(t, http.MethodGet, "/landingpages/"+pid, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, rid, got["routerId"])
+
+		// detach
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": nil})
+		require.Equal(t, http.StatusOK, status)
+		status, b = do(t, http.MethodGet, "/landingpages/"+pid+"/buttons", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Empty(t, b["buttons"])
+
+		// a router from another org can't be attached
+		bob := login(t, "bob@hub.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		statusBr, bobR := do(t, http.MethodPost, "/routers", bob, bobOrg, map[string]any{"name": "BobR", "branches": []map[string]any{}})
+		require.Equal(t, http.StatusCreated, statusBr)
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": bobR["id"].(string)})
+		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
