@@ -687,14 +687,63 @@ func TestMemberManagement(t *testing.T) {
 // redirectLocation issues the public redirect for a key and returns its Location header.
 func redirectLocation(t *testing.T, key string) string {
 	t.Helper()
+	return redirectLocationUA(t, key, "")
+}
+
+// redirectLocationUA is redirectLocation with a specific User-Agent (for router conditions).
+func redirectLocationUA(t *testing.T, key, ua string) string {
+	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
 	require.NoError(t, err)
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := noFollow.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusFound, resp.StatusCode)
 	return resp.Header.Get("Location")
+}
+
+func TestTransparentRouterRedirect(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@tr.test")
+		org := createOrg(t, alice, "TrCorp")
+
+		mk := func(target string) string {
+			status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		ios, and, web, entry := mk("https://apps.apple.com/app"), mk("https://play.google.com/app"), mk("https://example.com/web"), mk("https://example.com/entry")
+
+		// auto router: iOS -> App Store, Android -> Play, else -> web
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "App splitter", "mode": "auto", "defaultTargetKey": web,
+			"branches": []map[string]any{
+				{"label": "iOS", "targetKey": ios, "conditionCel": `os == "ios"`},
+				{"label": "Android", "targetKey": and, "conditionCel": `os == "android"`},
+			},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+
+		// make the entry link a transparent station (via the attach endpoint)
+		status, _ = do(t, http.MethodPut, "/shorturls/"+entry+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+
+		// the same link now redirects differently per device
+		assert.Equal(t, "https://apps.apple.com/app", redirectLocationUA(t, entry, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"))
+		assert.Equal(t, "https://play.google.com/app", redirectLocationUA(t, entry, "Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36"))
+		assert.Equal(t, "https://example.com/web", redirectLocationUA(t, entry, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"))
+
+		// detach -> back to its own target
+		status, _ = do(t, http.MethodPut, "/shorturls/"+entry+"/router", alice, org, map[string]any{"routerId": nil})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "https://example.com/entry", redirectLocationUA(t, entry, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"))
+	})
 }
 
 func TestShortURLLandingPage(t *testing.T) {

@@ -12,6 +12,8 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/lnk.by/aws/adapter"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/router"
+	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/transport"
@@ -73,7 +75,12 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	}
 
 	location := url.Destination()
-	if url.LandingPageID != nil {
+	switch {
+	case url.RouterID != nil:
+		// Transparent station: evaluate the router against this request and follow the chain.
+		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
+		location = router.ResolveURL(ctx, url, rc)
+	case url.LandingPageID != nil:
 		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
 		location += "?s=" + url.Key
 	}

@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- Optional: resolve this short URL to a landing page. FK added after landingpage below
 	-- (declared later in this file). ON DELETE SET NULL detaches links instead of cascading.
 	landing_page_id UUID,
+	-- Optional: resolve this short URL through a router (a transparent decision station). FK added
+	-- after router below. Takes precedence over landing_page_id/target when set.
+	router_id UUID,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -234,6 +237,13 @@ ALTER TABLE landingpage DROP CONSTRAINT IF EXISTS landingpage_router_id_fkey;
 ALTER TABLE landingpage ADD CONSTRAINT landingpage_router_id_fkey
 	FOREIGN KEY (router_id) REFERENCES router(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_landingpage_router ON landingpage(router_id);
+
+-- shorturl.router_id -> router (a transparent station). Declared here because router is created
+-- after shorturl. Idempotent plain statements.
+ALTER TABLE shorturl DROP CONSTRAINT IF EXISTS shorturl_router_id_fkey;
+ALTER TABLE shorturl ADD CONSTRAINT shorturl_router_id_fkey
+	FOREIGN KEY (router_id) REFERENCES router(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_shorturl_router ON shorturl(router_id);
 
 -- Sealed context: an opaque token mapped to server-trusted parameters, consumed
 -- SERVER-SIDE only (never redirected to — that would expose the payload). Reuses the

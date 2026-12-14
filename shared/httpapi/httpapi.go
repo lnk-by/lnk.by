@@ -38,6 +38,7 @@ import (
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/protection"
 	routersvc "github.com/lnk.by/shared/service/router"
+	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/service/settings"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
@@ -365,6 +366,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.PUT("/shorturls/:id/landingpage", func(c *gin.Context) {
 		if requireActiveOrg(c) {
 			setShortURLLandingPage(c)
+		}
+	})
+	// Attach/detach a router a link resolves through (a transparent station): owner-or-admin.
+	router.PUT("/shorturls/:id/router", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			setShortURLRouter(c)
 		}
 	})
 
@@ -1087,6 +1094,41 @@ func setShortURLLandingPage(c *gin.Context) {
 		}
 	}
 	respond(c, http.StatusOK, nil, shorturl.SetLandingPage(c.Request.Context(), su.Key, body.LandingPageID))
+}
+
+// setShortURLRouter attaches or detaches the router a link resolves through (owner or org admin
+// only). Body: {"routerId": "<uuid>"} to attach, {"routerId": null} to detach. A transparent
+// station: the link evaluates the router per request instead of redirecting to a fixed target.
+func setShortURLRouter(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this link's router")
+			return
+		}
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var body struct {
+		RouterID *uuid.UUID `json:"routerId"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return
+	}
+	if body.RouterID != nil {
+		if _, err := routersvc.GetRouter(c.Request.Context(), body.RouterID.String(), authzOf(c).OrgScope()); err != nil {
+			respond(c, http.StatusOK, nil, err) // router not in the caller's org -> 404
+			return
+		}
+	}
+	respond(c, http.StatusOK, nil, shorturl.SetRouter(c.Request.Context(), su.Key, body.RouterID))
 }
 
 // --- routers (P2: a page-less decision graph of short-URL targets) ---
@@ -1817,7 +1859,12 @@ func redirect(c *gin.Context) {
 	// "Access Denied" when the Referer is an unexpected/localhost origin.
 	c.Header("Referrer-Policy", "no-referrer")
 	dest := url.Destination()
-	if url.LandingPageID != nil {
+	switch {
+	case url.RouterID != nil:
+		// Transparent station: evaluate the router against this request and follow the chain.
+		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
+		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
+	case url.LandingPageID != nil:
 		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
 		dest += "?s=" + url.Key
 	}

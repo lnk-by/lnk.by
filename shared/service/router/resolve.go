@@ -1,10 +1,47 @@
 package router
 
 import (
+	"context"
 	"strings"
 
 	"github.com/lnk.by/shared/service/routing"
+	"github.com/lnk.by/shared/service/shorturl"
 )
+
+// maxHops bounds a router chain (short → router → short → router → …) so a cycle or a very deep
+// graph can't hang the redirect. Transparent stations are normally one or two hops deep.
+const maxHops = 10
+
+// ResolveURL follows an entry short URL through any router hops to the URL to redirect to. At each
+// hop, if the link resolves through a router, the router is evaluated against the request context
+// to pick the next short URL; otherwise the link's own destination (its target, or a ?s=-tagged
+// landing page) is returned. A dead end, missing/broken router, cycle, or the depth cap falls back
+// to the current link's own destination — the redirect never fails because of routing.
+func ResolveURL(ctx context.Context, entry *shorturl.ShortURL, rc routing.Context) string {
+	su := entry
+	visited := map[string]bool{su.Key: true}
+	for depth := 0; su.RouterID != nil && depth < maxHops; depth++ {
+		r, err := GetRouter(ctx, su.RouterID.String(), nil)
+		if err != nil {
+			break
+		}
+		targetKey := Resolve(r, rc)
+		if targetKey == nil || visited[*targetKey] {
+			break
+		}
+		visited[*targetKey] = true
+		next, err := shorturl.LoadActive(ctx, *targetKey)
+		if err != nil {
+			break
+		}
+		su = next
+	}
+	dest := su.Destination()
+	if su.LandingPageID != nil {
+		dest += "?s=" + su.Key
+	}
+	return dest
+}
 
 // Resolve picks the target short-URL key for a router given the request context: the first branch
 // whose condition passes (an empty condition always passes), else the default. Returns nil when

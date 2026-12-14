@@ -524,6 +524,25 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /shorturls/{id}/router:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    put:
+      tags: [shorturls]
+      summary: Attach or detach the router a link resolves through — a transparent station (owner or org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                routerId: { type: string, format: uuid, nullable: true, description: Router to attach; null detaches }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /shorturls/{id}/target:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -1099,6 +1118,7 @@ components:
         validUntil: { type: string, format: date-time }
         campaignId: { type: string, format: uuid, nullable: true }
         landingPageId: { type: string, format: uuid, nullable: true }
+        routerId: { type: string, format: uuid, nullable: true }
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }

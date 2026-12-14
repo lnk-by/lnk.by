@@ -33,12 +33,15 @@ type ShortURL struct {
 	DailyLimit     int          `json:"dailyLimit"`
 	HourlyLimit    int          `json:"hourlyLimit"`
 	LandingPageID  *uuid.UUID   `json:"landingPageId"`
-	custom         bool
+	// RouterID resolves the link through a router (transparent station); read-only here (set via a
+	// dedicated attach endpoint, so a normal create/update never touches it). Precedence over page.
+	RouterID *uuid.UUID `json:"routerId"`
+	custom   bool
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
@@ -157,7 +160,7 @@ func (u *ShortURL) MaxAttempts() int {
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
 	CreateSQL   service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
-	RetrieveSQL service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	RetrieveSQL service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
@@ -169,6 +172,7 @@ var (
 			u.daily_limit - COALESCE(d.%[1]s, 0) as daily_limit,
 			u.hourly_limit - COALESCE(h.%[2]s, 0) as hourly_limit,
 			u.landing_page_id,
+			u.router_id,
 			u.created_at, u.updated_at
 		FROM shorturl u
 		LEFT JOIN total_count t on t.key=u.key
@@ -179,7 +183,7 @@ var (
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
+	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -306,6 +310,32 @@ func SetLandingPage(ctx context.Context, key string, pageID *uuid.UUID) error {
 		return fmt.Errorf("%w: short URL %s", service.ErrNotFound, key)
 	}
 	return nil
+}
+
+// SetRouter attaches (routerID non-nil) or detaches (nil) the router a link resolves through,
+// touching only that column. The caller must have verified owner-or-admin access and the router's
+// org. A router takes precedence over an attached page / plain target at redirect time.
+func SetRouter(ctx context.Context, key string, routerID *uuid.UUID) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	tag, err := conn.Exec(ctx, "UPDATE shorturl SET router_id = $2, updated_at = now() WHERE key = $1 AND status = 'active'", key, routerID)
+	if err != nil {
+		return fmt.Errorf("failed to set router for %q: %w", key, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: short URL %s", service.ErrNotFound, key)
+	}
+	return nil
+}
+
+// LoadActive returns an active short URL by key, unscoped — used to follow a router chain to its
+// next hop (branch targets are short URLs).
+func LoadActive(ctx context.Context, key string) (*ShortURL, error) {
+	return service.Retrieve(ctx, RetrieveSQL, key, nil, func(u *ShortURL) (*ShortURL, error) { return u, nil })
 }
 
 // enforceEntitlements rejects a create that the owning organization's plan does not
