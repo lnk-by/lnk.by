@@ -12,10 +12,15 @@ import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../ap
 // so they stay in the side panel. Edits post up to the parent via postMessage.
 const EDITOR_SCRIPT = `<script>
 (function () {
-  // Never navigate away inside the editor preview — clicking any link just stays put.
+  // Never navigate away inside the editor preview. A click on a link-in-bio button (.lnk) opens
+  // the Links editor instead — WYSIWYG, like clicking the avatar opens the uploader.
   document.addEventListener('click', function (e) {
     for (var n = e.target; n; n = n.parentNode) {
-      if (n.tagName === 'A') { e.preventDefault(); break; }
+      if (n.tagName === 'A') {
+        e.preventDefault();
+        if (n.classList && n.classList.contains('lnk')) parent.postMessage({ lnkbyLinks: true }, '*');
+        break;
+      }
     }
   }, true);
   function humanize(k) { return k.replace(/[_-]+/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); }); }
@@ -28,8 +33,11 @@ const EDITOR_SCRIPT = `<script>
     '.lnkby-text:empty::before{content:attr(data-placeholder);color:rgba(27,53,224,.5);font-style:italic;font-weight:400}' +
     '.lnkby-img{cursor:pointer;min-width:64px;min-height:64px}' +
     '.lnkby-img:hover{outline-color:rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}' +
-    '.lnkby-img:not([src]),.lnkby-img[src=""]{outline:2px dashed rgba(27,53,224,.45);border-radius:10px}';
+    '.lnkby-img:not([src]),.lnkby-img[src=""]{outline:2px dashed rgba(27,53,224,.45);border-radius:10px}' +
+    'a.lnk{cursor:pointer}' +
+    'a.lnk:hover{outline:2px dashed rgba(27,53,224,.5);outline-offset:3px}';
   document.head.appendChild(style);
+  document.querySelectorAll('a.lnk').forEach(function (el) { el.setAttribute('title', 'Click to edit links'); });
   document.querySelectorAll('[data-field]').forEach(function (el) {
     var key = el.getAttribute('data-field');
     if (el.tagName === 'IMG') {
@@ -137,8 +145,12 @@ export default function PageEditor() {
   // ---- edits coming from the preview (inline text, image click, field focus) ----
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean; lnkbyReady?: boolean } | null;
+      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean; lnkbyReady?: boolean; lnkbyLinks?: boolean } | null;
       if (!d) return;
+      if (d.lnkbyLinks) { // a link button in the preview was clicked → open the Links editor
+        setLinksOpen(true);
+        return;
+      }
       if (d.lnkbyReady) {
         // the preview loaded (or reloaded) — hand it the field labels to use as placeholders
         const labels: Record<string, string> = {};
