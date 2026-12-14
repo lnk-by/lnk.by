@@ -63,8 +63,6 @@ export default function Links() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [pages, setPages] = useState<LandingPage[]>([]);
-  const [destType, setDestType] = useState<"url" | "page">("url");
-  const [landingPageId, setLandingPageId] = useState("");
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -145,15 +143,8 @@ export default function Links() {
     // Destination is either a pasted URL or one of the org's landing pages. When a page is
     // chosen we still send a target (its public path) as the post-detach fallback; the server
     // resolves the live page URL from landingPageId on redirect.
-    const usePage = destType === "page" && isLoggedIn;
-    const page = usePage ? pages.find((p) => p.id === landingPageId) : undefined;
-    if (usePage && !page) {
-      setError("Choose a landing page, or switch to an external URL.");
-      return;
-    }
-    // For a page link the server derives the target from the page; for a URL link it's required.
-    const target = usePage ? "" : input.trim();
-    if (!usePage && !target) return;
+    const target = input.trim();
+    if (!target) return;
 
     const fromDate = new Date(validFrom);
     const untilDate = new Date(validUntil);
@@ -179,7 +170,6 @@ export default function Links() {
         validUntil: untilDate.toISOString(),
         ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
         ...(campaignId && { campaignId }),
-        ...(usePage && page && { landingPageId: page.id }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -199,8 +189,6 @@ export default function Links() {
       setInput("");
       setCustomKey("");
       setCampaignId("");
-      setLandingPageId("");
-      setDestType("url");
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
@@ -271,38 +259,16 @@ export default function Links() {
       </div>
 
       <form className="card create" onSubmit={create}>
-        {isLoggedIn && pages.length > 0 && (
-          <div className="dest-toggle" role="group" aria-label="Destination type">
-            <button type="button" className={destType === "url" ? "on" : ""} onClick={() => setDestType("url")}>
-              External URL
-            </button>
-            <button type="button" className={destType === "page" ? "on" : ""} onClick={() => setDestType("page")}>
-              Landing page
-            </button>
-          </div>
-        )}
         <div className="create-row">
-          {destType === "page" && isLoggedIn ? (
-            <label className="field" aria-label="Landing page">
-              <span className="glyph">🪪</span>
-              <select value={landingPageId} onChange={(e) => setLandingPageId(e.target.value)}>
-                <option value="">Choose a landing page…</option>
-                {pages.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-          ) : (
-            <label className="field" aria-label="URL to shorten">
-              <span className="glyph">↳</span>
-              <input
-                type="text"
-                placeholder="Paste a long URL to shorten…"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-              />
-            </label>
-          )}
+          <label className="field" aria-label="URL to shorten">
+            <span className="glyph">↳</span>
+            <input
+              type="text"
+              placeholder="Paste a long URL to shorten…"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+            />
+          </label>
           <button className="btn btn-primary" disabled={creating}>
             {creating ? <span className="spinner" /> : "Shorten"}
           </button>
@@ -462,6 +428,16 @@ export default function Links() {
                           <div className="row-actions">
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
+                            )}
+                            {isLoggedIn && (
+                              <button
+                                className={"iconbtn icon" + (r.landingPageId ? " on" : "")}
+                                title={r.landingPageId ? "Change landing page" : "Attach a landing page"}
+                                aria-label={r.landingPageId ? "Change landing page" : "Attach a landing page"}
+                                onClick={() => navigate(`/pages?attachTo=${encodeURIComponent(r.key)}`)}
+                              >
+                                🪪
+                              </button>
                             )}
                             <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>▦</button>
                             <button className="iconbtn icon" title="Copy short link" aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { useConfirm } from "../components/Confirm";
@@ -26,6 +26,10 @@ export default function Pages() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const [searchParams] = useSearchParams();
+  // When present, we arrived from a link's 🪪 button: pick (or create) a page to attach to it.
+  const attachTo = searchParams.get("attachTo");
+  const [attaching, setAttaching] = useState<string | null>(null);
 
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [templates, setTemplates] = useState<PageTemplate[]>([]);
@@ -86,11 +90,42 @@ export default function Pages() {
         template: template.name,
         configuration: {},
       });
+      // Arrived here to give a link a page: attach the new page, then open it to style.
+      if (attachTo) await api.attachLandingPage(attachTo, page.id).catch(() => {});
       navigate(`/pages/${page.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't create the page.");
       setCreating(null);
       setPicking(false);
+    }
+  }
+
+  // Attach an existing page to the link we came from, then return to Links.
+  async function attachExisting(page: LandingPage) {
+    if (!attachTo || attaching) return;
+    setAttaching(page.id);
+    setError(null);
+    try {
+      await api.attachLandingPage(attachTo, page.id);
+      navigate("/links");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't attach the page.");
+      setAttaching(null);
+    }
+  }
+
+  // Clone a page's content into a new page, e.g. to point a different link at a variant.
+  async function duplicate(page: LandingPage) {
+    setError(null);
+    try {
+      const copy = await api.createPage({
+        name: "Copy of " + page.name,
+        template: page.template,
+        configuration: page.configuration,
+      });
+      setPages((prev) => [copy, ...prev]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't duplicate the page.");
     }
   }
 
@@ -150,6 +185,15 @@ export default function Pages() {
         </div>
       </div>
 
+      {attachTo && (
+        <div className="attach-banner">
+          <span>
+            Choose a landing page for <span className="mono">{attachTo}</span> — or create a new one.
+          </span>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/links")}>Cancel</button>
+        </div>
+      )}
+
       {error && <div className="err">{error}</div>}
 
       {loading ? (
@@ -174,14 +218,27 @@ export default function Pages() {
                 <div className="pagecard-sub mono">{page.template}</div>
               </div>
               <div className="pagecard-actions">
-                <button className="iconbtn" onClick={() => navigate(`/pages/${page.id}`)}>Edit</button>
-                {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">Open ↗</a>}
-                <button className="iconbtn" disabled={linking === page.id} onClick={() => void createLink(page)}>
-                  {linking === page.id ? "…" : "🔗 Short link"}
-                </button>
-                <button className="iconbtn danger" onClick={() => void remove(page)}>Delete</button>
+                {attachTo ? (
+                  <button
+                    className="btn btn-primary btn-sm attach-btn"
+                    disabled={attaching != null}
+                    onClick={() => void attachExisting(page)}
+                  >
+                    {attaching === page.id ? <span className="spinner" /> : "Attach to link"}
+                  </button>
+                ) : (
+                  <>
+                    <button className="iconbtn" onClick={() => navigate(`/pages/${page.id}`)}>Edit</button>
+                    {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">Open ↗</a>}
+                    <button className="iconbtn" disabled={linking === page.id} onClick={() => void createLink(page)}>
+                      {linking === page.id ? "…" : "🔗 Short link"}
+                    </button>
+                    <button className="iconbtn" onClick={() => void duplicate(page)}>Duplicate</button>
+                    <button className="iconbtn danger" onClick={() => void remove(page)}>Delete</button>
+                  </>
+                )}
               </div>
-              {linkResult[page.id] && (
+              {!attachTo && linkResult[page.id] && (
                 <div className="pagecard-link">
                   <span className="mono" title={linkResult[page.id]}>{linkResult[page.id]}</span>
                   <button
