@@ -72,10 +72,16 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		slog.Warn("Failed to send stats", "error", err)
 	}
 
+	location := url.Destination()
+	if url.LandingPageID != nil {
+		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
+		location += "?s=" + url.Key
+	}
+
 	return events.APIGatewayV2HTTPResponse{
 		StatusCode: http.StatusMovedPermanently, // TODO: in future we can return 302 if the URL TTL is short or 307 or  308 if we will support methods other then GET
 		Headers: map[string]string{
-			"Location":        url.Destination(),
+			"Location":        location,
 			"Cache-Control":   "no-store, no-cache, must-revalidate, max-age=0",
 			"Referrer-Policy": "no-referrer", // don't leak the short-URL origin; some WAFs (Akamai) block on it
 		},

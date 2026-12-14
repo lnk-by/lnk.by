@@ -1620,7 +1620,12 @@ func redirect(c *gin.Context) {
 	// privacy hygiene for a shortener, many WAFs (e.g. Akamai in front of nba.com) return an
 	// "Access Denied" when the Referer is an unexpected/localhost origin.
 	c.Header("Referrer-Policy", "no-referrer")
-	c.Redirect(http.StatusFound, url.Destination())
+	dest := url.Destination()
+	if url.LandingPageID != nil {
+		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
+		dest += "?s=" + url.Key
+	}
+	c.Redirect(http.StatusFound, dest)
 }
 
 func sendStatistics(c *gin.Context, key string) error {
