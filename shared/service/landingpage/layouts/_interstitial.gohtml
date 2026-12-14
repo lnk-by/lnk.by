@@ -11,9 +11,17 @@
   var s = new URLSearchParams(location.search).get("s");
   var API = window.__API_BASE__ || ""; // same-origin by default; baked in for split-origin prod
 
+  if (inIframe) {
+    // Editor preview / thumbnails never navigate. Mark a preview state (CSS stops the spinner so it
+    // doesn't read as "stuck") and describe the behaviour statically instead of an endless spin.
+    document.documentElement.setAttribute("data-preview", "");
+    if (note) note.textContent = delay > 0 ? "Auto-forwards after " + delay + "s" : "";
+    return;
+  }
+
   function finish(href) {
     if (cta && href) cta.setAttribute("href", href);
-    if (!href || delay <= 0 || inIframe) return;
+    if (!href || delay <= 0) return;
     var left = delay;
     (function tick() {
       if (note) note.textContent = "Redirecting in " + left + "s…";

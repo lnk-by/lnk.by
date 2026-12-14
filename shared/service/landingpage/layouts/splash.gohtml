@@ -12,6 +12,10 @@
     .logo { max-width: 128px; max-height: 128px; object-fit: contain; }
     .spinner { width: 34px; height: 34px; border: 3px solid rgba(128,128,128,0.25); border-top-color: var(--accent, #5c78ff); border-radius: 50%; animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* In a non-live context (editor preview sets data-preview; thumbnails have no scripting) the
+       page never redirects — freeze the spinner so it doesn't look stuck. */
+    [data-preview] .spinner { animation: none; opacity: 0.4; }
+    @media (scripting: none) { .spinner { animation: none; opacity: 0.4; } }
     .message { margin: 0; font-size: 18px; font-weight: 650; }
     .redirect-note { margin: 0; font-size: 13px; opacity: 0.7; min-height: 18px; }
     .button { margin-top: 6px; display: inline-block; color: var(--accent, #5c78ff); font-size: 14px; font-weight: 600; text-decoration: underline; }
