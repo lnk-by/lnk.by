@@ -259,10 +259,10 @@ table.links tr:hover td { background: var(--surface-2); }
 .menu-item:hover { background: var(--surface-2); }
 
 /* ---- pages grid ---- */
-.pagegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.pagegrid { display: grid; grid-template-columns: repeat(auto-fill, 240px); justify-content: center; gap: 16px; }
 .pagecard { overflow: hidden; display: flex; flex-direction: column; }
-.pagecard-open { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; }
-.pagecard-thumb { height: 116px; display: grid; place-items: center; font-size: 34px; background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 12%, var(--surface)), var(--surface)); border-bottom: 1px solid var(--line); }
+.pagecard-open { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; display: block; width: 100%; }
+.pagecard-thumb { width: 100%; height: 100%; display: grid; place-items: center; font-size: 56px; background: linear-gradient(135deg, color-mix(in srgb, var(--primary) 12%, var(--surface)), var(--surface)); }
 .pagecard-meta { padding: 12px 14px 6px; }
 .pagecard-name { font-weight: 600; font-size: 14px; }
 .pagecard-sub { font-size: 11.5px; color: var(--slate-2); margin-top: 2px; }
@@ -464,6 +464,8 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .modal-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(10, 12, 18, 0.55); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .modal { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); max-width: 100%; max-height: 90vh; overflow: auto; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.modal-head h2 { margin: 0; font-size: 17px; }
+.modal-head .sub { margin-top: 3px; font-size: 13px; color: var(--slate); }
 
 /* QR design panel */
 .qr-modal { width: 640px; }
@@ -494,3 +496,24 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .confirm-body h2 { font-size: 16px; }
 .confirm-text { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--slate); }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 22px 18px; }
+
+/* template picker */
+.picker-modal { width: min(880px, 94vw); display: flex; flex-direction: column; overflow: hidden; }
+.picker-grid { overflow-y: auto; padding: 20px; display: grid; grid-template-columns: repeat(auto-fill, 240px); justify-content: center; gap: 18px; }
+
+.tpl-card { appearance: none; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm); overflow: hidden; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; transition: border-color 0.12s, box-shadow 0.12s, transform 0.12s; }
+.tpl-card:hover:not(:disabled) { border-color: var(--primary); box-shadow: var(--shadow); transform: translateY(-2px); }
+.tpl-card:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.tpl-card:disabled { cursor: default; opacity: 0.6; }
+
+.tpl-thumb { position: relative; width: 240px; height: 300px; overflow: hidden; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.tpl-frame { position: absolute; top: 0; left: 0; width: 480px; height: 600px; border: 0; background: #fff; transform: scale(0.5); transform-origin: top left; pointer-events: none; }
+.tpl-thumb-fallback { width: 100%; height: 100%; display: grid; place-items: center; font-size: 72px; }
+.tpl-busy { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(255, 255, 255, 0.82); font-size: 13px; font-weight: 600; color: var(--ink); }
+.tpl-use { position: absolute; left: 0; right: 0; bottom: 0; padding: 9px 12px; background: var(--primary); color: var(--primary-ink); font-size: 12.5px; font-weight: 600; text-align: center; transform: translateY(100%); transition: transform 0.14s ease; }
+.tpl-card:hover:not(:disabled) .tpl-use { transform: translateY(0); }
+
+.tpl-meta { padding: 11px 13px 13px; }
+.tpl-title { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; color: var(--ink); }
+.tpl-ico { font-size: 16px; }
+.tpl-desc { margin-top: 4px; font-size: 12.5px; line-height: 1.4; color: var(--slate); }

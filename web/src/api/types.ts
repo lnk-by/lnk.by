@@ -198,4 +198,5 @@ export interface PageTemplate {
   name: string;
   label: string;
   fields: TemplateField[];
+  defaults?: Record<string, string>;
 }

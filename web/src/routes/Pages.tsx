@@ -14,6 +14,13 @@ const TEMPLATE_ICON: Record<string, string> = {
   landing: "🚀",
 };
 
+const TEMPLATE_DESC: Record<string, string> = {
+  "visit-card": "A personal card — photo, name, title and contact details.",
+  links: "A link-in-bio hub: avatar, bio and a stack of buttons.",
+  event: "Promote an event — date, location and an RSVP button.",
+  landing: "A focused page with a headline, pitch and call-to-action.",
+};
+
 export default function Pages() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
@@ -24,6 +31,8 @@ export default function Pages() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,8 +54,22 @@ export default function Pages() {
     else setLoading(false);
   }, [isLoggedIn, load]);
 
+  // Render a live thumbnail of each existing page from its own configuration,
+  // so the card shows the real page (not just a template icon).
+  useEffect(() => {
+    let alive = true;
+    for (const pg of pages) {
+      api
+        .previewPage(pg.template, pg.configuration as Record<string, unknown>)
+        .then((html) => { if (alive) setPreviews((prev) => ({ ...prev, [pg.id]: html })); })
+        .catch(() => { /* keep the icon fallback */ });
+    }
+    return () => { alive = false; };
+  }, [pages]);
+
   async function createFrom(template: PageTemplate) {
-    setPicking(false);
+    if (creating) return;
+    setCreating(template.name);
     setError(null);
     try {
       const page = await api.createPage({
@@ -57,6 +80,8 @@ export default function Pages() {
       navigate(`/pages/${page.id}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't create the page.");
+      setCreating(null);
+      setPicking(false);
     }
   }
 
@@ -92,18 +117,8 @@ export default function Pages() {
           <h1>Pages</h1>
           <div className="sub">Landing &amp; visit-card pages — a short link can point at one.</div>
         </div>
-        <div className="right" style={{ position: "relative" }}>
-          <button className="btn btn-primary" onClick={() => setPicking((v) => !v)}>+ New page</button>
-          {picking && (
-            <div className="menu" onMouseLeave={() => setPicking(false)}>
-              {templates.length === 0 && <div className="menu-item muted">No templates</div>}
-              {templates.map((t) => (
-                <button key={t.name} className="menu-item" onClick={() => void createFrom(t)}>
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          )}
+        <div className="right">
+          <button className="btn btn-primary" onClick={() => setPicking(true)}>+ New page</button>
         </div>
       </div>
 
@@ -118,7 +133,13 @@ export default function Pages() {
           {pages.map((page) => (
             <div className="card pagecard" key={page.id}>
               <button className="pagecard-open" onClick={() => navigate(`/pages/${page.id}`)} aria-label={`Edit ${page.name}`}>
-                <div className="pagecard-thumb">{TEMPLATE_ICON[page.template] ?? "📄"}</div>
+                <div className="tpl-thumb">
+                  {previews[page.id] ? (
+                    <iframe className="tpl-frame" srcDoc={previews[page.id]} sandbox="" scrolling="no" tabIndex={-1} title={page.name} />
+                  ) : (
+                    <div className="tpl-thumb-fallback pagecard-thumb">{TEMPLATE_ICON[page.template] ?? "📄"}</div>
+                  )}
+                </div>
               </button>
               <div className="pagecard-meta">
                 <div className="pagecard-name">{page.name}</div>
@@ -133,6 +154,100 @@ export default function Pages() {
           ))}
         </div>
       )}
+
+      {picking && (
+        <TemplatePicker
+          templates={templates}
+          creating={creating}
+          onPick={createFrom}
+          onClose={() => { if (!creating) setPicking(false); }}
+        />
+      )}
     </>
+  );
+}
+
+function TemplatePicker({
+  templates,
+  creating,
+  onPick,
+  onClose,
+}: {
+  templates: PageTemplate[];
+  creating: string | null;
+  onPick: (t: PageTemplate) => void;
+  onClose: () => void;
+}) {
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let alive = true;
+    for (const t of templates) {
+      api
+        .previewPage(t.name, (t.defaults ?? {}) as Record<string, unknown>)
+        .then((html) => { if (alive) setPreviews((prev) => ({ ...prev, [t.name]: html })); })
+        .catch(() => { /* leave the icon fallback in place */ });
+    }
+    return () => { alive = false; };
+  }, [templates]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal picker-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <h2>Choose a template</h2>
+            <div className="sub">Pick a starting point — you can change every word, color and image after.</div>
+          </div>
+          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <div className="picker-grid">
+          {templates.length === 0 && <div className="empty">No templates available.</div>}
+          {templates.map((t) => {
+            const html = previews[t.name];
+            const busy = creating === t.name;
+            return (
+              <button
+                key={t.name}
+                className="tpl-card"
+                onClick={() => onPick(t)}
+                disabled={creating != null}
+              >
+                <div className="tpl-thumb">
+                  {html ? (
+                    <iframe
+                      className="tpl-frame"
+                      title={t.label}
+                      srcDoc={html}
+                      sandbox=""
+                      scrolling="no"
+                      tabIndex={-1}
+                    />
+                  ) : (
+                    <div className="tpl-thumb-fallback">{TEMPLATE_ICON[t.name] ?? "📄"}</div>
+                  )}
+                  {busy && <div className="tpl-busy"><span className="spinner" /> Creating…</div>}
+                  <span className="tpl-use">Use this template →</span>
+                </div>
+                <div className="tpl-meta">
+                  <div className="tpl-title">
+                    <span className="tpl-ico">{TEMPLATE_ICON[t.name] ?? "📄"}</span>
+                    {t.label}
+                  </div>
+                  {TEMPLATE_DESC[t.name] && <div className="tpl-desc">{TEMPLATE_DESC[t.name]}</div>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
