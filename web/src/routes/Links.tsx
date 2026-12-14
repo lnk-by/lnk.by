@@ -439,7 +439,11 @@ export default function Links() {
                                 🪪
                               </button>
                             )}
-                            <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>▦</button>
+                            <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>
+                              <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
+                                <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
+                              </svg>
+                            </button>
                             <button className="iconbtn icon" title="Copy short link" aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
                           </div>
                         </td>
