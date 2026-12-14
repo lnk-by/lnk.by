@@ -37,6 +37,7 @@ import (
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/protection"
+	routersvc "github.com/lnk.by/shared/service/router"
 	"github.com/lnk.by/shared/service/settings"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
@@ -399,6 +400,34 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			return
 		}
 		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
+	})
+
+	// Routers (P2): a page-less decision graph of short-URL targets. Org-scoped; owner-or-admin to
+	// mutate. A page sources its buttons from one (pick); P3 adds conditions + transparent (auto).
+	router.POST("/routers", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			createRouter(c)
+		}
+	})
+	router.GET("/routers", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			listRouters(c)
+		}
+	})
+	router.GET("/routers/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			getRouter(c)
+		}
+	})
+	router.PUT("/routers/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			updateRouter(c)
+		}
+	})
+	router.DELETE("/routers/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deleteRouter(c)
+		}
 	})
 
 	// Image upload for pages: stores the file (filesystem or S3 per config) and returns its
@@ -1050,6 +1079,96 @@ func setShortURLLandingPage(c *gin.Context) {
 		}
 	}
 	respond(c, http.StatusOK, nil, shorturl.SetLandingPage(c.Request.Context(), su.Key, body.LandingPageID))
+}
+
+// --- routers (P2: a page-less decision graph of short-URL targets) ---
+
+// gatherRouterTargets collects the short-URL keys a router references (branch targets + default).
+func gatherRouterTargets(r *routersvc.Router) []string {
+	var keys []string
+	for _, b := range r.Branches {
+		if b.TargetKey != nil && *b.TargetKey != "" {
+			keys = append(keys, *b.TargetKey)
+		}
+	}
+	if r.DefaultTargetKey != nil && *r.DefaultTargetKey != "" {
+		keys = append(keys, *r.DefaultTargetKey)
+	}
+	return keys
+}
+
+// parseRouterBody reads a router payload and confirms its targets are the caller's own short URLs
+// (screened + tracked; no cross-org routing). Responds + returns false on any problem.
+func parseRouterBody(c *gin.Context) (*routersvc.Router, bool) {
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return nil, false
+	}
+	var r routersvc.Router
+	if err := json.Unmarshal(raw, &r); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return nil, false
+	}
+	if err := shorturl.ValidateKeysInOrg(c.Request.Context(), gatherRouterTargets(&r), authzOf(c).OrgScope()); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return nil, false
+	}
+	return &r, true
+}
+
+func createRouter(c *gin.Context) {
+	r, ok := parseRouterBody(c)
+	if !ok {
+		return
+	}
+	created, err := routersvc.CreateRouter(c.Request.Context(), r, authzOf(c).OwnerOrg(), principalOf(c).UserID())
+	respond(c, http.StatusCreated, created, err)
+}
+
+func listRouters(c *gin.Context) {
+	routers, err := routersvc.ListRouters(c.Request.Context(), authzOf(c).OrgScope())
+	respond(c, http.StatusOK, routers, err)
+}
+
+func getRouter(c *gin.Context) {
+	r, err := routersvc.GetRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope())
+	respond(c, http.StatusOK, r, err)
+}
+
+// routerOwnerOrAdmin loads the router in the org and enforces that a non-admin edits only their own.
+func routerOwnerOrAdmin(c *gin.Context) bool {
+	existing, err := routersvc.GetRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope())
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return false
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := existing.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this router")
+			return false
+		}
+	}
+	return true
+}
+
+func updateRouter(c *gin.Context) {
+	if !routerOwnerOrAdmin(c) {
+		return
+	}
+	r, ok := parseRouterBody(c)
+	if !ok {
+		return
+	}
+	updated, err := routersvc.UpdateRouter(c.Request.Context(), c.Param("id"), r, authzOf(c).OrgScope())
+	respond(c, http.StatusOK, updated, err)
+}
+
+func deleteRouter(c *gin.Context) {
+	if !routerOwnerOrAdmin(c) {
+		return
+	}
+	respond(c, http.StatusNoContent, nil, routersvc.DeleteRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope()))
 }
 
 // createOrganization is the "0 memberships → create mine" path: any authenticated user

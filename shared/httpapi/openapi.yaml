@@ -582,6 +582,55 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /routers:
+    get:
+      tags: [routers]
+      summary: List the organization's routers
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Router" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [routers]
+      summary: Create a router (branch targets must be the caller's own short URLs)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /routers/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [routers]
+      summary: Retrieve a router with its branches
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [routers]
+      summary: Update a router and replace its branches (owner or org admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [routers]
+      summary: Delete a router (owner or org admin; branches cascade)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /images:
     post:
       tags: [landingpages]
@@ -1026,6 +1075,27 @@ components:
         totalLimit: { type: integer }
         dailyLimit: { type: integer }
         hourlyLimit: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RouterBranch:
+      type: object
+      properties:
+        position: { type: integer }
+        label: { type: string }
+        targetKey: { type: string, nullable: true, description: A short-URL key (null if its link was deleted) }
+        conditionCel: { type: string, nullable: true, description: CEL condition (P3; null = always eligible) }
+        conditionUi: { type: object, nullable: true, description: Structured simple-editor form (P3) }
+    Router:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        mode: { type: string, enum: [auto, pick] }
+        organizationId: { type: string, format: uuid, nullable: true }
+        customerId: { type: string, format: uuid, nullable: true }
+        status: { $ref: "#/components/schemas/Status" }
+        defaultTargetKey: { type: string, nullable: true }
+        branches: { type: array, items: { $ref: "#/components/schemas/RouterBranch" } }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     LandingPage:

@@ -234,6 +234,34 @@ func ValidateLandingPage(ctx context.Context, pageID uuid.UUID, orgScope *uuid.U
 	return nil
 }
 
+// ValidateKeysInOrg ensures every provided short-URL key exists and (when org-scoped) belongs to
+// that org — used to confirm a router's branch targets are the caller's own links.
+func ValidateKeysInOrg(ctx context.Context, keys []string, orgScope *uuid.UUID) error {
+	if len(keys) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(keys))
+	for _, k := range keys {
+		seen[k] = struct{}{}
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var n int
+	if err := conn.QueryRow(ctx,
+		"SELECT count(DISTINCT key) FROM shorturl WHERE key = ANY($1) AND status != 'deleted' AND ($2::uuid IS NULL OR organization_id = $2)",
+		keys, orgScope).Scan(&n); err != nil {
+		return fmt.Errorf("failed to verify target links: %w", err)
+	}
+	if n != len(seen) {
+		return fmt.Errorf("%w: one or more target links are not in this organization", service.ErrNotFound)
+	}
+	return nil
+}
+
 // OnwardTarget returns where an interstitial landing page's CTA should continue to: the entry
 // link's own (already-screened) target. The second return is false for an unknown key (→ 404);
 // true with an empty target means "no onward step" (no page attached, or the page itself is the

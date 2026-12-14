@@ -773,3 +773,67 @@ func TestShortURLLandingPage(t *testing.T) {
 		assert.Equal(t, "https://fallback.example", redirectLocation(t, key))
 	})
 }
+
+func TestRouterAPI(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@rt.test")
+		org := createOrg(t, alice, "RtCorp")
+
+		mkLink := func(target string) string {
+			status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		k1, k2, k3 := mkLink("https://ios.example"), mkLink("https://android.example"), mkLink("https://web.example")
+
+		// create a pick router pointing at the org's own links
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "App splitter", "mode": "pick", "defaultTargetKey": k3,
+			"branches": []map[string]any{{"label": "iPhone", "targetKey": k1}, {"label": "Android", "targetKey": k2}},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+		assert.Equal(t, "pick", r["mode"])
+		require.Len(t, r["branches"].([]any), 2)
+		assert.Equal(t, "iPhone", r["branches"].([]any)[0].(map[string]any)["label"])
+
+		// get + list
+		status, got := do(t, http.MethodGet, "/routers/"+rid, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "App splitter", got["name"])
+		statusL, list := doListOrg(t, http.MethodGet, "/routers", alice, org)
+		require.Equal(t, http.StatusOK, statusL)
+		assert.Len(t, list, 1)
+
+		// update replaces the branch set
+		status, upd := do(t, http.MethodPut, "/routers/"+rid, alice, org, map[string]any{
+			"name": "Renamed", "mode": "pick", "branches": []map[string]any{{"label": "Only", "targetKey": k2}},
+		})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "Renamed", upd["name"])
+		require.Len(t, upd["branches"].([]any), 1)
+
+		// a branch target from another org is rejected (404)
+		bob := login(t, "bob@rt.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		statusB, bobSU := do(t, http.MethodPost, "/shorturls", bob, bobOrg, map[string]string{"target": "https://bob.example"})
+		require.Equal(t, http.StatusCreated, statusB)
+		status, _ = do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "X", "branches": []map[string]any{{"label": "x", "targetKey": bobSU["key"].(string)}},
+		})
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// a non-owner member can't mutate the router (owner-or-admin)
+		carol := login(t, "carol@rt.test")
+		joinOrg(t, alice, org, "carol@rt.test", "member")
+		status, _ = do(t, http.MethodPut, "/routers/"+rid, carol, org, map[string]any{"name": "Hijack", "branches": []map[string]any{}})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// owner can delete
+		status, _ = do(t, http.MethodDelete, "/routers/"+rid, alice, org, nil)
+		require.Equal(t, http.StatusNoContent, status)
+		status, _ = do(t, http.MethodGet, "/routers/"+rid, alice, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
