@@ -115,6 +115,24 @@ var Templates = []TemplateInfo{
 			"bg": "#fff7f2", "textColor": "#1c1205", "accent": "#ff6a3d",
 		},
 	},
+	{
+		Name:  "splash",
+		Label: "Splash / redirect",
+		Fields: []Field{
+			{Key: "message", Label: "Message", Type: "text"},
+			{Key: "logo", Label: "Logo", Type: "image"},
+			{Key: "buttonLabel", Label: "Fallback link text", Type: "text"},
+			{Key: "buttonHref", Label: "Destination (blank = inherit the short link's target)", Type: "url"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds)", Type: "text"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"message": "Taking you there…", "buttonLabel": "Continue", "autoRedirectSeconds": "3",
+			"bg": "#0e0f13", "textColor": "#e9ebef", "accent": "#5c78ff",
+		},
+	},
 }
 
 // TemplateByName returns the registry entry for a template name.
