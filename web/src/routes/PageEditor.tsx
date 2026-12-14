@@ -12,6 +12,12 @@ import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../ap
 // so they stay in the side panel. Edits post up to the parent via postMessage.
 const EDITOR_SCRIPT = `<script>
 (function () {
+  // Never navigate away inside the editor preview — clicking any link just stays put.
+  document.addEventListener('click', function (e) {
+    for (var n = e.target; n; n = n.parentNode) {
+      if (n.tagName === 'A') { e.preventDefault(); break; }
+    }
+  }, true);
   function humanize(k) { return k.replace(/[_-]+/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); }); }
   var style = document.createElement('style');
   style.textContent =
