@@ -187,7 +187,7 @@ export interface PageInput {
   configuration: PageConfig;
 }
 
-export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image";
+export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number";
 
 export interface TemplateField {
   key: string;

@@ -280,6 +280,8 @@ function FieldControl({ field, value, onChange }: { field: TemplateField; value:
       );
     case "image":
       return <ImageField id={id} value={value} onChange={onChange} />;
+    case "number":
+      return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:
       return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
   }

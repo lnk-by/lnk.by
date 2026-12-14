@@ -5,7 +5,7 @@ package landingpage
 type Field struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	Type  string `json:"type"` // text | textarea | color | url | tel | email | image
+	Type  string `json:"type"` // text | textarea | color | url | tel | email | image | number
 }
 
 // TemplateInfo is the editor-facing description of a page type: its layout name, the fields it
@@ -29,7 +29,7 @@ var Templates = []TemplateInfo{
 			{Key: "subtitle", Label: "Sub-text", Type: "textarea"},
 			{Key: "buttonLabel", Label: "Button label", Type: "text"},
 			{Key: "buttonHref", Label: "Button link (blank = inherit the short link's target)", Type: "url"},
-			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds, 0 = let visitor click)", Type: "text"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds, 0 = let visitor click)", Type: "number"},
 			{Key: "footer", Label: "Footer", Type: "text"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "headerColor", Label: "Text color", Type: "color"},
@@ -103,7 +103,7 @@ var Templates = []TemplateInfo{
 			{Key: "description", Label: "Description", Type: "textarea"},
 			{Key: "buttonLabel", Label: "Button label", Type: "text"},
 			{Key: "buttonHref", Label: "Button link (blank = inherit the short link's target)", Type: "url"},
-			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds, 0 = let visitor click)", Type: "text"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds, 0 = let visitor click)", Type: "number"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
@@ -123,7 +123,7 @@ var Templates = []TemplateInfo{
 			{Key: "logo", Label: "Logo", Type: "image"},
 			{Key: "buttonLabel", Label: "Fallback link text", Type: "text"},
 			{Key: "buttonHref", Label: "Destination (blank = inherit the short link's target)", Type: "url"},
-			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds)", Type: "text"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds)", Type: "number"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
