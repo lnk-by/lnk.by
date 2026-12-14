@@ -22,15 +22,15 @@ interface QRDesign {
 const DEFAULT: QRDesign = {
   dotStyle: "rounded",
   cornerStyle: "extra-rounded",
-  fg: "#1b35e0",
-  fg2: "#6e8bff",
+  fg: "#000000",
+  fg2: "#333333",
   gradient: false,
   bg: "#ffffff",
   transparent: false,
   logo: "",
   frame: false,
   caption: "Scan me",
-  frameColor: "#1b35e0",
+  frameColor: "#000000",
 };
 
 const RENDER = 1000; // QR rendered large so downloads are crisp; CSS scales the on-screen preview
