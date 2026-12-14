@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { ProtectedEntry, ProtectionKind } from "../api/types";
@@ -15,6 +16,7 @@ function StatusPill({ status }: { status: string }) {
 
 export default function BrandProtection() {
   const { isLoggedIn } = useSession();
+  const confirm = useConfirm();
   const [list, setList] = useState<ProtectedEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +60,13 @@ export default function BrandProtection() {
   }
 
   async function withdraw(id: string) {
-    if (!window.confirm("Withdraw this protection request?")) return;
+    const ok = await confirm({
+      title: "Withdraw request?",
+      body: "This protection request will be withdrawn.",
+      confirmLabel: "Withdraw",
+      danger: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteProtection(id);
