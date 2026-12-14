@@ -706,6 +706,64 @@ func redirectLocationUA(t *testing.T, key, ua string) string {
 	return resp.Header.Get("Location")
 }
 
+// pageButtonsUA fetches a page's resolved buttons for a given User-Agent.
+func pageButtonsUA(t *testing.T, pageID, ua string) []map[string]any {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/landingpages/"+pageID+"/buttons", nil)
+	require.NoError(t, err)
+	req.Header.Set("User-Agent", ua)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var body struct {
+		Buttons []map[string]any `json:"buttons"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	return body.Buttons
+}
+
+func TestPageButtonsConditional(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@cond.test")
+		org := createOrg(t, alice, "CondCorp")
+		status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1}) // conditions are paid
+		require.Equal(t, http.StatusOK, status)
+
+		mk := func(target string) string {
+			s, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, s)
+			return su["key"].(string)
+		}
+		iosK, webK := mk("https://ios.example"), mk("https://web.example")
+
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "Hub", "mode": "pick",
+			"branches": []map[string]any{
+				{"label": "iPhone", "targetKey": iosK, "conditionCel": `os == "ios"`},
+				{"label": "Website", "targetKey": webK}, // no condition → always shown
+			},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+
+		status, page := do(t, http.MethodPost, "/landingpages", alice, org, map[string]any{"name": "Hub", "template": "linkhub", "configuration": map[string]any{"name": "Me"}})
+		require.Equal(t, http.StatusCreated, status)
+		pid := page["id"].(string)
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+
+		// an iPhone visitor sees both buttons; a desktop visitor sees only the unconditioned one
+		assert.Len(t, pageButtonsUA(t, pid, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), 2)
+		desktop := pageButtonsUA(t, pid, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+		require.Len(t, desktop, 1)
+		assert.Equal(t, "Website", desktop[0]["label"])
+	})
+}
+
 func TestTransparentRouterRedirect(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
 	testdb.WithTables(t, tables, func() {

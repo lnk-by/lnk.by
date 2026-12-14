@@ -1240,10 +1240,10 @@ func resolvePageButtons(c *gin.Context) {
 	if page.RouterID != nil {
 		if r, err := routersvc.GetRouter(c.Request.Context(), page.RouterID.String(), nil); err == nil {
 			base := shortURLBase(c)
-			for _, b := range r.Branches {
-				if b.TargetKey == nil || *b.TargetKey == "" {
-					continue
-				}
+			// Evaluate each branch's condition against this visitor so a button shows only to those
+			// it targets (e.g. an "iPhone" button appears only on iOS).
+			rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
+			for _, b := range routersvc.MatchingBranches(r, rc) {
 				buttons = append(buttons, button{Label: b.Label, Href: base + "/" + *b.TargetKey})
 			}
 		}

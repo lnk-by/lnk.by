@@ -8,6 +8,30 @@ import (
 	"github.com/lnk.by/shared/service/shorturl"
 )
 
+// MatchingBranches returns the branches whose condition passes for the given context (an empty or
+// broken condition is treated as "always"/skip respectively) — used to decide which buttons a
+// pick-mode page shows a given visitor.
+func MatchingBranches(r *Router, rc routing.Context) []Branch {
+	out := make([]Branch, 0, len(r.Branches))
+	for _, b := range r.Branches {
+		if b.TargetKey == nil || *b.TargetKey == "" {
+			continue
+		}
+		if b.ConditionCEL == nil || strings.TrimSpace(*b.ConditionCEL) == "" {
+			out = append(out, b)
+			continue
+		}
+		prg, err := routing.Compile(*b.ConditionCEL)
+		if err != nil {
+			continue
+		}
+		if ok, err := routing.Eval(prg, rc); err == nil && ok {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // maxHops bounds a router chain (short → router → short → router → …) so a cycle or a very deep
 // graph can't hang the redirect. Transparent stations are normally one or two hops deep.
 const maxHops = 10
