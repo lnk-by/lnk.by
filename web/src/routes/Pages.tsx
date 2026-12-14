@@ -101,8 +101,8 @@ export default function Pages() {
     setLinking(page.id);
     setError(null);
     try {
-      const target = page.url || `/landingpages/pages/${page.id}.html`;
-      const su = await api.createShortURL({ target, landingPageId: page.id });
+      // The server derives the target from the page; we only need to send landingPageId.
+      const su = await api.createShortURL({ target: "", landingPageId: page.id });
       const full = shortBase ? shortUrl(shortBase, su.key) : su.key;
       setLinkResult((prev) => ({ ...prev, [page.id]: full }));
       void navigator.clipboard?.writeText(full);

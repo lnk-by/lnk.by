@@ -151,8 +151,9 @@ export default function Links() {
       setError("Choose a landing page, or switch to an external URL.");
       return;
     }
-    const target = usePage ? page!.url || `/landingpages/pages/${page!.id}.html` : input.trim();
-    if (!target) return;
+    // For a page link the server derives the target from the page; for a URL link it's required.
+    const target = usePage ? "" : input.trim();
+    if (!usePage && !target) return;
 
     const fromDate = new Date(validFrom);
     const untilDate = new Date(validUntil);

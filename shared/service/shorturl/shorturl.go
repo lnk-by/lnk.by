@@ -96,8 +96,9 @@ func (u *ShortURL) Validate() error {
 	// TODO: JWT+: in future implement limitations on custom key, valid_from and valid_until for authenticated users.
 	u.custom = u.Key != ""
 
-	if u.Target == "" {
-		return errors.New("target is required")
+	// A link needs a destination: a target URL or an attached landing page.
+	if u.Target == "" && u.LandingPageID == nil {
+		return errors.New("a target URL or landing page is required")
 	}
 
 	// A zero limit means "unset"; treat it as unlimited. Applied here (rather than
@@ -289,9 +290,12 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	}
 
 	// Refuse phishing/malware targets up front — a known-bad link must never live under our
-	// domain (it would get the whole domain blocklisted).
-	if err := screenTarget(ctx, url.Target, orgID); err != nil {
-		return nil, err
+	// domain (it would get the whole domain blocklisted). A link pointing at one of our own
+	// landing pages has no external target to screen (its stored target is derived below).
+	if url.LandingPageID == nil {
+		if err := screenTarget(ctx, url.Target, orgID); err != nil {
+			return nil, err
+		}
 	}
 
 	// Block custom codes reserved by a brand (unless this org is the owner).
@@ -308,6 +312,12 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	if url.LandingPageID != nil {
 		if err := ValidateLandingPage(ctx, *url.LandingPageID, orgID); err != nil {
 			return nil, err
+		}
+		// The destination is the page; store its path as the target so the row has a sensible value
+		// (and a fallback if the page is later detached). Destination() ignores target while a page
+		// is attached, so the live redirect still resolves the page.
+		if url.Target == "" {
+			url.Target = url.Destination()
 		}
 	}
 

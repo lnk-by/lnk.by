@@ -720,6 +720,12 @@ func TestShortURLLandingPage(t *testing.T) {
 		// the public redirect resolves to the page's baked path, not the fallback target
 		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, key))
 
+		// a page link needs no target: the destination is our own page, so nothing is screened
+		// and the target is derived. (Previously a derived relative path tripped URL screening.)
+		status, su2 := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"landingPageId": pageID})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, su2["key"].(string)))
+
 		// a page in another org cannot be attached (scoped validation -> 404)
 		bob := login(t, "bob@lp.test")
 		bobOrg := createOrg(t, bob, "BobCorp")
