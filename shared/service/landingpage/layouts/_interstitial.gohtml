@@ -1,0 +1,36 @@
+{{define "interstitial"}}
+<script>
+// Interstitial behaviour: when the page is reached via a short link (?s=<key>), resolve that
+// link's onward target and point the CTA at it; with autoRedirectSeconds>0, count down then go
+// (splash). Never auto-navigates inside an iframe, so the editor preview stays put.
+(function () {
+  var cta = document.querySelector("[data-cta]");
+  var note = document.querySelector("[data-countdown]");
+  var delay = parseInt("{{.autoRedirectSeconds}}", 10) || 0;
+  var inIframe = window.top !== window.self;
+  var s = new URLSearchParams(location.search).get("s");
+  var API = window.__API_BASE__ || ""; // same-origin by default; baked in for split-origin prod
+
+  function finish(href) {
+    if (cta && href) cta.setAttribute("href", href);
+    if (!href || delay <= 0 || inIframe) return;
+    var left = delay;
+    (function tick() {
+      if (note) note.textContent = "Redirecting in " + left + "s…";
+      if (left <= 0) { location.href = href; return; }
+      left--; setTimeout(tick, 1000);
+    })();
+  }
+
+  var fallback = cta ? cta.getAttribute("href") : "";
+  if (s) {
+    fetch(API + "/shorturls/" + encodeURIComponent(s) + "/target")
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) { finish(d && d.target ? d.target : fallback); })
+      .catch(function () { finish(fallback); });
+  } else {
+    finish(fallback);
+  }
+})();
+</script>
+{{end}}
