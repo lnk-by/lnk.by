@@ -5,7 +5,9 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -301,9 +303,28 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// (list / get / update / delete) is org-scoped.
 	router.POST("/shorturls", createShortURL)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			updateOwnedScoped(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
+		if !requireActiveOrg(c) {
+			return
 		}
+		// Validate an attached landing page before the generic update writes it: the page must
+		// exist and belong to the caller's org (also avoids tripping the FK on a bad id). Peek the
+		// body for landingPageId, then hand the same bytes to the shared update path.
+		body, err := io.ReadAll(c.Request.Body)
+		if err != nil {
+			respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+			return
+		}
+		var peek struct {
+			LandingPageID *uuid.UUID `json:"landingPageId"`
+		}
+		if json.Unmarshal(body, &peek) == nil && peek.LandingPageID != nil {
+			if err := shorturl.ValidateLandingPage(c.Request.Context(), *peek.LandingPageID, authzOf(c).OrgScope()); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+		}
+		c.Request.Body = io.NopCloser(bytes.NewReader(body))
+		updateOwnedScoped(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -335,6 +356,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.PUT("/shorturls/:id/qr", func(c *gin.Context) {
 		if requireActiveOrg(c) {
 			setShortURLQR(c)
+		}
+	})
+	// Attach/detach the landing page a link resolves to: owner-or-admin, like the QR design.
+	router.PUT("/shorturls/:id/landingpage", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			setShortURLLandingPage(c)
 		}
 	})
 
@@ -973,6 +1000,40 @@ func setShortURLQR(c *gin.Context) {
 	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
 }
 
+// setShortURLLandingPage attaches or detaches the landing page a link resolves to (owner or org
+// admin only). Body: {"landingPageId": "<uuid>"} to attach, {"landingPageId": null} to detach.
+func setShortURLLandingPage(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this link's page")
+			return
+		}
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var body struct {
+		LandingPageID *uuid.UUID `json:"landingPageId"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return
+	}
+	if body.LandingPageID != nil {
+		if err := shorturl.ValidateLandingPage(c.Request.Context(), *body.LandingPageID, authzOf(c).OrgScope()); err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+	}
+	respond(c, http.StatusOK, nil, shorturl.SetLandingPage(c.Request.Context(), su.Key, body.LandingPageID))
+}
+
 // createOrganization is the "0 memberships → create mine" path: any authenticated user
 // may create an org and becomes its admin (org + membership in one transaction).
 func createOrganization(c *gin.Context) {
@@ -1541,7 +1602,7 @@ func redirect(c *gin.Context) {
 	// privacy hygiene for a shortener, many WAFs (e.g. Akamai in front of nba.com) return an
 	// "Access Denied" when the Referer is an unexpected/localhost origin.
 	c.Header("Referrer-Policy", "no-referrer")
-	c.Redirect(http.StatusFound, url.Target)
+	c.Redirect(http.StatusFound, url.Destination())
 }
 
 func sendStatistics(c *gin.Context, key string) error {

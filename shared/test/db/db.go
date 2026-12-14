@@ -55,6 +55,11 @@ func Start(ctx context.Context) func() {
 	// Start embedded Postgres
 	postgres := embeddedpostgres.NewDatabase(
 		embeddedpostgres.DefaultConfig().
+			// Pin a currently-published Postgres binary. The library's built-in default (16.4.0)
+			// is no longer fetchable from the upstream binary repository, so a cold CI runner
+			// can't download it — it only passes locally off a warm cache. 16.9.0 is the current
+			// 16.x the newer library ships as V16.
+			Version(embeddedpostgres.PostgresVersion("16.9.0")).
 			Username("test").
 			Password("test").
 			RuntimePath(tempDir).

@@ -225,7 +225,7 @@ export const api = {
   deleteCampaign: (id: string) => request<unknown>(`/campaigns/${id}`, { method: "DELETE", orgScoped: true }),
 
   createShortURL: (
-    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string },
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string; landingPageId?: string },
     opts?: { anonymous?: boolean },
   ) =>
     request<ShortURL>("/shorturls", {
@@ -242,6 +242,14 @@ export const api = {
 
   saveQR: (key: string, design: unknown) =>
     request<unknown>(`/shorturls/${encodeURIComponent(key)}/qr`, { method: "PUT", body: design, orgScoped: true }),
+
+  // Attach (pageId) or detach (null) the landing page a short URL resolves to.
+  attachLandingPage: (key: string, landingPageId: string | null) =>
+    request<unknown>(`/shorturls/${encodeURIComponent(key)}/landingpage`, {
+      method: "PUT",
+      body: { landingPageId },
+      orgScoped: true,
+    }),
 
   // CSV export of the stats (raw text, not JSON)
   statsCSV: async (key: string): Promise<string> => {

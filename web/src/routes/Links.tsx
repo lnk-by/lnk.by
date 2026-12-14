@@ -7,7 +7,7 @@ import { loadEntitlements } from "../lib/entitlements";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
-import type { Campaign, Entitlements } from "../api/types";
+import type { Campaign, Entitlements, LandingPage } from "../api/types";
 
 interface Row {
   key: string;
@@ -16,6 +16,7 @@ interface Row {
   clicks: number | null | undefined;
   created: number; // epoch ms, for sorting + display
   campaignId: string | null;
+  landingPageId: string | null;
 }
 
 type SortCol = "short" | "target" | "campaign" | "clicks" | "created";
@@ -61,6 +62,7 @@ export default function Links() {
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
+  const [pages, setPages] = useState<LandingPage[]>([]);
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -86,7 +88,7 @@ export default function Links() {
       setEnt(null);
       resetSchedule(0);
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null })),
+        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null, landingPageId: null })),
       );
       setLoading(false);
       return;
@@ -98,8 +100,13 @@ export default function Links() {
       setEnt(e);
       resetSchedule(e?.maxTtlSeconds ?? 0);
 
-      const [list, camps] = await Promise.all([api.listShortURLs(), api.listCampaigns().catch(() => [])]);
+      const [list, camps, pgs] = await Promise.all([
+        api.listShortURLs(),
+        api.listCampaigns().catch(() => []),
+        api.listPages().catch(() => []),
+      ]);
       setCampaigns(camps);
+      setPages(pgs);
       setRows(
         list.map((s) => ({
           key: s.key,
@@ -107,6 +114,7 @@ export default function Links() {
           clicks: undefined,
           created: Date.parse(s.createdAt),
           campaignId: s.campaignId,
+          landingPageId: s.landingPageId,
         })),
       );
       setLoading(false);
@@ -131,6 +139,10 @@ export default function Links() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
+
+    // Destination is either a pasted URL or one of the org's landing pages. When a page is
+    // chosen we still send a target (its public path) as the post-detach fallback; the server
+    // resolves the live page URL from landingPageId on redirect.
     const target = input.trim();
     if (!target) return;
 
@@ -170,6 +182,7 @@ export default function Links() {
           clicks: isLoggedIn ? 0 : null,
           created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
           campaignId: su.campaignId ?? null,
+          landingPageId: su.landingPageId ?? null,
         },
         ...prev,
       ]);
@@ -193,6 +206,7 @@ export default function Links() {
   }
 
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
+  const pageName = new Map(pages.map((p) => [p.id, p.name]));
   const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
   const visibleRows = rows
@@ -383,9 +397,15 @@ export default function Links() {
                           </a>
                         </td>
                         <td>
-                          <div className="lk-target" title={r.target}>
-                            {r.target}
-                          </div>
+                          {r.landingPageId ? (
+                            <div className="lk-target">
+                              <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
+                            </div>
+                          ) : (
+                            <div className="lk-target" title={r.target}>
+                              {r.target}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <span className="muted">{nameOf(r.campaignId) || "—"}</span>
@@ -405,14 +425,26 @@ export default function Links() {
                           </span>
                         </td>
                         <td>
-                          <div style={{ display: "flex", gap: 6 }}>
+                          <div className="row-actions">
                             {isLoggedIn && (
-                              <button className="iconbtn" onClick={() => navigate(`/analytics/${r.key}`)}>Stats</button>
+                              <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
                             )}
-                            <button className="iconbtn" onClick={() => setQr({ url: full, key: r.key })}>QR</button>
-                            <button className="iconbtn" onClick={() => void navigator.clipboard?.writeText(full)}>
-                              Copy
+                            {isLoggedIn && (
+                              <button
+                                className={"iconbtn icon" + (r.landingPageId ? " on" : "")}
+                                title={r.landingPageId ? "Change landing page" : "Attach a landing page"}
+                                aria-label={r.landingPageId ? "Change landing page" : "Attach a landing page"}
+                                onClick={() => navigate(`/pages?attachTo=${encodeURIComponent(r.key)}`)}
+                              >
+                                🪪
+                              </button>
+                            )}
+                            <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>
+                              <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
+                                <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
+                              </svg>
                             </button>
+                            <button className="iconbtn icon" title="Copy short link" aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
                           </div>
                         </td>
                       </tr>

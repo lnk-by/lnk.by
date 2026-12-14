@@ -10,6 +10,7 @@ export interface ShortURL {
   key: string;
   target: string;
   campaignId: string | null;
+  landingPageId: string | null;
   organizationId: string | null;
   customerId: string | null;
   status: Status;

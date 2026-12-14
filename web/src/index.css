@@ -517,3 +517,18 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .tpl-title { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; color: var(--ink); }
 .tpl-ico { font-size: 16px; }
 .tpl-desc { margin-top: 4px; font-size: 12.5px; line-height: 1.4; color: var(--slate); }
+
+/* links: landing-page pill + icon row actions */
+.pagepill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--primary-wash); color: var(--primary); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.row-actions { display: flex; gap: 6px; }
+.iconbtn.icon { padding: 5px 8px; font-size: 14px; line-height: 1; }
+.iconbtn.icon.on { border-color: var(--primary); color: var(--primary); background: var(--primary-wash); }
+
+/* pages: attach-a-page flow (arriving from a link's 🪪 button) */
+.attach-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--primary); background: var(--primary-wash); border-radius: var(--radius-sm); font-size: 14px; }
+.attach-btn { width: 100%; }
+
+/* pages: the short link minted from a page (flow 2) */
+.pagecard-link { display: flex; align-items: center; gap: 8px; padding: 0 14px 12px; }
+.pagecard-link .mono { flex: 1; min-width: 0; font-size: 12px; color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
