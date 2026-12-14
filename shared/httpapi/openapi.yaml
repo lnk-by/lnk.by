@@ -834,6 +834,7 @@ components:
               target: { type: string }
               key: { type: string, description: Optional custom key }
               campaignId: { type: string, format: uuid, nullable: true }
+              landingPageId: { type: string, format: uuid, nullable: true, description: Resolve this short URL to a landing page }
               validFrom: { type: string, format: date-time }
               validUntil: { type: string, format: date-time }
               totalLimit: { type: integer }
@@ -986,6 +987,7 @@ components:
         validFrom: { type: string, format: date-time }
         validUntil: { type: string, format: date-time }
         campaignId: { type: string, format: uuid, nullable: true }
+        landingPageId: { type: string, format: uuid, nullable: true }
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }

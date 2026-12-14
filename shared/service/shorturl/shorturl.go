@@ -31,16 +31,17 @@ type ShortURL struct {
 	TotalLimit     int          `json:"totalLimit"`
 	DailyLimit     int          `json:"dailyLimit"`
 	HourlyLimit    int          `json:"hourlyLimit"`
+	LandingPageID  *uuid.UUID   `json:"landingPageId"`
 	custom         bool
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit}
+	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -52,6 +53,17 @@ func (u *ShortURL) SetOwner(orgID, customerID *uuid.UUID) {
 
 func (u *ShortURL) Owner() (orgID, customerID *uuid.UUID) {
 	return u.OrganizationID, u.CustomerID
+}
+
+// Destination is where a click resolves: the attached landing page's baked public path when one
+// is set, otherwise the free-text target. The landing-page path mirrors landingpage.BakedPath —
+// it's inlined here so the hot redirect path (including the redirect lambda) needn't import the
+// landingpage package, which parses templates at init. A test guards the two against drift.
+func (u *ShortURL) Destination() string {
+	if u.LandingPageID != nil {
+		return fmt.Sprintf("/landingpages/pages/%s.html", *u.LandingPageID)
+	}
+	return u.Target
 }
 
 // IsCustom reports whether the caller supplied an explicit short code (vs. a
@@ -142,8 +154,8 @@ func (u *ShortURL) MaxAttempts() int {
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
-	CreateSQL   service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)"
-	RetrieveSQL service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	CreateSQL   service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
+	RetrieveSQL service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
@@ -154,17 +166,18 @@ var (
 			u.total_limit - COALESCE(t.total, 0) as total_limit,
 			u.daily_limit - COALESCE(d.%[1]s, 0) as daily_limit,
 			u.hourly_limit - COALESCE(h.%[2]s, 0) as hourly_limit,
+			u.landing_page_id,
 			u.created_at, u.updated_at
 		FROM shorturl u
 		LEFT JOIN total_count t on t.key=u.key
 		LEFT JOIN daily_count d on d.key=u.key AND d.yr=%[3]s AND d.mon=%[4]s
 		LEFT JOIN hourly_count h on h.key=u.key AND h.bucket_date='%[5]s'
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`
-	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12 WHERE key = $1 AND ($13::uuid IS NULL OR organization_id = $13)"
+	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12, landing_page_id = $13 WHERE key = $1 AND ($14::uuid IS NULL OR organization_id = $14)"
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
+	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -196,6 +209,27 @@ func CountForCampaign(ctx context.Context, campaignID uuid.UUID) (int, error) {
 		return 0, fmt.Errorf("failed to count short URLs for campaign %v: %w", campaignID, err)
 	}
 	return n, nil
+}
+
+// ValidateLandingPage ensures the referenced landing page exists and (when the caller is
+// org-scoped) belongs to that org, so a short URL can only be wired to a page the caller owns.
+// orgScope nil (superadmin / anonymous) checks existence only.
+func ValidateLandingPage(ctx context.Context, pageID uuid.UUID, orgScope *uuid.UUID) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var exists bool
+	const q = "SELECT EXISTS(SELECT 1 FROM landingpage WHERE id = $1 AND status != 'deleted' AND ($2::uuid IS NULL OR organization_id = $2))"
+	if err := conn.QueryRow(ctx, q, pageID, orgScope).Scan(&exists); err != nil {
+		return fmt.Errorf("failed to verify landing page %v: %w", pageID, err)
+	}
+	if !exists {
+		return fmt.Errorf("%w: landing page %v", service.ErrNotFound, pageID)
+	}
+	return nil
 }
 
 // enforceEntitlements rejects a create that the owning organization's plan does not
@@ -268,6 +302,14 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	}
 
 	url.SetOwner(orgID, userID)
+
+	// A short URL may point at one of the org's landing pages; verify ownership so a link can't
+	// be wired to another org's (or a non-existent) page — which would also trip the FK on insert.
+	if url.LandingPageID != nil {
+		if err := ValidateLandingPage(ctx, *url.LandingPageID, orgID); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := enforceEntitlements(ctx, url, orgID); err != nil {
 		return nil, err

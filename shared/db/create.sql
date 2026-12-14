@@ -155,6 +155,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	total_limit int NOT NULL DEFAULT 2147483647,
 	daily_limit int NOT NULL DEFAULT 2147483647,
 	hourly_limit int NOT NULL DEFAULT 2147483647,
+	-- Optional: resolve this short URL to a landing page. FK added after landingpage below
+	-- (declared later in this file). ON DELETE SET NULL detaches links instead of cascading.
+	landing_page_id UUID,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -184,6 +187,16 @@ CREATE TABLE IF NOT EXISTS landingpage (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+
+-- shorturl.landing_page_id -> landingpage. Declared here (not inline above) because landingpage
+-- is created after shorturl. Idempotent so this bootstrap stays safe to re-run.
+DO $$ BEGIN
+	IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shorturl_landing_page_id_fkey') THEN
+		ALTER TABLE shorturl ADD CONSTRAINT shorturl_landing_page_id_fkey
+			FOREIGN KEY (landing_page_id) REFERENCES landingpage(id) ON DELETE SET NULL;
+	END IF;
+END $$;
+CREATE INDEX IF NOT EXISTS idx_shorturl_landing_page ON shorturl(landing_page_id);
 
 -- Sealed context: an opaque token mapped to server-trusted parameters, consumed
 -- SERVER-SIDE only (never redirected to — that would expose the payload). Reuses the
