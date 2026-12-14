@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { useConfirm } from "../components/Confirm";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -26,6 +27,7 @@ function switchOrg(id: string) {
 export default function Organizations() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
+  const confirm = useConfirm();
 
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [myId, setMyId] = useState<string | null>(null);
@@ -106,7 +108,13 @@ export default function Organizations() {
   }
 
   async function deleteOrg(o: Organization) {
-    if (!window.confirm(`Delete “${o.name}”? This removes the organization and its membership.`)) return;
+    const ok = await confirm({
+      title: "Delete organization?",
+      body: `“${o.name}” and its membership will be permanently removed.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setError(null);
     try {
       await api.deleteOrganization(o.id);
@@ -161,7 +169,12 @@ export default function Organizations() {
   async function removeMember(m: Member) {
     if (!activeId) return;
     const self = m.customerId === myId;
-    if (!window.confirm(self ? "Leave this organization?" : `Remove ${m.email} from the organization?`)) return;
+    const ok = await confirm(
+      self
+        ? { title: "Leave organization?", body: "You'll lose access to this organization's links and campaigns.", confirmLabel: "Leave", danger: true }
+        : { title: "Remove member?", body: `${m.email} will lose access to this organization.`, confirmLabel: "Remove", danger: true },
+    );
+    if (!ok) return;
     setError(null);
     try {
       await api.removeMember(activeId, m.customerId);

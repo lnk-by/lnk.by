@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { LandingPage, PageTemplate } from "../api/types";
@@ -16,6 +17,7 @@ const TEMPLATE_ICON: Record<string, string> = {
 export default function Pages() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
+  const confirm = useConfirm();
 
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [templates, setTemplates] = useState<PageTemplate[]>([]);
@@ -59,7 +61,13 @@ export default function Pages() {
   }
 
   async function remove(page: LandingPage) {
-    if (!confirm(`Delete "${page.name}"?`)) return;
+    const ok = await confirm({
+      title: "Delete page?",
+      body: `"${page.name}" will be permanently deleted.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deletePage(page.id);
       setPages((prev) => prev.filter((p) => p.id !== page.id));

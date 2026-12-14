@@ -18,6 +18,7 @@
   --bad: #a12020;
   --bad-wash: #fdecec;
   --bad-line: #f3c6c6;
+  --danger: #c92a2a; /* solid destructive button — white-on-red, works on every theme */
   --pop-bg: #1b1d22; /* toast / hint pill — stays dark-on-all-themes with light text */
   --pop-fg: #ffffff;
   --radius: 13px;
@@ -482,3 +483,14 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .qr-field > span:first-child { color: var(--slate); }
 .qr-field select { padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; text-transform: capitalize; }
 .qr-field input[type="color"] { width: 36px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: none; cursor: pointer; }
+
+/* destructive solid button (used by confirm dialogs & delete actions) */
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 86%, #000); }
+
+/* confirm dialog (programmatic replacement for window.confirm) */
+.confirm-modal { width: min(400px, 94vw); }
+.confirm-body { padding: 20px 22px 6px; }
+.confirm-body h2 { font-size: 16px; }
+.confirm-text { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--slate); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 16px 22px 18px; }

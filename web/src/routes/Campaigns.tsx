@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { loadEntitlements } from "../lib/entitlements";
@@ -22,6 +23,7 @@ function CampaignRow({
   onDeleted: (id: string) => void;
 }) {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(c.name);
   const [busy, setBusy] = useState<null | "save" | "del">(null);
@@ -47,7 +49,13 @@ function CampaignRow({
   }
 
   async function del() {
-    if (!window.confirm(`Delete campaign “${c.name}”? Its links are kept but un-grouped.`)) return;
+    const ok = await confirm({
+      title: "Delete campaign?",
+      body: `“${c.name}” will be deleted. Its links are kept but un-grouped.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy("del");
     setErr(null);
     try {

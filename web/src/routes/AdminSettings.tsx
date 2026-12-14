@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import { useConfirm } from "../components/Confirm";
 import { canWebShare } from "../lib/share";
 import type { PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
@@ -74,6 +75,7 @@ function SettingRow({ s, onSaved, onError }: { s: Setting; onSaved: (key: string
 // Platform-level configuration + superadmin management. Superadmin only.
 export default function AdminSettings() {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -189,8 +191,14 @@ export default function AdminSettings() {
                       className="iconbtn danger"
                       disabled={a.customerId === meId}
                       title={a.customerId === meId ? "You can't revoke your own superadmin role — ask another superadmin" : undefined}
-                      onClick={() => {
-                        if (!window.confirm(`Revoke superadmin from ${a.email}?`)) return;
+                      onClick={async () => {
+                        const ok = await confirm({
+                          title: "Revoke superadmin?",
+                          body: `${a.email} will lose superadmin access.`,
+                          confirmLabel: "Revoke",
+                          danger: true,
+                        });
+                        if (!ok) return;
                         void act(() => api.revokeSuperadmin(a.customerId), loadAdmins);
                       }}
                     >

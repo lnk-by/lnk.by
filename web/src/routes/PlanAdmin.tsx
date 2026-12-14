@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
+import { useConfirm } from "../components/Confirm";
 import type { Plan } from "../api/types";
 
 const EMPTY: Plan = {
@@ -89,6 +90,7 @@ function PlanCard({
   onSaved: (p: Plan) => void;
   onDeleted: (level: number) => void;
 }) {
+  const confirm = useConfirm();
   const [p, setP] = useState<Plan>(initial);
   const [busy, setBusy] = useState<null | "save" | "del">(null);
   const [err, setErr] = useState<string | null>(null);
@@ -106,7 +108,13 @@ function PlanCard({
   }
 
   async function del() {
-    if (!window.confirm(`Delete the "${initial.name}" tier (level ${initial.plan})?`)) return;
+    const ok = await confirm({
+      title: "Delete plan tier?",
+      body: `The "${initial.name}" tier (level ${initial.plan}) will be removed from the catalog.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     setBusy("del");
     setErr(null);
     try {
