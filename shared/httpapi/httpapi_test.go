@@ -683,3 +683,54 @@ func TestMemberManagement(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, status)
 	})
 }
+
+// redirectLocation issues the public redirect for a key and returns its Location header.
+func redirectLocation(t *testing.T, key string) string {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+	require.NoError(t, err)
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := noFollow.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusFound, resp.StatusCode)
+	return resp.Header.Get("Location")
+}
+
+func TestShortURLLandingPage(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@lp.test")
+		org := createOrg(t, alice, "LPCorp")
+
+		// create a landing page in alice's org
+		status, page := do(t, http.MethodPost, "/landingpages", alice, org, map[string]any{"name": "Promo", "template": "landing", "configuration": map[string]any{"headline": "Hi"}})
+		require.Equal(t, http.StatusCreated, status)
+		pageID := page["id"].(string)
+
+		// attach it to a new short URL; the response echoes landingPageId
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://fallback.example", "landingPageId": pageID})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, pageID, su["landingPageId"])
+		key := su["key"].(string)
+
+		// the public redirect resolves to the page's baked path, not the fallback target
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, key))
+
+		// a page in another org cannot be attached (scoped validation -> 404)
+		bob := login(t, "bob@lp.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		status, bobPage := do(t, http.MethodPost, "/landingpages", bob, bobOrg, map[string]any{"name": "Bob", "template": "landing", "configuration": map[string]any{}})
+		require.Equal(t, http.StatusCreated, status)
+		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://x.example", "landingPageId": bobPage["id"].(string)})
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// deleting the page detaches the link (ON DELETE SET NULL) -> redirect falls back to target
+		status, _ = do(t, http.MethodDelete, "/landingpages/"+pageID, alice, org, nil)
+		require.Equal(t, http.StatusNoContent, status)
+		assert.Equal(t, "https://fallback.example", redirectLocation(t, key))
+	})
+}
