@@ -62,7 +62,7 @@ export default function Links() {
   const [creating, setCreating] = useState(false);
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
-  const [smart, setSmart] = useState<{ key: string; routerId: string | null } | null>(null);
+  const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [campaignId, setCampaignId] = useState("");
   const [pages, setPages] = useState<LandingPage[]>([]);
@@ -406,6 +406,10 @@ export default function Links() {
                             <div className="lk-target">
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
                             </div>
+                          ) : r.routerId ? (
+                            <div className="lk-target" title={"Smart route — falls back to " + r.target}>
+                              <span className="pagepill">🔀 Smart route</span>
+                            </div>
                           ) : (
                             <div className="lk-target" title={r.target}>
                               {r.target}
@@ -449,7 +453,7 @@ export default function Links() {
                                 className={"iconbtn icon" + (r.routerId ? " on" : "")}
                                 title={r.routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
                                 aria-label="Smart route"
-                                onClick={() => setSmart({ key: r.key, routerId: r.routerId })}
+                                onClick={() => setSmart({ key: r.key, routerId: r.routerId, target: r.target })}
                               >
                                 🔀
                               </button>
@@ -480,6 +484,7 @@ export default function Links() {
           name={`Smart route ${smart.key}`}
           mode="auto"
           routerId={smart.routerId}
+          entryTarget={smart.target}
           attach={(rid) => api.attachShortURLRouter(smart.key, rid)}
           onClose={() => setSmart(null)}
           onSaved={(rid) => setRows((prev) => prev.map((r) => (r.key === smart.key ? { ...r, routerId: rid } : r)))}

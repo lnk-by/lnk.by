@@ -19,6 +19,7 @@ export function RouterEditor({
   name,
   mode,
   routerId,
+  entryTarget,
   attach,
   onClose,
   onSaved,
@@ -28,12 +29,12 @@ export function RouterEditor({
   name: string;
   mode: "pick" | "auto";
   routerId: string | null;
+  entryTarget?: string; // the link's own target — the implicit fallback for an auto route
   attach: (routerId: string) => Promise<unknown>;
   onClose: () => void;
   onSaved: (routerId: string) => void;
 }) {
   const [rows, setRows] = useState<Row[]>([]);
-  const [def, setDef] = useState(""); // default target key (auto mode)
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -51,7 +52,6 @@ export function RouterEditor({
         setLinks(ls);
         if (router) {
           setRows(router.branches.map((b) => ({ label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: b.conditionCel ?? "" })));
-          setDef(router.defaultTargetKey ?? "");
         }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : "Couldn't load your links.");
@@ -88,7 +88,8 @@ export function RouterEditor({
       const body = {
         name: name || (mode === "auto" ? "Smart route" : "Links"),
         mode,
-        defaultTargetKey: mode === "auto" && def ? def : null,
+        // No separate "otherwise": an auto route falls back to the entry link's own target.
+        defaultTargetKey: null,
         branches: clean.map((r) => ({ label: r.label.trim(), targetKey: r.targetKey, conditionCel: r.conditionCel.trim() || null })),
       };
       let rid = routerId;
@@ -150,13 +151,10 @@ export function RouterEditor({
               ))}
               <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? "+ Add rule" : "+ Add link"}</button>
               {mode === "auto" && (
-                <label className="sched-field default-row">
-                  <span>Otherwise →</span>
-                  <select className="fld-input" value={def} onChange={(e) => setDef(e.target.value)}>
-                    <option value="">(no fallback)</option>
-                    {linkOptions}
-                  </select>
-                </label>
+                <div className="default-row">
+                  <div className="default-head">Otherwise → <span className="default-fallback">{entryTarget || "this link's own target"}</span></div>
+                  <div className="cond-any">When no rule matches, the link goes to its own target. To change the fallback, edit this link's target on the Links page.</div>
+                </div>
               )}
               {links.length === 0 && <div className="qr-tip">You have no short links yet — create one on the Links page first.</div>}
             </>
