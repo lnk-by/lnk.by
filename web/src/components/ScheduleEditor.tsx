@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Schedule } from "../lib/schedule";
 import { LOCAL_TZ, scheduleToCEL, WEEKDAYS } from "../lib/schedule";
 
@@ -20,8 +21,19 @@ const FAR_FUTURE = "2050-01-01";
 export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onChange: (s: Schedule) => void }) {
   const set = (p: Partial<Schedule>) => onChange({ ...schedule, ...p });
 
-  const toggleDay = (d: number) =>
-    set({ days: schedule.days.includes(d) ? schedule.days.filter((x) => x !== d) : [...schedule.days, d].sort((a, b) => a - b) });
+  // anchor is the last day clicked; a shift-click then selects the whole run between it and the new
+  // day (so "click Mon, shift-click Fri" turns on Mon–Fri), otherwise a plain click toggles one day.
+  const [anchor, setAnchor] = useState<number | null>(null);
+  const clickDay = (d: number, shift: boolean) => {
+    if (shift && anchor !== null) {
+      const [lo, hi] = anchor <= d ? [anchor, d] : [d, anchor];
+      const range = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k);
+      set({ days: [...new Set([...schedule.days, ...range])].sort((a, b) => a - b) });
+    } else {
+      set({ days: schedule.days.includes(d) ? schedule.days.filter((x) => x !== d) : [...schedule.days, d].sort((a, b) => a - b) });
+    }
+    setAnchor(d);
+  };
 
   // The zone <select> value is either "visitor" or an IANA name; a concrete zone is kept either way so
   // an absolute date window still has one to anchor to.
@@ -50,13 +62,15 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
             <button
               type="button"
               key={d}
+              title="Shift-click to select a range"
               className={"sched-day" + (schedule.days.includes(d) ? " on" : "")}
-              onClick={() => toggleDay(d)}
+              onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+              onClick={(e) => clickDay(d, e.shiftKey)}
             >
               {name}
             </button>
           ))}
-          <span className="sched-note">{schedule.days.length === 0 ? "any day" : ""}</span>
+          <span className="sched-note">{schedule.days.length === 0 ? "any day · shift-click for a range" : ""}</span>
         </div>
       </div>
 
