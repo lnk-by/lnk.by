@@ -78,7 +78,7 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	switch {
 	case url.RouterID != nil:
 		// Transparent station: evaluate the router against this request and follow the chain.
-		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
+		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], req.QueryStringParameters["tz"], time.Now())
 		location = router.ResolveURL(ctx, url, rc)
 	case url.LandingPageID != nil:
 		// Carry the entry key so an interstitial page can resolve its CTA's onward target.

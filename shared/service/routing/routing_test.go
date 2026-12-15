@@ -36,14 +36,19 @@ func TestBuildContext(t *testing.T) {
 
 	iphone := BuildContext(ctx,
 		"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
-		"", "en-US,en;q=0.9", time.Date(2026, 1, 1, 14, 0, 0, 0, time.UTC))
+		"", "en-US,en;q=0.9", "", time.Date(2026, 1, 1, 14, 0, 0, 0, time.UTC))
 	assert.Equal(t, "ios", iphone.OS)
 	assert.Equal(t, "mobile", iphone.Device)
 	assert.Equal(t, "en", iphone.Lang)
+	assert.Equal(t, []string{"en"}, iphone.Langs)
 	assert.Equal(t, 14, iphone.Hour)
 	assert.Equal(t, "", iphone.Country) // no geoip db in tests → unknown
 
-	android := BuildContext(ctx, "Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36", "", "de", time.Now())
+	android := BuildContext(ctx, "Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36", "", "de", "", time.Now())
 	assert.Equal(t, "android", android.OS)
 	assert.Equal(t, "de", android.Lang)
+
+	// A valid ?tz= hint wins over the (here unknown) country approximation; a bogus one is ignored.
+	assert.Equal(t, "America/New_York", BuildContext(ctx, "", "", "", "America/New_York", time.Now()).TZ)
+	assert.Equal(t, "", BuildContext(ctx, "", "", "", "Not/AZone", time.Now()).TZ)
 }
