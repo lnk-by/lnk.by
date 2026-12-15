@@ -1,21 +1,23 @@
 package landingpage
 
-// Field describes one editable property a page template exposes. Type drives which control
-// the editor renders (and, for "image", wires in the upload endpoint).
+// Field describes one editable property a page template exposes. Type drives which control the
+// editor renders (and, for "image", wires in the upload endpoint). A "channels" field holds a list
+// of contact channels; a "list" field holds a repeating group whose shape is given by Item.
 type Field struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Type  string `json:"type"` // text | textarea | color | url | tel | email | image | number
+	Key   string  `json:"key"`
+	Label string  `json:"label"`
+	Type  string  `json:"type"`           // text | textarea | color | url | tel | email | image | number | channels | list
+	Item  []Field `json:"item,omitempty"` // for Type=="list": the fields of one repeated item
 }
 
-// TemplateInfo is the editor-facing description of a page type: its layout name, the fields it
-// lets a user edit, and sensible Defaults seeded into a new page's config so it looks styled from
-// the start (especially colours — an un-set colour renders as empty and looks broken).
+// TemplateInfo is the editor-facing description of a page type: its layout name, the fields it lets
+// a user edit, and sensible Defaults seeded into a new page's config. Defaults is map[string]any so a
+// default can be a list (e.g. starter contact channels), not only a string.
 type TemplateInfo struct {
-	Name     string            `json:"name"`
-	Label    string            `json:"label"`
-	Fields   []Field           `json:"fields"`
-	Defaults map[string]string `json:"defaults,omitempty"`
+	Name     string         `json:"name"`
+	Label    string         `json:"label"`
+	Fields   []Field        `json:"fields"`
+	Defaults map[string]any `json:"defaults,omitempty"`
 }
 
 // Templates is the registry the editor reads. Each entry must stay in sync with the matching
@@ -36,7 +38,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"headline": "Welcome", "subtitle": "A short sentence about what this page is for.",
 			"buttonLabel": "Get started", "autoRedirectSeconds": "0",
 			"bg": "#ffffff", "headerColor": "#15171c", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
@@ -50,17 +52,23 @@ var Templates = []TemplateInfo{
 			{Key: "title", Label: "Job title", Type: "text"},
 			{Key: "company", Label: "Company", Type: "text"},
 			{Key: "subtitle", Label: "Tagline", Type: "textarea"},
-			{Key: "phone", Label: "Phone", Type: "tel"},
-			{Key: "email", Label: "Email", Type: "email"},
 			{Key: "photo", Label: "Photo", Type: "image"},
+			{Key: "channels", Label: "Contact channels", Type: "channels"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"name": "Your name", "title": "Job title", "company": "Company",
 			"subtitle": "A short tagline about what you do.",
-			"bg":       "#0e1326", "textColor": "#f6f8ff", "accent": "#6e8bff",
+			// Starter channels — the same number can be reused for Call and WhatsApp. Each is clickable
+			// via the right scheme (tel:, wa.me, mailto:, …); edit/remove them in the Channels editor.
+			"channels": []any{
+				map[string]any{"type": "phone", "value": "+1 555 123 4567", "enabled": true},
+				map[string]any{"type": "whatsapp", "value": "15551234567", "enabled": true},
+				map[string]any{"type": "email", "value": "you@example.com", "enabled": true},
+			},
+			"bg": "#0e1326", "textColor": "#f6f8ff", "accent": "#6e8bff",
 		},
 	},
 	{
@@ -85,7 +93,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			// Starter links so the template is usable out of the box. To change where a button goes,
 			// edit its "Link N URL" field (the inline text is only its label). A link renders once
 			// it has a URL (see links.gohtml), so clearing a URL removes that button.
@@ -111,7 +119,7 @@ var Templates = []TemplateInfo{
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"title": "Event name", "date": "Fri, 1 Aug · 7:00 PM", "location": "Venue, City",
 			"description": "A sentence or two about the event.",
 			"buttonLabel": "RSVP", "buttonHref": "https://example.com", "autoRedirectSeconds": "0",
@@ -130,7 +138,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"name": "Your name", "bio": "A short line about you.",
 			"bg": "#0e0f13", "textColor": "#e9ebef", "buttonBg": "#5c78ff", "buttonColor": "#ffffff",
 		},
@@ -148,7 +156,7 @@ var Templates = []TemplateInfo{
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"message": "Taking you there…", "buttonLabel": "Continue", "autoRedirectSeconds": "3",
 			"bg": "#0e0f13", "textColor": "#e9ebef", "accent": "#5c78ff",
 		},

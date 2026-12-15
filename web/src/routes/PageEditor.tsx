@@ -4,6 +4,8 @@ import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { RouterEditor } from "../components/RouterEditor";
 import { LinksEditor, type LinkRow } from "../components/LinksEditor";
+import { ChannelsEditor } from "../components/ChannelsEditor";
+import type { Channel } from "../api/types";
 import { ensureActiveOrg } from "../lib/org";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 
@@ -92,6 +94,7 @@ export default function PageEditor() {
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
+  const [channelsOpen, setChannelsOpen] = useState<string | null>(null); // the key of the channels field being edited
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -356,12 +359,21 @@ export default function PageEditor() {
             // text+URL rows), so hide them from the flat field list.
             schema.fields
               .filter((f) => page.template !== "links" || !/^link\d/.test(f.key))
-              .map((f) => (
-                <div className="fld" key={f.key}>
-                  <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
-                  <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
-                </div>
-              ))
+              .map((f) =>
+                f.type === "channels" ? (
+                  <div className="fld" key={f.key}>
+                    <label>{f.label} <span className="cls mono">{f.key}</span></label>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setChannelsOpen(f.key)}>
+                      Manage channels → <span className="muted">{((config[f.key] as Channel[]) ?? []).filter((c) => c.value && c.enabled).length || "none"}</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="fld" key={f.key}>
+                    <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
+                    <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
+                  </div>
+                ),
+              )
           )}
         </aside>
       </div>
@@ -380,6 +392,13 @@ export default function PageEditor() {
       )}
       {linksOpen && page.template === "links" && (
         <LinksEditor initial={currentLinks()} onApply={applyLinks} onClose={() => setLinksOpen(false)} />
+      )}
+      {channelsOpen && (
+        <ChannelsEditor
+          initial={(config[channelsOpen] as Channel[]) ?? []}
+          onApply={(channels) => { setConfig((c) => ({ ...c, [channelsOpen]: channels })); setDirty(true); }}
+          onClose={() => setChannelsOpen(null)}
+        />
       )}
     </div>
   );

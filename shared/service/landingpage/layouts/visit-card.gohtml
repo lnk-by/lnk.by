@@ -17,8 +17,9 @@
     .name { margin: 0; font-size: 26px; font-weight: 740; letter-spacing: -0.01em; }
     .title { margin: 2px 0 0; font-size: 15px; color: var(--accent, #6e8bff); font-weight: 600; }
     .subtitle { margin: 4px 0 18px; font-size: 14px; opacity: 0.8; max-width: 34ch; }
-    .contact { display: flex; flex-direction: column; gap: 10px; }
-    .contact a { color: var(--text, #f6f8ff); text-decoration: none; font-size: 15px; border: 1px solid var(--accent, #6e8bff); border-radius: 999px; padding: 10px 22px; }
+    .contact { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 320px; }
+    .contact a { display: flex; align-items: center; justify-content: center; gap: 9px; color: var(--text, #f6f8ff); text-decoration: none; font-size: 15px; border: 1px solid var(--accent, #6e8bff); border-radius: 999px; padding: 11px 22px; }
+    .contact a .ic { font-size: 16px; line-height: 1; }
   </style>
 </head>
 <body>
@@ -28,8 +29,18 @@
     <p class="title"><span data-field="title">{{.title}}</span> · <span data-field="company">{{.company}}</span></p>
     <p class="subtitle" data-field="subtitle">{{.subtitle}}</p>
     <div class="contact">
-      <a href="tel:{{.phone}}" data-field="phone">{{.phone}}</a>
-      <a href="mailto:{{.email}}" data-field="email">{{.email}}</a>
+      {{range .channels}}{{if and .value .enabled}}
+      {{if eq .type "phone"}}<a href="tel:{{.value}}"><span class="ic">☎</span>{{.value}}</a>
+      {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">💬</span>WhatsApp</a>
+      {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">✉</span>Text message</a>
+      {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">✉</span>{{.value}}</a>
+      {{else if eq .type "telegram"}}<a href="https://t.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">✈</span>Telegram</a>
+      {{else if eq .type "linkedin"}}<a href="https://www.linkedin.com/in/{{.value}}" target="_blank" rel="noopener"><span class="ic">in</span>LinkedIn</a>
+      {{else if eq .type "slack"}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">#</span>Slack</a>
+      {{else if eq .type "teams"}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">T</span>Teams</a>
+      {{else}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">🔗</span>{{with .label}}{{.}}{{else}}Website{{end}}</a>
+      {{end}}
+      {{end}}{{end}}
     </div>
   </main>
 </body>

@@ -157,11 +157,18 @@ func TestGenerateAndPublish(t *testing.T) {
 
 	// a different page type uses a different template with its own fields
 	card, err := Generate(&LandingPage{ID: service.UUID(), Name: "Me", Template: "visit-card", Configuration: Config{
-		"name": "Ada Lovelace", "title": "Engineer", "email": "ada@example.com",
+		"name": "Ada Lovelace", "title": "Engineer",
+		"channels": []any{
+			map[string]any{"type": "phone", "value": "15551234567", "enabled": true},
+			map[string]any{"type": "email", "value": "ada@example.com", "enabled": true},
+			map[string]any{"type": "whatsapp", "value": "15551234567", "enabled": true},
+		},
 	}})
 	require.NoError(t, err)
 	assert.Contains(t, card, "Ada Lovelace")
 	assert.Contains(t, card, `href="mailto:ada@example.com"`)
+	assert.Contains(t, card, `href="tel:15551234567"`)
+	assert.Contains(t, card, `href="https://wa.me/15551234567"`)
 
 	// unknown template is a validation error
 	_, err = Generate(&LandingPage{Template: "nope"})
