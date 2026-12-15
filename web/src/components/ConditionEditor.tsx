@@ -14,6 +14,19 @@ const CEL_VARS: { name: string; hint: string }[] = [
   { name: "langs", hint: 'all accepted languages (list) — e.g. "de" in langs' },
   { name: "hour", hint: "0–23, UTC (number)" },
   { name: "now", hint: "request time — now.getHours(), now.getDayOfWeek() …" },
+  { name: "tz", hint: "visitor's zone, approx. from country ('' → UTC)" },
+];
+
+// A curated set of IANA zones for the explicit-zone autocomplete (now.getHours("…")). Not exhaustive —
+// any valid IANA name works; these are the common business zones.
+const TZ_ZONES = [
+  "UTC",
+  "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles",
+  "America/Toronto", "America/Sao_Paulo", "America/Mexico_City",
+  "Europe/London", "Europe/Dublin", "Europe/Paris", "Europe/Berlin", "Europe/Madrid",
+  "Europe/Rome", "Europe/Amsterdam", "Europe/Warsaw", "Europe/Moscow", "Europe/Istanbul",
+  "Asia/Jerusalem", "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai", "Asia/Tokyo",
+  "Asia/Singapore", "Asia/Seoul", "Australia/Sydney", "Pacific/Auckland",
 ];
 
 // The values each string field can take — the context-aware side of the Ctrl+Space menu: once the
@@ -71,11 +84,12 @@ const OPS_LIST: Op[] = [
 // snippet leaves a trailing space ready for `>= 9` etc. Pass an IANA zone to any getter for local
 // time, e.g. now.getHours("Europe/Berlin").
 const OPS_TIME: Op[] = [
-  { name: ".getHours()", hint: '0–23 (UTC; or pass a zone, e.g. "Europe/Berlin")', insert: ".getHours() " },
-  { name: ".getMinutes()", hint: "0–59", insert: ".getMinutes() " },
-  { name: ".getDayOfWeek()", hint: "0 Sun … 6 Sat", insert: ".getDayOfWeek() " },
-  { name: ".getDate()", hint: "day of month, 1–31", insert: ".getDate() " },
+  { name: '.getHours("zone")', hint: "hour in a fixed zone — pick one next", insert: '.getHours("")', caret: 11 },
+  { name: ".getHours(tz)", hint: "hour in the visitor's zone (from country)", insert: ".getHours(tz) " },
+  { name: ".getDayOfWeek()", hint: "0 Sun … 6 Sat (UTC)", insert: ".getDayOfWeek() " },
   { name: ".getMonth()", hint: "0 Jan … 11 Dec", insert: ".getMonth() " },
+  { name: ".getDate()", hint: "day of month, 1–31", insert: ".getDate() " },
+  { name: ".getMinutes()", hint: "0–59", insert: ".getMinutes() " },
   { name: ".getFullYear()", hint: "year, e.g. 2026", insert: ".getFullYear() " },
 ];
 
@@ -137,6 +151,18 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
     const ta = taRef.current;
     const pos = ta ? ta.selectionStart : value.length;
     const before = value.slice(0, pos);
+
+    // Inside a timestamp method's zone argument: now.getHours("<partial>  — offer IANA zones.
+    const zm = before.match(/\.get[A-Za-z]+\(\s*"([\w/+-]*)$/);
+    if (zm) {
+      const typed = zm[1];
+      const hit = TZ_ZONES.filter((z) => z.toLowerCase().includes(typed.toLowerCase()));
+      return {
+        heading: "time zones",
+        removeLen: typed.length,
+        items: (hit.length ? hit : TZ_ZONES).map((z) => ({ name: z, hint: undefined as string | undefined, insert: z, caret: undefined as number | undefined })),
+      };
+    }
 
     const vm =
       before.match(/\b(os|device|browser|country|lang)\s*(?:==|!=)\s*("?)([A-Za-z]*)$/) ||
@@ -265,9 +291,10 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
           </div>
           <div>
             Time: <code>now</code> has <code>getHours</code> / <code>getDayOfWeek</code> (0 Sun…6 Sat) /{" "}
-            <code>getMonth</code> (0 Jan…11 Dec) etc.; pass a zone for local time. E.g. open hours{" "}
-            <code>now.getHours("Europe/Berlin") &gt;= 9 &amp;&amp; now.getHours("Europe/Berlin") &lt; 20</code>,{" "}
-            weekend <code>now.getDayOfWeek() == 0 || now.getDayOfWeek() == 6</code>.
+            <code>getMonth</code> (0 Jan…11 Dec) etc. For a fixed business zone pass it explicitly —{" "}
+            <code>now.getHours("Europe/Berlin") &gt;= 9 &amp;&amp; now.getHours("Europe/Berlin") &lt; 20</code>.{" "}
+            For the visitor's own local time use <code>now.getHours(tz)</code> (<code>tz</code> is approximated from
+            their country, UTC if unknown). Weekend: <code>now.getDayOfWeek() == 0 || now.getDayOfWeek() == 6</code>.
           </div>
           <div>
             Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for suggestions — fields, then operators after a field, then values after <code>==</code> / inside <code>in [ … ]</code>.

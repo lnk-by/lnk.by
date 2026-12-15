@@ -27,13 +27,14 @@ type Context struct {
 	Langs   []string  // all accepted language subtags, most-preferred first (from Accept-Language)
 	Hour    int       // 0-23, UTC (shorthand for now.getHours())
 	Now     time.Time // request time; exposed as a CEL timestamp for now.getDayOfWeek() etc.
+	TZ      string    // visitor's IANA zone, approximated from country ("" -> UTC); for now.getHours(tz)
 }
 
 func (c Context) activation() map[string]any {
 	return map[string]any{
 		"os": c.OS, "device": c.Device, "browser": c.Browser,
 		"country": c.Country, "lang": c.Lang, "langs": c.Langs,
-		"hour": c.Hour, "now": c.Now,
+		"hour": c.Hour, "now": c.Now, "tz": c.TZ,
 	}
 }
 
@@ -48,6 +49,7 @@ var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 		cel.Variable("langs", cel.ListType(cel.StringType)),
 		cel.Variable("hour", cel.IntType),
 		cel.Variable("now", cel.TimestampType),
+		cel.Variable("tz", cel.StringType),
 	)
 })
 
@@ -114,15 +116,17 @@ func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage string, now
 	if len(langs) > 0 {
 		lang = langs[0]
 	}
+	country := strings.ToUpper(maxmind.IPToCountry(ctx, ip))
 	return Context{
 		OS:      osOf(ua),
 		Device:  deviceOf(ua),
 		Browser: ua.Name,
-		Country: strings.ToUpper(maxmind.IPToCountry(ctx, ip)),
+		Country: country,
 		Lang:    lang,
 		Langs:   langs,
 		Hour:    now.UTC().Hour(),
 		Now:     now,
+		TZ:      tzForCountry(country),
 	}
 }
 
