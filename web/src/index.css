@@ -570,3 +570,14 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 /* smart-route "otherwise" (read-only: the link's own target) */
 .default-head { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .default-fallback { font-family: var(--font-mono); font-size: 12.5px; color: var(--primary); word-break: break-all; }
+
+/* CEL advanced editor: field hint + Ctrl+Space autocomplete */
+.cel-wrap { position: relative; }
+.cel-suggest { position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 2px; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 4px; }
+.cel-suggest-item { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; appearance: none; border: 0; background: transparent; font: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.cel-suggest-item:hover { background: var(--surface-2); }
+.cel-suggest-item code { font-family: var(--font-mono); font-size: 12.5px; color: var(--primary); font-weight: 600; }
+.cel-suggest-hint { font-size: 11.5px; color: var(--slate-2); }
+.cond-hint { font-size: 11.5px; color: var(--slate); line-height: 1.7; }
+.cond-hint code { font-family: var(--font-mono); background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--ink); }
+.cond-hint kbd { font-family: var(--font-mono); font-size: 11px; background: var(--surface-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
