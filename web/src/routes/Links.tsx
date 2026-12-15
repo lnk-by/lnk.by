@@ -81,6 +81,7 @@ export default function Links() {
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
+  const [selectedRow, setSelectedRow] = useState<string | null>(null); // last link you interacted with — stays marked
   useEscape(() => setSharing(null), !!sharing);
   useEscape(() => setEditing(null), !!editing);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -497,8 +498,12 @@ export default function Links() {
                       <tr
                         key={r.key}
                         id={`linkrow-${r.key}`}
-                        className={[r.key === focusKey && focusActive ? "row-focus" : "", activeRow === r.key ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
-                        onClick={() => { if (focusActive) setFocusActive(false); }}
+                        className={[
+                          r.key === focusKey && focusActive ? "row-focus" : "",
+                          r.key === selectedRow ? "row-selected" : "",
+                          activeRow === r.key ? "row-open" : "",
+                        ].filter(Boolean).join(" ") || undefined}
+                        onClick={() => { setSelectedRow(r.key); if (focusActive) setFocusActive(false); }}
                       >
                         <td className="col-key">
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>

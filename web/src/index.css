@@ -698,3 +698,8 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .wide-toggle { font-size: 16px; }
 .wide-exit { position: fixed; top: 10px; right: 12px; z-index: 60; padding: 6px 13px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; cursor: pointer; box-shadow: var(--shadow); font: inherit; font-size: 13px; font-weight: 550; color: var(--slate); }
 .wide-exit:hover { border-color: var(--slate-2); color: var(--ink); }
+
+/* The link you last interacted with (opened a popup for) — stays marked so you can find it again. */
+.links tr.row-selected > td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+.links tr.row-selected:hover > td { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+.links tr.row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
