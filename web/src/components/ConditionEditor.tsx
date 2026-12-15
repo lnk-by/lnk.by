@@ -13,6 +13,7 @@ const CEL_VARS: { name: string; hint: string }[] = [
   { name: "lang", hint: "primary language, e.g. en, de" },
   { name: "langs", hint: 'all accepted languages (list) — e.g. "de" in langs' },
   { name: "hour", hint: "0–23, UTC (number)" },
+  { name: "now", hint: "request time — now.getHours(), now.getDayOfWeek() …" },
 ];
 
 // The values each string field can take — the context-aware side of the Ctrl+Space menu: once the
@@ -65,6 +66,17 @@ const OPS_NUM: Op[] = [
 const OPS_LIST: Op[] = [
   { name: ".exists(…)", hint: "any accepted language matches", insert: '.exists(l, l == "")', caret: 17 },
   { name: ".all(…)", hint: "every accepted language matches", insert: '.all(l, l == "")', caret: 14 },
+];
+// `now` is a timestamp; these are its CEL methods. Each returns a number to compare against, so the
+// snippet leaves a trailing space ready for `>= 9` etc. Pass an IANA zone to any getter for local
+// time, e.g. now.getHours("Europe/Berlin").
+const OPS_TIME: Op[] = [
+  { name: ".getHours()", hint: '0–23 (UTC; or pass a zone, e.g. "Europe/Berlin")', insert: ".getHours() " },
+  { name: ".getMinutes()", hint: "0–59", insert: ".getMinutes() " },
+  { name: ".getDayOfWeek()", hint: "0 Sun … 6 Sat", insert: ".getDayOfWeek() " },
+  { name: ".getDate()", hint: "day of month, 1–31", insert: ".getDate() " },
+  { name: ".getMonth()", hint: "0 Jan … 11 Dec", insert: ".getMonth() " },
+  { name: ".getFullYear()", hint: "year, e.g. 2026", insert: ".getFullYear() " },
 ];
 
 const FIELDS: { key: string; label: string; values: string[] }[] = [
@@ -140,9 +152,9 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
       };
     }
 
-    const om = before.match(/\b(os|device|browser|country|langs|lang|hour)\s+$/);
+    const om = before.match(/\b(os|device|browser|country|langs|lang|now|hour)\s+$/);
     if (om) {
-      const ops = om[1] === "hour" ? OPS_NUM : om[1] === "langs" ? OPS_LIST : OPS_STR;
+      const ops = om[1] === "hour" ? OPS_NUM : om[1] === "langs" ? OPS_LIST : om[1] === "now" ? OPS_TIME : OPS_STR;
       return {
         heading: om[1] + " operators",
         removeLen: 0,
@@ -250,6 +262,12 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
           <div>
             <code>lang</code> is the visitor's top language; <code>langs</code> is the full accepted list —{" "}
             use <code>"de" in langs</code> or <code>langs.exists(l, l == "de")</code>.
+          </div>
+          <div>
+            Time: <code>now</code> has <code>getHours</code> / <code>getDayOfWeek</code> (0 Sun…6 Sat) /{" "}
+            <code>getMonth</code> (0 Jan…11 Dec) etc.; pass a zone for local time. E.g. open hours{" "}
+            <code>now.getHours("Europe/Berlin") &gt;= 9 &amp;&amp; now.getHours("Europe/Berlin") &lt; 20</code>,{" "}
+            weekend <code>now.getDayOfWeek() == 0 || now.getDayOfWeek() == 6</code>.
           </div>
           <div>
             Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for suggestions — fields, then operators after a field, then values after <code>==</code> / inside <code>in [ … ]</code>.

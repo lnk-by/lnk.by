@@ -23,15 +23,17 @@ type Context struct {
 	Device  string   // mobile | tablet | desktop | bot | other
 	Browser string   // e.g. Chrome, Safari
 	Country string   // ISO-3166 alpha-2, upper-case ("" / "UNKNOWN" if not resolved)
-	Lang    string   // primary (most-preferred) language subtag, lower-case ("" if unknown)
-	Langs   []string // all accepted language subtags, most-preferred first (from Accept-Language)
-	Hour    int      // 0-23, UTC
+	Lang    string    // primary (most-preferred) language subtag, lower-case ("" if unknown)
+	Langs   []string  // all accepted language subtags, most-preferred first (from Accept-Language)
+	Hour    int       // 0-23, UTC (shorthand for now.getHours())
+	Now     time.Time // request time; exposed as a CEL timestamp for now.getDayOfWeek() etc.
 }
 
 func (c Context) activation() map[string]any {
 	return map[string]any{
 		"os": c.OS, "device": c.Device, "browser": c.Browser,
-		"country": c.Country, "lang": c.Lang, "langs": c.Langs, "hour": c.Hour,
+		"country": c.Country, "lang": c.Lang, "langs": c.Langs,
+		"hour": c.Hour, "now": c.Now,
 	}
 }
 
@@ -45,6 +47,7 @@ var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 		cel.Variable("lang", cel.StringType),
 		cel.Variable("langs", cel.ListType(cel.StringType)),
 		cel.Variable("hour", cel.IntType),
+		cel.Variable("now", cel.TimestampType),
 	)
 })
 
@@ -119,6 +122,7 @@ func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage string, now
 		Lang:    lang,
 		Langs:   langs,
 		Hour:    now.UTC().Hour(),
+		Now:     now,
 	}
 }
 
