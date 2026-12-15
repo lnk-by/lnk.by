@@ -25,6 +25,7 @@ import type {
   RouterBranch,
   Setting,
   ShortURL,
+  LinkPreview,
   Stats,
   Status,
   Superadmin,
@@ -245,6 +246,12 @@ export const api = {
     request<ShortURL>(`/shorturls/${encodeURIComponent(key)}`, { method: "PUT", body, orgScoped: true }),
 
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
+
+  // target preview (Open Graph) — batch-read for the list, refresh one link on demand
+  linkPreviews: (keys: string[]) =>
+    request<Record<string, LinkPreview>>(`/link-previews?keys=${encodeURIComponent(keys.join(","))}`, { orgScoped: true }),
+  refreshPreview: (key: string) =>
+    request<LinkPreview>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "POST", orgScoped: true }),
 
   // per-link QR design (arbitrary JSON); GET for any member, PUT for owner/admin
   getQR: (key: string) => request<Record<string, unknown>>(`/shorturls/${encodeURIComponent(key)}/qr`, { orgScoped: true }),

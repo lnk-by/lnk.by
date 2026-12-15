@@ -352,6 +352,18 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			shortURLStats(c)
 		}
 	})
+	// Re-fetch a link's target preview now (any org member whose org owns the link).
+	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			refreshShortURLPreview(c)
+		}
+	})
+	// Batch-read cached previews for the links on the Links page: GET /link-previews?keys=a,b,c
+	router.GET("/link-previews", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			shortURLPreviews(c)
+		}
+	})
 	// Per-link QR-code design: any org member may read it; owner-or-admin may change it.
 	router.GET("/shorturls/:id/qr", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -1008,6 +1020,36 @@ func shortURLStats(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, st, nil)
+}
+
+// refreshShortURLPreview re-fetches the target's Open Graph tags for a link the active org owns, and
+// returns the fresh preview. Landing-page links have no separate preview (the page carries its own).
+func refreshShortURLPreview(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	if su.Target == "" || su.LandingPageID != nil {
+		respond(c, http.StatusOK, preview.Meta{}, nil)
+		return
+	}
+	m, err := preview.Refresh(c.Request.Context(), su.Key, su.Target)
+	respond(c, http.StatusOK, m, err)
+}
+
+// shortURLPreviews returns cached previews for the requested keys (?keys=a,b,c), scoped to the org.
+func shortURLPreviews(c *gin.Context) {
+	var keys []string
+	for _, k := range strings.Split(c.Query("keys"), ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+		if len(keys) >= 500 { // sanity cap
+			break
+		}
+	}
+	previews, err := preview.LoadMany(c.Request.Context(), keys, authzOf(c).OrgScope())
+	respond(c, http.StatusOK, previews, err)
 }
 
 // retrieveShortURLInOrg returns the short URL if the caller can access it in the active org
