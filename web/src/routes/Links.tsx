@@ -172,6 +172,16 @@ export default function Links() {
     document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [focusKey, loading, rows.length]);
 
+  // Close the (click-opened) row toolbar when clicking anywhere outside an actions cell.
+  useEffect(() => {
+    if (!activeRow) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".actions-cell")) setActiveRow(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [activeRow]);
+
   async function create(e: FormEvent) {
     e.preventDefault();
 
@@ -564,7 +574,7 @@ export default function Links() {
                           >
                             ⋯
                           </button>
-                          <div className="row-actions" onMouseLeave={() => setActiveRow(null)}>
+                          <div className="row-actions" onClick={() => setActiveRow(null)}>
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
                             )}

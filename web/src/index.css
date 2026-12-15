@@ -213,7 +213,8 @@ table.links tr:hover td { background: var(--surface-2); }
 .filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .filter-select { padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
 .filter-select:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
-.search { flex: 0 1 320px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.search { flex: 1 1 150px; min-width: 120px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.filters .filter-select { flex: 0 0 auto; }
 .search:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
 .th-sort { background: none; border: 0; padding: 0; margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .th-sort:hover { color: var(--slate); }
@@ -539,7 +540,6 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
   flex-wrap: nowrap; gap: 4px; padding: 5px; z-index: 6;
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
 }
-.links tr:hover td.actions-cell .row-actions,
 .links tr.row-open td.actions-cell .row-actions { display: flex; }
 .row-actions .iconbtn.icon { padding: 6px 8px; }
 
