@@ -32,6 +32,23 @@ export function isSchedule(ui: unknown): ui is Schedule {
   return !!ui && typeof ui === "object" && (ui as { kind?: unknown }).kind === "schedule";
 }
 
+// BranchUI is the authoring state stored in router_branch.condition_ui for a unified branch: an
+// optional attribute condition (its CEL) AND an optional schedule, so the form can reopen both halves
+// even though condition_cel holds only their compiled AND.
+export interface BranchUI {
+  kind: "branch";
+  v: 1;
+  attrCel: string; // the visitor-attribute condition (os/device/…), "" = any visitor
+  schedule: Schedule | null;
+}
+
+export function isBranchUI(ui: unknown): ui is BranchUI {
+  return !!ui && typeof ui === "object" && (ui as { kind?: unknown }).kind === "branch";
+}
+
+// A full-year month range (Jan–Dec) constrains nothing, so it's treated as "no month facet".
+const monthsActive = (s: Schedule) => s.months != null && !(s.months.from === 1 && s.months.to === 12);
+
 const toMin = (hhmm: string) => {
   const [h, m] = hhmm.split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
@@ -67,8 +84,9 @@ export function scheduleToCEL(s: Schedule): string {
     }
   }
 
-  // Months / season — 1-based UI to 0-based getMonth; a to < from range wraps across New Year.
-  if (s.months) {
+  // Months / season — 1-based UI to 0-based getMonth; a to < from range wraps across New Year. A full
+  // year (Jan–Dec) is skipped since it constrains nothing.
+  if (monthsActive(s) && s.months) {
     const sm = s.months.from - 1;
     const em = s.months.to - 1;
     const gm = g("getMonth");
@@ -147,7 +165,7 @@ export function scheduleSummary(s: Schedule): string {
     const b = clock(s.time.to);
     parts.push(a.slice(-2) === b.slice(-2) ? `${a.slice(0, -2)}–${b}` : `${a}–${b}`);
   }
-  if (s.months) {
+  if (monthsActive(s) && s.months) {
     parts.push(s.months.from === s.months.to ? MON[s.months.from - 1] : `${MON[s.months.from - 1]}–${MON[s.months.to - 1]}`);
   }
   if (s.dates) parts.push(`${date(s.dates.from)}–${date(s.dates.to)}`);

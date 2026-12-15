@@ -13,6 +13,9 @@ const ZONES = [LOCAL_TZ, "UTC", "America/New_York", "America/Los_Angeles", "Amer
   "Asia/Tokyo", "Australia/Sydney"].filter((z, i, a) => a.indexOf(z) === i);
 
 const today = () => new Date().toISOString().slice(0, 10);
+// Default the window's end far into the future, not today: a today-to-today default would silently
+// stop matching tomorrow and surprise the operator. They narrow it only if they actually want an end.
+const FAR_FUTURE = "2050-01-01";
 
 export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onChange: (s: Schedule) => void }) {
   const set = (p: Partial<Schedule>) => onChange({ ...schedule, ...p });
@@ -83,7 +86,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
           <input
             type="checkbox"
             checked={!!schedule.months}
-            onChange={(e) => set({ months: e.target.checked ? { from: 6, to: 8 } : null })}
+            onChange={(e) => set({ months: e.target.checked ? { from: 1, to: 12 } : null })}
           />{" "}
           Months
         </label>
@@ -108,7 +111,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
           <input
             type="checkbox"
             checked={!!schedule.dates}
-            onChange={(e) => set({ dates: e.target.checked ? { from: today(), to: today() } : null })}
+            onChange={(e) => set({ dates: e.target.checked ? { from: today(), to: FAR_FUTURE } : null })}
           />{" "}
           Only between dates
         </label>
