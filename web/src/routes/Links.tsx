@@ -80,6 +80,7 @@ export default function Links() {
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
+  const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
   useEscape(() => setSharing(null), !!sharing);
   useEscape(() => setEditing(null), !!editing);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -167,10 +168,7 @@ export default function Links() {
   // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
   useEffect(() => {
     if (!focusKey || loading) return;
-    const el = document.getElementById(`linkrow-${focusKey}`);
-    if (!el) return;
-    el.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.classList.add("row-focus"); // belt-and-suspenders in case the render-time class is missed
+    document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [focusKey, loading, rows.length]);
 
   async function create(e: FormEvent) {
@@ -499,7 +497,8 @@ export default function Links() {
                       <tr
                         key={r.key}
                         id={`linkrow-${r.key}`}
-                        className={[r.key === focusKey ? "row-focus" : "", activeRow === r.key ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
+                        className={[r.key === focusKey && focusActive ? "row-focus" : "", activeRow === r.key ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
+                        onClick={() => { if (focusActive) setFocusActive(false); }}
                       >
                         <td className="col-key">
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
