@@ -26,6 +26,10 @@ export const anonStore = {
     localStorage.setItem(KEY, JSON.stringify(all.slice(0, 50)));
   },
 
+  remove(key: string) {
+    localStorage.setItem(KEY, JSON.stringify(anonStore.list().filter((l) => l.key !== key)));
+  },
+
   clear() {
     localStorage.removeItem(KEY);
   },

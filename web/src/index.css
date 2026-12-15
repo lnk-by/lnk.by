@@ -521,8 +521,16 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 /* links: landing-page pill + icon row actions */
 .pagepill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--primary-wash); color: var(--primary); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.row-actions { display: flex; gap: 6px; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 108px; margin-left: auto; }
 .iconbtn.icon { padding: 5px 8px; font-size: 14px; line-height: 1; }
+.iconbtn.icon.danger:hover { color: var(--danger, #d64545); border-color: var(--danger, #d64545); }
+
+/* unified campaign selector in the create row */
+.create .campaign-field { flex: 0 1 190px; }
+.create .campaign-field select { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; padding: 12px 0; min-width: 0; color: var(--ink); }
+.create-campaign-hint { font-size: 12.5px; color: var(--slate-2); margin-top: 8px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 11px; color: var(--slate); }
+.filter-chip button { appearance: none; border: 0; background: transparent; cursor: pointer; color: var(--slate-2); font-size: 12px; line-height: 1; padding: 2px; }
 .iconbtn.icon.on { border-color: var(--primary); color: var(--primary); background: var(--primary-wash); }
 
 /* pages: attach-a-page flow (arriving from a link's 🪪 button) */

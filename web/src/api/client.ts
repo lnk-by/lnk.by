@@ -237,6 +237,8 @@ export const api = {
       anonymous: opts?.anonymous,
     }),
 
+  deleteShortURL: (key: string) => request<unknown>(`/shorturls/${encodeURIComponent(key)}`, { method: "DELETE", orgScoped: true }),
+
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
 
   // per-link QR design (arbitrary JSON); GET for any member, PUT for owner/admin

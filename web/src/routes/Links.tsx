@@ -8,6 +8,7 @@ import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
+import { useConfirm } from "../components/Confirm";
 import type { Campaign, Entitlements, LandingPage } from "../api/types";
 
 interface Row {
@@ -53,6 +54,7 @@ function scheduleDefaults(capSec: number): { from: string; until: string } {
 export default function Links() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
+  const confirm = useConfirm();
 
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,7 +66,6 @@ export default function Links() {
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [campaignId, setCampaignId] = useState("");
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
@@ -173,7 +174,9 @@ export default function Links() {
         validFrom: fromDate.toISOString(),
         validUntil: untilDate.toISOString(),
         ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
-        ...(campaignId && { campaignId }),
+        // The single campaign selector doubles as the "working campaign": a new link joins whatever
+        // campaign is selected (so it shows up in the list you're looking at). "All"/"No campaign" = none.
+        ...(campaignFilter && campaignFilter !== "none" && { campaignId: campaignFilter }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -193,12 +196,32 @@ export default function Links() {
       ]);
       setInput("");
       setCustomKey("");
-      setCampaignId("");
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function del(key: string, full: string) {
+    const ok = await confirm({
+      title: "Delete this short link?",
+      body: (
+        <>
+          <strong>{full}</strong> will stop working immediately and its click history is removed. This can’t be undone.
+        </>
+      ),
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      if (isLoggedIn) await api.deleteShortURL(key);
+      else anonStore.remove(key);
+      setRows((prev) => prev.filter((r) => r.key !== key));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete that link.");
     }
   }
 
@@ -265,6 +288,18 @@ export default function Links() {
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
+          {isLoggedIn && campaigns.length > 0 && (
+            <label className="field campaign-field" aria-label="Campaign">
+              <span className="glyph">🎯</span>
+              <select value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}>
+                <option value="">All campaigns</option>
+                <option value="none">No campaign</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field" aria-label="URL to shorten">
             <span className="glyph">↳</span>
             <input
@@ -278,19 +313,11 @@ export default function Links() {
             {creating ? <span className="spinner" /> : "Shorten"}
           </button>
         </div>
+        {isLoggedIn && campaignFilter && campaignFilter !== "none" && (
+          <div className="create-campaign-hint">New links join <strong>{campaignName.get(campaignFilter) ?? "this campaign"}</strong>, and the list below shows it.</div>
+        )}
 
         <div className="schedule">
-          {campaigns.length > 0 && (
-            <label className="sched-field">
-              <span>Campaign</span>
-              <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
-                <option value="">No campaign</option>
-                {campaigns.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
           {customAllowed ? (
             <label className="sched-field">
               <span>Custom code</span>
@@ -361,18 +388,11 @@ export default function Links() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                {campaigns.length > 0 && (
-                  <select
-                    className="filter-select"
-                    value={campaignFilter}
-                    onChange={(e) => setCampaignFilter(e.target.value)}
-                  >
-                    <option value="">All campaigns</option>
-                    <option value="none">No campaign</option>
-                    {campaigns.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
+                {isLoggedIn && campaignFilter && (
+                  <span className="filter-chip">
+                    {campaignFilter === "none" ? "No campaign" : campaignName.get(campaignFilter) ?? "Campaign"}
+                    <button type="button" aria-label="Clear campaign filter" onClick={() => setCampaignFilter("")}>✕</button>
+                  </span>
                 )}
               </div>
               <span className="muted" style={{ fontSize: 13 }}>
@@ -398,7 +418,7 @@ export default function Links() {
                       <tr key={r.key}>
                         <td>
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
-                            {full}
+                            {r.key}
                           </a>
                         </td>
                         <td>
@@ -463,7 +483,8 @@ export default function Links() {
                                 <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
                               </svg>
                             </button>
-                            <button className="iconbtn icon" title="Copy short link" aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+                            <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+                            <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => void del(r.key, full)}>🗑</button>
                           </div>
                         </td>
                       </tr>
