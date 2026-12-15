@@ -10,7 +10,8 @@ const CEL_VARS: { name: string; hint: string }[] = [
   { name: "device", hint: "mobile · tablet · desktop" },
   { name: "browser", hint: "e.g. Chrome, Safari" },
   { name: "country", hint: "ISO-2 upper-case, e.g. DE" },
-  { name: "lang", hint: "e.g. en, de" },
+  { name: "lang", hint: "primary language, e.g. en, de" },
+  { name: "langs", hint: 'all accepted languages (list) — e.g. "de" in langs' },
   { name: "hour", hint: "0–23, UTC (number)" },
 ];
 
@@ -45,18 +46,25 @@ const CEL_VALUES: Record<string, { name: string; hint?: string }[]> = {
 // The operators the Ctrl+Space menu offers once a field name has been typed. String fields compare
 // for (in)equality or membership; hour also takes the numeric comparisons. The insert text leaves
 // the caret where the value goes next (a trailing space, or an open bracket for `in`).
-const OPS_STR = [
+type Op = { name: string; hint: string; insert: string; caret?: number };
+const OPS_STR: Op[] = [
   { name: "==", hint: "equals", insert: "== " },
   { name: "!=", hint: "doesn't equal", insert: "!= " },
-  { name: "in", hint: "is one of a list", insert: "in [" },
+  { name: "in", hint: "is one of a list", insert: "in []", caret: 4 }, // caret lands inside the brackets
 ];
-const OPS_NUM = [
+const OPS_NUM: Op[] = [
   { name: "==", hint: "equals", insert: "== " },
   { name: "!=", hint: "doesn't equal", insert: "!= " },
   { name: ">=", hint: "at or after", insert: ">= " },
   { name: "<", hint: "before", insert: "< " },
   { name: "<=", hint: "at or before", insert: "<= " },
   { name: ">", hint: "after", insert: "> " },
+];
+// `langs` is a list, so it takes list macros rather than a scalar comparison. The caret lands inside
+// the empty quotes so the next thing typed is the language to match.
+const OPS_LIST: Op[] = [
+  { name: ".exists(…)", hint: "any accepted language matches", insert: '.exists(l, l == "")', caret: 17 },
+  { name: ".all(…)", hint: "every accepted language matches", insert: '.all(l, l == "")', caret: 14 },
 ];
 
 const FIELDS: { key: string; label: string; values: string[] }[] = [
@@ -128,17 +136,17 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
       return {
         heading: field + " values",
         removeLen: typed.length + (quoteOpen ? 1 : 0),
-        items: (hit.length ? hit : all).map((v) => ({ name: v.name, hint: v.hint, insert: `"${v.name}"` })),
+        items: (hit.length ? hit : all).map((v) => ({ name: v.name, hint: v.hint, insert: `"${v.name}"`, caret: undefined as number | undefined })),
       };
     }
 
-    const om = before.match(/\b(os|device|browser|country|lang|hour)\s+$/);
+    const om = before.match(/\b(os|device|browser|country|langs|lang|hour)\s+$/);
     if (om) {
-      const ops = om[1] === "hour" ? OPS_NUM : OPS_STR;
+      const ops = om[1] === "hour" ? OPS_NUM : om[1] === "langs" ? OPS_LIST : OPS_STR;
       return {
         heading: om[1] + " operators",
         removeLen: 0,
-        items: ops.map((o) => ({ name: o.name, hint: o.hint, insert: o.insert })),
+        items: ops.map((o) => ({ name: o.name, hint: o.hint, insert: o.insert, caret: o.caret })),
       };
     }
 
@@ -148,11 +156,11 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
     return {
       heading: "fields",
       removeLen: typed.length,
-      items: (hit.length ? hit : CEL_VARS).map((v) => ({ name: v.name, hint: v.hint, insert: v.name })),
+      items: (hit.length ? hit : CEL_VARS).map((v) => ({ name: v.name, hint: v.hint, insert: v.name, caret: undefined as number | undefined })),
     };
   }
 
-  function pick(insert: string, removeLen: number) {
+  function pick(insert: string, removeLen: number, caretAt?: number) {
     const ta = taRef.current;
     const caret = ta ? ta.selectionStart : value.length;
     const end = ta ? ta.selectionEnd : value.length;
@@ -163,7 +171,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
     requestAnimationFrame(() => {
       if (!ta) return;
       ta.focus();
-      const p = start + insert.length;
+      const p = start + (caretAt ?? insert.length);
       ta.setSelectionRange(p, p);
       setCursor(p);
     });
@@ -197,7 +205,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
                 if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
                 if (e.key === "Enter" || e.key === "Tab") {
                   const it = m.items[act];
-                  if (it) { e.preventDefault(); pick(it.insert, m.removeLen); return; }
+                  if (it) { e.preventDefault(); pick(it.insert, m.removeLen, it.caret); return; }
                 }
                 if (e.key === "Escape") { e.preventDefault(); setSuggest(false); return; }
               } else if (e.key === "Escape") {
@@ -216,7 +224,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
                   ref={(el) => { if (i === act && el) el.scrollIntoView({ block: "nearest" }); }}
                   className={"cel-suggest-item" + (i === act ? " active" : "")}
                   onMouseEnter={() => setActive(i)}
-                  onMouseDown={(e) => { e.preventDefault(); pick(v.insert, m.removeLen); }}
+                  onMouseDown={(e) => { e.preventDefault(); pick(v.insert, m.removeLen, v.caret); }}
                 >
                   <code>{v.name}</code>
                   {v.hint && <span className="cel-suggest-hint">{v.hint}</span>}
@@ -238,6 +246,10 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
             Operators: <code>==</code> equals, <code>!=</code> not, <code>in</code> one of a list{" "}
             (<code>country in ["DE", "FR"]</code>); combine with <code>&amp;&amp;</code> / <code>||</code> / <code>!</code>;{" "}
             <code>hour</code> also takes <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code>. Strings need quotes.
+          </div>
+          <div>
+            <code>lang</code> is the visitor's top language; <code>langs</code> is the full accepted list —{" "}
+            use <code>"de" in langs</code> or <code>langs.exists(l, l == "de")</code>.
           </div>
           <div>
             Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for suggestions — fields, then operators after a field, then values after <code>==</code> / inside <code>in [ … ]</code>.

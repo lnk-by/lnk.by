@@ -19,18 +19,19 @@ import (
 
 // Context is the set of request signals a condition can test.
 type Context struct {
-	OS      string // ios | android | windows | macos | linux | other
-	Device  string // mobile | tablet | desktop | bot | other
-	Browser string // e.g. Chrome, Safari
-	Country string // ISO-3166 alpha-2, upper-case ("" / "UNKNOWN" if not resolved)
-	Lang    string // primary language subtag, lower-case ("" if unknown)
-	Hour    int    // 0-23, UTC
+	OS      string   // ios | android | windows | macos | linux | other
+	Device  string   // mobile | tablet | desktop | bot | other
+	Browser string   // e.g. Chrome, Safari
+	Country string   // ISO-3166 alpha-2, upper-case ("" / "UNKNOWN" if not resolved)
+	Lang    string   // primary (most-preferred) language subtag, lower-case ("" if unknown)
+	Langs   []string // all accepted language subtags, most-preferred first (from Accept-Language)
+	Hour    int      // 0-23, UTC
 }
 
 func (c Context) activation() map[string]any {
 	return map[string]any{
 		"os": c.OS, "device": c.Device, "browser": c.Browser,
-		"country": c.Country, "lang": c.Lang, "hour": c.Hour,
+		"country": c.Country, "lang": c.Lang, "langs": c.Langs, "hour": c.Hour,
 	}
 }
 
@@ -42,6 +43,7 @@ var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 		cel.Variable("browser", cel.StringType),
 		cel.Variable("country", cel.StringType),
 		cel.Variable("lang", cel.StringType),
+		cel.Variable("langs", cel.ListType(cel.StringType)),
 		cel.Variable("hour", cel.IntType),
 	)
 })
@@ -104,12 +106,18 @@ func Eval(prg cel.Program, c Context) (bool, error) {
 // BuildContext derives the evaluation context from an incoming request's signals.
 func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage string, now time.Time) Context {
 	ua := useragent.Parse(userAgent)
+	langs := langsOf(acceptLanguage)
+	lang := ""
+	if len(langs) > 0 {
+		lang = langs[0]
+	}
 	return Context{
 		OS:      osOf(ua),
 		Device:  deviceOf(ua),
 		Browser: ua.Name,
 		Country: strings.ToUpper(maxmind.IPToCountry(ctx, ip)),
-		Lang:    primaryLang(acceptLanguage),
+		Lang:    lang,
+		Langs:   langs,
 		Hour:    now.UTC().Hour(),
 	}
 }
@@ -146,17 +154,26 @@ func deviceOf(ua useragent.UserAgent) string {
 	}
 }
 
-// primaryLang extracts the primary subtag of the first Accept-Language entry, e.g.
-// "en-US,fr;q=0.8" -> "en".
-func primaryLang(accept string) string {
-	first := strings.TrimSpace(accept)
-	if first == "" {
-		return ""
-	}
-	for _, sep := range []byte{',', ';', '-'} {
-		if i := strings.IndexByte(first, sep); i >= 0 {
-			first = first[:i]
+// langsOf extracts the primary subtag of every Accept-Language entry, lower-cased, in the header's
+// order (which is the client's preference order), e.g. "en-US,en;q=0.9,fr;q=0.8" -> ["en", "fr"].
+// Duplicates (e.g. en-US and en both reducing to "en") are collapsed, keeping the first occurrence.
+// Quality values are not sorted on: browsers already list entries most-preferred first.
+func langsOf(accept string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, entry := range strings.Split(accept, ",") {
+		tag := strings.TrimSpace(entry)
+		for _, sep := range []byte{';', '-'} { // drop ";q=0.8" weight and the region subtag
+			if i := strings.IndexByte(tag, sep); i >= 0 {
+				tag = tag[:i]
+			}
 		}
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if tag == "" || tag == "*" || seen[tag] {
+			continue
+		}
+		seen[tag] = true
+		out = append(out, tag)
 	}
-	return strings.ToLower(strings.TrimSpace(first))
+	return out
 }
