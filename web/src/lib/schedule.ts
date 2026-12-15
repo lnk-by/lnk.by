@@ -114,3 +114,45 @@ export function zoneOffset(ymd: string, zone: string): string {
 // Weekday labels indexed by CEL number (0=Sun..6=Sat) — the day-of-week facet is just "the rule is
 // valid on these days", no weekend/weekday concept (a business may close any days it likes).
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+// scheduleSummary renders a short, human-readable chip of when a schedule is active, e.g.
+// "🕒 Mon–Fri · 9am–5pm" or "🕒 Jun–Aug · 8am–8pm". Used to annotate a link-hub button at a glance.
+export function scheduleSummary(s: Schedule): string {
+  const clock = (hhmm: string) => {
+    const [h, m] = hhmm.split(":").map(Number);
+    const ap = h < 12 ? "am" : "pm";
+    return (m ? `${h % 12 || 12}:${String(m).padStart(2, "0")}` : `${h % 12 || 12}`) + ap;
+  };
+  const days = (ds: number[]) => {
+    const s2 = [...new Set(ds)].filter((d) => d >= 0 && d <= 6).sort((a, b) => a - b);
+    const runs: [number, number][] = [];
+    for (const d of s2) {
+      const last = runs[runs.length - 1];
+      if (last && d === last[1] + 1) last[1] = d;
+      else runs.push([d, d]);
+    }
+    return runs.map(([a, b]) => (a === b ? WEEKDAYS[a] : `${WEEKDAYS[a]}–${WEEKDAYS[b]}`)).join(", ");
+  };
+  const date = (ymd: string) => {
+    const [, m, d] = ymd.split("-").map(Number);
+    return `${MON[(m || 1) - 1]} ${d}`;
+  };
+
+  const parts: string[] = [];
+  const picked = [...new Set(s.days)].filter((d) => d >= 0 && d <= 6);
+  if (picked.length > 0 && picked.length < 7) parts.push(days(picked));
+  if (s.time && s.time.from !== s.time.to) {
+    const a = clock(s.time.from);
+    const b = clock(s.time.to);
+    parts.push(a.slice(-2) === b.slice(-2) ? `${a.slice(0, -2)}–${b}` : `${a}–${b}`);
+  }
+  if (s.months) {
+    parts.push(s.months.from === s.months.to ? MON[s.months.from - 1] : `${MON[s.months.from - 1]}–${MON[s.months.to - 1]}`);
+  }
+  if (s.dates) parts.push(`${date(s.dates.from)}–${date(s.dates.to)}`);
+
+  let text = parts.length ? parts.join(" · ") : "always";
+  if (s.visitorZone) text += " (visitor time)";
+  return "🕒 " + text;
+}

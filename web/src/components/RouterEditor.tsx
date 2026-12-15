@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ConditionEditor } from "./ConditionEditor";
 import { ScheduleEditor } from "./ScheduleEditor";
-import { emptySchedule, isSchedule, scheduleToCEL, type Schedule } from "../lib/schedule";
+import { emptySchedule, isSchedule, scheduleSummary, scheduleToCEL, type Schedule } from "../lib/schedule";
 import type { ShortURL } from "../api/types";
 
 interface Row {
@@ -157,6 +157,7 @@ export function RouterEditor({
                       <option value="">Choose a short link…</option>
                       {linkOptions}
                     </select>
+                    {mode === "pick" && row.schedule && <span className="sched-chip" title="This button shows only during these times">{scheduleSummary(row.schedule)}</span>}
                     <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label="Remove">✕</button>
                   </div>
                   {row.schedule ? (
