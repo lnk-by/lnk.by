@@ -89,6 +89,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [suggest, setSuggest] = useState(false);
+  const [active, setActive] = useState(0); // highlighted row in the Ctrl+Space menu (keyboard nav)
   const [, setCursor] = useState(0); // force a re-render on caret move so the menu stays context-aware
 
   // menu decides what Ctrl+Space offers based on what's just before the caret: the values for a field
@@ -141,6 +142,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
 
   if (advanced) {
     const m = suggest ? menu() : null;
+    const act = m ? Math.min(active, Math.max(0, m.items.length - 1)) : 0;
     return (
       <div className="cond">
         <div className="cel-wrap">
@@ -150,14 +152,25 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
             rows={2}
             placeholder={'os == "ios" && country == "DE"'}
             value={value}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => { onChange(e.target.value); setActive(0); }}
             onKeyUp={(e) => setCursor(e.currentTarget.selectionStart)}
             onClick={(e) => setCursor(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
               if (e.ctrlKey && (e.code === "Space" || e.key === " ")) {
                 e.preventDefault();
                 setCursor(e.currentTarget.selectionStart);
+                setActive(0);
                 setSuggest((s) => !s);
+                return;
+              }
+              if (m) {
+                if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(a + 1, m.items.length - 1)); return; }
+                if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  const it = m.items[act];
+                  if (it) { e.preventDefault(); pick(it.name, m.removeLen, m.wrap); return; }
+                }
+                if (e.key === "Escape") { e.preventDefault(); setSuggest(false); return; }
               } else if (e.key === "Escape") {
                 setSuggest(false);
               }
@@ -167,11 +180,13 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
           {m && (
             <div className="cel-suggest">
               <div className="cel-suggest-head">{m.heading}</div>
-              {m.items.map((v) => (
+              {m.items.map((v, i) => (
                 <button
                   key={v.name}
                   type="button"
-                  className="cel-suggest-item"
+                  ref={(el) => { if (i === act && el) el.scrollIntoView({ block: "nearest" }); }}
+                  className={"cel-suggest-item" + (i === act ? " active" : "")}
+                  onMouseEnter={() => setActive(i)}
                   onMouseDown={(e) => { e.preventDefault(); pick(v.name, m.removeLen, m.wrap); }}
                 >
                   <code>{v.name}</code>
