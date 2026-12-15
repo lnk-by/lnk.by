@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
-import { canWebShare } from "../lib/share";
+import { ShareButtons } from "../components/ShareButtons";
 import type { PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
@@ -18,15 +18,6 @@ type Link = { email: string; url: string };
 const INVITE_SUBJECT = "You're invited as an admin on lnk.by";
 function inviteBody(l: Link): string {
   return `You've been invited to become an administrator on lnk.by.\n\nSign in (or create an account with ${l.email}), then open this link to accept:\n${l.url}`;
-}
-function gmailUrl(l: Link): string {
-  return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(l.email)}&su=${encodeURIComponent(INVITE_SUBJECT)}&body=${encodeURIComponent(inviteBody(l))}`;
-}
-function outlookUrl(l: Link): string {
-  return `https://outlook.office.com/mail/deeplink/compose?to=${encodeURIComponent(l.email)}&subject=${encodeURIComponent(INVITE_SUBJECT)}&body=${encodeURIComponent(inviteBody(l))}`;
-}
-function mailtoUrl(l: Link): string {
-  return `mailto:${l.email}?subject=${encodeURIComponent(INVITE_SUBJECT)}&body=${encodeURIComponent(inviteBody(l))}`;
 }
 
 // One editable configuration row.
@@ -87,7 +78,6 @@ export default function AdminSettings() {
 
   const [addEmail, setAddEmail] = useState("");
   const [inviteLink, setInviteLink] = useState<Link | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const loadAdmins = useCallback(async () => {
     const [a, i] = await Promise.all([api.listSuperadmins(), api.listSuperadminInvites()]);
@@ -228,25 +218,10 @@ export default function AdminSettings() {
             </div>
             <div className="mono invite-link" title={inviteLink.url} style={{ marginBottom: 10 }}>{inviteLink.url}</div>
             <div className="invite-actions">
-              {canWebShare() && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => { void navigator.share({ title: "Admin invitation", text: inviteBody(inviteLink), url: inviteLink.url }).catch(() => {}); }}
-                >
-                  📤 Share…
-                </button>
-              )}
-              <a className="btn btn-ghost btn-sm" href={gmailUrl(inviteLink)} target="_blank" rel="noreferrer">Gmail</a>
-              <a className="btn btn-ghost btn-sm" href={outlookUrl(inviteLink)} target="_blank" rel="noreferrer">Outlook</a>
-              <a className="btn btn-ghost btn-sm" href={mailtoUrl(inviteLink)}>✉️ Email</a>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => { void navigator.clipboard?.writeText(inviteLink.url); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}
-              >
-                {copied ? "✓ Copied" : "🔗 Copy link"}
-              </button>
+              <ShareButtons
+                social={false}
+                content={{ url: inviteLink.url, subject: INVITE_SUBJECT, body: inviteBody(inviteLink), email: inviteLink.email }}
+              />
             </div>
           </div>
         )}

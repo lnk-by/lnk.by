@@ -9,6 +9,8 @@ import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
 import { useConfirm } from "../components/Confirm";
+import { ShareButtons } from "../components/ShareButtons";
+import { useEscape } from "../lib/useEscape";
 import type { Campaign, Entitlements, LandingPage } from "../api/types";
 
 interface Row {
@@ -65,6 +67,8 @@ export default function Links() {
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
+  const [sharing, setSharing] = useState<{ full: string } | null>(null);
+  useEscape(() => setSharing(null), !!sharing);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [shortBase, setShortBase] = useState("");
@@ -484,6 +488,7 @@ export default function Links() {
                               </svg>
                             </button>
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => setSharing({ full })}>📤</button>
                             <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => void del(r.key, full)}>🗑</button>
                           </div>
                         </td>
@@ -510,6 +515,22 @@ export default function Links() {
           onClose={() => setSmart(null)}
           onSaved={(rid) => setRows((prev) => prev.map((r) => (r.key === smart.key ? { ...r, routerId: rid } : r)))}
         />
+      )}
+      {sharing && (
+        <div className="modal-overlay" onClick={() => setSharing(null)}>
+          <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h2>Share link</h2>
+                <div className="sub">{sharing.full}</div>
+              </div>
+              <button className="iconbtn" onClick={() => setSharing(null)} aria-label="Close">✕</button>
+            </div>
+            <div className="share-body">
+              <ShareButtons content={{ url: sharing.full, subject: "Check out this link", body: sharing.full }} />
+            </div>
+          </div>
+        </div>
       )}
     </>
   );

@@ -612,3 +612,19 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .sched-wrap { display: flex; flex-direction: column; gap: 6px; }
 .sched-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--slate); font-weight: 600; }
 .sched-addbtn { align-self: flex-start; font-size: 12.5px; }
+
+/* Share icon buttons (short-URL share + invites) */
+.share-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.share-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; border: 1px solid transparent; cursor: pointer; color: #fff; padding: 0; transition: transform .08s ease, filter .12s ease; }
+.share-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.share-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.share-btn.copy, .share-btn.more { background: var(--surface); color: var(--slate); border-color: var(--line); }
+.share-btn.gmail { background: #EA4335; }
+.share-btn.outlook { background: #0078D4; }
+.share-btn.email { background: #5B6472; }
+.share-btn.whatsapp { background: #25D366; }
+.share-btn.telegram { background: #229ED9; }
+.share-btn.x { background: #000; }
+.share-check { font-size: 16px; font-weight: 700; color: var(--primary); }
+.share-body { padding: 18px 20px 22px; }
+.share-modal .sub { font-family: var(--font-mono); font-size: 13px; }
