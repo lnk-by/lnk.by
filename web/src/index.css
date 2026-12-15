@@ -521,11 +521,27 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 /* links: landing-page pill + icon row actions */
 .pagepill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--primary-wash); color: var(--primary); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Compact 3-wide grid of equal icon buttons (8 actions → a tidy 3×3 block), not a wide row. */
-.row-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; width: max-content; margin-left: auto; }
-.row-actions .iconbtn { width: 100%; justify-content: center; }
 .iconbtn.icon { padding: 5px 8px; font-size: 14px; line-height: 1; }
 .iconbtn.icon.danger:hover { color: var(--danger, #d64545); border-color: var(--danger, #d64545); }
+
+/* Column sizing: give the short id room (one line), keep the destination from hogging width. */
+.links td.col-key .lk-short { white-space: nowrap; font-weight: 600; }
+.links td.col-key { white-space: nowrap; width: 1%; }
+.links td.col-target { max-width: 220px; }
+.links td.col-target .lk-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Floating per-row toolbar: only a ⋯ button sits in the row; the full bar appears on hover (desktop)
+   or when the row is tapped open (touch), so each link stays on a single line. */
+.links td.actions-cell { position: relative; width: 40px; text-align: right; white-space: nowrap; }
+.actions-more { padding: 4px 8px; }
+.row-actions {
+  display: none; position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+  flex-wrap: nowrap; gap: 4px; padding: 5px; z-index: 6;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+}
+.links tr:hover td.actions-cell .row-actions,
+.links tr.row-open td.actions-cell .row-actions { display: flex; }
+.row-actions .iconbtn.icon { padding: 6px 8px; }
 
 /* unified campaign selector in the create row */
 .create .campaign-field { flex: 0 1 190px; }

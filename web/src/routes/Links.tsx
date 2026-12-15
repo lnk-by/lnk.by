@@ -79,6 +79,7 @@ export default function Links() {
   const [sharing, setSharing] = useState<{ full: string } | null>(null);
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
+  const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   useEscape(() => setSharing(null), !!sharing);
   useEscape(() => setEditing(null), !!editing);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -495,13 +496,17 @@ export default function Links() {
                   {visibleRows.map((r) => {
                     const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
                     return (
-                      <tr key={r.key} id={`linkrow-${r.key}`} className={r.key === focusKey ? "row-focus" : undefined}>
-                        <td>
+                      <tr
+                        key={r.key}
+                        id={`linkrow-${r.key}`}
+                        className={[r.key === focusKey ? "row-focus" : "", activeRow === r.key ? "row-open" : ""].filter(Boolean).join(" ") || undefined}
+                      >
+                        <td className="col-key">
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
                           </a>
                         </td>
-                        <td>
+                        <td className="col-target">
                           {r.landingPageId ? (
                             <div className="lk-target">
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
@@ -546,8 +551,16 @@ export default function Links() {
                             <span className="muted">—</span>
                           )}
                         </td>
-                        <td>
-                          <div className="row-actions">
+                        <td className="actions-cell">
+                          <button
+                            className="iconbtn icon actions-more"
+                            aria-label="Actions"
+                            title="Actions"
+                            onClick={() => setActiveRow((k) => (k === r.key ? null : r.key))}
+                          >
+                            ⋯
+                          </button>
+                          <div className="row-actions" onMouseLeave={() => setActiveRow(null)}>
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
                             )}
