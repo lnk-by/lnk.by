@@ -85,7 +85,26 @@ export default function AppShell() {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("lnkby.navCollapsed") === "1");
+  // Full-window mode: let the app fill the browser window's width instead of the centered max-width.
+  const [wide, setWide] = useState(() => localStorage.getItem("lnkby.fullWidth") === "1");
   const isAdmin = me?.superadmin ?? false;
+
+  function toggleCollapsed() {
+    setCollapsed((c) => {
+      const n = !c;
+      localStorage.setItem("lnkby.navCollapsed", n ? "1" : "0");
+      return n;
+    });
+  }
+
+  function toggleWide() {
+    setWide((w) => {
+      const n = !w;
+      localStorage.setItem("lnkby.fullWidth", n ? "1" : "0");
+      return n;
+    });
+  }
 
   function comingSoon(label: string) {
     setToast(`${label} is coming soon.`);
@@ -101,12 +120,21 @@ export default function AppShell() {
   }, [isLoggedIn]);
 
   return (
-    <>
+    <div className={"app" + (wide ? " app-wide" : "")}>
       <header className="topbar">
         <span className="brand">
           lnk<span className="dot">.</span>by
         </span>
         <div className="right">
+          <button className={"iconbtn wide-toggle" + (wide ? " on" : "")} onClick={toggleWide} title={wide ? "Fit to centered width" : "Fill the window width"} aria-label="Toggle full window width">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block" }}>
+              {wide ? (
+                <path d="M9 3v4a2 2 0 0 1-2 2H3M21 9h-4a2 2 0 0 1-2-2V3M3 15h4a2 2 0 0 1 2 2v4M15 21v-4a2 2 0 0 1 2-2h4" />
+              ) : (
+                <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3" />
+              )}
+            </svg>
+          </button>
           <ThemeSelect />
           {isLoggedIn ? (
             <>
@@ -129,8 +157,11 @@ export default function AppShell() {
         </div>
       </header>
 
-      <div className="shell">
+      <div className={"shell" + (collapsed ? " nav-collapsed" : "")}>
         <aside className="side">
+          <button className="side-toggle" onClick={toggleCollapsed} title={collapsed ? "Expand menu" : "Collapse menu"} aria-label="Toggle menu">
+            {collapsed ? "»" : "«"}
+          </button>
           <nav>
             <SideLink to="/" icon="🔗" label="Links" end />
             <SideLink to="/analytics" icon="📊" label="Analytics" />
@@ -158,14 +189,14 @@ export default function AppShell() {
       </div>
 
       {toast && <div className="toast" role="status">{toast}</div>}
-    </>
+    </div>
   );
 }
 
 function SideLink({ to, icon, label, end }: { to: string; icon: string; label: string; end?: boolean }) {
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => (isActive ? "on" : undefined)}>
-      <span className="g">{icon}</span> {label}
+    <NavLink to={to} end={end} title={label} className={({ isActive }) => (isActive ? "on" : undefined)}>
+      <span className="g">{icon}</span> <span className="navtext">{label}</span>
     </NavLink>
   );
 }
@@ -174,7 +205,7 @@ function SideLink({ to, icon, label, end }: { to: string; icon: string; label: s
 function SideStub({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
     <a onClick={onClick} title={`${label} — coming soon`} style={{ cursor: "pointer" }}>
-      <span className="g">{icon}</span> {label} <span className="soon">soon</span>
+      <span className="g">{icon}</span> <span className="navtext">{label} <span className="soon">soon</span></span>
     </a>
   );
 }

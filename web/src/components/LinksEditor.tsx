@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useEscape } from "../lib/useEscape";
 
 export interface LinkRow {
   text: string;
@@ -18,6 +19,7 @@ export function LinksEditor({
   onApply: (rows: LinkRow[]) => void;
   onClose: () => void;
 }) {
+  useEscape(onClose);
   const [rows, setRows] = useState<LinkRow[]>(initial.length ? initial : [{ text: "", url: "" }]);
 
   const setRow = (i: number, patch: Partial<LinkRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));

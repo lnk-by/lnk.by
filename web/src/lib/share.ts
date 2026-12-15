@@ -55,6 +55,45 @@ export function whatsappInvite(orgName: string, url: string): string {
   return `https://wa.me/?text=${encodeURIComponent(inviteMessage(orgName, url))}`;
 }
 
+// ---- Generic sharing (any URL, not just invites) — powers the icon-button share row ----
+
+export interface ShareContent {
+  url: string; // the link being shared
+  subject: string; // used as email subject / post text
+  body: string; // email/message body (usually includes the url)
+  email?: string; // optional prefilled recipient (invites); omitted for a plain link share
+}
+
+const enc = encodeURIComponent;
+
+export function mailtoShare(c: ShareContent): string {
+  return `mailto:${c.email ?? ""}?subject=${enc(c.subject)}&body=${enc(c.body)}`;
+}
+export function gmailShare(c: ShareContent): string {
+  return `https://mail.google.com/mail/?view=cm&fs=1${c.email ? `&to=${enc(c.email)}` : ""}&su=${enc(c.subject)}&body=${enc(c.body)}`;
+}
+export function outlookShare(c: ShareContent): string {
+  return `https://outlook.office.com/mail/deeplink/compose?${c.email ? `to=${enc(c.email)}&` : ""}subject=${enc(c.subject)}&body=${enc(c.body)}`;
+}
+export function whatsappShare(c: ShareContent): string {
+  return `https://wa.me/${c.email ? "" : ""}?text=${enc(c.body)}`;
+}
+export function telegramShare(c: ShareContent): string {
+  return `https://t.me/share/url?url=${enc(c.url)}&text=${enc(c.subject)}`;
+}
+export function xShare(c: ShareContent): string {
+  return `https://twitter.com/intent/tweet?url=${enc(c.url)}&text=${enc(c.subject)}`;
+}
+export async function webShare(c: ShareContent): Promise<boolean> {
+  if (!canWebShare()) return false;
+  try {
+    await navigator.share({ title: c.subject, text: c.body, url: c.url });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function canWebShare(): boolean {
   return typeof navigator !== "undefined" && typeof navigator.share === "function";
 }

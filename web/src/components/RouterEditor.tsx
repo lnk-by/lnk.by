@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { ConditionEditor } from "./ConditionEditor";
 import { ScheduleEditor } from "./ScheduleEditor";
 import { emptySchedule, isBranchUI, isSchedule, scheduleSummary, scheduleToCEL, type Schedule } from "../lib/schedule";
+import { useEscape } from "../lib/useEscape";
 import type { ShortURL } from "../api/types";
 
 interface Row {
@@ -37,6 +38,7 @@ export function RouterEditor({
   onClose: () => void;
   onSaved: (routerId: string) => void;
 }) {
+  useEscape(onClose);
   const [rows, setRows] = useState<Row[]>([]);
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [loading, setLoading] = useState(true);

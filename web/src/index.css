@@ -213,7 +213,8 @@ table.links tr:hover td { background: var(--surface-2); }
 .filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .filter-select { padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
 .filter-select:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
-.search { flex: 0 1 320px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.search { flex: 1 1 150px; min-width: 120px; padding: 8px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.filters .filter-select { flex: 0 0 auto; }
 .search:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
 .th-sort { background: none; border: 0; padding: 0; margin: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
 .th-sort:hover { color: var(--slate); }
@@ -521,8 +522,33 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 /* links: landing-page pill + icon row actions */
 .pagepill { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 9px; border-radius: 999px; background: var(--primary-wash); color: var(--primary); font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.row-actions { display: flex; gap: 6px; }
 .iconbtn.icon { padding: 5px 8px; font-size: 14px; line-height: 1; }
+.iconbtn.icon.danger:hover { color: var(--danger, #d64545); border-color: var(--danger, #d64545); }
+
+/* Column sizing: give the short id room (one line), keep the destination from hogging width. */
+.links td.col-key .lk-short { white-space: nowrap; font-weight: 600; }
+.links td.col-key { white-space: nowrap; width: 1%; }
+.links td.col-target { max-width: 220px; }
+.links td.col-target .lk-target { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Floating per-row toolbar: only a ⋯ button sits in the row; the full bar appears on hover (desktop)
+   or when the row is tapped open (touch), so each link stays on a single line. */
+.links td.actions-cell { position: relative; width: 40px; text-align: right; white-space: nowrap; }
+.actions-more { padding: 4px 8px; }
+.row-actions {
+  display: none; position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+  flex-wrap: nowrap; gap: 4px; padding: 5px; z-index: 6;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+}
+.links tr.row-open td.actions-cell .row-actions { display: flex; }
+.row-actions .iconbtn.icon { padding: 6px 8px; }
+
+/* unified campaign selector in the create row */
+.create .campaign-field { flex: 0 1 190px; }
+.create .campaign-field select { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; padding: 12px 0; min-width: 0; color: var(--ink); }
+.create-campaign-hint { font-size: 12.5px; color: var(--slate-2); margin-top: 8px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 11px; color: var(--slate); }
+.filter-chip button { appearance: none; border: 0; background: transparent; cursor: pointer; color: var(--slate-2); font-size: 12px; line-height: 1; padding: 2px; }
 .iconbtn.icon.on { border-color: var(--primary); color: var(--primary); background: var(--primary-wash); }
 
 /* pages: attach-a-page flow (arriving from a link's 🪪 button) */
@@ -604,3 +630,74 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .sched-wrap { display: flex; flex-direction: column; gap: 6px; }
 .sched-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--slate); font-weight: 600; }
 .sched-addbtn { align-self: flex-start; font-size: 12.5px; }
+
+/* Share icon buttons (short-URL share + invites) */
+.share-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.share-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; border: 1px solid transparent; cursor: pointer; color: #fff; padding: 0; transition: transform .08s ease, filter .12s ease; }
+.share-btn:hover { filter: brightness(1.08); transform: translateY(-1px); }
+.share-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.share-btn.copy, .share-btn.more { background: var(--surface); color: var(--slate); border-color: var(--line); }
+.share-btn.gmail { background: #EA4335; }
+.share-btn.outlook { background: #0078D4; }
+.share-btn.email { background: #5B6472; }
+.share-btn.whatsapp { background: #25D366; }
+.share-btn.telegram { background: #229ED9; }
+.share-btn.x { background: #000; }
+.share-check { font-size: 16px; font-weight: 700; color: var(--primary); }
+.share-body { padding: 18px 20px 22px; }
+.share-modal .sub { font-family: var(--font-mono); font-size: 13px; }
+
+/* link validity status + edit modal */
+.expiry { display: inline-flex; align-items: center; gap: 7px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.status-dot.active { background: var(--good); }
+.status-dot.scheduled { background: #e0a200; }
+.status-dot.expired { background: var(--slate-2); }
+.edit-modal { max-width: 440px; }
+.edit-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.edit-body .sched-field { display: flex; flex-direction: column; gap: 6px; }
+.edit-body .sched-field span { font-size: 13px; color: var(--slate); }
+.edit-body .sched-field input { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; background: var(--surface); color: var(--ink); }
+
+/* Pages: selection toolbar, usage chips, bulk delete */
+.pages-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.sel-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.pagecard { position: relative; }
+.pagecard.selected { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pagecard-check { position: absolute; top: 8px; left: 8px; z-index: 2; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; width: 26px; height: 26px; display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
+.pagecard-check input { cursor: pointer; margin: 0; }
+.pagecard-usage { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.usage-chip { appearance: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--slate); border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-family: var(--font-mono); cursor: pointer; }
+.usage-chip:hover { border-color: var(--primary); color: var(--primary); }
+.usage-free { font-size: 11.5px; color: var(--slate-2); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover:not(:disabled) { filter: brightness(1.06); }
+
+/* The link you just returned to from the page editor (?focus=KEY) — kept clearly visible. */
+.links tr.row-focus > td { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); animation: rowFocus 2.6s ease-out; }
+.links tr.row-focus:hover > td { background: color-mix(in srgb, var(--primary) 17%, var(--surface)); }
+.links tr.row-focus > td:first-child { border-left: 4px solid var(--primary); }
+@keyframes rowFocus {
+  0%, 22% { background: color-mix(in srgb, var(--primary) 40%, var(--surface)); }
+  100% { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); }
+}
+
+/* Collapsible sidebar */
+.side-toggle { display: flex; align-items: center; justify-content: center; width: 100%; margin-bottom: 10px; padding: 6px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm); cursor: pointer; color: var(--slate); font-size: 14px; line-height: 1; }
+.side-toggle:hover { border-color: var(--slate-2); color: var(--ink); }
+.shell.nav-collapsed { grid-template-columns: 62px 1fr; }
+.shell.nav-collapsed .navtext,
+.shell.nav-collapsed .navlabel,
+.shell.nav-collapsed .side a .lk { display: none; }
+.shell.nav-collapsed .side a { justify-content: center; padding: 10px 0; }
+.shell.nav-collapsed .side a .g { margin: 0; font-size: 17px; }
+
+/* Full-window mode: drop the centered max-width so the app fills the browser window (nav kept). */
+.app-wide .shell { max-width: none; }
+.wide-toggle { font-size: 16px; }
+.wide-toggle.on { color: var(--primary); border-color: var(--primary); }
+
+/* The link you last interacted with (opened a popup for) — stays marked so you can find it again. */
+.links tr.row-selected > td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
+.links tr.row-selected:hover > td { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
+.links tr.row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }

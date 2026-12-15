@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
+import { useConfirm } from "../components/Confirm";
 import { RouterEditor } from "../components/RouterEditor";
 import { LinksEditor, type LinkRow } from "../components/LinksEditor";
 import { ensureActiveOrg } from "../lib/org";
@@ -77,6 +78,10 @@ function toHex(v: string): string {
 export default function PageEditor() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const confirm = useConfirm();
+  const [searchParams] = useSearchParams();
+  // When opened from a link's 🪪 button, `from` is that link's key — enables Back-to-link + Detach.
+  const from = searchParams.get("from");
 
   const [page, setPage] = useState<LandingPage | null>(null);
   const [schema, setSchema] = useState<PageTemplate | null>(null);
@@ -238,6 +243,47 @@ export default function PageEditor() {
     }
   }
 
+  async function detach() {
+    if (!from) return;
+    const ok = await confirm({
+      title: "Detach this page?",
+      body: (
+        <>
+          Link <strong>{from}</strong> will stop showing this page and fall back to its own target. The page itself is kept.
+        </>
+      ),
+      confirmLabel: "Detach",
+    });
+    if (!ok) return;
+    try {
+      await api.attachLandingPage(from, null);
+      navigate(`/?focus=${encodeURIComponent(from)}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't detach the page.");
+    }
+  }
+
+  async function removePage() {
+    if (!page) return;
+    const ok = await confirm({
+      title: "Delete page?",
+      body: (
+        <>
+          <strong>{name || page.name}</strong> will be permanently deleted and detached from any links using it.
+        </>
+      ),
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.deletePage(page.id);
+      navigate(from ? `/?focus=${encodeURIComponent(from)}` : "/pages");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete the page.");
+    }
+  }
+
   if (loading) {
     return <div className="editor-loading"><span className="spinner" /> Loading…</div>;
   }
@@ -255,11 +301,13 @@ export default function PageEditor() {
   return (
     <div className="editor">
       <header className="editor-top">
-        <button className="iconbtn" onClick={() => navigate("/pages")}>← Pages</button>
+        <button className="iconbtn" onClick={() => navigate(from ? `/?focus=${encodeURIComponent(from)}` : "/pages")}>← {from ? "Back to link" : "Pages"}</button>
         <input className="editor-name" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Page name" />
         <span className="pill mono">{page.template}</span>
         <div className="editor-top-right">
           {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">Open ↗</a>}
+          {from && <button className="iconbtn" onClick={() => void detach()} title={`Detach from ${from}`}>Detach</button>}
+          <button className="iconbtn danger" onClick={() => void removePage()} title="Delete this page">Delete</button>
           <button className="btn btn-primary btn-sm" onClick={() => void save()} disabled={saving || !dirty}>
             {saving ? <span className="spinner" /> : dirty ? "Save" : "Saved"}
           </button>

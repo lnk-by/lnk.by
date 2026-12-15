@@ -6,17 +6,8 @@ import { useConfirm } from "../components/Confirm";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
-import {
-  canWebShare,
-  gmailCompose,
-  inviteUrl,
-  isTouchDevice,
-  mailtoInvite,
-  outlookCompose,
-  smsInvite,
-  webShareInvite,
-  whatsappInvite,
-} from "../lib/share";
+import { inviteMessage, inviteUrl } from "../lib/share";
+import { ShareButtons } from "../components/ShareButtons";
 import type { Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 
 function switchOrg(id: string) {
@@ -45,7 +36,6 @@ export default function Organizations() {
   const [inviteRole, setInviteRole] = useState<OrgRole>("member");
   const [invite, setInvite] = useState<{ token: string; email: string } | null>(null);
   const [invites, setInvites] = useState<PendingInvitation[]>([]);
-  const [copied, setCopied] = useState(false);
 
   const activeId = session.orgId;
   const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
@@ -304,26 +294,10 @@ export default function Organizations() {
                 <div className="invite-result">
                   <div className="mono invite-link" title={url}>{url}</div>
                   <div className="invite-actions">
-                    {/* Native share sheet where supported — the OS lists only the apps the
-                        user actually has (the one reliable "show only what works"). */}
-                    {canWebShare() && (
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => void webShareInvite(orgName, url)}>📤 Share…</button>
-                    )}
-                    {/* Web composers always open (no mail-client config needed). */}
-                    <a className="btn btn-ghost btn-sm" href={gmailCompose(invite.email, orgName, url)} target="_blank" rel="noreferrer">Gmail</a>
-                    <a className="btn btn-ghost btn-sm" href={outlookCompose(invite.email, orgName, url)} target="_blank" rel="noreferrer">Outlook</a>
-                    <a className="btn btn-ghost btn-sm" href={whatsappInvite(orgName, url)} target="_blank" rel="noreferrer">WhatsApp</a>
-                    {/* mailto depends on a configured desktop client (can't be detected). */}
-                    <a className="btn btn-ghost btn-sm" href={mailtoInvite(invite.email, orgName, url)}>✉️ Email</a>
-                    {/* SMS only where there's plausibly a messaging app (touch devices). */}
-                    {isTouchDevice() && <a className="btn btn-ghost btn-sm" href={smsInvite(orgName, url)}>💬 SMS</a>}
-                    <button
-                      type="button"
-                      className="btn btn-ghost btn-sm"
-                      onClick={() => { void navigator.clipboard?.writeText(url); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}
-                    >
-                      {copied ? "✓ Copied" : "🔗 Copy link"}
-                    </button>
+                    <ShareButtons
+                      social={false}
+                      content={{ url, subject: `Join ${orgName} on lnk.by`, body: inviteMessage(orgName, url), email: invite.email }}
+                    />
                   </div>
                   <div className="sched-hint">Invite created for {invite.email}. Send it however you like — they accept by opening the link and signing in.</div>
                 </div>

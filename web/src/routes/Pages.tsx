@@ -6,7 +6,7 @@ import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useSession } from "../lib/useSession";
-import type { LandingPage, PageTemplate } from "../api/types";
+import type { LandingPage, PageTemplate, ShortURL } from "../api/types";
 
 const TEMPLATE_ICON: Record<string, string> = {
   "visit-card": "🪪",
@@ -36,6 +36,8 @@ export default function Pages() {
   const [attaching, setAttaching] = useState<string | null>(null);
 
   const [pages, setPages] = useState<LandingPage[]>([]);
+  const [links, setLinks] = useState<ShortURL[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [templates, setTemplates] = useState<PageTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -51,14 +53,16 @@ export default function Pages() {
     setError(null);
     try {
       await ensureActiveOrg();
-      const [p, t, base] = await Promise.all([
+      const [p, t, base, ls] = await Promise.all([
         api.listPages(),
         api.pageTemplates(),
         getShortUrlBase().catch(() => ""),
+        api.listShortURLs().catch(() => [] as ShortURL[]),
       ]);
       setPages(p);
       setTemplates(t);
       setShortBase(base);
+      setLinks(ls);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load pages.");
     } finally {
@@ -111,7 +115,7 @@ export default function Pages() {
     setError(null);
     try {
       await api.attachLandingPage(attachTo, page.id);
-      navigate("/links");
+      navigate("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't attach the page.");
       setAttaching(null);
@@ -168,6 +172,47 @@ export default function Pages() {
     }
   }
 
+  // Which links use each page — pages are shared, so a page can be used by several links.
+  const usage = new Map<string, ShortURL[]>();
+  for (const l of links) {
+    if (!l.landingPageId) continue;
+    const arr = usage.get(l.landingPageId) ?? [];
+    arr.push(l);
+    usage.set(l.landingPageId, arr);
+  }
+
+  const toggleSel = (pageId: string) =>
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(pageId)) n.delete(pageId);
+      else n.add(pageId);
+      return n;
+    });
+  const selectAll = () => setSelected(new Set(pages.map((p) => p.id)));
+  const selectAttached = () => setSelected(new Set(pages.filter((p) => usage.has(p.id)).map((p) => p.id)));
+  const selectUnattached = () => setSelected(new Set(pages.filter((p) => !usage.has(p.id)).map((p) => p.id)));
+
+  async function bulkDelete() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const inUse = ids.filter((id) => (usage.get(id)?.length ?? 0) > 0).length;
+    const ok = await confirm({
+      title: `Delete ${ids.length} page${ids.length > 1 ? "s" : ""}?`,
+      body:
+        inUse > 0
+          ? `${inUse} ${inUse > 1 ? "are" : "is"} still used by a link, which will fall back to its own target. This can't be undone.`
+          : "This can't be undone.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    const results = await Promise.allSettled(ids.map((id) => api.deletePage(id)));
+    const failed = ids.filter((_, i) => results[i].status === "rejected").length;
+    setSelected(new Set());
+    if (failed) setError(`${failed} page(s) couldn't be deleted.`);
+    void load();
+  }
+
   if (!isLoggedIn) {
     return (
       <>
@@ -194,7 +239,7 @@ export default function Pages() {
           <span>
             Choose a landing page for <span className="mono">{attachTo}</span> — or create a new one.
           </span>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/links")}>Cancel</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to link</button>
         </div>
       )}
 
@@ -205,9 +250,31 @@ export default function Pages() {
       ) : pages.length === 0 ? (
         <div className="card"><div className="empty">No pages yet — click “New page” to make one.</div></div>
       ) : (
-        <div className="pagegrid">
-          {pages.map((page) => (
-            <div className="card pagecard" key={page.id}>
+        <>
+          {!attachTo && (
+            <div className="pages-toolbar">
+              <div className="sel-actions">
+                <span className="muted">
+                  {selected.size > 0 ? `${selected.size} selected` : `${pages.length} page${pages.length > 1 ? "s" : ""}`}
+                </span>
+                <button type="button" className="linklike" onClick={selectAll}>Select all</button>
+                <button type="button" className="linklike" onClick={selectAttached}>Attached</button>
+                <button type="button" className="linklike" onClick={selectUnattached}>Unattached</button>
+                {selected.size > 0 && <button type="button" className="linklike" onClick={() => setSelected(new Set())}>Clear</button>}
+              </div>
+              {selected.size > 0 && (
+                <button className="btn btn-danger btn-sm" onClick={() => void bulkDelete()}>Delete {selected.size} selected</button>
+              )}
+            </div>
+          )}
+          <div className="pagegrid">
+            {pages.map((page) => (
+            <div className={"card pagecard" + (selected.has(page.id) ? " selected" : "")} key={page.id}>
+              {!attachTo && (
+                <label className="pagecard-check" title="Select">
+                  <input type="checkbox" checked={selected.has(page.id)} onChange={() => toggleSel(page.id)} />
+                </label>
+              )}
               <button className="pagecard-open" onClick={() => navigate(`/pages/${page.id}`)} aria-label={`Edit ${page.name}`}>
                 <div className="tpl-thumb">
                   {previews[page.id] ? (
@@ -220,6 +287,25 @@ export default function Pages() {
               <div className="pagecard-meta">
                 <div className="pagecard-name">{page.name}</div>
                 <div className="pagecard-sub mono">{page.template}</div>
+                {!attachTo && (
+                  <div className="pagecard-usage">
+                    {(usage.get(page.id)?.length ?? 0) === 0 ? (
+                      <span className="usage-free">Not attached</span>
+                    ) : (
+                      usage.get(page.id)!.map((l) => (
+                        <button
+                          key={l.key}
+                          type="button"
+                          className="usage-chip"
+                          title={`Used by ${l.key} — open in Links`}
+                          onClick={() => navigate(`/?focus=${encodeURIComponent(l.key)}`)}
+                        >
+                          🔗 {l.key}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
               <div className="pagecard-actions">
                 {attachTo ? (
@@ -257,7 +343,8 @@ export default function Pages() {
               )}
             </div>
           ))}
-        </div>
+          </div>
+        </>
       )}
 
       {picking && (

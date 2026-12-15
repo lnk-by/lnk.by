@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import QRCodeStyling from "qr-code-styling";
 import { api } from "../api/client";
+import { useEscape } from "../lib/useEscape";
 
 type DotType = "square" | "rounded" | "dots" | "classy" | "extra-rounded";
 type CornerType = "square" | "dot" | "extra-rounded";
@@ -124,6 +125,7 @@ const DOT_STYLES: DotType[] = ["square", "rounded", "dots", "classy", "extra-rou
 const CORNER_STYLES: CornerType[] = ["square", "extra-rounded", "dot"];
 
 export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; shortKey: string; canBrand: boolean; onClose: () => void }) {
+  useEscape(onClose);
   const [design, setDesign] = useState<QRDesign>(DEFAULT);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);

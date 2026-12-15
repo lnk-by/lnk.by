@@ -8,7 +8,10 @@ import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
-import type { Campaign, Entitlements, LandingPage } from "../api/types";
+import { useConfirm } from "../components/Confirm";
+import { ShareButtons } from "../components/ShareButtons";
+import { useEscape } from "../lib/useEscape";
+import type { Campaign, Entitlements, LandingPage, ShortURL } from "../api/types";
 
 interface Row {
   key: string;
@@ -16,12 +19,21 @@ interface Row {
   // number = click total; undefined = still loading; null = withheld from guests
   clicks: number | null | undefined;
   created: number; // epoch ms, for sorting + display
+  validFrom: number; // epoch ms, 0 when unknown (guest links)
+  validUntil: number; // epoch ms, 0 when unknown (guest links)
   campaignId: string | null;
   landingPageId: string | null;
   routerId: string | null;
 }
 
-type SortCol = "short" | "target" | "campaign" | "clicks" | "created";
+type SortCol = "short" | "target" | "campaign" | "clicks" | "created" | "expires";
+type LinkStatus = "active" | "scheduled" | "expired";
+
+function linkStatus(from: number, until: number, now: number): LinkStatus {
+  if (until && now >= until) return "expired";
+  if (from && now < from) return "scheduled";
+  return "active";
+}
 
 const YEAR_SEC = 365 * 24 * 3600;
 
@@ -53,6 +65,7 @@ function scheduleDefaults(capSec: number): { from: string; until: string } {
 export default function Links() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
+  const confirm = useConfirm();
 
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -63,14 +76,24 @@ export default function Links() {
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
+  const [sharing, setSharing] = useState<{ full: string } | null>(null);
+  const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
+  const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
+  const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
+  const [selectedRow, setSelectedRow] = useState<string | null>(null); // last link you interacted with — stays marked
+  useEscape(() => setSharing(null), !!sharing);
+  useEscape(() => setEditing(null), !!editing);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [campaignId, setCampaignId] = useState("");
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
-  const [query, setQuery] = useState("");
   const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState("");
+  // When we arrive from the page editor (?focus=KEY), highlight that row and scroll it into view
+  // rather than filtering — so the link is marked within the full list.
+  const focusKey = searchParams.get("focus");
   const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? "");
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
@@ -91,7 +114,7 @@ export default function Links() {
       setEnt(null);
       resetSchedule(0);
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null, landingPageId: null, routerId: null })),
+        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
       );
       setLoading(false);
       return;
@@ -116,6 +139,8 @@ export default function Links() {
           target: s.target,
           clicks: undefined,
           created: Date.parse(s.createdAt),
+          validFrom: s.validFrom ? Date.parse(s.validFrom) : 0,
+          validUntil: s.validUntil ? Date.parse(s.validUntil) : 0,
           campaignId: s.campaignId,
           landingPageId: s.landingPageId,
           routerId: s.routerId,
@@ -140,6 +165,22 @@ export default function Links() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
+  useEffect(() => {
+    if (!focusKey || loading) return;
+    document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusKey, loading, rows.length]);
+
+  // Close the (click-opened) row toolbar when clicking anywhere outside an actions cell.
+  useEffect(() => {
+    if (!activeRow) return;
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".actions-cell")) setActiveRow(null);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [activeRow]);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -173,7 +214,9 @@ export default function Links() {
         validFrom: fromDate.toISOString(),
         validUntil: untilDate.toISOString(),
         ...(customAllowed && customKey.trim() && { key: customKey.trim() }),
-        ...(campaignId && { campaignId }),
+        // The single campaign selector doubles as the "working campaign": a new link joins whatever
+        // campaign is selected (so it shows up in the list you're looking at). "All"/"No campaign" = none.
+        ...(campaignFilter && campaignFilter !== "none" && { campaignId: campaignFilter }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -185,6 +228,8 @@ export default function Links() {
           target: su.target,
           clicks: isLoggedIn ? 0 : null,
           created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
+          validFrom: su.validFrom ? Date.parse(su.validFrom) : fromDate.getTime(),
+          validUntil: su.validUntil ? Date.parse(su.validUntil) : untilDate.getTime(),
           campaignId: su.campaignId ?? null,
           landingPageId: su.landingPageId ?? null,
           routerId: su.routerId ?? null,
@@ -193,7 +238,6 @@ export default function Links() {
       ]);
       setInput("");
       setCustomKey("");
-      setCampaignId("");
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
@@ -202,11 +246,63 @@ export default function Links() {
     }
   }
 
+  async function del(key: string, full: string) {
+    const ok = await confirm({
+      title: "Delete this short link?",
+      body: (
+        <>
+          <strong>{full}</strong> will stop working immediately and its click history is removed. This can’t be undone.
+        </>
+      ),
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      if (isLoggedIn) await api.deleteShortURL(key);
+      else anonStore.remove(key);
+      setRows((prev) => prev.filter((r) => r.key !== key));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete that link.");
+    }
+  }
+
+  async function openEdit(key: string) {
+    try {
+      const su = await api.getShortURL(key); // full record — the update replaces everything but the owner
+      setEditing({ key, from: toLocalInput(new Date(su.validFrom)), until: toLocalInput(new Date(su.validUntil)), full: su, saving: false, error: null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load that link.");
+    }
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const from = new Date(editing.from);
+    const until = new Date(editing.until);
+    if (until <= from) {
+      setEditing({ ...editing, error: "The expiry must be after the start time." });
+      return;
+    }
+    if (capSec > 0 && (until.getTime() - from.getTime()) / 1000 > capSec) {
+      setEditing({ ...editing, error: `Your ${ent?.name ?? "current"} plan allows up to ${humanDuration(capSec)}.` });
+      return;
+    }
+    setEditing({ ...editing, saving: true, error: null });
+    try {
+      await api.updateShortURL(editing.key, { ...editing.full, validFrom: from.toISOString(), validUntil: until.toISOString() });
+      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
+      setEditing(null);
+    } catch (e) {
+      setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : "Couldn't save." });
+    }
+  }
+
   function toggleSort(col: SortCol) {
     setSort((s) =>
       s.col === col
         ? { col, dir: s.dir === "asc" ? "desc" : "asc" }
-        : { col, dir: col === "short" || col === "target" || col === "campaign" ? "asc" : "desc" },
+        : { col, dir: col === "short" || col === "target" || col === "campaign" || col === "expires" ? "asc" : "desc" },
     );
   }
 
@@ -214,12 +310,14 @@ export default function Links() {
   const pageName = new Map(pages.map((p) => [p.id, p.name]));
   const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
+  const now = Date.now();
   const visibleRows = rows
     .filter((r) => {
       if (campaignFilter === "none") return r.campaignId == null;
       if (campaignFilter) return r.campaignId === campaignFilter;
       return true;
     })
+    .filter((r) => !statusFilter || linkStatus(r.validFrom, r.validUntil, now) === statusFilter)
     .filter((r) => !q || r.key.toLowerCase().includes(q) || r.target.toLowerCase().includes(q))
     .sort((a, b) => {
       const dir = sort.dir === "asc" ? 1 : -1;
@@ -234,6 +332,12 @@ export default function Links() {
           return (clickRank(a.clicks) - clickRank(b.clicks)) * dir;
         case "created":
           return (a.created - b.created) * dir;
+        case "expires": {
+          // Links with no expiry (0) sort last regardless of direction's intent on "soonest".
+          const av = a.validUntil || Infinity;
+          const bv = b.validUntil || Infinity;
+          return (av - bv) * dir;
+        }
       }
     });
 
@@ -265,6 +369,18 @@ export default function Links() {
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
+          {isLoggedIn && campaigns.length > 0 && (
+            <label className="field campaign-field" aria-label="Campaign">
+              <span className="glyph">🎯</span>
+              <select value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}>
+                <option value="">All campaigns</option>
+                <option value="none">No campaign</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="field" aria-label="URL to shorten">
             <span className="glyph">↳</span>
             <input
@@ -278,19 +394,11 @@ export default function Links() {
             {creating ? <span className="spinner" /> : "Shorten"}
           </button>
         </div>
+        {isLoggedIn && campaignFilter && campaignFilter !== "none" && (
+          <div className="create-campaign-hint">New links join <strong>{campaignName.get(campaignFilter) ?? "this campaign"}</strong>, and the list below shows it.</div>
+        )}
 
         <div className="schedule">
-          {campaigns.length > 0 && (
-            <label className="sched-field">
-              <span>Campaign</span>
-              <select value={campaignId} onChange={(e) => setCampaignId(e.target.value)}>
-                <option value="">No campaign</option>
-                {campaigns.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
           {customAllowed ? (
             <label className="sched-field">
               <span>Custom code</span>
@@ -361,18 +469,19 @@ export default function Links() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
-                {campaigns.length > 0 && (
-                  <select
-                    className="filter-select"
-                    value={campaignFilter}
-                    onChange={(e) => setCampaignFilter(e.target.value)}
-                  >
-                    <option value="">All campaigns</option>
-                    <option value="none">No campaign</option>
-                    {campaigns.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
+                {isLoggedIn && (
+                  <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | LinkStatus)}>
+                    <option value="">Any status</option>
+                    <option value="active">Active</option>
+                    <option value="scheduled">Scheduled</option>
+                    <option value="expired">Expired</option>
                   </select>
+                )}
+                {isLoggedIn && campaignFilter && (
+                  <span className="filter-chip">
+                    {campaignFilter === "none" ? "No campaign" : campaignName.get(campaignFilter) ?? "Campaign"}
+                    <button type="button" aria-label="Clear campaign filter" onClick={() => setCampaignFilter("")}>✕</button>
+                  </span>
                 )}
               </div>
               <span className="muted" style={{ fontSize: 13 }}>
@@ -388,6 +497,7 @@ export default function Links() {
                     <Th col="campaign" label="Campaign" />
                     <Th col="clicks" label="Clicks" />
                     <Th col="created" label="Created" />
+                    <Th col="expires" label="Expires" />
                     <th />
                   </tr>
                 </thead>
@@ -395,13 +505,22 @@ export default function Links() {
                   {visibleRows.map((r) => {
                     const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
                     return (
-                      <tr key={r.key}>
-                        <td>
+                      <tr
+                        key={r.key}
+                        id={`linkrow-${r.key}`}
+                        className={[
+                          r.key === focusKey && focusActive ? "row-focus" : "",
+                          r.key === selectedRow ? "row-selected" : "",
+                          activeRow === r.key ? "row-open" : "",
+                        ].filter(Boolean).join(" ") || undefined}
+                        onClick={() => { setSelectedRow(r.key); if (focusActive) setFocusActive(false); }}
+                      >
+                        <td className="col-key">
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
-                            {full}
+                            {r.key}
                           </a>
                         </td>
-                        <td>
+                        <td className="col-target">
                           {r.landingPageId ? (
                             <div className="lk-target">
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
@@ -434,16 +553,43 @@ export default function Links() {
                           </span>
                         </td>
                         <td>
-                          <div className="row-actions">
+                          {r.validUntil ? (
+                            <span
+                              className="expiry"
+                              title={`Active from ${new Date(r.validFrom).toLocaleString()}\nExpires ${new Date(r.validUntil).toLocaleString()}`}
+                            >
+                              <span className={"status-dot " + linkStatus(r.validFrom, r.validUntil, now)} />
+                              <span className="muted">{new Date(r.validUntil).toLocaleDateString()}</span>
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td className="actions-cell">
+                          <button
+                            className="iconbtn icon actions-more"
+                            aria-label="Actions"
+                            title="Actions"
+                            onClick={() => setActiveRow((k) => (k === r.key ? null : r.key))}
+                          >
+                            ⋯
+                          </button>
+                          <div className="row-actions" onClick={() => setActiveRow(null)}>
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
                             )}
                             {isLoggedIn && (
                               <button
                                 className={"iconbtn icon" + (r.landingPageId ? " on" : "")}
-                                title={r.landingPageId ? "Change landing page" : "Attach a landing page"}
-                                aria-label={r.landingPageId ? "Change landing page" : "Attach a landing page"}
-                                onClick={() => navigate(`/pages?attachTo=${encodeURIComponent(r.key)}`)}
+                                title={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
+                                aria-label={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
+                                onClick={() =>
+                                  navigate(
+                                    r.landingPageId
+                                      ? `/pages/${r.landingPageId}?from=${encodeURIComponent(r.key)}`
+                                      : `/pages?attachTo=${encodeURIComponent(r.key)}`,
+                                  )
+                                }
                               >
                                 🪪
                               </button>
@@ -463,7 +609,12 @@ export default function Links() {
                                 <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
                               </svg>
                             </button>
-                            <button className="iconbtn icon" title="Copy short link" aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+                            <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => setSharing({ full })}>📤</button>
+                            {isLoggedIn && (
+                              <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(r.key)}>✏️</button>
+                            )}
+                            <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => void del(r.key, full)}>🗑</button>
                           </div>
                         </td>
                       </tr>
@@ -489,6 +640,53 @@ export default function Links() {
           onClose={() => setSmart(null)}
           onSaved={(rid) => setRows((prev) => prev.map((r) => (r.key === smart.key ? { ...r, routerId: rid } : r)))}
         />
+      )}
+      {editing && (
+        <div className="modal-overlay" onClick={() => setEditing(null)}>
+          <div className="modal edit-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h2>Active window</h2>
+                <div className="sub mono">{editing.key}</div>
+              </div>
+              <button className="iconbtn" onClick={() => setEditing(null)} aria-label="Close">✕</button>
+            </div>
+            <div className="edit-body">
+              {editing.error && <div className="err">{editing.error}</div>}
+              <label className="sched-field">
+                <span>Active from</span>
+                <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />
+              </label>
+              <label className="sched-field">
+                <span>Expires</span>
+                <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
+              </label>
+              <div className="sched-hint">{capHint}</div>
+            </div>
+            <div className="links-foot">
+              <button className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="btn btn-primary" onClick={() => void saveEdit()} disabled={editing.saving}>
+                {editing.saving ? <span className="spinner" /> : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {sharing && (
+        <div className="modal-overlay" onClick={() => setSharing(null)}>
+          <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h2>Share link</h2>
+                <div className="sub">{sharing.full}</div>
+              </div>
+              <button className="iconbtn" onClick={() => setSharing(null)} aria-label="Close">✕</button>
+            </div>
+            <div className="share-body">
+              <ShareButtons content={{ url: sharing.full, subject: "Check out this link", body: sharing.full }} />
+            </div>
+          </div>
+        </div>
       )}
     </>
   );
