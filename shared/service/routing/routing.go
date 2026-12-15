@@ -110,11 +110,8 @@ func Eval(prg cel.Program, c Context) (bool, error) {
 	return b, nil
 }
 
-// BuildContext derives the evaluation context from an incoming request's signals. tzHint is an
-// optional browser-reported IANA zone (e.g. a ?tz= query param an interstitial page appends from
-// Intl.DateTimeFormat); when it names a real zone it wins over the country approximation, otherwise
-// it is ignored (a bogus or spoofed value must not break time-based conditions).
-func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage, tzHint string, now time.Time) Context {
+// BuildContext derives the evaluation context from an incoming request's signals.
+func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage string, now time.Time) Context {
 	ua := useragent.Parse(userAgent)
 	langs := langsOf(acceptLanguage)
 	lang := ""
@@ -122,10 +119,6 @@ func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage, tzHint str
 		lang = langs[0]
 	}
 	country := strings.ToUpper(maxmind.IPToCountry(ctx, ip))
-	tz := tzForCountry(country)
-	if hint := validTZ(tzHint); hint != "" {
-		tz = hint
-	}
 	return Context{
 		OS:      osOf(ua),
 		Device:  deviceOf(ua),
@@ -135,20 +128,8 @@ func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage, tzHint str
 		Langs:   langs,
 		Hour:    now.UTC().Hour(),
 		Now:     now,
-		TZ:      tz,
+		TZ:      tzForCountry(country),
 	}
-}
-
-// validTZ returns name if it is a real IANA zone, else "" — so a bogus or hand-edited ?tz= value is
-// ignored (falling back to the country approximation) rather than erroring every now.getHours(tz).
-func validTZ(name string) string {
-	if name == "" || name == "Local" {
-		return ""
-	}
-	if _, err := time.LoadLocation(name); err != nil {
-		return ""
-	}
-	return name
 }
 
 func osOf(ua useragent.UserAgent) string {

@@ -1242,7 +1242,7 @@ func resolvePageButtons(c *gin.Context) {
 			base := shortURLBase(c)
 			// Evaluate each branch's condition against this visitor so a button shows only to those
 			// it targets (e.g. an "iPhone" button appears only on iOS).
-			rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), c.Query("tz"), time.Now())
+			rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
 			for _, b := range routersvc.MatchingBranches(r, rc) {
 				buttons = append(buttons, button{Label: b.Label, Href: base + "/" + *b.TargetKey})
 			}
@@ -1862,7 +1862,7 @@ func redirect(c *gin.Context) {
 	switch {
 	case url.RouterID != nil:
 		// Transparent station: evaluate the router against this request and follow the chain.
-		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), c.Query("tz"), time.Now())
+		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
 		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
 	case url.LandingPageID != nil:
 		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
