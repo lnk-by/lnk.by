@@ -9,6 +9,8 @@ export type Status = "active" | "cancelled" | "deleted";
 export interface ShortURL {
   key: string;
   target: string;
+  validFrom: string;
+  validUntil: string;
   campaignId: string | null;
   landingPageId: string | null;
   routerId: string | null;

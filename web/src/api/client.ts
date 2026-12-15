@@ -239,6 +239,11 @@ export const api = {
 
   deleteShortURL: (key: string) => request<unknown>(`/shorturls/${encodeURIComponent(key)}`, { method: "DELETE", orgScoped: true }),
 
+  getShortURL: (key: string) => request<ShortURL>(`/shorturls/${encodeURIComponent(key)}`, { orgScoped: true }),
+  // The update replaces the record (owner aside), so callers send the full current object with edits.
+  updateShortURL: (key: string, body: Partial<ShortURL>) =>
+    request<ShortURL>(`/shorturls/${encodeURIComponent(key)}`, { method: "PUT", body, orgScoped: true }),
+
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
 
   // per-link QR design (arbitrary JSON); GET for any member, PUT for owner/admin

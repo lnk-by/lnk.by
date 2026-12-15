@@ -11,7 +11,7 @@ import { RouterEditor } from "../components/RouterEditor";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { useEscape } from "../lib/useEscape";
-import type { Campaign, Entitlements, LandingPage } from "../api/types";
+import type { Campaign, Entitlements, LandingPage, ShortURL } from "../api/types";
 
 interface Row {
   key: string;
@@ -19,12 +19,21 @@ interface Row {
   // number = click total; undefined = still loading; null = withheld from guests
   clicks: number | null | undefined;
   created: number; // epoch ms, for sorting + display
+  validFrom: number; // epoch ms, 0 when unknown (guest links)
+  validUntil: number; // epoch ms, 0 when unknown (guest links)
   campaignId: string | null;
   landingPageId: string | null;
   routerId: string | null;
 }
 
-type SortCol = "short" | "target" | "campaign" | "clicks" | "created";
+type SortCol = "short" | "target" | "campaign" | "clicks" | "created" | "expires";
+type LinkStatus = "active" | "scheduled" | "expired";
+
+function linkStatus(from: number, until: number, now: number): LinkStatus {
+  if (until && now >= until) return "expired";
+  if (from && now < from) return "scheduled";
+  return "active";
+}
 
 const YEAR_SEC = 365 * 24 * 3600;
 
@@ -68,7 +77,10 @@ export default function Links() {
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
   const [sharing, setSharing] = useState<{ full: string } | null>(null);
+  const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
+  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
   useEscape(() => setSharing(null), !!sharing);
+  useEscape(() => setEditing(null), !!editing);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [shortBase, setShortBase] = useState("");
@@ -96,7 +108,7 @@ export default function Links() {
       setEnt(null);
       resetSchedule(0);
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, campaignId: null, landingPageId: null, routerId: null })),
+        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
       );
       setLoading(false);
       return;
@@ -121,6 +133,8 @@ export default function Links() {
           target: s.target,
           clicks: undefined,
           created: Date.parse(s.createdAt),
+          validFrom: s.validFrom ? Date.parse(s.validFrom) : 0,
+          validUntil: s.validUntil ? Date.parse(s.validUntil) : 0,
           campaignId: s.campaignId,
           landingPageId: s.landingPageId,
           routerId: s.routerId,
@@ -192,6 +206,8 @@ export default function Links() {
           target: su.target,
           clicks: isLoggedIn ? 0 : null,
           created: su.createdAt ? Date.parse(su.createdAt) : Date.now(),
+          validFrom: su.validFrom ? Date.parse(su.validFrom) : fromDate.getTime(),
+          validUntil: su.validUntil ? Date.parse(su.validUntil) : untilDate.getTime(),
           campaignId: su.campaignId ?? null,
           landingPageId: su.landingPageId ?? null,
           routerId: su.routerId ?? null,
@@ -229,11 +245,42 @@ export default function Links() {
     }
   }
 
+  async function openEdit(key: string) {
+    try {
+      const su = await api.getShortURL(key); // full record — the update replaces everything but the owner
+      setEditing({ key, from: toLocalInput(new Date(su.validFrom)), until: toLocalInput(new Date(su.validUntil)), full: su, saving: false, error: null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load that link.");
+    }
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    const from = new Date(editing.from);
+    const until = new Date(editing.until);
+    if (until <= from) {
+      setEditing({ ...editing, error: "The expiry must be after the start time." });
+      return;
+    }
+    if (capSec > 0 && (until.getTime() - from.getTime()) / 1000 > capSec) {
+      setEditing({ ...editing, error: `Your ${ent?.name ?? "current"} plan allows up to ${humanDuration(capSec)}.` });
+      return;
+    }
+    setEditing({ ...editing, saving: true, error: null });
+    try {
+      await api.updateShortURL(editing.key, { ...editing.full, validFrom: from.toISOString(), validUntil: until.toISOString() });
+      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
+      setEditing(null);
+    } catch (e) {
+      setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : "Couldn't save." });
+    }
+  }
+
   function toggleSort(col: SortCol) {
     setSort((s) =>
       s.col === col
         ? { col, dir: s.dir === "asc" ? "desc" : "asc" }
-        : { col, dir: col === "short" || col === "target" || col === "campaign" ? "asc" : "desc" },
+        : { col, dir: col === "short" || col === "target" || col === "campaign" || col === "expires" ? "asc" : "desc" },
     );
   }
 
@@ -241,12 +288,14 @@ export default function Links() {
   const pageName = new Map(pages.map((p) => [p.id, p.name]));
   const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
+  const now = Date.now();
   const visibleRows = rows
     .filter((r) => {
       if (campaignFilter === "none") return r.campaignId == null;
       if (campaignFilter) return r.campaignId === campaignFilter;
       return true;
     })
+    .filter((r) => !statusFilter || linkStatus(r.validFrom, r.validUntil, now) === statusFilter)
     .filter((r) => !q || r.key.toLowerCase().includes(q) || r.target.toLowerCase().includes(q))
     .sort((a, b) => {
       const dir = sort.dir === "asc" ? 1 : -1;
@@ -261,6 +310,12 @@ export default function Links() {
           return (clickRank(a.clicks) - clickRank(b.clicks)) * dir;
         case "created":
           return (a.created - b.created) * dir;
+        case "expires": {
+          // Links with no expiry (0) sort last regardless of direction's intent on "soonest".
+          const av = a.validUntil || Infinity;
+          const bv = b.validUntil || Infinity;
+          return (av - bv) * dir;
+        }
       }
     });
 
@@ -392,6 +447,14 @@ export default function Links() {
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
+                {isLoggedIn && (
+                  <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | LinkStatus)}>
+                    <option value="">Any status</option>
+                    <option value="active">Active</option>
+                    <option value="scheduled">Scheduled</option>
+                    <option value="expired">Expired</option>
+                  </select>
+                )}
                 {isLoggedIn && campaignFilter && (
                   <span className="filter-chip">
                     {campaignFilter === "none" ? "No campaign" : campaignName.get(campaignFilter) ?? "Campaign"}
@@ -412,6 +475,7 @@ export default function Links() {
                     <Th col="campaign" label="Campaign" />
                     <Th col="clicks" label="Clicks" />
                     <Th col="created" label="Created" />
+                    <Th col="expires" label="Expires" />
                     <th />
                   </tr>
                 </thead>
@@ -458,6 +522,19 @@ export default function Links() {
                           </span>
                         </td>
                         <td>
+                          {r.validUntil ? (
+                            <span
+                              className="expiry"
+                              title={`Active from ${new Date(r.validFrom).toLocaleString()}\nExpires ${new Date(r.validUntil).toLocaleString()}`}
+                            >
+                              <span className={"status-dot " + linkStatus(r.validFrom, r.validUntil, now)} />
+                              <span className="muted">{new Date(r.validUntil).toLocaleDateString()}</span>
+                            </span>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                        <td>
                           <div className="row-actions">
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
@@ -489,6 +566,9 @@ export default function Links() {
                             </button>
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
                             <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => setSharing({ full })}>📤</button>
+                            {isLoggedIn && (
+                              <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(r.key)}>✏️</button>
+                            )}
                             <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => void del(r.key, full)}>🗑</button>
                           </div>
                         </td>
@@ -515,6 +595,37 @@ export default function Links() {
           onClose={() => setSmart(null)}
           onSaved={(rid) => setRows((prev) => prev.map((r) => (r.key === smart.key ? { ...r, routerId: rid } : r)))}
         />
+      )}
+      {editing && (
+        <div className="modal-overlay" onClick={() => setEditing(null)}>
+          <div className="modal edit-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h2>Active window</h2>
+                <div className="sub mono">{editing.key}</div>
+              </div>
+              <button className="iconbtn" onClick={() => setEditing(null)} aria-label="Close">✕</button>
+            </div>
+            <div className="edit-body">
+              {editing.error && <div className="err">{editing.error}</div>}
+              <label className="sched-field">
+                <span>Active from</span>
+                <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />
+              </label>
+              <label className="sched-field">
+                <span>Expires</span>
+                <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
+              </label>
+              <div className="sched-hint">{capHint}</div>
+            </div>
+            <div className="links-foot">
+              <button className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="btn btn-primary" onClick={() => void saveEdit()} disabled={editing.saving}>
+                {editing.saving ? <span className="spinner" /> : "Save"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {sharing && (
         <div className="modal-overlay" onClick={() => setSharing(null)}>
