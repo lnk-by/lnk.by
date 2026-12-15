@@ -33,6 +33,7 @@ import (
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
@@ -972,6 +973,11 @@ func createShortURL(c *gin.Context) {
 		return
 	}
 	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, authzOf(c).OwnerOrg(), principalOf(c).UserID())
+	// Fetch the target's preview tags in the background so a shared link shows a thumbnail. Only for
+	// plain-target links — landing-page links already serve their own OG tags.
+	if err == nil && url != nil && url.Target != "" && url.LandingPageID == nil {
+		go preview.Capture(url.Key, url.Target)
+	}
 	respond(c, http.StatusCreated, url, err)
 }
 
@@ -1848,6 +1854,16 @@ func redirect(c *gin.Context) {
 		c.Header(retryAfterHeader, strconv.Itoa(retryAfter))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": limitExceeded})
 		return
+	}
+
+	// Messenger/social preview crawlers get the target's cached OG tags (if any) instead of a redirect,
+	// so a shared short link shows a thumbnail card. Not counted as a click.
+	if preview.IsCrawler(c.Request.UserAgent()) {
+		if meta, ok := preview.Load(c.Request.Context(), key); ok {
+			shortURL := "https://" + c.Request.Host + c.Request.URL.Path
+			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(preview.HTML(meta, shortURL, url.Destination())))
+			return
+		}
 	}
 
 	if err := sendStatistics(c, key); err != nil {

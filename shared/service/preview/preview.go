@@ -1,0 +1,80 @@
+// Package preview gives short links a rich messenger/social preview (the thumbnail card apps like
+// WhatsApp show). On create we fetch the target's Open Graph tags and cache them; on redirect, when
+// the request is a known link-preview crawler, we serve a tiny HTML page carrying those tags instead
+// of a 302 — so the card shows even for targets the crawler can't scrape through a redirect.
+package preview
+
+import (
+	"html"
+	"strings"
+)
+
+// Meta is the cached preview of a short link's target.
+type Meta struct {
+	Title       string
+	Description string
+	Image       string // absolute URL of the thumbnail (og:image / twitter:image / favicon)
+}
+
+func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }
+
+// crawlerUAs are case-insensitive substrings of the User-Agents messenger/social link-preview bots
+// send. Generic search crawlers (Googlebot/Bingbot) are deliberately excluded so they still follow
+// the redirect and index the real destination.
+var crawlerUAs = []string{
+	"facebookexternalhit", "facebookcatalog", "whatsapp", "telegrambot", "telegram", "slackbot",
+	"slack-imgproxy", "twitterbot", "discordbot", "linkedinbot", "pinterest", "redditbot",
+	"skypeuripreview", "vkshare", "viber", "line-podcast", "embedly", "iframely", "nuzzel",
+	"flipboard", "tumblr", "mastodon", "snapchat", "bitlybot", "whatsapp/2",
+}
+
+// IsCrawler reports whether a User-Agent belongs to a link-preview bot (so we serve OG tags, not a
+// redirect). Client-side fetchers that pose as a normal browser (iMessage, Signal) fall through.
+func IsCrawler(ua string) bool {
+	ua = strings.ToLower(ua)
+	for _, c := range crawlerUAs {
+		if strings.Contains(ua, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// HTML renders the minimal OG/Twitter-card page for a crawler. og:url is the short link so the card
+// still clicks back through the shortener (keeping tracking); the image/title/description come from
+// the target. A meta-refresh to the target is a safety net for a mis-detected human.
+func HTML(m Meta, shortURL, target string) string {
+	e := html.EscapeString
+	var b strings.Builder
+	b.WriteString(`<!doctype html><html><head><meta charset="utf-8">`)
+	prop := func(p, c string) {
+		if c != "" {
+			b.WriteString(`<meta property="` + p + `" content="` + e(c) + `">`)
+		}
+	}
+	name := func(p, c string) {
+		if c != "" {
+			b.WriteString(`<meta name="` + p + `" content="` + e(c) + `">`)
+		}
+	}
+	prop("og:title", m.Title)
+	prop("og:description", m.Description)
+	prop("og:image", m.Image)
+	prop("og:url", shortURL)
+	if m.Image != "" {
+		name("twitter:card", "summary_large_image")
+		name("twitter:image", m.Image)
+	} else {
+		name("twitter:card", "summary")
+	}
+	name("twitter:title", m.Title)
+	name("twitter:description", m.Description)
+	if m.Title != "" {
+		b.WriteString(`<title>` + e(m.Title) + `</title>`)
+	}
+	if target != "" {
+		b.WriteString(`<meta http-equiv="refresh" content="0;url=` + e(target) + `">`)
+	}
+	b.WriteString(`</head><body><a href="` + e(target) + `">Continue</a></body></html>`)
+	return b.String()
+}

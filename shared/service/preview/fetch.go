@@ -1,0 +1,189 @@
+package preview
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"golang.org/x/net/html"
+)
+
+const maxBody = 1 << 20 // 1 MB — preview tags live in the <head>; no need to read whole pages.
+
+// isPublic rejects loopback, private (RFC1918/ULA), link-local (incl. cloud metadata 169.254.169.254),
+// unspecified and multicast addresses — the SSRF guard for fetching user-submitted URLs.
+func isPublic(ip net.IP) bool {
+	return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast())
+}
+
+// safeClient dials only public IPs. It resolves the host itself and dials the resolved IP, so a DNS
+// name can't point at a private address (and redirect hops are re-checked, since every dial passes
+// through here).
+func safeClient() *http.Client {
+	d := &net.Dialer{Timeout: 5 * time.Second}
+	return &http.Client{
+		Timeout: 10 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("unsupported redirect scheme %q", req.URL.Scheme)
+			}
+			return nil
+		},
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+				if err != nil {
+					return nil, err
+				}
+				for _, ip := range ips {
+					if !isPublic(ip) {
+						return nil, fmt.Errorf("blocked non-public address %s", ip)
+					}
+				}
+				return d.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+			},
+		},
+	}
+}
+
+// Fetch retrieves the target's preview metadata (SSRF-safe, size-limited, HTML only).
+func Fetch(ctx context.Context, target string) (Meta, error) {
+	u, err := url.Parse(target)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return Meta{}, fmt.Errorf("unsupported target URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return Meta{}, err
+	}
+	req.Header.Set("User-Agent", "lnkby-preview/1.0 (+https://lnk.by)")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml")
+
+	resp, err := safeClient().Do(req)
+	if err != nil {
+		return Meta{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return Meta{}, fmt.Errorf("target returned status %d", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.Contains(ct, "html") {
+		return Meta{}, fmt.Errorf("target is not HTML (%s)", ct)
+	}
+	return parse(io.LimitReader(resp.Body, maxBody), resp.Request.URL), nil
+}
+
+// parse pulls og:/twitter:/standard tags from a page's <head>, resolving relative image/favicon URLs
+// against the final URL. Precedence: og:image > twitter:image > <link rel=icon> > /favicon.ico.
+func parse(r io.Reader, base *url.URL) Meta {
+	var m Meta
+	var title, metaDesc, favicon string
+	z := html.NewTokenizer(r)
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			break
+		}
+		if tt == html.EndTagToken {
+			if name, _ := z.TagName(); string(name) == "head" {
+				break // everything we want is in <head>
+			}
+			continue
+		}
+		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		t := z.Token()
+		switch t.Data {
+		case "meta":
+			var property, nm, content string
+			for _, a := range t.Attr {
+				switch a.Key {
+				case "property":
+					property = strings.ToLower(a.Val)
+				case "name":
+					nm = strings.ToLower(a.Val)
+				case "content":
+					content = a.Val
+				}
+			}
+			switch property {
+			case "og:title":
+				setIfEmpty(&m.Title, content)
+			case "og:description":
+				setIfEmpty(&m.Description, content)
+			case "og:image", "og:image:url", "og:image:secure_url":
+				setIfEmpty(&m.Image, content)
+			}
+			switch nm {
+			case "description":
+				setIfEmpty(&metaDesc, content)
+			case "twitter:image", "twitter:image:src":
+				setIfEmpty(&m.Image, content)
+			case "twitter:title":
+				setIfEmpty(&title, content)
+			}
+		case "title":
+			if title == "" && z.Next() == html.TextToken {
+				title = strings.TrimSpace(z.Token().Data)
+			}
+		case "link":
+			var rel, href string
+			for _, a := range t.Attr {
+				switch a.Key {
+				case "rel":
+					rel = strings.ToLower(a.Val)
+				case "href":
+					href = a.Val
+				}
+			}
+			if favicon == "" && strings.Contains(rel, "icon") {
+				favicon = href
+			}
+		}
+	}
+	setIfEmpty(&m.Title, title)
+	setIfEmpty(&m.Description, metaDesc)
+	if m.Image == "" {
+		if favicon != "" {
+			m.Image = favicon
+		} else if base != nil {
+			m.Image = base.Scheme + "://" + base.Host + "/favicon.ico"
+		}
+	}
+	m.Image = absolute(base, m.Image)
+	m.Title = strings.TrimSpace(m.Title)
+	m.Description = strings.TrimSpace(m.Description)
+	return m
+}
+
+func setIfEmpty(dst *string, v string) {
+	if *dst == "" && strings.TrimSpace(v) != "" {
+		*dst = v
+	}
+}
+
+// absolute resolves a possibly-relative URL against the page's final URL.
+func absolute(base *url.URL, ref string) string {
+	if ref == "" || base == nil {
+		return ref
+	}
+	u, err := url.Parse(ref)
+	if err != nil {
+		return ref
+	}
+	return base.ResolveReference(u).String()
+}
