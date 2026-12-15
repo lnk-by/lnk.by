@@ -76,7 +76,10 @@ export function outlookShare(c: ShareContent): string {
   return `https://outlook.office.com/mail/deeplink/compose?${c.email ? `to=${enc(c.email)}&` : ""}subject=${enc(c.subject)}&body=${enc(c.body)}`;
 }
 export function whatsappShare(c: ShareContent): string {
-  return `https://wa.me/${c.email ? "" : ""}?text=${enc(c.body)}`;
+  // api.whatsapp.com/send carries the prefilled text to WhatsApp Web reliably; wa.me/?text= (no phone)
+  // often drops it on the web client. Include the URL in the text so a bare-link share still has it.
+  const text = c.body.includes(c.url) ? c.body : `${c.body} ${c.url}`;
+  return `https://api.whatsapp.com/send?text=${enc(text)}`;
 }
 export function telegramShare(c: ShareContent): string {
   return `https://t.me/share/url?url=${enc(c.url)}&text=${enc(c.subject)}`;
