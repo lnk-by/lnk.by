@@ -163,10 +163,13 @@ export default function Links() {
     void load();
   }, [load]);
 
-  // Bring the focused link (from the page editor) into view once the list has loaded.
+  // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
   useEffect(() => {
     if (!focusKey || loading) return;
-    document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+    const el = document.getElementById(`linkrow-${focusKey}`);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.add("row-focus"); // belt-and-suspenders in case the render-time class is missed
   }, [focusKey, loading, rows.length]);
 
   async function create(e: FormEvent) {

@@ -657,7 +657,11 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .btn-danger { background: var(--danger); color: #fff; }
 .btn-danger:hover:not(:disabled) { filter: brightness(1.06); }
 
-/* The link you just returned to from the page editor (?focus=KEY) */
-tr.row-focus > td { background: var(--primary-wash); animation: rowFocus 1.8s ease-out; }
-tr.row-focus > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
-@keyframes rowFocus { 0% { background: color-mix(in srgb, var(--primary) 20%, var(--surface)); } 100% { background: var(--primary-wash); } }
+/* The link you just returned to from the page editor (?focus=KEY) — kept clearly visible. */
+.links tr.row-focus > td { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); animation: rowFocus 2.6s ease-out; }
+.links tr.row-focus:hover > td { background: color-mix(in srgb, var(--primary) 17%, var(--surface)); }
+.links tr.row-focus > td:first-child { border-left: 4px solid var(--primary); }
+@keyframes rowFocus {
+  0%, 22% { background: color-mix(in srgb, var(--primary) 40%, var(--surface)); }
+  100% { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); }
+}
