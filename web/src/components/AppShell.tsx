@@ -86,7 +86,8 @@ export default function AppShell() {
   const [me, setMe] = useState<Me | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("lnkby.navCollapsed") === "1");
-  const [wide, setWide] = useState(false);
+  // Full-window mode: let the app fill the browser window's width instead of the centered max-width.
+  const [wide, setWide] = useState(() => localStorage.getItem("lnkby.fullWidth") === "1");
   const isAdmin = me?.superadmin ?? false;
 
   function toggleCollapsed() {
@@ -97,24 +98,13 @@ export default function AppShell() {
     });
   }
 
-  // Wide mode hides the chrome (topbar + sidebar) and also asks for real full-window where allowed.
   function toggleWide() {
-    const next = !wide;
-    setWide(next);
-    try {
-      if (next) void document.documentElement.requestFullscreen?.();
-      else if (document.fullscreenElement) void document.exitFullscreen?.();
-    } catch {
-      /* fullscreen may be blocked — the CSS wide mode still applies */
-    }
+    setWide((w) => {
+      const n = !w;
+      localStorage.setItem("lnkby.fullWidth", n ? "1" : "0");
+      return n;
+    });
   }
-
-  // Keep state in sync when the user leaves full screen with Esc.
-  useEffect(() => {
-    const onFs = () => { if (!document.fullscreenElement) setWide(false); };
-    document.addEventListener("fullscreenchange", onFs);
-    return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
 
   function comingSoon(label: string) {
     setToast(`${label} is coming soon.`);
@@ -136,7 +126,7 @@ export default function AppShell() {
           lnk<span className="dot">.</span>by
         </span>
         <div className="right">
-          <button className="iconbtn wide-toggle" onClick={toggleWide} title="Full screen" aria-label="Full screen">⛶</button>
+          <button className={"iconbtn wide-toggle" + (wide ? " on" : "")} onClick={toggleWide} title={wide ? "Fit to centered width" : "Fill the window width"} aria-label="Toggle full window width">⛶</button>
           <ThemeSelect />
           {isLoggedIn ? (
             <>
@@ -190,9 +180,6 @@ export default function AppShell() {
         </main>
       </div>
 
-      {wide && (
-        <button className="wide-exit" onClick={toggleWide} title="Exit full screen (Esc)">⤢ Exit full screen</button>
-      )}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
