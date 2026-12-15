@@ -87,7 +87,10 @@ export default function Links() {
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState(searchParams.get("focus") ?? "");
+  const [query, setQuery] = useState("");
+  // When we arrive from the page editor (?focus=KEY), highlight that row and scroll it into view
+  // rather than filtering — so the link is marked within the full list.
+  const focusKey = searchParams.get("focus");
   const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? "");
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
@@ -159,6 +162,12 @@ export default function Links() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Bring the focused link (from the page editor) into view once the list has loaded.
+  useEffect(() => {
+    if (!focusKey || loading) return;
+    document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusKey, loading, rows.length]);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -483,7 +492,7 @@ export default function Links() {
                   {visibleRows.map((r) => {
                     const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
                     return (
-                      <tr key={r.key}>
+                      <tr key={r.key} id={`linkrow-${r.key}`} className={r.key === focusKey ? "row-focus" : undefined}>
                         <td>
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
