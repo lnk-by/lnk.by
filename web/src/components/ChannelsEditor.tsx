@@ -12,8 +12,8 @@ export const CHANNEL_TYPES: { value: string; label: string; icon: string; placeh
   { value: "email", label: "Email", icon: "✉", placeholder: "you@example.com" },
   { value: "telegram", label: "Telegram", icon: "✈", placeholder: "username", hint: "without the @" },
   { value: "linkedin", label: "LinkedIn", icon: "in", placeholder: "username", hint: "the part after /in/" },
-  { value: "slack", label: "Slack", icon: "#", placeholder: "https://slack.com/app_redirect?team=…&channel=…", hint: "full link" },
-  { value: "teams", label: "Teams", icon: "T", placeholder: "https://teams.microsoft.com/l/chat/0/0?users=you@example.com", hint: "full link" },
+  { value: "slack", label: "Slack", icon: "#", placeholder: "https://slack.com/app_redirect?team=…&channel=…", hint: "paste the full Slack deep link (needs team + channel IDs)" },
+  { value: "teams", label: "Teams", icon: "T", placeholder: "you@example.com", hint: "your email — opens a Teams chat" },
   { value: "website", label: "Website / link", icon: "🔗", placeholder: "https://…" },
 ];
 

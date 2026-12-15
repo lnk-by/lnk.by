@@ -37,7 +37,7 @@
       {{else if eq .type "telegram"}}<a href="https://t.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">✈</span>Telegram</a>
       {{else if eq .type "linkedin"}}<a href="https://www.linkedin.com/in/{{.value}}" target="_blank" rel="noopener"><span class="ic">in</span>LinkedIn</a>
       {{else if eq .type "slack"}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">#</span>Slack</a>
-      {{else if eq .type "teams"}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">T</span>Teams</a>
+      {{else if eq .type "teams"}}<a href="https://teams.microsoft.com/l/chat/0/0?users={{.value}}" target="_blank" rel="noopener"><span class="ic">T</span>Teams</a>
       {{else}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">🔗</span>{{with .label}}{{.}}{{else}}Website{{end}}</a>
       {{end}}
       {{end}}{{end}}
