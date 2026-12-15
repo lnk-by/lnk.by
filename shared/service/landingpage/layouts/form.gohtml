@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.name}}</title>
+  <meta property="og:title" content="{{.name}}">
+  <meta property="og:description" content="{{.subtitle}}">
+  <style>
+    :root { --bg: {{.bg}}; --text: {{.textColor}}; --accent: {{.accent}}; --btn: {{.buttonBg}}; --btnText: {{.buttonColor}}; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg, #fff); color: var(--text, #15171c); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .form-wrap { max-width: 560px; margin: 0 auto; padding: 44px 20px 72px; }
+    .f-title { margin: 0; font-size: 28px; font-weight: 760; letter-spacing: -0.02em; }
+    .f-sub { margin: 8px 0 26px; opacity: 0.75; }
+    .f-form { display: flex; flex-direction: column; gap: 20px; }
+    .f-q { display: flex; flex-direction: column; gap: 8px; }
+    .f-q-label { font-weight: 620; font-size: 15px; }
+    .f-input { font: inherit; font-size: 15px; padding: 11px 13px; border: 1px solid color-mix(in srgb, var(--text, #15171c) 22%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--text, #15171c) 3%, transparent); color: inherit; }
+    .f-input:focus { outline: 0; border-color: var(--accent, #1b35e0); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #1b35e0) 18%, transparent); }
+    .f-opts { display: flex; flex-direction: column; gap: 9px; }
+    .f-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+    .f-opt input { width: 17px; height: 17px; accent-color: var(--accent, #1b35e0); }
+    .f-submit { margin-top: 6px; align-self: flex-start; font: inherit; font-weight: 650; font-size: 15px; background: var(--btn, #1b35e0); color: var(--btnText, #fff); border: 0; border-radius: 10px; padding: 12px 26px; cursor: pointer; }
+    .f-submit:hover { filter: brightness(1.05); }
+  </style>
+</head>
+<body>
+  <main class="form-wrap">
+    <h1 class="f-title" data-field="name">{{.name}}</h1>
+    {{if .subtitle}}<p class="f-sub" data-field="subtitle">{{.subtitle}}</p>{{end}}
+    <form class="f-form" method="post" action="/landingpages/{{.pageId}}/submit">
+      {{range .questions}}{{if .label}}{{$label := .label}}
+      <div class="f-q">
+        <label class="f-q-label">{{.label}}</label>
+        {{if eq .type "textarea"}}<textarea class="f-input" name="{{$label}}" rows="3"></textarea>
+        {{else if eq .type "radio"}}<div class="f-opts">{{range lines .options}}<label class="f-opt"><input type="radio" name="{{$label}}" value="{{.}}"> {{.}}</label>{{end}}</div>
+        {{else if eq .type "checkbox"}}<div class="f-opts">{{range lines .options}}<label class="f-opt"><input type="checkbox" name="{{$label}}" value="{{.}}"> {{.}}</label>{{end}}</div>
+        {{else}}<input class="f-input" type="text" name="{{$label}}">
+        {{end}}
+      </div>
+      {{end}}{{end}}
+      <button class="f-submit" type="submit">{{with .submitLabel}}{{.}}{{else}}Submit{{end}}</button>
+    </form>
+  </main>
+</body>
+</html>

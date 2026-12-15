@@ -16,6 +16,7 @@ const TEMPLATE_ICON: Record<string, string> = {
   splash: "⏩",
   linkhub: "🧭",
   menu: "🍽️",
+  form: "📝",
 };
 
 const TEMPLATE_DESC: Record<string, string> = {
@@ -26,6 +27,7 @@ const TEMPLATE_DESC: Record<string, string> = {
   splash: "A brief branded screen that auto-forwards to your link.",
   linkhub: "A hub of buttons powered by a router — pick several short links.",
   menu: "A menu or list — any number of items, each with a picture, name and text.",
+  form: "A form or survey — text, single- and multi-choice questions; answers are logged.",
 };
 
 export default function Pages() {

@@ -4,10 +4,11 @@ package landingpage
 // editor renders (and, for "image", wires in the upload endpoint). A "channels" field holds a list
 // of contact channels; a "list" field holds a repeating group whose shape is given by Item.
 type Field struct {
-	Key   string  `json:"key"`
-	Label string  `json:"label"`
-	Type  string  `json:"type"`           // text | textarea | color | url | tel | email | image | number | channels | list
-	Item  []Field `json:"item,omitempty"` // for Type=="list": the fields of one repeated item
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | channels | list
+	Item    []Field  `json:"item,omitempty"`    // for Type=="list": the fields of one repeated item
+	Options []string `json:"options,omitempty"` // for Type=="select": the choices
 }
 
 // TemplateInfo is the editor-facing description of a page type: its layout name, the fields it lets
@@ -185,6 +186,35 @@ var Templates = []TemplateInfo{
 				map[string]any{"title": "Dish two", "text": "A short, tasty description.", "price": "$14"},
 			},
 			"bg": "#fffdf8", "textColor": "#201a12", "accent": "#c2410c",
+		},
+	},
+	{
+		Name:  "form",
+		Label: "Form / survey",
+		Fields: []Field{
+			{Key: "name", Label: "Title", Type: "text"},
+			{Key: "subtitle", Label: "Intro text", Type: "textarea"},
+			{Key: "questions", Label: "Questions", Type: "list", Item: []Field{
+				{Key: "label", Label: "Question", Type: "text"},
+				{Key: "type", Label: "Answer type", Type: "select", Options: []string{"text", "textarea", "radio", "checkbox"}},
+				{Key: "options", Label: "Choices (one per line, for radio/checkbox)", Type: "textarea"},
+			}},
+			{Key: "submitLabel", Label: "Submit button", Type: "text"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"name": "Quick survey", "subtitle": "We'd love your feedback.", "submitLabel": "Submit",
+			"questions": []any{
+				map[string]any{"label": "Your name", "type": "text"},
+				map[string]any{"label": "How did you hear about us?", "type": "radio", "options": "Search\nA friend\nSocial media"},
+				map[string]any{"label": "What are you interested in?", "type": "checkbox", "options": "Updates\nEvents\nOffers"},
+				map[string]any{"label": "Anything else?", "type": "textarea"},
+			},
+			"bg": "#ffffff", "textColor": "#15171c", "accent": "#1b35e0", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
 		},
 	},
 }

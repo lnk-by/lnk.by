@@ -18,6 +18,15 @@ export function FieldControl({ field, value, onChange }: { field: TemplateField;
       );
     case "image":
       return <ImageField id={id} value={value} onChange={onChange} />;
+    case "select":
+      return (
+        <select id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)}>
+          {!(field.options ?? []).includes(value) && <option value="">—</option>}
+          {(field.options ?? []).map((o) => (
+            <option key={o} value={o}>{o}</option>
+          ))}
+        </select>
+      );
     case "number":
       return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:

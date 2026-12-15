@@ -461,6 +461,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	// Public: a baked page resolves its router-backed buttons by its own id.
 	router.GET("/landingpages/:id/buttons", resolvePageButtons)
+	// Public: a baked form page posts its answers here. v1 logs the submission (no storage yet).
+	router.POST("/landingpages/:id/submit", submitPageForm)
 
 	// Routers (P2): a page-less decision graph of short-URL targets. Org-scoped; owner-or-admin to
 	// mutate. A page sources its buttons from one (pick); P3 adds conditions + transparent (auto).
@@ -1378,6 +1380,28 @@ func identityPage(p *landingpage.LandingPage) (*landingpage.LandingPage, error) 
 // resolvePageButtons returns a page's action buttons (label + public short URL), sourced from its
 // attached router. Public: the baked page fetches this by its own id to render buttons live, so
 // changing the router needs no re-bake.
+// submitPageForm receives a form-template page's submission. Public (visitors submit) and v1 only
+// logs the answers — persistence/forwarding is a follow-up. Returns a small thank-you page.
+func submitPageForm(c *gin.Context) {
+	if err := c.Request.ParseForm(); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: could not read form", service.ErrInvalidInput))
+		return
+	}
+	fields := make(map[string][]string, len(c.Request.PostForm))
+	for k, v := range c.Request.PostForm {
+		fields[k] = v
+	}
+	slog.Info("landing page form submission", "pageId", c.Param("id"), "ip", c.ClientIP(), "fields", fields)
+	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(formThanksHTML))
+}
+
+const formThanksHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
+	`<meta name="viewport" content="width=device-width, initial-scale=1"><title>Thanks</title>` +
+	`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;` +
+	`font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f7f9;color:#15171c}` +
+	`.c{text-align:center;padding:40px}.c h1{font-size:24px;margin:0 0 6px}.c p{opacity:.7}</style></head>` +
+	`<body><div class="c"><h1>Thank you! 🎉</h1><p>Your response has been recorded.</p></div></body></html>`
+
 func resolvePageButtons(c *gin.Context) {
 	page, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, c.Param("id"), nil, identityPage)
 	if err != nil {

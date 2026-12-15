@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"strings"
 
 	"github.com/gofrs/uuid"
 
@@ -23,8 +24,22 @@ var layoutsFS embed.FS
 // missingkey=zero so a field a template references but the config omits renders empty,
 // rather than "<no value>". html/template still escapes every value per context (HTML text,
 // attribute, URL, CSS), so untrusted config can't inject markup, scripts or styles.
+// lines splits a textarea value into trimmed, non-empty lines — used by the form template to turn a
+// question's options (one per line) into radio/checkbox choices.
+var layoutFuncs = template.FuncMap{
+	"lines": func(s string) []string {
+		var out []string
+		for _, ln := range strings.Split(s, "\n") {
+			if t := strings.TrimSpace(ln); t != "" {
+				out = append(out, t)
+			}
+		}
+		return out
+	},
+}
+
 var layouts = template.Must(
-	template.New("layouts").Option("missingkey=zero").ParseFS(layoutsFS, "layouts/*.gohtml"),
+	template.New("layouts").Option("missingkey=zero").Funcs(layoutFuncs).ParseFS(layoutsFS, "layouts/*.gohtml"),
 )
 
 // Generate renders a page's config into a self-contained static HTML string, using the
