@@ -14,6 +14,34 @@ const CEL_VARS: { name: string; hint: string }[] = [
   { name: "hour", hint: "0–23, UTC (number)" },
 ];
 
+// The values each string field can take — the context-aware side of the Ctrl+Space menu: once the
+// caret sits after `<field> ==`, these are offered instead of the field names. country/lang are open
+// sets (any ISO code works), so these are the common picks rather than an exhaustive list.
+const CEL_VALUES: Record<string, { name: string; hint?: string }[]> = {
+  os: ["ios", "android", "windows", "macos", "linux"].map((name) => ({ name })),
+  device: ["mobile", "tablet", "desktop"].map((name) => ({ name })),
+  browser: ["Chrome", "Safari", "Firefox", "Edge", "Opera", "Samsung Internet"].map((name) => ({ name })),
+  country: [
+    { name: "US", hint: "United States" }, { name: "GB", hint: "United Kingdom" },
+    { name: "DE", hint: "Germany" }, { name: "FR", hint: "France" },
+    { name: "IT", hint: "Italy" }, { name: "ES", hint: "Spain" },
+    { name: "NL", hint: "Netherlands" }, { name: "SE", hint: "Sweden" },
+    { name: "PL", hint: "Poland" }, { name: "CA", hint: "Canada" },
+    { name: "AU", hint: "Australia" }, { name: "JP", hint: "Japan" },
+    { name: "CN", hint: "China" }, { name: "IN", hint: "India" },
+    { name: "BR", hint: "Brazil" }, { name: "IL", hint: "Israel" },
+  ],
+  lang: [
+    { name: "en", hint: "English" }, { name: "de", hint: "German" },
+    { name: "fr", hint: "French" }, { name: "es", hint: "Spanish" },
+    { name: "it", hint: "Italian" }, { name: "pt", hint: "Portuguese" },
+    { name: "nl", hint: "Dutch" }, { name: "sv", hint: "Swedish" },
+    { name: "pl", hint: "Polish" }, { name: "ru", hint: "Russian" },
+    { name: "ja", hint: "Japanese" }, { name: "zh", hint: "Chinese" },
+    { name: "ar", hint: "Arabic" }, { name: "he", hint: "Hebrew" },
+  ],
+};
+
 const FIELDS: { key: string; label: string; values: string[] }[] = [
   { key: "os", label: "OS", values: ["ios", "android", "windows", "macos", "linux"] },
   { key: "device", label: "Device", values: ["mobile", "tablet", "desktop"] },
@@ -61,23 +89,58 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
 
   const taRef = useRef<HTMLTextAreaElement>(null);
   const [suggest, setSuggest] = useState(false);
+  const [, setCursor] = useState(0); // force a re-render on caret move so the menu stays context-aware
 
-  function insertAtCursor(text: string) {
+  // menu decides what Ctrl+Space offers based on what's just before the caret: the values for a field
+  // once the caret follows `<field> ==`, otherwise the field names. partial is whatever the user has
+  // already typed, so the list filters as they go; removeLen is how much of that to replace on pick.
+  function menu() {
     const ta = taRef.current;
-    const start = ta?.selectionStart ?? value.length;
-    const end = ta?.selectionEnd ?? value.length;
-    const next = value.slice(0, start) + text + value.slice(end);
+    const pos = ta ? ta.selectionStart : value.length;
+    const before = value.slice(0, pos);
+    const vm = before.match(/\b(os|device|browser|country|lang)\s*(?:==|!=)\s*("?)([A-Za-z]*)$/);
+    if (vm) {
+      const field = vm[1], quoteOpen = vm[2] === '"', partial = vm[3].toLowerCase();
+      const all = CEL_VALUES[field] ?? [];
+      const hit = all.filter((v) => v.name.toLowerCase().startsWith(partial));
+      return {
+        heading: field + " values",
+        items: hit.length ? hit : all,
+        removeLen: vm[3].length + (quoteOpen ? 1 : 0),
+        wrap: (n: string) => `"${n}"`,
+      };
+    }
+    const fm = before.match(/([A-Za-z]*)$/);
+    const partial = (fm ? fm[1] : "").toLowerCase();
+    const hit = CEL_VARS.filter((v) => v.name.startsWith(partial));
+    return {
+      heading: "fields",
+      items: hit.length ? hit : CEL_VARS,
+      removeLen: fm ? fm[1].length : 0,
+      wrap: (n: string) => n,
+    };
+  }
+
+  function pick(name: string, removeLen: number, wrap: (n: string) => string) {
+    const ta = taRef.current;
+    const caret = ta ? ta.selectionStart : value.length;
+    const end = ta ? ta.selectionEnd : value.length;
+    const start = Math.max(0, caret - removeLen);
+    const ins = wrap(name);
+    const next = value.slice(0, start) + ins + value.slice(end);
     onChange(next);
     setSuggest(false);
     requestAnimationFrame(() => {
       if (!ta) return;
       ta.focus();
-      const pos = start + text.length;
-      ta.setSelectionRange(pos, pos);
+      const p = start + ins.length;
+      ta.setSelectionRange(p, p);
+      setCursor(p);
     });
   }
 
   if (advanced) {
+    const m = suggest ? menu() : null;
     return (
       <div className="cond">
         <div className="cel-wrap">
@@ -88,9 +151,12 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
             placeholder={'os == "ios" && country == "DE"'}
             value={value}
             onChange={(e) => onChange(e.target.value)}
+            onKeyUp={(e) => setCursor(e.currentTarget.selectionStart)}
+            onClick={(e) => setCursor(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
               if (e.ctrlKey && (e.code === "Space" || e.key === " ")) {
                 e.preventDefault();
+                setCursor(e.currentTarget.selectionStart);
                 setSuggest((s) => !s);
               } else if (e.key === "Escape") {
                 setSuggest(false);
@@ -98,17 +164,18 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
             }}
             onBlur={() => setSuggest(false)}
           />
-          {suggest && (
+          {m && (
             <div className="cel-suggest">
-              {CEL_VARS.map((v) => (
+              <div className="cel-suggest-head">{m.heading}</div>
+              {m.items.map((v) => (
                 <button
                   key={v.name}
                   type="button"
                   className="cel-suggest-item"
-                  onMouseDown={(e) => { e.preventDefault(); insertAtCursor(v.name); }}
+                  onMouseDown={(e) => { e.preventDefault(); pick(v.name, m.removeLen, m.wrap); }}
                 >
                   <code>{v.name}</code>
-                  <span className="cel-suggest-hint">{v.hint}</span>
+                  {"hint" in v && v.hint && <span className="cel-suggest-hint">{v.hint}</span>}
                 </button>
               ))}
             </div>
@@ -122,7 +189,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
             </span>
           ))}
           {" — press "}
-          <kbd>Ctrl</kbd>+<kbd>Space</kbd> for the list. Strings need quotes; combine with <code>&amp;&amp;</code> / <code>||</code>.
+          <kbd>Ctrl</kbd>+<kbd>Space</kbd> for the list (field names, or values after <code>==</code>). Strings need quotes; combine with <code>&amp;&amp;</code> / <code>||</code>.
         </div>
         <button
           type="button"
