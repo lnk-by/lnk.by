@@ -1,0 +1,57 @@
+import { useState, type ChangeEvent } from "react";
+import { api } from "../api/client";
+import type { TemplateField } from "../api/types";
+
+// FieldControl renders the right input for a template field's type. Shared by the page editor's field
+// panel and the list/repeater editor (so an item's sub-fields get the same controls, incl. uploads).
+export function FieldControl({ field, value, onChange }: { field: TemplateField; value: string; onChange: (v: string) => void }) {
+  const id = `fld-${field.key}`;
+  switch (field.type) {
+    case "textarea":
+      return <textarea id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} rows={3} />;
+    case "color":
+      return (
+        <div className="color-row">
+          <input id={id} type="color" value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#1b35e0"} onChange={(e) => onChange(e.target.value)} />
+          <input className="fld-input mono" value={value} placeholder="#rrggbb" onChange={(e) => onChange(e.target.value)} />
+        </div>
+      );
+    case "image":
+      return <ImageField id={id} value={value} onChange={onChange} />;
+    case "number":
+      return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
+    default:
+      return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
+  }
+}
+
+function ImageField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  async function pick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const { path } = await api.uploadImage(file);
+      onChange(path);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="image-field">
+      {value && <img className="image-preview" src={value} alt="" />}
+      <label className="btn btn-ghost btn-sm" htmlFor={id} style={{ cursor: "pointer" }}>
+        {busy ? <span className="spinner" /> : value ? "Replace image" : "Upload image"}
+      </label>
+      <input id={id} type="file" accept="image/*" hidden onChange={(e) => void pick(e)} />
+      {err && <div className="err" style={{ fontSize: 12 }}>{err}</div>}
+    </div>
+  );
+}

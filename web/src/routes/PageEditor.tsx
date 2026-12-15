@@ -5,6 +5,8 @@ import { useConfirm } from "../components/Confirm";
 import { RouterEditor } from "../components/RouterEditor";
 import { LinksEditor, type LinkRow } from "../components/LinksEditor";
 import { ChannelsEditor } from "../components/ChannelsEditor";
+import { FieldControl } from "../components/FieldControl";
+import { ListEditor } from "../components/ListEditor";
 import type { Channel } from "../api/types";
 import { ensureActiveOrg } from "../lib/org";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
@@ -95,6 +97,7 @@ export default function PageEditor() {
   const [dirty, setDirty] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false);
   const [channelsOpen, setChannelsOpen] = useState<string | null>(null); // the key of the channels field being edited
+  const [listOpen, setListOpen] = useState<TemplateField | null>(null); // the list/repeater field being edited
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -367,6 +370,13 @@ export default function PageEditor() {
                       Manage channels → <span className="muted">{((config[f.key] as Channel[]) ?? []).filter((c) => c.value && c.enabled).length || "none"}</span>
                     </button>
                   </div>
+                ) : f.type === "list" ? (
+                  <div className="fld" key={f.key}>
+                    <label>{f.label} <span className="cls mono">{f.key}</span></label>
+                    <button className="btn btn-ghost btn-sm" onClick={() => setListOpen(f)}>
+                      Manage {f.label.toLowerCase()} → <span className="muted">{((config[f.key] as unknown[]) ?? []).length || "none"}</span>
+                    </button>
+                  </div>
                 ) : (
                   <div className="fld" key={f.key}>
                     <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
@@ -400,58 +410,17 @@ export default function PageEditor() {
           onClose={() => setChannelsOpen(null)}
         />
       )}
+      {listOpen && (
+        <ListEditor
+          title={listOpen.label}
+          subtitle="Add as many as you like — they appear in this order."
+          fields={listOpen.item ?? []}
+          initial={(config[listOpen.key] as Record<string, string>[]) ?? []}
+          onApply={(items) => { setConfig((c) => ({ ...c, [listOpen.key]: items })); setDirty(true); }}
+          onClose={() => setListOpen(null)}
+        />
+      )}
     </div>
   );
 }
 
-function FieldControl({ field, value, onChange }: { field: TemplateField; value: string; onChange: (v: string) => void }) {
-  const id = `fld-${field.key}`;
-  switch (field.type) {
-    case "textarea":
-      return <textarea id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} rows={3} />;
-    case "color":
-      return (
-        <div className="color-row">
-          <input id={id} type="color" value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#1b35e0"} onChange={(e) => onChange(e.target.value)} />
-          <input className="fld-input mono" value={value} placeholder="#rrggbb" onChange={(e) => onChange(e.target.value)} />
-        </div>
-      );
-    case "image":
-      return <ImageField id={id} value={value} onChange={onChange} />;
-    case "number":
-      return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
-    default:
-      return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
-  }
-}
-
-function ImageField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  async function pick(e: ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const { path } = await api.uploadImage(file);
-      onChange(path);
-    } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Upload failed.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="image-field">
-      {value && <img className="image-preview" src={value} alt="" />}
-      <label className="btn btn-ghost btn-sm" htmlFor={id} style={{ cursor: "pointer" }}>
-        {busy ? <span className="spinner" /> : value ? "Replace image" : "Upload image"}
-      </label>
-      <input id={id} type="file" accept="image/*" hidden onChange={(e) => void pick(e)} />
-      {err && <div className="err" style={{ fontSize: 12 }}>{err}</div>}
-    </div>
-  );
-}

@@ -161,6 +161,32 @@ var Templates = []TemplateInfo{
 			"bg": "#0e0f13", "textColor": "#e9ebef", "accent": "#5c78ff",
 		},
 	},
+	{
+		Name:  "menu",
+		Label: "Menu / list",
+		Fields: []Field{
+			{Key: "name", Label: "Title", Type: "text"},
+			{Key: "subtitle", Label: "Sub-text", Type: "textarea"},
+			{Key: "items", Label: "Items", Type: "list", Item: []Field{
+				{Key: "image", Label: "Picture", Type: "image"},
+				{Key: "title", Label: "Name", Type: "text"},
+				{Key: "text", Label: "Description", Type: "textarea"},
+				{Key: "price", Label: "Price / note", Type: "text"},
+				{Key: "href", Label: "Link (optional)", Type: "url"},
+			}},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"name": "Our menu",
+			"items": []any{
+				map[string]any{"title": "Dish one", "text": "A short, tasty description.", "price": "$12"},
+				map[string]any{"title": "Dish two", "text": "A short, tasty description.", "price": "$14"},
+			},
+			"bg": "#fffdf8", "textColor": "#201a12", "accent": "#c2410c",
+		},
+	},
 }
 
 // TemplateByName returns the registry entry for a template name.

@@ -830,3 +830,9 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .ch-type { flex: 0 0 150px; }
 .ch-on { flex: none; width: 18px; height: 18px; cursor: pointer; }
 .ch-hint { font-size: 11.5px; color: var(--slate-2); margin: 4px 0 0 58px; }
+
+/* Generic list/repeater editor (menu items, form questions) */
+.list-item-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.list-item-n { font-weight: 700; color: var(--slate-2); font-family: var(--font-mono); font-size: 13px; }
+.list-item .fld { margin-bottom: 8px; }
+.list-item .fld label { font-size: 12.5px; color: var(--slate); }
