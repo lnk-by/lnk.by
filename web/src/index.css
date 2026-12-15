@@ -586,3 +586,17 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .cel-suggest-item.active, .cel-suggest-item:hover { background: var(--surface-2); }
 .cel-suggest-item.active { outline: 2px solid var(--primary); outline-offset: -2px; }
 .cond-hint { display: flex; flex-direction: column; gap: 3px; }
+
+/* Schedule (time-based) branch editor */
+.sched { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.sched-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sched-label { min-width: 108px; font-size: 13px; color: var(--slate); display: flex; align-items: center; gap: 6px; }
+.sched-days { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.sched-day { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--slate); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; }
+.sched-day.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sched-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sched-range .fld-input { width: auto; }
+.sched-note { font-size: 11.5px; color: var(--slate-2); font-style: italic; }
+.sched-preview { font-size: 12px; color: var(--slate-2); border-top: 1px dashed var(--line); padding-top: 8px; }
+.sched-preview code { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink); word-break: break-all; }
+.sched-add { display: flex; gap: 8px; flex-wrap: wrap; }

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { ConditionEditor } from "./ConditionEditor";
+import { ScheduleEditor } from "./ScheduleEditor";
+import { emptySchedule, isSchedule, scheduleToCEL, type Schedule } from "../lib/schedule";
 import type { ShortURL } from "../api/types";
 
 interface Row {
   label: string;
   targetKey: string;
   conditionCel: string;
+  schedule: Schedule | null; // when set, this branch's condition is authored via the ScheduleEditor
 }
 
 // RouterEditor edits a router's branches. In "pick" mode (a link-hub page) each branch is a button;
@@ -51,7 +54,12 @@ export function RouterEditor({
         if (!alive) return;
         setLinks(ls);
         if (router) {
-          setRows(router.branches.map((b) => ({ label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: b.conditionCel ?? "" })));
+          setRows(router.branches.map((b) => ({
+            label: b.label ?? "",
+            targetKey: b.targetKey ?? "",
+            conditionCel: b.conditionCel ?? "",
+            schedule: isSchedule(b.conditionUi) ? (b.conditionUi as Schedule) : null,
+          })));
         }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : "Couldn't load your links.");
@@ -65,7 +73,8 @@ export function RouterEditor({
   }, [routerId]);
 
   const setRow = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const addRow = () => setRows((rs) => [...rs, { label: "", targetKey: "", conditionCel: "" }]);
+  const addRow = () => setRows((rs) => [...rs, { label: "", targetKey: "", conditionCel: "", schedule: null }]);
+  const addSchedule = () => setRows((rs) => [...rs, { label: "", targetKey: "", conditionCel: "", schedule: emptySchedule() }]);
   const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
   const move = (i: number, d: number) =>
     setRows((rs) => {
@@ -90,7 +99,11 @@ export function RouterEditor({
         mode,
         // No separate "otherwise": an auto route falls back to the entry link's own target.
         defaultTargetKey: null,
-        branches: clean.map((r) => ({ label: r.label.trim(), targetKey: r.targetKey, conditionCel: r.conditionCel.trim() || null })),
+        branches: clean.map((r) => {
+          // A schedule branch's CEL is generated from its facets; a plain branch uses its authored CEL.
+          const cel = r.schedule ? scheduleToCEL(r.schedule) : r.conditionCel.trim();
+          return { label: r.label.trim(), targetKey: r.targetKey, conditionCel: cel || null, conditionUi: r.schedule || undefined };
+        }),
       };
       let rid = routerId;
       if (rid) {
@@ -146,10 +159,17 @@ export function RouterEditor({
                     </select>
                     <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label="Remove">✕</button>
                   </div>
-                  <ConditionEditor value={row.conditionCel} onChange={(cel) => setRow(i, { conditionCel: cel })} />
+                  {row.schedule ? (
+                    <ScheduleEditor schedule={row.schedule} onChange={(s) => setRow(i, { schedule: s })} />
+                  ) : (
+                    <ConditionEditor value={row.conditionCel} onChange={(cel) => setRow(i, { conditionCel: cel })} />
+                  )}
                 </div>
               ))}
-              <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? "+ Add rule" : "+ Add link"}</button>
+              <div className="sched-add">
+                <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? "+ Add rule" : "+ Add link"}</button>
+                <button className="btn btn-ghost btn-sm" onClick={addSchedule}>+ Add schedule</button>
+              </div>
               {mode === "auto" && (
                 <div className="default-row">
                   <div className="default-head">Otherwise → <span className="default-fallback">{entryTarget || "this link's own target"}</span></div>
