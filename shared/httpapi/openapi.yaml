@@ -524,6 +524,37 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /shorturls/{id}/router:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    put:
+      tags: [shorturls]
+      summary: Attach or detach the router a link resolves through — a transparent station (owner or org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                routerId: { type: string, format: uuid, nullable: true, description: Router to attach; null detaches }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /shorturls/{id}/target:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [shorturls]
+      summary: Onward target for an interstitial landing page's CTA (public, by entry key)
+      security: []
+      responses:
+        "200":
+          description: OK — the onward target ("" when there is no onward step)
+          content: { application/json: { schema: { type: object, properties: { target: { type: string } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /landingpages:
     get:
       tags: [landingpages]
@@ -564,6 +595,85 @@ paths:
     delete:
       tags: [landingpages]
       summary: Delete a landing page
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /landingpages/{id}/router:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    put:
+      tags: [landingpages]
+      summary: Attach or detach the router a page sources its buttons from (owner or org admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                routerId: { type: string, format: uuid, nullable: true, description: Router to attach; null detaches }
+      responses:
+        "200": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /landingpages/{id}/buttons:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [landingpages]
+      summary: A page's action buttons (label + short URL) resolved from its router (public)
+      security: []
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, properties: { buttons: { type: array, items: { type: object, properties: { label: { type: string }, href: { type: string } } } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /routers:
+    get:
+      tags: [routers]
+      summary: List the organization's routers
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Router" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [routers]
+      summary: Create a router (branch targets must be the caller's own short URLs)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /routers/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [routers]
+      summary: Retrieve a router with its branches
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [routers]
+      summary: Update a router and replace its branches (owner or org admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Router" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [routers]
+      summary: Delete a router (owner or org admin; branches cascade)
       responses:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1008,12 +1118,34 @@ components:
         validUntil: { type: string, format: date-time }
         campaignId: { type: string, format: uuid, nullable: true }
         landingPageId: { type: string, format: uuid, nullable: true }
+        routerId: { type: string, format: uuid, nullable: true }
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
         totalLimit: { type: integer }
         dailyLimit: { type: integer }
         hourlyLimit: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RouterBranch:
+      type: object
+      properties:
+        position: { type: integer }
+        label: { type: string }
+        targetKey: { type: string, nullable: true, description: A short-URL key (null if its link was deleted) }
+        conditionCel: { type: string, nullable: true, description: CEL condition (P3; null = always eligible) }
+        conditionUi: { type: object, nullable: true, description: Structured simple-editor form (P3) }
+    Router:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        mode: { type: string, enum: [auto, pick] }
+        organizationId: { type: string, format: uuid, nullable: true }
+        customerId: { type: string, format: uuid, nullable: true }
+        status: { $ref: "#/components/schemas/Status" }
+        defaultTargetKey: { type: string, nullable: true }
+        branches: { type: array, items: { $ref: "#/components/schemas/RouterBranch" } }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     LandingPage:
@@ -1026,6 +1158,7 @@ components:
         configuration: { type: object, additionalProperties: true }
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
+        routerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }

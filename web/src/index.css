@@ -532,3 +532,75 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 /* pages: the short link minted from a page (flow 2) */
 .pagecard-link { display: flex; align-items: center; gap: 8px; padding: 0 14px 12px; }
 .pagecard-link .mono { flex: 1; min-width: 0; font-size: 12px; color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* link-hub router editor (manage a page's buttons) */
+.links-modal { width: min(640px, 94vw); display: flex; flex-direction: column; overflow: hidden; }
+.links-body { overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+.link-row { display: flex; align-items: center; gap: 8px; }
+.link-row .fld-input { flex: 1; min-width: 0; }
+.link-row select.fld-input { flex: 1.3; }
+.link-reorder { display: flex; flex-direction: column; gap: 2px; }
+.link-reorder .iconbtn.icon { padding: 1px 5px; font-size: 10px; line-height: 1.2; }
+.links-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--line); }
+
+/* router condition editor (branches + simple/advanced rules) */
+.branch { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
+.cond { display: flex; flex-direction: column; gap: 6px; padding-left: 30px; }
+.cond-any { font-size: 12.5px; color: var(--slate-2); }
+.cond-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.cond-row select, .cond-row input { padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.cond-row .fld-input { flex: 0 1 120px; }
+.cond-when, .cond-is { font-size: 12.5px; color: var(--slate); }
+.cond-cel { font-family: var(--font-mono); font-size: 12.5px; }
+.cond-actions { display: flex; gap: 14px; }
+.linklike { appearance: none; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--primary); cursor: pointer; }
+.linklike:hover { text-decoration: underline; }
+.default-row { border-top: 1px solid var(--line); padding-top: 10px; }
+
+/* link-in-bio links editor (grouped text + URL rows with icons) */
+.link-card { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-2); }
+.link-card-head { display: flex; align-items: center; gap: 8px; }
+.link-num { font-size: 12px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: 0.04em; }
+.link-card-head .link-reorder { flex-direction: row; margin-left: auto; }
+.link-field { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 0 10px; }
+.link-field:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-wash); }
+.link-field-ico { font-size: 14px; width: 20px; text-align: center; opacity: 0.85; }
+.link-field-input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: 13.5px; color: var(--ink); padding: 9px 0; outline: none; }
+
+/* smart-route "otherwise" (read-only: the link's own target) */
+.default-head { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.default-fallback { font-family: var(--font-mono); font-size: 12.5px; color: var(--primary); word-break: break-all; }
+
+/* CEL advanced editor: field hint + Ctrl+Space autocomplete */
+.cel-wrap { position: relative; }
+.cel-suggest { position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 2px; min-width: 230px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 4px; }
+.cel-suggest-item { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; appearance: none; border: 0; background: transparent; font: inherit; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.cel-suggest-item:hover { background: var(--surface-2); }
+.cel-suggest-item code { font-family: var(--font-mono); font-size: 12.5px; color: var(--primary); font-weight: 600; }
+.cel-suggest-hint { font-size: 11.5px; color: var(--slate-2); }
+.cond-hint { font-size: 11.5px; color: var(--slate); line-height: 1.7; }
+.cond-hint code { font-family: var(--font-mono); background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; color: var(--ink); }
+.cond-hint kbd { font-family: var(--font-mono); font-size: 11px; background: var(--surface-2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--ink); }
+.cel-suggest-head { font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--slate-2); padding: 4px 8px 2px; }
+.cel-suggest { max-height: 220px; overflow-y: auto; }
+.cel-suggest-item.active, .cel-suggest-item:hover { background: var(--surface-2); }
+.cel-suggest-item.active { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cond-hint { display: flex; flex-direction: column; gap: 3px; }
+
+/* Schedule (time-based) branch editor */
+.sched { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px; background: var(--surface-2); border-radius: var(--radius-sm); }
+.sched-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sched-label { min-width: 108px; font-size: 13px; color: var(--slate); display: flex; align-items: center; gap: 6px; }
+.sched-days { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.sched-day { appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--slate); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; }
+.sched-day.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sched-range { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sched-range .fld-input { width: auto; }
+.sched-note { font-size: 11.5px; color: var(--slate-2); font-style: italic; }
+.sched-preview { font-size: 12px; color: var(--slate-2); border-top: 1px dashed var(--line); padding-top: 8px; }
+.sched-preview code { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink); word-break: break-all; }
+.sched-add { display: flex; gap: 8px; flex-wrap: wrap; }
+.sched-chip { display: inline-flex; align-items: center; font-size: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; color: var(--slate); white-space: nowrap; }
+.sched-wrap { display: flex; flex-direction: column; gap: 6px; }
+.sched-head { display: flex; align-items: center; justify-content: space-between; font-size: 12.5px; color: var(--slate); font-weight: 600; }
+.sched-addbtn { align-self: flex-start; font-size: 12.5px; }

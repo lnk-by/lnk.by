@@ -37,6 +37,8 @@ import (
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/protection"
+	routersvc "github.com/lnk.by/shared/service/router"
+	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/service/settings"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
@@ -302,6 +304,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// authenticated caller's link is stamped with the active org. Managing short URLs
 	// (list / get / update / delete) is org-scoped.
 	router.POST("/shorturls", createShortURL)
+	// Public: an interstitial landing page resolves its CTA's onward target by the entry key.
+	router.GET("/shorturls/:id/target", resolveShortURLTarget)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
@@ -364,6 +368,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			setShortURLLandingPage(c)
 		}
 	})
+	// Attach/detach a router a link resolves through (a transparent station): owner-or-admin.
+	router.PUT("/shorturls/:id/router", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			setShortURLRouter(c)
+		}
+	})
 
 	// Landing pages are org-owned, like campaigns.
 	router.POST("/landingpages", func(c *gin.Context) {
@@ -397,6 +407,42 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			return
 		}
 		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
+	})
+	// Attach/detach the router a page sources its buttons from (owner-or-admin).
+	router.PUT("/landingpages/:id/router", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			setPageRouter(c)
+		}
+	})
+	// Public: a baked page resolves its router-backed buttons by its own id.
+	router.GET("/landingpages/:id/buttons", resolvePageButtons)
+
+	// Routers (P2): a page-less decision graph of short-URL targets. Org-scoped; owner-or-admin to
+	// mutate. A page sources its buttons from one (pick); P3 adds conditions + transparent (auto).
+	router.POST("/routers", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			createRouter(c)
+		}
+	})
+	router.GET("/routers", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			listRouters(c)
+		}
+	})
+	router.GET("/routers/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			getRouter(c)
+		}
+	})
+	router.PUT("/routers/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			updateRouter(c)
+		}
+	})
+	router.DELETE("/routers/:id", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deleteRouter(c)
+		}
 	})
 
 	// Image upload for pages: stores the file (filesystem or S3 per config) and returns its
@@ -1000,6 +1046,22 @@ func setShortURLQR(c *gin.Context) {
 	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
 }
 
+// resolveShortURLTarget returns the onward target for an interstitial landing page's CTA. Public:
+// the entry key rides on the redirect to the page, whose CTA/splash fetches its destination here.
+// Empty target = no onward step (hide the CTA); 404 = unknown key.
+func resolveShortURLTarget(c *gin.Context) {
+	target, found, err := shorturl.OnwardTarget(c.Request.Context(), c.Param("id"))
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, err)
+		return
+	}
+	if !found {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: short URL", service.ErrNotFound))
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"target": target})
+}
+
 // setShortURLLandingPage attaches or detaches the landing page a link resolves to (owner or org
 // admin only). Body: {"landingPageId": "<uuid>"} to attach, {"landingPageId": null} to detach.
 func setShortURLLandingPage(c *gin.Context) {
@@ -1032,6 +1094,196 @@ func setShortURLLandingPage(c *gin.Context) {
 		}
 	}
 	respond(c, http.StatusOK, nil, shorturl.SetLandingPage(c.Request.Context(), su.Key, body.LandingPageID))
+}
+
+// setShortURLRouter attaches or detaches the router a link resolves through (owner or org admin
+// only). Body: {"routerId": "<uuid>"} to attach, {"routerId": null} to detach. A transparent
+// station: the link evaluates the router per request instead of redirecting to a fixed target.
+func setShortURLRouter(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this link's router")
+			return
+		}
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var body struct {
+		RouterID *uuid.UUID `json:"routerId"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return
+	}
+	if body.RouterID != nil {
+		if _, err := routersvc.GetRouter(c.Request.Context(), body.RouterID.String(), authzOf(c).OrgScope()); err != nil {
+			respond(c, http.StatusOK, nil, err) // router not in the caller's org -> 404
+			return
+		}
+	}
+	respond(c, http.StatusOK, nil, shorturl.SetRouter(c.Request.Context(), su.Key, body.RouterID))
+}
+
+// --- routers (P2: a page-less decision graph of short-URL targets) ---
+
+// gatherRouterTargets collects the short-URL keys a router references (branch targets + default).
+func gatherRouterTargets(r *routersvc.Router) []string {
+	var keys []string
+	for _, b := range r.Branches {
+		if b.TargetKey != nil && *b.TargetKey != "" {
+			keys = append(keys, *b.TargetKey)
+		}
+	}
+	if r.DefaultTargetKey != nil && *r.DefaultTargetKey != "" {
+		keys = append(keys, *r.DefaultTargetKey)
+	}
+	return keys
+}
+
+// parseRouterBody reads a router payload and confirms its targets are the caller's own short URLs
+// (screened + tracked; no cross-org routing). Responds + returns false on any problem.
+func parseRouterBody(c *gin.Context) (*routersvc.Router, bool) {
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return nil, false
+	}
+	var r routersvc.Router
+	if err := json.Unmarshal(raw, &r); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return nil, false
+	}
+	if err := shorturl.ValidateKeysInOrg(c.Request.Context(), gatherRouterTargets(&r), authzOf(c).OrgScope()); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return nil, false
+	}
+	return &r, true
+}
+
+func createRouter(c *gin.Context) {
+	r, ok := parseRouterBody(c)
+	if !ok {
+		return
+	}
+	created, err := routersvc.CreateRouter(c.Request.Context(), r, authzOf(c).OwnerOrg(), principalOf(c).UserID())
+	respond(c, http.StatusCreated, created, err)
+}
+
+func listRouters(c *gin.Context) {
+	routers, err := routersvc.ListRouters(c.Request.Context(), authzOf(c).OrgScope())
+	respond(c, http.StatusOK, routers, err)
+}
+
+func getRouter(c *gin.Context) {
+	r, err := routersvc.GetRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope())
+	respond(c, http.StatusOK, r, err)
+}
+
+// routerOwnerOrAdmin loads the router in the org and enforces that a non-admin edits only their own.
+func routerOwnerOrAdmin(c *gin.Context) bool {
+	existing, err := routersvc.GetRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope())
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return false
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := existing.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this router")
+			return false
+		}
+	}
+	return true
+}
+
+func updateRouter(c *gin.Context) {
+	if !routerOwnerOrAdmin(c) {
+		return
+	}
+	r, ok := parseRouterBody(c)
+	if !ok {
+		return
+	}
+	updated, err := routersvc.UpdateRouter(c.Request.Context(), c.Param("id"), r, authzOf(c).OrgScope())
+	respond(c, http.StatusOK, updated, err)
+}
+
+func deleteRouter(c *gin.Context) {
+	if !routerOwnerOrAdmin(c) {
+		return
+	}
+	respond(c, http.StatusNoContent, nil, routersvc.DeleteRouter(c.Request.Context(), c.Param("id"), authzOf(c).OrgScope()))
+}
+
+func identityPage(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil }
+
+// resolvePageButtons returns a page's action buttons (label + public short URL), sourced from its
+// attached router. Public: the baked page fetches this by its own id to render buttons live, so
+// changing the router needs no re-bake.
+func resolvePageButtons(c *gin.Context) {
+	page, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, c.Param("id"), nil, identityPage)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	type button struct {
+		Label string `json:"label"`
+		Href  string `json:"href"`
+	}
+	buttons := []button{}
+	if page.RouterID != nil {
+		if r, err := routersvc.GetRouter(c.Request.Context(), page.RouterID.String(), nil); err == nil {
+			base := shortURLBase(c)
+			// Evaluate each branch's condition against this visitor so a button shows only to those
+			// it targets (e.g. an "iPhone" button appears only on iOS).
+			rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
+			for _, b := range routersvc.MatchingBranches(r, rc) {
+				buttons = append(buttons, button{Label: b.Label, Href: base + "/" + *b.TargetKey})
+			}
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"buttons": buttons})
+}
+
+// setPageRouter attaches or detaches the router a page sources its buttons from (owner or org admin
+// only). Body: {"routerId": "<uuid>"} to attach, {"routerId": null} to detach.
+func setPageRouter(c *gin.Context) {
+	page, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), identityPage)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := page.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change this page's router")
+			return
+		}
+	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
+		return
+	}
+	var body struct {
+		RouterID *uuid.UUID `json:"routerId"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %w", service.ErrInvalidInput, err))
+		return
+	}
+	if body.RouterID != nil {
+		if _, err := routersvc.GetRouter(c.Request.Context(), body.RouterID.String(), authzOf(c).OrgScope()); err != nil {
+			respond(c, http.StatusOK, nil, err) // router not in the caller's org -> 404
+			return
+		}
+	}
+	respond(c, http.StatusOK, nil, landingpage.SetRouter(c.Request.Context(), page.ID.String(), body.RouterID, authzOf(c).OrgScope()))
 }
 
 // createOrganization is the "0 memberships → create mine" path: any authenticated user
@@ -1111,7 +1363,7 @@ func enforceCampaignQuota(c *gin.Context) error {
 // chiefly the base for building a shareable short URL. In the standalone server redirects
 // live under /go (so the default is scheme://host/go); in production the redirect service
 // owns its own domain, so set SHORT_URL_BASE to it (e.g. https://302.ws, no /go prefix).
-func publicConfig(c *gin.Context) {
+func shortURLBase(c *gin.Context) string {
 	base := strings.TrimRight(os.Getenv("SHORT_URL_BASE"), "/")
 	if base == "" {
 		scheme := "http"
@@ -1122,7 +1374,11 @@ func publicConfig(c *gin.Context) {
 		}
 		base = scheme + "://" + c.Request.Host + "/go"
 	}
-	respond(c, http.StatusOK, gin.H{"shortUrlBase": base}, nil)
+	return base
+}
+
+func publicConfig(c *gin.Context) {
+	respond(c, http.StatusOK, gin.H{"shortUrlBase": shortURLBase(c)}, nil)
 }
 
 // whoami returns the authenticated caller's identity and whether they are a platform
@@ -1602,7 +1858,17 @@ func redirect(c *gin.Context) {
 	// privacy hygiene for a shortener, many WAFs (e.g. Akamai in front of nba.com) return an
 	// "Access Denied" when the Referer is an unexpected/localhost origin.
 	c.Header("Referrer-Policy", "no-referrer")
-	c.Redirect(http.StatusFound, url.Destination())
+	dest := url.Destination()
+	switch {
+	case url.RouterID != nil:
+		// Transparent station: evaluate the router against this request and follow the chain.
+		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
+		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
+	case url.LandingPageID != nil:
+		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
+		dest += "?s=" + url.Key
+	}
+	c.Redirect(http.StatusFound, dest)
 }
 
 func sendStatistics(c *gin.Context, key string) error {

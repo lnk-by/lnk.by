@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>{{.title}}</title>
   <meta property="og:title" content="{{.title}}">
   <meta property="og:description" content="{{.date}} · {{.location}}">
@@ -17,6 +18,7 @@
     .location { margin: 0; font-size: 15px; opacity: 0.8; }
     .desc { margin: 12px 0 20px; font-size: 15.5px; line-height: 1.55; opacity: 0.85; max-width: 44ch; }
     .button { display: inline-block; background: var(--accent, #ff6a3d); color: #fff; font-weight: 700; font-size: 16px; padding: 13px 30px; border-radius: 11px; text-decoration: none; }
+    .redirect-note { margin: 10px 0 0; font-size: 13px; color: var(--text, #1c1205); opacity: 0.7; min-height: 18px; }
   </style>
 </head>
 <body>
@@ -26,7 +28,9 @@
     <p class="date" data-field="date">{{.date}}</p>
     <p class="location" data-field="location">{{.location}}</p>
     <p class="desc" data-field="description">{{.description}}</p>
-    <a class="button" href="{{.buttonHref}}" data-field="buttonLabel">{{.buttonLabel}}</a>
+    <a class="button" href="{{.buttonHref}}" data-cta data-field="buttonLabel">{{.buttonLabel}}</a>
+    <p class="redirect-note" data-countdown></p>
   </main>
+  {{template "interstitial" .}}
 </body>
 </html>

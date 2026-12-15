@@ -687,14 +687,128 @@ func TestMemberManagement(t *testing.T) {
 // redirectLocation issues the public redirect for a key and returns its Location header.
 func redirectLocation(t *testing.T, key string) string {
 	t.Helper()
+	return redirectLocationUA(t, key, "")
+}
+
+// redirectLocationUA is redirectLocation with a specific User-Agent (for router conditions).
+func redirectLocationUA(t *testing.T, key, ua string) string {
+	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
 	require.NoError(t, err)
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := noFollow.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
 	require.Equal(t, http.StatusFound, resp.StatusCode)
 	return resp.Header.Get("Location")
+}
+
+// pageButtonsUA fetches a page's resolved buttons for a given User-Agent.
+func pageButtonsUA(t *testing.T, pageID, ua string) []map[string]any {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/landingpages/"+pageID+"/buttons", nil)
+	require.NoError(t, err)
+	req.Header.Set("User-Agent", ua)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var body struct {
+		Buttons []map[string]any `json:"buttons"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	return body.Buttons
+}
+
+func TestPageButtonsConditional(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@cond.test")
+		org := createOrg(t, alice, "CondCorp")
+		status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1}) // conditions are paid
+		require.Equal(t, http.StatusOK, status)
+
+		mk := func(target string) string {
+			s, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, s)
+			return su["key"].(string)
+		}
+		iosK, webK := mk("https://ios.example"), mk("https://web.example")
+
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "Hub", "mode": "pick",
+			"branches": []map[string]any{
+				{"label": "iPhone", "targetKey": iosK, "conditionCel": `os == "ios"`},
+				{"label": "Website", "targetKey": webK}, // no condition → always shown
+			},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+
+		status, page := do(t, http.MethodPost, "/landingpages", alice, org, map[string]any{"name": "Hub", "template": "linkhub", "configuration": map[string]any{"name": "Me"}})
+		require.Equal(t, http.StatusCreated, status)
+		pid := page["id"].(string)
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+
+		// an iPhone visitor sees both buttons; a desktop visitor sees only the unconditioned one
+		assert.Len(t, pageButtonsUA(t, pid, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"), 2)
+		desktop := pageButtonsUA(t, pid, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+		require.Len(t, desktop, 1)
+		assert.Equal(t, "Website", desktop[0]["label"])
+	})
+}
+
+func TestTransparentRouterRedirect(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@tr.test")
+		org := createOrg(t, alice, "TrCorp")
+
+		mk := func(target string) string {
+			status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		ios, and, web, entry := mk("https://apps.apple.com/app"), mk("https://play.google.com/app"), mk("https://example.com/web"), mk("https://example.com/entry")
+
+		routerBody := map[string]any{
+			"name": "App splitter", "mode": "auto", "defaultTargetKey": web,
+			"branches": []map[string]any{
+				{"label": "iOS", "targetKey": ios, "conditionCel": `os == "ios"`},
+				{"label": "Android", "targetKey": and, "conditionCel": `os == "android"`},
+			},
+		}
+		// the free plan can't use conditional/transparent routing
+		status, _ := do(t, http.MethodPost, "/routers", alice, org, routerBody)
+		require.Equal(t, http.StatusForbidden, status)
+
+		// upgrade to a paid plan → allowed
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
+		require.Equal(t, http.StatusOK, status)
+		status, r := do(t, http.MethodPost, "/routers", alice, org, routerBody)
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+
+		// make the entry link a transparent station (via the attach endpoint)
+		status, _ = do(t, http.MethodPut, "/shorturls/"+entry+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+
+		// the same link now redirects differently per device
+		assert.Equal(t, "https://apps.apple.com/app", redirectLocationUA(t, entry, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"))
+		assert.Equal(t, "https://play.google.com/app", redirectLocationUA(t, entry, "Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36"))
+		assert.Equal(t, "https://example.com/web", redirectLocationUA(t, entry, "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"))
+
+		// detach -> back to its own target
+		status, _ = do(t, http.MethodPut, "/shorturls/"+entry+"/router", alice, org, map[string]any{"routerId": nil})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "https://example.com/entry", redirectLocationUA(t, entry, "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"))
+	})
 }
 
 func TestShortURLLandingPage(t *testing.T) {
@@ -717,14 +831,15 @@ func TestShortURLLandingPage(t *testing.T) {
 		assert.Equal(t, pageID, su["landingPageId"])
 		key := su["key"].(string)
 
-		// the public redirect resolves to the page's baked path, not the fallback target
-		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, key))
+		// the public redirect resolves to the page's baked path (with the entry key so the page can
+		// resolve its CTA), not the fallback target
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html?s="+key, redirectLocation(t, key))
 
 		// a page link needs no target: the destination is our own page, so nothing is screened
 		// and the target is derived. (Previously a derived relative path tripped URL screening.)
 		status, su2 := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"landingPageId": pageID})
 		require.Equal(t, http.StatusCreated, status)
-		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, su2["key"].(string)))
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html?s="+su2["key"].(string), redirectLocation(t, su2["key"].(string)))
 
 		// a page in another org cannot be attached (scoped validation -> 404)
 		bob := login(t, "bob@lp.test")
@@ -742,7 +857,7 @@ func TestShortURLLandingPage(t *testing.T) {
 
 		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": pageID})
 		require.Equal(t, http.StatusOK, status)
-		assert.Equal(t, "/landingpages/pages/"+pageID+".html", redirectLocation(t, plainKey)) // now the page
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html?s="+plainKey, redirectLocation(t, plainKey)) // now the page
 
 		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": nil})
 		require.Equal(t, http.StatusOK, status)
@@ -752,9 +867,160 @@ func TestShortURLLandingPage(t *testing.T) {
 		status, _ = do(t, http.MethodPut, "/shorturls/"+plainKey+"/landingpage", alice, org, map[string]any{"landingPageId": bobPage["id"].(string)})
 		assert.Equal(t, http.StatusNotFound, status)
 
+		// an interstitial link (real target + page) resolves its onward CTA target publicly by key
+		status, tgt := do(t, http.MethodGet, "/shorturls/"+key+"/target", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "https://fallback.example", tgt["target"])
+
+		// a terminal page link (target is the page's own path) has no onward step -> empty
+		status, tgt = do(t, http.MethodGet, "/shorturls/"+su2["key"].(string)+"/target", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "", tgt["target"])
+
+		// unknown key -> 404
+		status, _ = do(t, http.MethodGet, "/shorturls/nope/target", "", "", nil)
+		assert.Equal(t, http.StatusNotFound, status)
+
 		// deleting the page detaches the link (ON DELETE SET NULL) -> redirect falls back to target
 		status, _ = do(t, http.MethodDelete, "/landingpages/"+pageID, alice, org, nil)
 		require.Equal(t, http.StatusNoContent, status)
 		assert.Equal(t, "https://fallback.example", redirectLocation(t, key))
+	})
+}
+
+func TestRouterAPI(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@rt.test")
+		org := createOrg(t, alice, "RtCorp")
+
+		mkLink := func(target string) string {
+			status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		k1, k2, k3 := mkLink("https://ios.example"), mkLink("https://android.example"), mkLink("https://web.example")
+
+		// create a pick router pointing at the org's own links
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "App splitter", "mode": "pick", "defaultTargetKey": k3,
+			"branches": []map[string]any{{"label": "iPhone", "targetKey": k1}, {"label": "Android", "targetKey": k2}},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+		assert.Equal(t, "pick", r["mode"])
+		require.Len(t, r["branches"].([]any), 2)
+		assert.Equal(t, "iPhone", r["branches"].([]any)[0].(map[string]any)["label"])
+
+		// get + list
+		status, got := do(t, http.MethodGet, "/routers/"+rid, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "App splitter", got["name"])
+		statusL, list := doListOrg(t, http.MethodGet, "/routers", alice, org)
+		require.Equal(t, http.StatusOK, statusL)
+		assert.Len(t, list, 1)
+
+		// update replaces the branch set
+		status, upd := do(t, http.MethodPut, "/routers/"+rid, alice, org, map[string]any{
+			"name": "Renamed", "mode": "pick", "branches": []map[string]any{{"label": "Only", "targetKey": k2}},
+		})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "Renamed", upd["name"])
+		require.Len(t, upd["branches"].([]any), 1)
+
+		// a branch target from another org is rejected (404)
+		bob := login(t, "bob@rt.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		statusB, bobSU := do(t, http.MethodPost, "/shorturls", bob, bobOrg, map[string]string{"target": "https://bob.example"})
+		require.Equal(t, http.StatusCreated, statusB)
+		status, _ = do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "X", "branches": []map[string]any{{"label": "x", "targetKey": bobSU["key"].(string)}},
+		})
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// an invalid CEL condition is rejected on save (400, not a silently-broken branch)
+		status, _ = do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "Bad", "mode": "auto",
+			"branches": []map[string]any{{"label": "x", "targetKey": k1, "conditionCel": "os =="}},
+		})
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// a non-owner member can't mutate the router (owner-or-admin)
+		carol := login(t, "carol@rt.test")
+		joinOrg(t, alice, org, "carol@rt.test", "member")
+		status, _ = do(t, http.MethodPut, "/routers/"+rid, carol, org, map[string]any{"name": "Hijack", "branches": []map[string]any{}})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// owner can delete
+		status, _ = do(t, http.MethodDelete, "/routers/"+rid, alice, org, nil)
+		require.Equal(t, http.StatusNoContent, status)
+		status, _ = do(t, http.MethodGet, "/routers/"+rid, alice, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
+
+func TestPageRouterButtons(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@hub.test")
+		org := createOrg(t, alice, "HubCorp")
+
+		mk := func(target string) string {
+			status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		k1, k2 := mk("https://one.example"), mk("https://two.example")
+
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "Hub", "mode": "pick",
+			"branches": []map[string]any{{"label": "One", "targetKey": k1}, {"label": "Two", "targetKey": k2}},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		rid := r["id"].(string)
+
+		status, page := do(t, http.MethodPost, "/landingpages", alice, org, map[string]any{"name": "My hub", "template": "linkhub", "configuration": map[string]any{"name": "Me"}})
+		require.Equal(t, http.StatusCreated, status)
+		pid := page["id"].(string)
+
+		// before attach: no buttons (public resolve by page id)
+		status, b := do(t, http.MethodGet, "/landingpages/"+pid+"/buttons", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Empty(t, b["buttons"])
+
+		// attach the router → buttons resolve from its branches
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+		status, b = do(t, http.MethodGet, "/landingpages/"+pid+"/buttons", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		buttons := b["buttons"].([]any)
+		require.Len(t, buttons, 2)
+		assert.Equal(t, "One", buttons[0].(map[string]any)["label"])
+		assert.Contains(t, buttons[0].(map[string]any)["href"], k1)
+
+		// the page JSON exposes routerId, and a normal save must not clobber it
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid, alice, org, map[string]any{"name": "Renamed", "template": "linkhub", "configuration": map[string]any{"name": "Me2"}})
+		require.Equal(t, http.StatusOK, status)
+		status, got := do(t, http.MethodGet, "/landingpages/"+pid, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, rid, got["routerId"])
+
+		// detach
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": nil})
+		require.Equal(t, http.StatusOK, status)
+		status, b = do(t, http.MethodGet, "/landingpages/"+pid+"/buttons", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Empty(t, b["buttons"])
+
+		// a router from another org can't be attached
+		bob := login(t, "bob@hub.test")
+		bobOrg := createOrg(t, bob, "BobCorp")
+		statusBr, bobR := do(t, http.MethodPost, "/routers", bob, bobOrg, map[string]any{"name": "BobR", "branches": []map[string]any{}})
+		require.Equal(t, http.StatusCreated, statusBr)
+		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": bobR["id"].(string)})
+		assert.Equal(t, http.StatusNotFound, status)
 	})
 }

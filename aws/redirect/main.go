@@ -12,6 +12,8 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/lnk.by/aws/adapter"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/router"
+	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/transport"
@@ -72,10 +74,21 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		slog.Warn("Failed to send stats", "error", err)
 	}
 
+	location := url.Destination()
+	switch {
+	case url.RouterID != nil:
+		// Transparent station: evaluate the router against this request and follow the chain.
+		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
+		location = router.ResolveURL(ctx, url, rc)
+	case url.LandingPageID != nil:
+		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
+		location += "?s=" + url.Key
+	}
+
 	return events.APIGatewayV2HTTPResponse{
 		StatusCode: http.StatusMovedPermanently, // TODO: in future we can return 302 if the URL TTL is short or 307 or  308 if we will support methods other then GET
 		Headers: map[string]string{
-			"Location":        url.Destination(),
+			"Location":        location,
 			"Cache-Control":   "no-store, no-cache, must-revalidate, max-age=0",
 			"Referrer-Policy": "no-referrer", // don't leak the short-URL origin; some WAFs (Akamai) block on it
 		},

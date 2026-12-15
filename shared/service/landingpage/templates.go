@@ -5,7 +5,7 @@ package landingpage
 type Field struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	Type  string `json:"type"` // text | textarea | color | url | tel | email | image
+	Type  string `json:"type"` // text | textarea | color | url | tel | email | image | number
 }
 
 // TemplateInfo is the editor-facing description of a page type: its layout name, the fields it
@@ -28,7 +28,8 @@ var Templates = []TemplateInfo{
 			{Key: "headline", Label: "Headline", Type: "text"},
 			{Key: "subtitle", Label: "Sub-text", Type: "textarea"},
 			{Key: "buttonLabel", Label: "Button label", Type: "text"},
-			{Key: "buttonHref", Label: "Button link", Type: "url"},
+			{Key: "buttonHref", Label: "Button link (blank = inherit the short link's target)", Type: "url"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds, 0 = let visitor click)", Type: "number"},
 			{Key: "footer", Label: "Footer", Type: "text"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "headerColor", Label: "Text color", Type: "color"},
@@ -37,8 +38,8 @@ var Templates = []TemplateInfo{
 		},
 		Defaults: map[string]string{
 			"headline": "Welcome", "subtitle": "A short sentence about what this page is for.",
-			"buttonLabel": "Get started",
-			"bg":          "#ffffff", "headerColor": "#15171c", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
+			"buttonLabel": "Get started", "autoRedirectSeconds": "0",
+			"bg": "#ffffff", "headerColor": "#15171c", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
 		},
 	},
 	{
@@ -85,6 +86,9 @@ var Templates = []TemplateInfo{
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
 		Defaults: map[string]string{
+			// Starter links so the template is usable out of the box. To change where a button goes,
+			// edit its "Link N URL" field (the inline text is only its label). A link renders once
+			// it has a URL (see links.gohtml), so clearing a URL removes that button.
 			"name": "Your name", "bio": "Everything in one place.",
 			"link1Label": "Website", "link1Url": "https://example.com",
 			"link2Label": "Instagram", "link2Url": "https://instagram.com/",
@@ -101,7 +105,8 @@ var Templates = []TemplateInfo{
 			{Key: "location", Label: "Location", Type: "text"},
 			{Key: "description", Label: "Description", Type: "textarea"},
 			{Key: "buttonLabel", Label: "Button label", Type: "text"},
-			{Key: "buttonHref", Label: "Button link", Type: "url"},
+			{Key: "buttonHref", Label: "Button link (blank = inherit the short link's target)", Type: "url"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds, 0 = let visitor click)", Type: "number"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
@@ -109,8 +114,43 @@ var Templates = []TemplateInfo{
 		Defaults: map[string]string{
 			"title": "Event name", "date": "Fri, 1 Aug · 7:00 PM", "location": "Venue, City",
 			"description": "A sentence or two about the event.",
-			"buttonLabel": "RSVP", "buttonHref": "https://example.com",
+			"buttonLabel": "RSVP", "buttonHref": "https://example.com", "autoRedirectSeconds": "0",
 			"bg": "#fff7f2", "textColor": "#1c1205", "accent": "#ff6a3d",
+		},
+	},
+	{
+		Name:  "linkhub",
+		Label: "Link hub (router)",
+		Fields: []Field{
+			{Key: "name", Label: "Name", Type: "text"},
+			{Key: "bio", Label: "Bio", Type: "textarea"},
+			{Key: "avatar", Label: "Avatar", Type: "image"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"name": "Your name", "bio": "A short line about you.",
+			"bg": "#0e0f13", "textColor": "#e9ebef", "buttonBg": "#5c78ff", "buttonColor": "#ffffff",
+		},
+	},
+	{
+		Name:  "splash",
+		Label: "Splash / redirect",
+		Fields: []Field{
+			{Key: "message", Label: "Message", Type: "text"},
+			{Key: "logo", Label: "Logo", Type: "image"},
+			{Key: "buttonLabel", Label: "Fallback link text", Type: "text"},
+			{Key: "buttonHref", Label: "Destination (blank = inherit the short link's target)", Type: "url"},
+			{Key: "autoRedirectSeconds", Label: "Auto-redirect after (seconds)", Type: "number"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]string{
+			"message": "Taking you there…", "buttonLabel": "Continue", "autoRedirectSeconds": "3",
+			"bg": "#0e0f13", "textColor": "#e9ebef", "accent": "#5c78ff",
 		},
 	},
 }

@@ -10,6 +10,7 @@ const EMPTY: Plan = {
   currency: "USD",
   maxShortURLs: 25,
   customKeys: false,
+  smartRouting: false,
   maxCampaigns: 1,
   maxUrlsPerCampaign: 5,
   maxTtlSeconds: 0,
@@ -76,6 +77,14 @@ function PlanFields({
           onChange={(e) => set("customKeys", e.target.checked)}
         />
         <span>Custom short codes</span>
+      </label>
+      <label className="af af-check">
+        <input
+          type="checkbox"
+          checked={value.smartRouting}
+          onChange={(e) => set("smartRouting", e.target.checked)}
+        />
+        <span>Smart routing (conditions / transparent)</span>
       </label>
     </div>
   );

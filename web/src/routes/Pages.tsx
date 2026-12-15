@@ -13,6 +13,8 @@ const TEMPLATE_ICON: Record<string, string> = {
   links: "🔗",
   event: "🎟️",
   landing: "🚀",
+  splash: "⏩",
+  linkhub: "🧭",
 };
 
 const TEMPLATE_DESC: Record<string, string> = {
@@ -20,6 +22,8 @@ const TEMPLATE_DESC: Record<string, string> = {
   links: "A link-in-bio hub: avatar, bio and a stack of buttons.",
   event: "Promote an event — date, location and an RSVP button.",
   landing: "A focused page with a headline, pitch and call-to-action.",
+  splash: "A brief branded screen that auto-forwards to your link.",
+  linkhub: "A hub of buttons powered by a router — pick several short links.",
 };
 
 export default function Pages() {

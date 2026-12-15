@@ -5,6 +5,7 @@ go 1.25.12
 require github.com/gofrs/uuid v4.4.0+incompatible
 
 require (
+	cel.dev/cel-go v0.33.4
 	github.com/MicahParks/keyfunc/v3 v3.9.2
 	github.com/fergusstrange/embedded-postgres v1.31.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
@@ -52,6 +53,6 @@ require (
 	golang.org/x/sys v0.35.0 // indirect
 	golang.org/x/text v0.29.0
 	golang.org/x/time v0.15.0 // indirect
-	google.golang.org/protobuf v1.34.1 // indirect
+	google.golang.org/protobuf v1.36.10 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

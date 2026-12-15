@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>{{.name}}</title>
   <meta property="og:title" content="{{.name}}">
   <meta property="og:description" content="{{.bio}}">
@@ -25,12 +26,13 @@
     <img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">
     <h1 class="name" data-field="name">{{.name}}</h1>
     <p class="bio" data-field="bio">{{.bio}}</p>
+    <!-- Links are edited in the editor's Links modal (grouped text + URL rows), not inline. -->
     <div class="links">
-      {{if .link1Label}}<a class="lnk" href="{{.link1Url}}" data-field="link1Label">{{.link1Label}}</a>{{end}}
-      {{if .link2Label}}<a class="lnk" href="{{.link2Url}}" data-field="link2Label">{{.link2Label}}</a>{{end}}
-      {{if .link3Label}}<a class="lnk" href="{{.link3Url}}" data-field="link3Label">{{.link3Label}}</a>{{end}}
-      {{if .link4Label}}<a class="lnk" href="{{.link4Url}}" data-field="link4Label">{{.link4Label}}</a>{{end}}
-      {{if .link5Label}}<a class="lnk" href="{{.link5Url}}" data-field="link5Label">{{.link5Label}}</a>{{end}}
+      {{if .link1Url}}<a class="lnk" href="{{.link1Url}}">{{if .link1Label}}{{.link1Label}}{{else}}{{.link1Url}}{{end}}</a>{{end}}
+      {{if .link2Url}}<a class="lnk" href="{{.link2Url}}">{{if .link2Label}}{{.link2Label}}{{else}}{{.link2Url}}{{end}}</a>{{end}}
+      {{if .link3Url}}<a class="lnk" href="{{.link3Url}}">{{if .link3Label}}{{.link3Label}}{{else}}{{.link3Url}}{{end}}</a>{{end}}
+      {{if .link4Url}}<a class="lnk" href="{{.link4Url}}">{{if .link4Label}}{{.link4Label}}{{else}}{{.link4Url}}{{end}}</a>{{end}}
+      {{if .link5Url}}<a class="lnk" href="{{.link5Url}}">{{if .link5Label}}{{.link5Label}}{{else}}{{.link5Url}}{{end}}</a>{{end}}
     </div>
   </main>
 </body>

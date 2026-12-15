@@ -25,15 +25,16 @@ CREATE TABLE IF NOT EXISTS plans (
 	max_urls_per_campaign INT NOT NULL DEFAULT 5,   -- short URLs per campaign; -1 = unlimited
 	max_ttl_seconds       INT NOT NULL DEFAULT 0,   -- max link lifetime; 0 = unlimited (not yet enforced: valid_until is not settable at create — see shorturl TODO)
 	stats_level           INT NOT NULL DEFAULT 1,   -- UI reveal only (stats are always collected): 0 none, 1 total, 2 +daily, 3 +hourly/geo
+	smart_routing         BOOLEAN NOT NULL DEFAULT false, -- conditional / transparent routing (routers with conditions or auto mode)
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level) VALUES
-	(0, 'Free',       0,    25,    false, 1,   5,    2592000,  1),
-	(1, 'Starter',    900,  500,   true,  10,  100,  31536000, 2),
-	(2, 'Pro',        2900, 10000, true,  100, 1000, 0,        3),
-	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3)
+INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing) VALUES
+	(0, 'Free',       0,    25,    false, 1,   5,    2592000,  1, false),
+	(1, 'Starter',    900,  500,   true,  10,  100,  31536000, 2, true),
+	(2, 'Pro',        2900, 10000, true,  100, 1000, 0,        3, true),
+	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3, true)
 ON CONFLICT (plan) DO NOTHING;
 
 -- Cached URL-risk verdicts (phishing/malware screening). Keyed by scope-prefixed normalized
@@ -158,6 +159,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- Optional: resolve this short URL to a landing page. FK added after landingpage below
 	-- (declared later in this file). ON DELETE SET NULL detaches links instead of cascading.
 	landing_page_id UUID,
+	-- Optional: resolve this short URL through a router (a transparent decision station). FK added
+	-- after router below. Takes precedence over landing_page_id/target when set.
+	router_id UUID,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -183,6 +187,8 @@ CREATE TABLE IF NOT EXISTS landingpage (
 	-- Editable page data (texts, colors, image URLs) — the source of truth the editor
 	-- reads/writes. The served page is a baked static HTML generated from this.
 	config JSONB NOT NULL DEFAULT '{}',
+	-- Optional: a page sources its action buttons from this router. FK added after router below.
+	router_id UUID,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -195,6 +201,50 @@ ALTER TABLE shorturl DROP CONSTRAINT IF EXISTS shorturl_landing_page_id_fkey;
 ALTER TABLE shorturl ADD CONSTRAINT shorturl_landing_page_id_fkey
 	FOREIGN KEY (landing_page_id) REFERENCES landingpage(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_shorturl_landing_page ON shorturl(landing_page_id);
+
+-- Router: a page-less decision graph. Picks one of N short-URL targets by evaluating ordered
+-- conditions (mode=auto → redirect) or by letting the end user choose (mode=pick → buttons on a
+-- page). condition_cel/condition_ui are unused until conditions ship; mode=pick drives P2 hubs.
+CREATE TABLE IF NOT EXISTS router (
+	id UUID PRIMARY KEY,
+	name VARCHAR(255) NOT NULL,
+	mode VARCHAR(16) NOT NULL DEFAULT 'auto' CHECK (mode IN ('auto', 'pick')),
+	organization_id UUID REFERENCES organization(id),
+	customer_id UUID REFERENCES customer(id),
+	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
+	-- Fallback (auto) / primary choice (pick). A short URL; SET NULL if that link is deleted.
+	default_target_key VARCHAR(32) REFERENCES shorturl(key) ON DELETE SET NULL,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- One candidate exit per row, ordered by position. target_key is a short URL (screened + tracked).
+CREATE TABLE IF NOT EXISTS router_branch (
+	id UUID PRIMARY KEY,
+	router_id UUID NOT NULL REFERENCES router(id) ON DELETE CASCADE,
+	position INT NOT NULL,
+	label VARCHAR(255),
+	target_key VARCHAR(32) REFERENCES shorturl(key) ON DELETE SET NULL,
+	condition_cel TEXT,          -- CEL; NULL = always eligible (conditions ship with P3)
+	condition_ui JSONB,          -- structured simple-editor form; NULL = authored as raw CEL
+	UNIQUE (router_id, position)
+);
+CREATE INDEX IF NOT EXISTS idx_router_branch_router ON router_branch(router_id);
+CREATE INDEX IF NOT EXISTS idx_router_branch_target ON router_branch(target_key);
+
+-- landingpage.router_id -> router (a page sources its buttons from a router). Declared here because
+-- router is created after landingpage. Idempotent plain statements (no DO block).
+ALTER TABLE landingpage DROP CONSTRAINT IF EXISTS landingpage_router_id_fkey;
+ALTER TABLE landingpage ADD CONSTRAINT landingpage_router_id_fkey
+	FOREIGN KEY (router_id) REFERENCES router(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_landingpage_router ON landingpage(router_id);
+
+-- shorturl.router_id -> router (a transparent station). Declared here because router is created
+-- after shorturl. Idempotent plain statements.
+ALTER TABLE shorturl DROP CONSTRAINT IF EXISTS shorturl_router_id_fkey;
+ALTER TABLE shorturl ADD CONSTRAINT shorturl_router_id_fkey
+	FOREIGN KEY (router_id) REFERENCES router(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_shorturl_router ON shorturl(router_id);
 
 -- Sealed context: an opaque token mapped to server-trusted parameters, consumed
 -- SERVER-SIDE only (never redirected to — that would expose the payload). Reuses the

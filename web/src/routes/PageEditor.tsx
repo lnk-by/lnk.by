@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { RouterEditor } from "../components/RouterEditor";
+import { LinksEditor, type LinkRow } from "../components/LinksEditor";
 import { ensureActiveOrg } from "../lib/org";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 
@@ -10,6 +12,17 @@ import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../ap
 // so they stay in the side panel. Edits post up to the parent via postMessage.
 const EDITOR_SCRIPT = `<script>
 (function () {
+  // Never navigate away inside the editor preview. A click on a link-in-bio button (.lnk) opens
+  // the Links editor instead — WYSIWYG, like clicking the avatar opens the uploader.
+  document.addEventListener('click', function (e) {
+    for (var n = e.target; n; n = n.parentNode) {
+      if (n.tagName === 'A') {
+        e.preventDefault();
+        if (n.classList && n.classList.contains('lnk')) parent.postMessage({ lnkbyLinks: true }, '*');
+        break;
+      }
+    }
+  }, true);
   function humanize(k) { return k.replace(/[_-]+/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); }); }
   var style = document.createElement('style');
   style.textContent =
@@ -20,8 +33,11 @@ const EDITOR_SCRIPT = `<script>
     '.lnkby-text:empty::before{content:attr(data-placeholder);color:rgba(27,53,224,.5);font-style:italic;font-weight:400}' +
     '.lnkby-img{cursor:pointer;min-width:64px;min-height:64px}' +
     '.lnkby-img:hover{outline-color:rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}' +
-    '.lnkby-img:not([src]),.lnkby-img[src=""]{outline:2px dashed rgba(27,53,224,.45);border-radius:10px}';
+    '.lnkby-img:not([src]),.lnkby-img[src=""]{outline:2px dashed rgba(27,53,224,.45);border-radius:10px}' +
+    'a.lnk{cursor:pointer}' +
+    'a.lnk:hover{outline:2px dashed rgba(27,53,224,.5);outline-offset:3px}';
   document.head.appendChild(style);
+  document.querySelectorAll('a.lnk').forEach(function (el) { el.setAttribute('title', 'Click to edit links'); });
   document.querySelectorAll('[data-field]').forEach(function (el) {
     var key = el.getAttribute('data-field');
     if (el.tagName === 'IMG') {
@@ -70,6 +86,7 @@ export default function PageEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(false);
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -128,8 +145,12 @@ export default function PageEditor() {
   // ---- edits coming from the preview (inline text, image click, field focus) ----
   useEffect(() => {
     function onMessage(e: MessageEvent) {
-      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean; lnkbyReady?: boolean } | null;
+      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean; lnkbyReady?: boolean; lnkbyLinks?: boolean } | null;
       if (!d) return;
+      if (d.lnkbyLinks) { // a link button in the preview was clicked → open the Links editor
+        setLinksOpen(true);
+        return;
+      }
       if (d.lnkbyReady) {
         // the preview loaded (or reloaded) — hand it the field labels to use as placeholders
         const labels: Record<string, string> = {};
@@ -179,6 +200,28 @@ export default function PageEditor() {
     setConfig((c) => ({ ...c, [key]: value }));
     setDirty(true);
   }, []);
+
+  // link-in-bio buttons <-> the link1..5 Label/Url config keys, edited via the Links modal.
+  function currentLinks(): LinkRow[] {
+    const rows: LinkRow[] = [];
+    for (let i = 1; i <= 5; i++) {
+      const text = (config[`link${i}Label`] as string) ?? "";
+      const url = (config[`link${i}Url`] as string) ?? "";
+      if (text || url) rows.push({ text, url });
+    }
+    return rows;
+  }
+  function applyLinks(rows: LinkRow[]) {
+    setConfig((c) => {
+      const next = { ...c };
+      for (let i = 0; i < 5; i++) {
+        next[`link${i + 1}Label`] = rows[i] ? rows[i].text : "";
+        next[`link${i + 1}Url`] = rows[i] ? rows[i].url : "";
+      }
+      return next;
+    });
+    setDirty(true);
+  }
 
   async function save() {
     if (!page) return;
@@ -250,18 +293,46 @@ export default function PageEditor() {
         </div>
 
         <aside className="editor-panel">
+          {(page.template === "linkhub" || page.template === "links") && (
+            <div className="fld">
+              <label>Links <span className="cls mono">buttons</span></label>
+              <button className="btn btn-ghost btn-sm" onClick={() => setLinksOpen(true)}>
+                {page.template === "linkhub" && !page.routerId ? "+ Add links" : "Manage links →"}
+              </button>
+            </div>
+          )}
           {!schema ? (
             <div className="empty">No field schema for template “{page.template}”.</div>
           ) : (
-            schema.fields.map((f) => (
-              <div className="fld" key={f.key}>
-                <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
-                <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
-              </div>
-            ))
+            // For the link-in-bio template the link* fields are edited in the Links modal (grouped
+            // text+URL rows), so hide them from the flat field list.
+            schema.fields
+              .filter((f) => page.template !== "links" || !/^link\d/.test(f.key))
+              .map((f) => (
+                <div className="fld" key={f.key}>
+                  <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
+                  <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
+                </div>
+              ))
           )}
         </aside>
       </div>
+
+      {linksOpen && page.template === "linkhub" && (
+        <RouterEditor
+          title="Links"
+          subtitle="Each button points at one of your short links. Add a condition to show it only to some visitors."
+          name={`${name} links`}
+          mode="pick"
+          routerId={page.routerId}
+          attach={(rid) => api.attachPageRouter(page.id, rid)}
+          onClose={() => setLinksOpen(false)}
+          onSaved={(rid) => setPage((p) => (p ? { ...p, routerId: rid } : p))}
+        />
+      )}
+      {linksOpen && page.template === "links" && (
+        <LinksEditor initial={currentLinks()} onApply={applyLinks} onClose={() => setLinksOpen(false)} />
+      )}
     </div>
   );
 }
@@ -280,6 +351,8 @@ function FieldControl({ field, value, onChange }: { field: TemplateField; value:
       );
     case "image":
       return <ImageField id={id} value={value} onChange={onChange} />;
+    case "number":
+      return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:
       return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
   }

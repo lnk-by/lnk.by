@@ -11,6 +11,7 @@ export interface ShortURL {
   target: string;
   campaignId: string | null;
   landingPageId: string | null;
+  routerId: string | null;
   organizationId: string | null;
   customerId: string | null;
   status: Status;
@@ -134,6 +135,7 @@ export interface Entitlements {
   maxUrlsPerCampaign: number; // -1 = unlimited
   maxTtlSeconds: number; // 0 = unlimited (not yet enforced)
   statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — UI reveal only
+  smartRouting: boolean; // conditional / transparent routing (routers with conditions or auto mode)
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -175,8 +177,30 @@ export interface LandingPage {
   configuration: PageConfig;
   organizationId: string | null;
   customerId: string | null;
+  routerId: string | null; // a router whose branches become the page's buttons
   status: Status;
   url?: string; // public path to the baked static HTML
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RouterBranch {
+  position?: number;
+  label: string;
+  targetKey: string | null; // a short-URL key
+  conditionCel?: string | null; // P3
+  conditionUi?: unknown; // P3
+}
+
+export interface Router {
+  id: string;
+  name: string;
+  mode: "auto" | "pick";
+  organizationId: string | null;
+  customerId: string | null;
+  status: Status;
+  defaultTargetKey: string | null;
+  branches: RouterBranch[];
   createdAt: string;
   updatedAt: string;
 }
@@ -187,7 +211,7 @@ export interface PageInput {
   configuration: PageConfig;
 }
 
-export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image";
+export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number";
 
 export interface TemplateField {
   key: string;

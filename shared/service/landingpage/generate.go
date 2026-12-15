@@ -34,8 +34,16 @@ func Generate(p *LandingPage) (string, error) {
 	if tmpl == nil {
 		return "", fmt.Errorf("%w: unknown page template %q", service.ErrValidation, p.Template)
 	}
+	// Hand the template the config plus pageId, so a page can resolve its router-backed buttons
+	// live by id (GET /landingpages/:id/buttons) without baking the branch list into the HTML.
+	data := make(map[string]any, len(p.Configuration)+1)
+	for k, v := range p.Configuration {
+		data[k] = v
+	}
+	data["pageId"] = p.ID.String()
+
 	var b bytes.Buffer
-	if err := tmpl.Execute(&b, map[string]any(p.Configuration)); err != nil {
+	if err := tmpl.Execute(&b, data); err != nil {
 		return "", fmt.Errorf("rendering page %v with template %q: %w", p.ID, p.Template, err)
 	}
 	return b.String(), nil

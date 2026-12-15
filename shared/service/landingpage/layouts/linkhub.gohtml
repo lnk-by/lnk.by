@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.name}}</title>
+  <style>
+    :root { --bg: {{.bg}}; --text: {{.textColor}}; --btn-bg: {{.buttonBg}}; --btn-color: {{.buttonColor}}; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .hub { background: var(--bg, #0e0f13); color: var(--text, #e9ebef); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 56px 20px; gap: 12px; text-align: center; }
+    .avatar { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; }
+    .name { margin: 6px 0 0; font-size: 22px; font-weight: 720; }
+    .bio { margin: 0; font-size: 15px; opacity: 0.8; max-width: 40ch; }
+    .links { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+    .link-btn { display: block; background: var(--btn-bg, #5c78ff); color: var(--btn-color, #ffffff); font-weight: 650; font-size: 16px; padding: 14px 18px; border-radius: 12px; text-decoration: none; }
+    .links-empty { opacity: 0.6; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main class="hub">
+    {{if .avatar}}<img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">{{end}}
+    <h1 class="name" data-field="name">{{.name}}</h1>
+    <p class="bio" data-field="bio">{{.bio}}</p>
+    <div class="links" data-page="{{.pageId}}"></div>
+  </main>
+  <script>
+  // Buttons come from the page's attached router, resolved live by page id (no re-bake on change).
+  (function () {
+    var box = document.querySelector("[data-page]");
+    var pageId = box && box.getAttribute("data-page");
+    var inIframe = window.top !== window.self;
+    var API = window.__API_BASE__ || "";
+    if (!pageId) {
+      if (inIframe && box) { box.innerHTML = '<span class="links-empty">Your links appear here once the page is published.</span>'; }
+      return;
+    }
+    fetch(API + "/landingpages/" + encodeURIComponent(pageId) + "/buttons")
+      .then(function (r) { return r.ok ? r.json() : { buttons: [] }; })
+      .then(function (d) {
+        var buttons = (d && d.buttons) || [];
+        if (!buttons.length) {
+          if (inIframe) { box.innerHTML = '<span class="links-empty">No links yet — attach a router with some links.</span>'; }
+          return;
+        }
+        box.innerHTML = "";
+        buttons.forEach(function (b) {
+          var a = document.createElement("a");
+          a.className = "link-btn";
+          a.href = b.href;
+          a.textContent = b.label || b.href;
+          box.appendChild(a);
+        });
+      })
+      .catch(function () {});
+  })();
+  </script>
+</body>
+</html>

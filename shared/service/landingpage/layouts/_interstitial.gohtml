@@ -1,0 +1,47 @@
+{{define "interstitial"}}
+<script>
+// Interstitial behaviour: an explicit button link is always used as-is. Only when the button link
+// is left blank AND the page was reached via a short link (?s=<key>) does the CTA inherit that
+// link's own target. With autoRedirectSeconds>0, count down then go (splash). Never auto-navigates
+// inside an iframe, so the editor preview stays put.
+(function () {
+  var cta = document.querySelector("[data-cta]");
+  var note = document.querySelector("[data-countdown]");
+  var delay = parseInt("{{.autoRedirectSeconds}}", 10) || 0;
+  var inIframe = window.top !== window.self;
+  var s = new URLSearchParams(location.search).get("s");
+  var API = window.__API_BASE__ || ""; // same-origin by default; baked in for split-origin prod
+
+  if (inIframe) {
+    // Editor preview / thumbnails never navigate. Mark a preview state (CSS stops the spinner so it
+    // doesn't read as "stuck") and describe the behaviour statically instead of an endless spin.
+    document.documentElement.setAttribute("data-preview", "");
+    if (note) note.textContent = delay > 0 ? "Auto-forwards after " + delay + "s" : "";
+    return;
+  }
+
+  function finish(href) {
+    if (cta && href) cta.setAttribute("href", href);
+    if (!href || delay <= 0) return;
+    var left = delay;
+    (function tick() {
+      if (note) note.textContent = "Redirecting in " + left + "s…";
+      if (left <= 0) { location.href = href; return; }
+      left--; setTimeout(tick, 1000);
+    })();
+  }
+
+  var explicit = cta ? cta.getAttribute("href") : "";
+  if (s && !explicit) {
+    // Button link left blank → inherit the entry short link's own target.
+    fetch(API + "/shorturls/" + encodeURIComponent(s) + "/target")
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) { finish(d && d.target ? d.target : ""); })
+      .catch(function () { finish(""); });
+  } else {
+    // An explicit button link was set (or there's no entry key) → use it as-is, never override.
+    finish(explicit);
+  }
+})();
+</script>
+{{end}}
