@@ -85,7 +85,36 @@ export default function AppShell() {
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem("lnkby.navCollapsed") === "1");
+  const [wide, setWide] = useState(false);
   const isAdmin = me?.superadmin ?? false;
+
+  function toggleCollapsed() {
+    setCollapsed((c) => {
+      const n = !c;
+      localStorage.setItem("lnkby.navCollapsed", n ? "1" : "0");
+      return n;
+    });
+  }
+
+  // Wide mode hides the chrome (topbar + sidebar) and also asks for real full-window where allowed.
+  function toggleWide() {
+    const next = !wide;
+    setWide(next);
+    try {
+      if (next) void document.documentElement.requestFullscreen?.();
+      else if (document.fullscreenElement) void document.exitFullscreen?.();
+    } catch {
+      /* fullscreen may be blocked — the CSS wide mode still applies */
+    }
+  }
+
+  // Keep state in sync when the user leaves full screen with Esc.
+  useEffect(() => {
+    const onFs = () => { if (!document.fullscreenElement) setWide(false); };
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
+  }, []);
 
   function comingSoon(label: string) {
     setToast(`${label} is coming soon.`);
@@ -101,12 +130,13 @@ export default function AppShell() {
   }, [isLoggedIn]);
 
   return (
-    <>
+    <div className={"app" + (wide ? " app-wide" : "")}>
       <header className="topbar">
         <span className="brand">
           lnk<span className="dot">.</span>by
         </span>
         <div className="right">
+          <button className="iconbtn wide-toggle" onClick={toggleWide} title="Full screen" aria-label="Full screen">⛶</button>
           <ThemeSelect />
           {isLoggedIn ? (
             <>
@@ -129,8 +159,11 @@ export default function AppShell() {
         </div>
       </header>
 
-      <div className="shell">
+      <div className={"shell" + (collapsed ? " nav-collapsed" : "")}>
         <aside className="side">
+          <button className="side-toggle" onClick={toggleCollapsed} title={collapsed ? "Expand menu" : "Collapse menu"} aria-label="Toggle menu">
+            {collapsed ? "»" : "«"}
+          </button>
           <nav>
             <SideLink to="/" icon="🔗" label="Links" end />
             <SideLink to="/analytics" icon="📊" label="Analytics" />
@@ -157,15 +190,18 @@ export default function AppShell() {
         </main>
       </div>
 
+      {wide && (
+        <button className="wide-exit" onClick={toggleWide} title="Exit full screen (Esc)">⤢ Exit full screen</button>
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
-    </>
+    </div>
   );
 }
 
 function SideLink({ to, icon, label, end }: { to: string; icon: string; label: string; end?: boolean }) {
   return (
-    <NavLink to={to} end={end} className={({ isActive }) => (isActive ? "on" : undefined)}>
-      <span className="g">{icon}</span> {label}
+    <NavLink to={to} end={end} title={label} className={({ isActive }) => (isActive ? "on" : undefined)}>
+      <span className="g">{icon}</span> <span className="navtext">{label}</span>
     </NavLink>
   );
 }
@@ -174,7 +210,7 @@ function SideLink({ to, icon, label, end }: { to: string; icon: string; label: s
 function SideStub({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
     <a onClick={onClick} title={`${label} — coming soon`} style={{ cursor: "pointer" }}>
-      <span className="g">{icon}</span> {label} <span className="soon">soon</span>
+      <span className="g">{icon}</span> <span className="navtext">{label} <span className="soon">soon</span></span>
     </a>
   );
 }

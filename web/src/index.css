@@ -681,3 +681,20 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
   0%, 22% { background: color-mix(in srgb, var(--primary) 40%, var(--surface)); }
   100% { background: color-mix(in srgb, var(--primary) 13%, var(--surface)); }
 }
+
+/* Collapsible sidebar */
+.side-toggle { display: flex; align-items: center; justify-content: center; width: 100%; margin-bottom: 10px; padding: 6px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm); cursor: pointer; color: var(--slate); font-size: 14px; line-height: 1; }
+.side-toggle:hover { border-color: var(--slate-2); color: var(--ink); }
+.shell.nav-collapsed { grid-template-columns: 62px 1fr; }
+.shell.nav-collapsed .navtext,
+.shell.nav-collapsed .navlabel,
+.shell.nav-collapsed .side a .lk { display: none; }
+.shell.nav-collapsed .side a { justify-content: center; padding: 10px 0; }
+.shell.nav-collapsed .side a .g { margin: 0; font-size: 17px; }
+
+/* Full-window / wide mode: hide the chrome, let the content use the whole window */
+.app-wide .topbar, .app-wide .side { display: none; }
+.app-wide .shell { grid-template-columns: 1fr; max-width: none; min-height: 100vh; }
+.wide-toggle { font-size: 16px; }
+.wide-exit { position: fixed; top: 10px; right: 12px; z-index: 60; padding: 6px 13px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; cursor: pointer; box-shadow: var(--shadow); font: inherit; font-size: 13px; font-weight: 550; color: var(--slate); }
+.wide-exit:hover { border-color: var(--slate-2); color: var(--ink); }
