@@ -257,7 +257,7 @@ export default function PageEditor() {
     if (!ok) return;
     try {
       await api.attachLandingPage(from, null);
-      navigate(`/links?focus=${encodeURIComponent(from)}`);
+      navigate(`/?focus=${encodeURIComponent(from)}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't detach the page.");
     }
@@ -278,7 +278,7 @@ export default function PageEditor() {
     if (!ok) return;
     try {
       await api.deletePage(page.id);
-      navigate(from ? `/links?focus=${encodeURIComponent(from)}` : "/pages");
+      navigate(from ? `/?focus=${encodeURIComponent(from)}` : "/pages");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't delete the page.");
     }
@@ -301,7 +301,7 @@ export default function PageEditor() {
   return (
     <div className="editor">
       <header className="editor-top">
-        <button className="iconbtn" onClick={() => navigate(from ? `/links?focus=${encodeURIComponent(from)}` : "/pages")}>← {from ? "Back to link" : "Pages"}</button>
+        <button className="iconbtn" onClick={() => navigate(from ? `/?focus=${encodeURIComponent(from)}` : "/pages")}>← {from ? "Back to link" : "Pages"}</button>
         <input className="editor-name" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label="Page name" />
         <span className="pill mono">{page.template}</span>
         <div className="editor-top-right">

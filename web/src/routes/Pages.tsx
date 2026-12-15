@@ -115,7 +115,7 @@ export default function Pages() {
     setError(null);
     try {
       await api.attachLandingPage(attachTo, page.id);
-      navigate("/links");
+      navigate("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't attach the page.");
       setAttaching(null);
@@ -239,7 +239,7 @@ export default function Pages() {
           <span>
             Choose a landing page for <span className="mono">{attachTo}</span> — or create a new one.
           </span>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/links")}>← Back to link</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to link</button>
         </div>
       )}
 
@@ -298,7 +298,7 @@ export default function Pages() {
                           type="button"
                           className="usage-chip"
                           title={`Used by ${l.key} — open in Links`}
-                          onClick={() => navigate(`/links?focus=${encodeURIComponent(l.key)}`)}
+                          onClick={() => navigate(`/?focus=${encodeURIComponent(l.key)}`)}
                         >
                           🔗 {l.key}
                         </button>
