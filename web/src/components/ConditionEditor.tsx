@@ -42,6 +42,23 @@ const CEL_VALUES: Record<string, { name: string; hint?: string }[]> = {
   ],
 };
 
+// The operators the Ctrl+Space menu offers once a field name has been typed. String fields compare
+// for (in)equality or membership; hour also takes the numeric comparisons. The insert text leaves
+// the caret where the value goes next (a trailing space, or an open bracket for `in`).
+const OPS_STR = [
+  { name: "==", hint: "equals", insert: "== " },
+  { name: "!=", hint: "doesn't equal", insert: "!= " },
+  { name: "in", hint: "is one of a list", insert: "in [" },
+];
+const OPS_NUM = [
+  { name: "==", hint: "equals", insert: "== " },
+  { name: "!=", hint: "doesn't equal", insert: "!= " },
+  { name: ">=", hint: "at or after", insert: ">= " },
+  { name: "<", hint: "before", insert: "< " },
+  { name: "<=", hint: "at or before", insert: "<= " },
+  { name: ">", hint: "after", insert: "> " },
+];
+
 const FIELDS: { key: string; label: string; values: string[] }[] = [
   { key: "os", label: "OS", values: ["ios", "android", "windows", "macos", "linux"] },
   { key: "device", label: "Device", values: ["mobile", "tablet", "desktop"] },
@@ -92,49 +109,61 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
   const [active, setActive] = useState(0); // highlighted row in the Ctrl+Space menu (keyboard nav)
   const [, setCursor] = useState(0); // force a re-render on caret move so the menu stays context-aware
 
-  // menu decides what Ctrl+Space offers based on what's just before the caret: the values for a field
-  // once the caret follows `<field> ==`, otherwise the field names. partial is whatever the user has
-  // already typed, so the list filters as they go; removeLen is how much of that to replace on pick.
+  // menu decides what Ctrl+Space offers based on what's just before the caret: values once the caret
+  // follows `<field> ==` / `!=` or sits inside a `<field> in [ … ` list; operators right after a bare
+  // field name; otherwise the field names. Each item carries its own insert text, and removeLen is how
+  // much of what the user already typed to replace on pick (so the list filters as they go).
   function menu() {
     const ta = taRef.current;
     const pos = ta ? ta.selectionStart : value.length;
     const before = value.slice(0, pos);
-    const vm = before.match(/\b(os|device|browser|country|lang)\s*(?:==|!=)\s*("?)([A-Za-z]*)$/);
+
+    const vm =
+      before.match(/\b(os|device|browser|country|lang)\s*(?:==|!=)\s*("?)([A-Za-z]*)$/) ||
+      before.match(/\b(os|device|browser|country|lang)\s+in\s*\[[^\]]*?("?)([A-Za-z]*)$/);
     if (vm) {
-      const field = vm[1], quoteOpen = vm[2] === '"', partial = vm[3].toLowerCase();
+      const field = vm[1], quoteOpen = vm[2] === '"', typed = vm[3];
       const all = CEL_VALUES[field] ?? [];
-      const hit = all.filter((v) => v.name.toLowerCase().startsWith(partial));
+      const hit = all.filter((v) => v.name.toLowerCase().startsWith(typed.toLowerCase()));
       return {
         heading: field + " values",
-        items: hit.length ? hit : all,
-        removeLen: vm[3].length + (quoteOpen ? 1 : 0),
-        wrap: (n: string) => `"${n}"`,
+        removeLen: typed.length + (quoteOpen ? 1 : 0),
+        items: (hit.length ? hit : all).map((v) => ({ name: v.name, hint: v.hint, insert: `"${v.name}"` })),
       };
     }
+
+    const om = before.match(/\b(os|device|browser|country|lang|hour)\s+$/);
+    if (om) {
+      const ops = om[1] === "hour" ? OPS_NUM : OPS_STR;
+      return {
+        heading: om[1] + " operators",
+        removeLen: 0,
+        items: ops.map((o) => ({ name: o.name, hint: o.hint, insert: o.insert })),
+      };
+    }
+
     const fm = before.match(/([A-Za-z]*)$/);
-    const partial = (fm ? fm[1] : "").toLowerCase();
-    const hit = CEL_VARS.filter((v) => v.name.startsWith(partial));
+    const typed = fm ? fm[1] : "";
+    const hit = CEL_VARS.filter((v) => v.name.startsWith(typed.toLowerCase()));
     return {
       heading: "fields",
-      items: hit.length ? hit : CEL_VARS,
-      removeLen: fm ? fm[1].length : 0,
-      wrap: (n: string) => n,
+      removeLen: typed.length,
+      items: (hit.length ? hit : CEL_VARS).map((v) => ({ name: v.name, hint: v.hint, insert: v.name })),
     };
   }
 
-  function pick(name: string, removeLen: number, wrap: (n: string) => string) {
+  function pick(insert: string, removeLen: number) {
     const ta = taRef.current;
     const caret = ta ? ta.selectionStart : value.length;
     const end = ta ? ta.selectionEnd : value.length;
     const start = Math.max(0, caret - removeLen);
-    const ins = wrap(name);
-    const next = value.slice(0, start) + ins + value.slice(end);
+    const next = value.slice(0, start) + insert + value.slice(end);
     onChange(next);
     setSuggest(false);
     requestAnimationFrame(() => {
       if (!ta) return;
       ta.focus();
-      const p = start + ins.length;
+      const p = start + insert.length;
       ta.setSelectionRange(p, p);
       setCursor(p);
     });
@@ -168,7 +197,7 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
                 if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(a - 1, 0)); return; }
                 if (e.key === "Enter" || e.key === "Tab") {
                   const it = m.items[act];
-                  if (it) { e.preventDefault(); pick(it.name, m.removeLen, m.wrap); return; }
+                  if (it) { e.preventDefault(); pick(it.insert, m.removeLen); return; }
                 }
                 if (e.key === "Escape") { e.preventDefault(); setSuggest(false); return; }
               } else if (e.key === "Escape") {
@@ -187,24 +216,32 @@ export function ConditionEditor({ value, onChange }: { value: string; onChange: 
                   ref={(el) => { if (i === act && el) el.scrollIntoView({ block: "nearest" }); }}
                   className={"cel-suggest-item" + (i === act ? " active" : "")}
                   onMouseEnter={() => setActive(i)}
-                  onMouseDown={(e) => { e.preventDefault(); pick(v.name, m.removeLen, m.wrap); }}
+                  onMouseDown={(e) => { e.preventDefault(); pick(v.insert, m.removeLen); }}
                 >
                   <code>{v.name}</code>
-                  {"hint" in v && v.hint && <span className="cel-suggest-hint">{v.hint}</span>}
+                  {v.hint && <span className="cel-suggest-hint">{v.hint}</span>}
                 </button>
               ))}
             </div>
           )}
         </div>
         <div className="cond-hint">
-          Fields: {CEL_VARS.map((v, i) => (
-            <span key={v.name}>
-              {i > 0 && " "}
-              <code>{v.name}</code>
-            </span>
-          ))}
-          {" — press "}
-          <kbd>Ctrl</kbd>+<kbd>Space</kbd> for the list (field names, or values after <code>==</code>). Strings need quotes; combine with <code>&amp;&amp;</code> / <code>||</code>.
+          <div>
+            Fields: {CEL_VARS.map((v, i) => (
+              <span key={v.name}>
+                {i > 0 && " "}
+                <code>{v.name}</code>
+              </span>
+            ))}
+          </div>
+          <div>
+            Operators: <code>==</code> equals, <code>!=</code> not, <code>in</code> one of a list{" "}
+            (<code>country in ["DE", "FR"]</code>); combine with <code>&amp;&amp;</code> / <code>||</code> / <code>!</code>;{" "}
+            <code>hour</code> also takes <code>&lt;</code> <code>&lt;=</code> <code>&gt;</code> <code>&gt;=</code>. Strings need quotes.
+          </div>
+          <div>
+            Press <kbd>Ctrl</kbd>+<kbd>Space</kbd> for suggestions — fields, then operators after a field, then values after <code>==</code> / inside <code>in [ … ]</code>.
+          </div>
         </div>
         <button
           type="button"

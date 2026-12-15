@@ -585,3 +585,4 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .cel-suggest { max-height: 220px; overflow-y: auto; }
 .cel-suggest-item.active, .cel-suggest-item:hover { background: var(--surface-2); }
 .cel-suggest-item.active { outline: 2px solid var(--primary); outline-offset: -2px; }
+.cond-hint { display: flex; flex-direction: column; gap: 3px; }
