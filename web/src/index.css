@@ -701,3 +701,7 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .links tr.row-selected > td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
 .links tr.row-selected:hover > td { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
 .links tr.row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+
+/* Optional message in the share dialog */
+.share-msg { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 13px; color: var(--slate); }
+.share-msg textarea { resize: vertical; min-height: 54px; }

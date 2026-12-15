@@ -35,6 +35,26 @@ function linkStatus(from: number, until: number, now: number): LinkStatus {
   return "active";
 }
 
+function hostOf(u: string): string {
+  try {
+    return new URL(u).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+// Build a share message that doesn't read like phishing: lead with the sender's own note, or failing
+// that the honest destination, so a shortened link arrives with context instead of bare "click here".
+function shareContent(url: string, dest: string, msg: string) {
+  const host = hostOf(dest);
+  const m = msg.trim();
+  return {
+    url,
+    subject: m || (host ? `A link to ${host}` : "A link I wanted to share"),
+    body: m ? `${m}\n${url}` : host ? `Link to ${host}:\n${url}` : url,
+  };
+}
+
 const YEAR_SEC = 365 * 24 * 3600;
 
 function clickRank(c: number | null | undefined): number {
@@ -76,7 +96,8 @@ export default function Links() {
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
-  const [sharing, setSharing] = useState<{ full: string } | null>(null);
+  const [sharing, setSharing] = useState<{ full: string; dest: string } | null>(null);
+  const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
@@ -610,7 +631,11 @@ export default function Links() {
                               </svg>
                             </button>
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
-                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => setSharing({ full })}>📤</button>
+                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ full, dest: r.target }); setShareMsg(""); }}>
+                              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
+                                <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
+                              </svg>
+                            </button>
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(r.key)}>✏️</button>
                             )}
@@ -678,12 +703,22 @@ export default function Links() {
             <div className="modal-head">
               <div>
                 <h2>Share link</h2>
-                <div className="sub">{sharing.full}</div>
+                <div className="sub mono">{sharing.full}{hostOf(sharing.dest) && ` → ${hostOf(sharing.dest)}`}</div>
               </div>
               <button className="iconbtn" onClick={() => setSharing(null)} aria-label="Close">✕</button>
             </div>
             <div className="share-body">
-              <ShareButtons content={{ url: sharing.full, subject: "Check out this link", body: sharing.full }} />
+              <label className="share-msg">
+                <span>Your message <span className="muted">— optional, but a note makes the link look trustworthy, not like spam</span></span>
+                <textarea
+                  className="fld-input"
+                  rows={2}
+                  placeholder={hostOf(sharing.dest) ? `e.g. Here's the ${hostOf(sharing.dest)} page I mentioned…` : "e.g. Here's the page I mentioned…"}
+                  value={shareMsg}
+                  onChange={(e) => setShareMsg(e.target.value)}
+                />
+              </label>
+              <ShareButtons content={shareContent(sharing.full, sharing.dest, shareMsg)} />
             </div>
           </div>
         </div>
