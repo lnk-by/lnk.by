@@ -86,8 +86,8 @@ export default function Links() {
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
-  const [query, setQuery] = useState("");
   const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(searchParams.get("focus") ?? "");
   const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? "");
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
@@ -542,9 +542,15 @@ export default function Links() {
                             {isLoggedIn && (
                               <button
                                 className={"iconbtn icon" + (r.landingPageId ? " on" : "")}
-                                title={r.landingPageId ? "Change landing page" : "Attach a landing page"}
-                                aria-label={r.landingPageId ? "Change landing page" : "Attach a landing page"}
-                                onClick={() => navigate(`/pages?attachTo=${encodeURIComponent(r.key)}`)}
+                                title={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
+                                aria-label={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
+                                onClick={() =>
+                                  navigate(
+                                    r.landingPageId
+                                      ? `/pages/${r.landingPageId}?from=${encodeURIComponent(r.key)}`
+                                      : `/pages?attachTo=${encodeURIComponent(r.key)}`,
+                                  )
+                                }
                               >
                                 🪪
                               </button>

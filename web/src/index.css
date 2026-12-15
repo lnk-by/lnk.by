@@ -640,3 +640,17 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .edit-body .sched-field { display: flex; flex-direction: column; gap: 6px; }
 .edit-body .sched-field span { font-size: 13px; color: var(--slate); }
 .edit-body .sched-field input { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; background: var(--surface); color: var(--ink); }
+
+/* Pages: selection toolbar, usage chips, bulk delete */
+.pages-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.sel-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px; }
+.pagecard { position: relative; }
+.pagecard.selected { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pagecard-check { position: absolute; top: 8px; left: 8px; z-index: 2; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; width: 26px; height: 26px; display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
+.pagecard-check input { cursor: pointer; margin: 0; }
+.pagecard-usage { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.usage-chip { appearance: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--slate); border-radius: 999px; padding: 2px 9px; font-size: 11.5px; font-family: var(--font-mono); cursor: pointer; }
+.usage-chip:hover { border-color: var(--primary); color: var(--primary); }
+.usage-free { font-size: 11.5px; color: var(--slate-2); }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-danger:hover:not(:disabled) { filter: brightness(1.06); }
