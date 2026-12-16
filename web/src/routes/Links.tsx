@@ -732,6 +732,7 @@ export default function Links() {
                         id={`linkrow-${r.key}`}
                         className={[
                           r.key === focusKey && focusActive ? "row-focus" : "",
+                          selected.has(r.key) ? "row-checked" : "",
                           r.key === selectedRow ? "row-selected" : "",
                           activeRow === r.key ? "row-open" : "",
                         ].filter(Boolean).join(" ") || undefined}
