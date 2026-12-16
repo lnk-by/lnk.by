@@ -39,3 +39,13 @@ func TestSaveImage(t *testing.T) {
 	_, err = SaveImage(ctx, org, "fake.png", []byte("this is plainly not an image at all"))
 	assert.ErrorIs(t, err, service.ErrValidation)
 }
+
+// A background preview capture writes via SavePreviewImage with whatever store is configured. In tests
+// / CI that's the default s3Store with an uninitialised client, whose PutBytes panics. SavePreviewImage
+// must turn that into an error, never a panic, or the capture goroutine crashes the whole process.
+func TestSavePreviewImagePanicSafe(t *testing.T) {
+	defer SetStore(SetStore(s3Store{})) // uninitialised S3 client → PutBytes panics
+	path, err := SavePreviewImage(context.Background(), "somekey", []byte("not-really-a-jpeg"))
+	require.Error(t, err)
+	assert.Empty(t, path)
+}

@@ -94,6 +94,7 @@ func Refresh(ctx context.Context, key, target string) (Meta, error) {
 // effort: a failure (unreachable/blocked/no tags) just leaves the link without a cached preview, and
 // the redirect falls back to a plain 302.
 func Capture(key, target string) {
+	defer func() { _ = recover() }() // runs in a goroutine — a store/render hiccup must never crash the process
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second) // allow for the image fetch+resize
 	defer cancel()
 	m, err := Fetch(ctx, target)

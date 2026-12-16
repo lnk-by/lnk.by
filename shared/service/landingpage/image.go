@@ -71,9 +71,16 @@ func previewImageKey(key string) string { return "landingpages/images/previews/"
 // SavePreviewImage stores a re-hosted/resized link-preview thumbnail (JPEG) for a short-link key and
 // returns its public root-relative URL, under the same publicly-served images prefix. Overwrites any
 // previous thumbnail for that key, so a refresh doesn't accumulate files.
-func SavePreviewImage(ctx context.Context, key string, jpeg []byte) (string, error) {
-	if err := store.PutBytes(ctx, previewImageKey(key), jpeg, "image/jpeg"); err != nil {
-		return "", fmt.Errorf("failed to store preview image: %w", err)
+func SavePreviewImage(ctx context.Context, key string, jpeg []byte) (path string, err error) {
+	// Best-effort: a store misconfiguration (e.g. an uninitialised S3 client, as in tests) is turned
+	// into an error rather than a panic, so a background capture goroutine can't crash the process.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("preview image store failed: %v", r)
+		}
+	}()
+	if perr := store.PutBytes(ctx, previewImageKey(key), jpeg, "image/jpeg"); perr != nil {
+		return "", fmt.Errorf("failed to store preview image: %w", perr)
 	}
 	return "/" + previewImageKey(key), nil
 }
