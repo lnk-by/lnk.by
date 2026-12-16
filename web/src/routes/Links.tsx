@@ -10,8 +10,9 @@ import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
+import { ThumbHover } from "../components/ThumbHover";
 import { useEscape } from "../lib/useEscape";
-import type { Campaign, Entitlements, LandingPage, ShortURL } from "../api/types";
+import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
   key: string;
@@ -97,6 +98,7 @@ export default function Links() {
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
   const [sharing, setSharing] = useState<{ full: string; dest: string } | null>(null);
+  const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
@@ -168,6 +170,9 @@ export default function Links() {
         })),
       );
       setLoading(false);
+
+      // target thumbnails (Open Graph), one batch call for all links
+      api.linkPreviews(list.map((s) => s.key)).then(setPreviews).catch(() => {});
 
       // fill click totals from the stats endpoint, matched by key
       const results = await Promise.allSettled(list.map((s) => api.stats(s.key)));
@@ -316,6 +321,15 @@ export default function Links() {
       setEditing(null);
     } catch (e) {
       setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : "Couldn't save." });
+    }
+  }
+
+  async function refreshPreview(key: string) {
+    try {
+      const p = await api.refreshPreview(key);
+      setPreviews((m) => ({ ...m, [key]: p }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't refresh the preview.");
     }
   }
 
@@ -513,6 +527,7 @@ export default function Links() {
               <table className="links">
                 <thead>
                   <tr>
+                    <th className="col-thumb" aria-label="Preview" />
                     <Th col="short" label="Short link" />
                     <Th col="target" label="Points to" />
                     <Th col="campaign" label="Campaign" />
@@ -536,6 +551,13 @@ export default function Links() {
                         ].filter(Boolean).join(" ") || undefined}
                         onClick={() => { setSelectedRow(r.key); if (focusActive) setFocusActive(false); }}
                       >
+                        <td className="col-thumb">
+                          {previews[r.key]?.image ? (
+                            <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />
+                          ) : (
+                            <span className="lk-thumb lk-thumb-empty" aria-hidden="true" />
+                          )}
+                        </td>
                         <td className="col-key">
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
@@ -551,8 +573,8 @@ export default function Links() {
                               <span className="pagepill">🔀 Smart route</span>
                             </div>
                           ) : (
-                            <div className="lk-target" title={r.target}>
-                              {r.target}
+                            <div className="lk-target" title={previews[r.key]?.title ? `${previews[r.key].title}\n${r.target}` : r.target}>
+                              <span className="lk-target-text">{r.target}</span>
                             </div>
                           )}
                         </td>
@@ -630,6 +652,9 @@ export default function Links() {
                                 <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
                               </svg>
                             </button>
+                            {isLoggedIn && !r.routerId && (
+                              <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(r.key)}>🔄</button>
+                            )}
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
                             <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ full, dest: r.target }); setShareMsg(""); }}>
                               <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
@@ -678,6 +703,17 @@ export default function Links() {
             </div>
             <div className="edit-body">
               {editing.error && <div className="err">{editing.error}</div>}
+              {previews[editing.key]?.image && (
+                <div className="edit-preview">
+                  <img src={previews[editing.key].image} alt="" />
+                  {(previews[editing.key].title || previews[editing.key].description) && (
+                    <div className="edit-preview-cap">
+                      {previews[editing.key].title && <div className="edit-preview-title">{previews[editing.key].title}</div>}
+                      {previews[editing.key].description && <div className="edit-preview-desc">{previews[editing.key].description}</div>}
+                    </div>
+                  )}
+                </div>
+              )}
               <label className="sched-field">
                 <span>Active from</span>
                 <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />

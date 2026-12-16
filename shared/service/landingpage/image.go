@@ -57,3 +57,43 @@ func SaveImage(ctx context.Context, orgID uuid.UUID, filename string, content []
 	}
 	return "/" + key, nil
 }
+
+// LoadImageBytes reads a stored page image by the root-relative path kept in a page's config, e.g.
+// "/landingpages/images/<org>/<id>.png" — used to render the page's own photo/avatar/logo into a
+// preview card.
+func LoadImageBytes(ctx context.Context, path string) ([]byte, error) {
+	return store.GetBytes(ctx, strings.TrimPrefix(path, "/"))
+}
+
+// previewImageKey is the store key of a short link's re-hosted preview thumbnail.
+func previewImageKey(key string) string { return "landingpages/images/previews/" + key + ".jpg" }
+
+// SavePreviewImage stores a re-hosted/resized link-preview thumbnail (JPEG) for a short-link key and
+// returns its public root-relative URL, under the same publicly-served images prefix. Overwrites any
+// previous thumbnail for that key, so a refresh doesn't accumulate files.
+func SavePreviewImage(ctx context.Context, key string, jpeg []byte) (path string, err error) {
+	// Best-effort: a store misconfiguration (e.g. an uninitialised S3 client, as in tests) is turned
+	// into an error rather than a panic, so a background capture goroutine can't crash the process.
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("preview image store failed: %v", r)
+		}
+	}()
+	if perr := store.PutBytes(ctx, previewImageKey(key), jpeg, "image/jpeg"); perr != nil {
+		return "", fmt.Errorf("failed to store preview image: %w", perr)
+	}
+	return "/" + previewImageKey(key), nil
+}
+
+// DeletePreviewImage removes a short link's re-hosted preview thumbnail from the store (no-op if there
+// never was one). Called when the short link is deleted so the file doesn't orphan. Best-effort: a
+// store misconfiguration (e.g. an uninitialised client) is turned into an error rather than a panic,
+// so it can never break the caller (incl. a background cleanup goroutine).
+func DeletePreviewImage(ctx context.Context, key string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("preview image delete failed: %v", r)
+		}
+	}()
+	return store.Delete(ctx, previewImageKey(key))
+}

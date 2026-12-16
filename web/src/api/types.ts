@@ -24,6 +24,13 @@ export interface ShortURL {
   updatedAt: string;
 }
 
+// Cached Open Graph preview of a short link's target (thumbnail card shown in messengers).
+export interface LinkPreview {
+  title: string;
+  description: string;
+  image: string;
+}
+
 export type OrgRole = "admin" | "member";
 
 export interface Member {

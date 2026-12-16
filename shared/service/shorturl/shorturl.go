@@ -291,6 +291,35 @@ func OnwardTarget(ctx context.Context, key string) (target string, found bool, e
 	return target, true, nil
 }
 
+// KeysForLandingPage returns the keys of active short URLs pointing at a landing page, org-scoped
+// (nil scope = all, for a superadmin). Used to refresh their cached previews when the page's content
+// changes, since the preview is cached per short-link key.
+func KeysForLandingPage(ctx context.Context, pageID uuid.UUID, orgScope *uuid.UUID) ([]string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	rows, err := conn.Query(ctx,
+		"SELECT key FROM shorturl WHERE landing_page_id = $1 AND status = 'active' AND ($2::uuid IS NULL OR organization_id = $2)",
+		pageID, orgScope)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list short URLs for page %s: %w", pageID, err)
+	}
+	defer rows.Close()
+
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	return keys, rows.Err()
+}
+
 // SetLandingPage attaches (pageID non-nil) or detaches (pageID nil) a landing page on an existing
 // short URL, touching only that column so the link's target/limits/schedule are preserved. The
 // caller must have verified owner-or-admin access and, when attaching, the page's org (see

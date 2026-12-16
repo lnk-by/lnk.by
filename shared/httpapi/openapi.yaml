@@ -481,6 +481,29 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /shorturls/{id}/preview:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [shorturls]
+      summary: Re-fetch the link target's Open Graph preview now
+      responses:
+        "200": { description: The refreshed preview, content: { application/json: { schema: { type: object, properties: { title: { type: string }, description: { type: string }, image: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /link-previews:
+    get:
+      tags: [shorturls]
+      summary: Cached target previews for the given short-link keys
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: keys, in: query, required: true, schema: { type: string }, description: Comma-separated short-link keys }
+      responses:
+        "200":
+          description: Map of key to preview
+          content: { application/json: { schema: { type: object, additionalProperties: { type: object, properties: { title: { type: string }, description: { type: string }, image: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
   /shorturls/{id}/qr:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:

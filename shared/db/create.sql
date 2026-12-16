@@ -174,6 +174,16 @@ CREATE TABLE IF NOT EXISTS shorturl_qr (
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Cached Open Graph preview of a short link's target (title/description/image), fetched on create.
+-- Served to messenger/social crawlers so a shared short link shows a thumbnail card. One row per link.
+CREATE TABLE IF NOT EXISTS link_preview (
+	key VARCHAR(32) PRIMARY KEY REFERENCES shorturl(key) ON DELETE CASCADE,
+	title TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	image TEXT NOT NULL DEFAULT '',
+	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS landingpage (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,

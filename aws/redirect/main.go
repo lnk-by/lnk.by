@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/lnk.by/aws/adapter"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/router"
 	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/service/shorturl"
@@ -50,6 +51,11 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 
 	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
 	if err != nil {
+		// A preview crawler hitting an EXPIRED link: drop its cached preview + thumbnail. Synchronous
+		// (a lambda can't rely on a goroutine after it returns); only for crawlers, so it's rare.
+		if preview.IsCrawler(req.Headers["user-agent"]) {
+			preview.CleanupExpired(key)
+		}
 		status, body := transport.Respond(http.StatusOK, nil, err)
 		return events.APIGatewayV2HTTPResponse{
 			StatusCode: status,
@@ -68,6 +74,24 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 			Headers:    headers,
 			Body:       string(mustJSON(map[string]string{"error": limitExceeded})),
 		}, nil
+	}
+
+	// Messenger/social preview crawlers get the target's cached OG tags (if any), not a redirect, so a
+	// shared short link shows a thumbnail. Not counted as a click.
+	if preview.IsCrawler(req.Headers["user-agent"]) {
+		if meta, ok := preview.Load(ctx, key); ok {
+			host := req.Headers["host"]
+			if host == "" {
+				host = req.RequestContext.DomainName
+			}
+			base := "https://" + host
+			meta.Image = preview.AbsoluteImage(meta.Image, base)
+			return events.APIGatewayV2HTTPResponse{
+				StatusCode: http.StatusOK,
+				Headers:    map[string]string{"Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer"},
+				Body:       preview.HTML(meta, base+"/"+key, url.Destination()),
+			}, nil
+		}
 	}
 
 	if err := sendStatistics(ctx, key, req); err != nil {

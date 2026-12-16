@@ -33,6 +33,7 @@ import (
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
@@ -327,8 +328,24 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 				return
 			}
 		}
+		// Remember the current mapping so we only re-capture the preview when it actually changes
+		// (not on a validity-only edit).
+		oldTarget := ""
+		var oldPageID *uuid.UUID
+		if existing, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
+			oldTarget, oldPageID = existing.Target, existing.LandingPageID
+		}
+		orgScope := authzOf(c).OrgScope()
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
-		updateOwnedScoped(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
+		updateOwnedScopedAndFinalize(c, shorturl.RetrieveSQL, shorturl.UpdateSQL, func(key string, su *shorturl.ShortURL) error {
+			switch {
+			case su.LandingPageID != nil && (oldPageID == nil || *oldPageID != *su.LandingPageID):
+				go captureLandingPagePreview(key, *su.LandingPageID, orgScope) // card from the newly-attached page
+			case su.LandingPageID == nil && su.Target != "" && su.Target != oldTarget:
+				go preview.Capture(key, su.Target) // re-host the new target's thumbnail (overwrites the old)
+			}
+			return nil
+		})
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -341,14 +358,36 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 	router.DELETE("/shorturls/:id", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			// Owner-or-admin: only the creator or an org admin may delete a short URL.
-			deleteEntityScoped(c, shorturl.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope())
+		if !requireActiveOrg(c) {
+			return
 		}
+		key := c.Param("id")
+		// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview row
+		// cascades via the FK. Delete the row first, then — post-commit and off the DB connection —
+		// remove the re-hosted thumbnail, so the object-store round-trip doesn't hold a pooled conn.
+		err := service.DeleteScoped(c.Request.Context(), shorturl.DeleteSQL, key, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(string) error { return nil })
+		if err == nil {
+			if derr := landingpage.DeletePreviewImage(c.Request.Context(), key); derr != nil {
+				slog.Debug("preview image cleanup skipped", "key", key, "error", derr)
+			}
+		}
+		respond(c, http.StatusNoContent, nil, err)
 	})
 	router.GET("/shorturls/:id/stats", func(c *gin.Context) {
 		if requireActiveOrg(c) {
 			shortURLStats(c)
+		}
+	})
+	// Re-fetch a link's target preview now (any org member whose org owns the link).
+	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			refreshShortURLPreview(c)
+		}
+	})
+	// Batch-read cached previews for the links on the Links page: GET /link-previews?keys=a,b,c
+	router.GET("/link-previews", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			shortURLPreviews(c)
 		}
 	})
 	// Per-link QR-code design: any org member may read it; owner-or-admin may change it.
@@ -385,9 +424,15 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		// config travels with the row; re-publish the baked HTML after the update.
+		// config travels with the row; re-publish the baked HTML after the update, then refresh the
+		// cached preview card of every short link pointing at this page (its content may have changed).
+		orgScope := authzOf(c).OrgScope()
 		updateOwnedAndFinalize(c, landingpage.RetrieveSQL, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
-			return landingpage.Publish(c.Request.Context(), p)
+			if err := landingpage.Publish(c.Request.Context(), p); err != nil {
+				return err
+			}
+			go refreshLandingPagePreviews(p, orgScope)
+			return nil
 		})
 	})
 	router.GET("/landingpages", func(c *gin.Context) {
@@ -870,6 +915,28 @@ func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sq
 	respond(c, http.StatusNoContent, nil, err)
 }
 
+// updateOwnedScopedAndFinalize is updateOwnedScoped (org scope + owner-or-admin check) plus a finalizer
+// that receives the updated entity — used to react to a short URL's new target.
+func updateOwnedScopedAndFinalize[K any, T interface {
+	service.Retrievable[K]
+	service.Updatable[K]
+	service.OrgOwned
+}](c *gin.Context, retrieveSQL service.RetrieveSQL[T], updateSQL service.UpdateSQL[T], finalizer func(id K, t T) error) {
+	ac := authzOf(c)
+	if !ac.IsOrgAdmin() {
+		existing, err := service.Retrieve(c.Request.Context(), retrieveSQL, c.Param("id"), ac.OrgScope(), func(t T) (T, error) { return t, nil })
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if _, ownerID := existing.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can edit this")
+			return
+		}
+	}
+	updateOwnedAndFinalize(c, retrieveSQL, updateSQL, finalizer)
+}
+
 func create[T service.Creatable](c *gin.Context, sql service.CreateSQL[T]) {
 	value, err := service.CreateFromReqBody(c.Request.Context(), sql, c.Request.Body)
 	respond(c, http.StatusCreated, value, err)
@@ -965,6 +1032,38 @@ func uploadImage(c *gin.Context) {
 	respond(c, http.StatusCreated, gin.H{"path": path}, err)
 }
 
+// captureLandingPagePreview renders a preview card for a short link that points to a landing page,
+// from the page's own content, and caches it under the link's key. Runs in a goroutine; panic-safe.
+func captureLandingPagePreview(key string, pageID uuid.UUID, orgScope *uuid.UUID) {
+	defer func() { _ = recover() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	p, err := service.Retrieve(ctx, landingpage.RetrieveSQL, pageID.String(), orgScope,
+		func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil })
+	if err != nil {
+		slog.Debug("landing-page preview skipped", "page", pageID, "error", err)
+		return
+	}
+	title, desc, img := landingpage.PreviewContent(p)
+	preview.CaptureLandingPage(ctx, key, p.Name, title, desc, img)
+}
+
+// refreshLandingPagePreviews re-renders the cached preview of every short link pointing at a page after
+// its content changed (an editor save). Runs in a goroutine; panic-safe.
+func refreshLandingPagePreviews(p *landingpage.LandingPage, orgScope *uuid.UUID) {
+	defer func() { _ = recover() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	keys, err := shorturl.KeysForLandingPage(ctx, p.ID, orgScope)
+	if err != nil || len(keys) == 0 {
+		return
+	}
+	title, desc, img := landingpage.PreviewContent(p)
+	for _, key := range keys {
+		preview.CaptureLandingPage(ctx, key, p.Name, title, desc, img)
+	}
+}
+
 func createShortURL(c *gin.Context) {
 	requestBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
@@ -972,6 +1071,17 @@ func createShortURL(c *gin.Context) {
 		return
 	}
 	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, authzOf(c).OwnerOrg(), principalOf(c).UserID())
+	// Build the link's preview card in the background so a shared link shows a thumbnail: a landing-page
+	// link renders a card from the page's own content; a plain-target link fetches the target's OG tags.
+	if err == nil && url != nil {
+		orgScope := authzOf(c).OrgScope()
+		switch {
+		case url.LandingPageID != nil:
+			go captureLandingPagePreview(url.Key, *url.LandingPageID, orgScope)
+		case url.Target != "":
+			go preview.Capture(url.Key, url.Target)
+		}
+	}
 	respond(c, http.StatusCreated, url, err)
 }
 
@@ -1002,6 +1112,51 @@ func shortURLStats(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, st, nil)
+}
+
+// refreshShortURLPreview re-fetches the target's Open Graph tags for a link the active org owns, and
+// returns the fresh preview. Landing-page links have no separate preview (the page carries its own).
+func refreshShortURLPreview(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	if su.LandingPageID != nil {
+		// Landing-page link: render a card from the page's own content (synchronously, so the refreshed
+		// preview is returned to the caller), then hand back what was cached.
+		p, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, su.LandingPageID.String(), authzOf(c).OrgScope(),
+			func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil })
+		if err != nil {
+			respond(c, http.StatusOK, preview.Meta{}, err)
+			return
+		}
+		title, desc, img := landingpage.PreviewContent(p)
+		preview.CaptureLandingPage(c.Request.Context(), su.Key, p.Name, title, desc, img)
+		m, _ := preview.Load(c.Request.Context(), su.Key)
+		respond(c, http.StatusOK, m, nil)
+		return
+	}
+	if su.Target == "" {
+		respond(c, http.StatusOK, preview.Meta{}, nil)
+		return
+	}
+	m, err := preview.Refresh(c.Request.Context(), su.Key, su.Target)
+	respond(c, http.StatusOK, m, err)
+}
+
+// shortURLPreviews returns cached previews for the requested keys (?keys=a,b,c), scoped to the org.
+func shortURLPreviews(c *gin.Context) {
+	var keys []string
+	for _, k := range strings.Split(c.Query("keys"), ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			keys = append(keys, k)
+		}
+		if len(keys) >= 500 { // sanity cap
+			break
+		}
+	}
+	previews, err := preview.LoadMany(c.Request.Context(), keys, authzOf(c).OrgScope())
+	respond(c, http.StatusOK, previews, err)
 }
 
 // retrieveShortURLInOrg returns the short URL if the caller can access it in the active org
@@ -1840,6 +1995,12 @@ func redirect(c *gin.Context) {
 	date := now.Format("2006-01-02")
 	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
 	if err != nil {
+		// The link didn't resolve. If a preview crawler hit an EXPIRED link, drop its cached preview +
+		// thumbnail (lazy storage hygiene for links still being shared). Crawler-gated so bogus-key /
+		// human 404s don't add a query each.
+		if preview.IsCrawler(c.Request.UserAgent()) {
+			go preview.CleanupExpired(key)
+		}
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
@@ -1848,6 +2009,17 @@ func redirect(c *gin.Context) {
 		c.Header(retryAfterHeader, strconv.Itoa(retryAfter))
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": limitExceeded})
 		return
+	}
+
+	// Messenger/social preview crawlers get the target's cached OG tags (if any) instead of a redirect,
+	// so a shared short link shows a thumbnail card. Not counted as a click.
+	if preview.IsCrawler(c.Request.UserAgent()) {
+		if meta, ok := preview.Load(c.Request.Context(), key); ok {
+			base := "https://" + c.Request.Host
+			meta.Image = preview.AbsoluteImage(meta.Image, base)
+			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(preview.HTML(meta, base+c.Request.URL.Path, url.Destination())))
+			return
+		}
 	}
 
 	if err := sendStatistics(c, key); err != nil {
