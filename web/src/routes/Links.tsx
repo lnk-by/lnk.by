@@ -12,6 +12,7 @@ import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
 import { useEscape } from "../lib/useEscape";
+import type { ShareContent } from "../lib/share";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
@@ -53,6 +54,19 @@ function shareContent(url: string, dest: string, msg: string) {
     url,
     subject: m || (host ? `A link to ${host}` : "A link I wanted to share"),
     body: m ? `${m}\n${url}` : host ? `Link to ${host}:\n${url}` : url,
+  };
+}
+
+// Share several links at once: one per line in the body, led by the sender's optional note. The
+// body-based channels (email, WhatsApp, native share) carry them all; url is a fallback for the
+// url-only channels. Mirrors shareContent() for the single-link case.
+function bulkShareContent(urls: string[], msg: string): ShareContent {
+  const m = msg.trim();
+  const list = urls.join("\n");
+  return {
+    url: urls[0] ?? "",
+    subject: m || `${urls.length} links`,
+    body: m ? `${m}\n\n${list}` : list,
   };
 }
 
@@ -116,7 +130,9 @@ export default function Links() {
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
-  const [sharing, setSharing] = useState<{ full: string; dest: string } | null>(null);
+  const [sharing, setSharing] = useState<{ urls: string[]; dest: string } | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set()); // bulk-op selection, by key
+  const [copiedN, setCopiedN] = useState(0); // transient "copied N" confirmation
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
@@ -150,6 +166,7 @@ export default function Links() {
 
   const load = useCallback(async () => {
     setError(null);
+    setSelected(new Set()); // a fresh list invalidates any prior selection
     setShortBase(await getShortUrlBase().catch(() => ""));
 
     if (!isLoggedIn) {
@@ -399,6 +416,71 @@ export default function Links() {
       }
     });
 
+  // --- bulk selection (scoped to the current filter view, per the select-all contract) ---
+  const selectedVisible = visibleRows.filter((r) => selected.has(r.key));
+  const allVisibleSelected = visibleRows.length > 0 && selectedVisible.length === visibleRows.length;
+  const someVisibleSelected = selectedVisible.length > 0 && !allVisibleSelected;
+  const selectedFullUrls = () => selectedVisible.map((r) => (shortBase ? shortUrl(shortBase, r.key) : r.key));
+
+  const toggleRow = (key: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const toggleAllVisible = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      visibleRows.forEach((r) => (allVisibleSelected ? next.delete(r.key) : next.add(r.key)));
+      return next;
+    });
+  const clearSelection = () => setSelected(new Set());
+
+  async function bulkDelete() {
+    const keys = selectedVisible.map((r) => r.key);
+    const ok = await confirm({
+      title: `Delete ${keys.length} link${keys.length > 1 ? "s" : ""}?`,
+      body: <>They will stop working immediately and their click history is removed. This can’t be undone.</>,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    const results = await Promise.allSettled(keys.map((k) => (isLoggedIn ? api.deleteShortURL(k) : Promise.resolve(anonStore.remove(k)))));
+    const deleted = new Set(keys.filter((_, i) => results[i].status === "fulfilled"));
+    setRows((prev) => prev.filter((r) => !deleted.has(r.key)));
+    setSelected(new Set());
+    if (deleted.size < keys.length) setError(`Couldn't delete ${keys.length - deleted.size} of ${keys.length} link(s).`);
+  }
+
+  async function bulkRefresh() {
+    const keys = selectedVisible.map((r) => r.key);
+    const results = await Promise.allSettled(keys.map((k) => api.refreshPreview(k)));
+    setPreviews((m) => {
+      const next = { ...m };
+      results.forEach((res, i) => {
+        if (res.status === "fulfilled") next[keys[i]] = res.value;
+      });
+      return next;
+    });
+  }
+
+  async function bulkCopy() {
+    const urls = selectedFullUrls();
+    try {
+      await navigator.clipboard?.writeText(urls.join("\n"));
+      setCopiedN(urls.length);
+      setTimeout(() => setCopiedN(0), 1600);
+    } catch {
+      setError("Couldn't copy to the clipboard.");
+    }
+  }
+
+  function bulkShare() {
+    setSharing({ urls: selectedFullUrls(), dest: "" });
+    setShareMsg("");
+  }
+
   const capHint =
     capSec > 0
       ? `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(capSec)}.`
@@ -546,10 +628,37 @@ export default function Links() {
                 {visibleRows.length} of {rows.length}
               </span>
             </div>
+            {selectedVisible.length > 0 && (
+              <div className="bulk-bar">
+                <span className="bulk-count">{selectedVisible.length} selected</span>
+                <div className="bulk-actions">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bulkCopy()}>
+                    {copiedN ? `✓ Copied ${copiedN}` : "⧉ Copy"}
+                  </button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={bulkShare}>↗ Share</button>
+                  {isLoggedIn && (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bulkRefresh()}>🔄 Refresh</button>
+                  )}
+                  <button type="button" className="btn btn-sm btn-ghost danger" onClick={() => void bulkDelete()}>🗑 Delete</button>
+                </div>
+                <button type="button" className="bulk-clear" onClick={clearSelection}>Clear</button>
+              </div>
+            )}
             <div className="table-wrap">
               <table className="links">
                 <thead>
                   <tr>
+                    <th className="col-sel">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all shown"
+                        checked={allVisibleSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someVisibleSelected;
+                        }}
+                        onChange={toggleAllVisible}
+                      />
+                    </th>
                     <th className="col-thumb" aria-label="Preview" />
                     <Th col="short" label="Short link" />
                     <Th col="target" label="Points to" />
@@ -574,6 +683,15 @@ export default function Links() {
                         ].filter(Boolean).join(" ") || undefined}
                         onClick={() => { setSelectedRow(r.key); if (focusActive) setFocusActive(false); }}
                       >
+                        <td className="col-sel">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${r.key}`}
+                            checked={selected.has(r.key)}
+                            onChange={() => toggleRow(r.key)}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        </td>
                         <td className="col-thumb">
                           {previews[r.key]?.image ? (
                             <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />
@@ -679,7 +797,7 @@ export default function Links() {
                               <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(r.key)}>🔄</button>
                             )}
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
-                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ full, dest: r.target }); setShareMsg(""); }}>
+                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ urls: [full], dest: r.target }); setShareMsg(""); }}>
                               <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
                                 <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
                               </svg>
@@ -761,23 +879,31 @@ export default function Links() {
           <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h2>Share link</h2>
-                <div className="sub mono">{sharing.full}{hostOf(sharing.dest) && ` → ${hostOf(sharing.dest)}`}</div>
+                <h2>{sharing.urls.length > 1 ? `Share ${sharing.urls.length} links` : "Share link"}</h2>
+                <div className="sub mono">
+                  {sharing.urls.length > 1
+                    ? `${sharing.urls.length} links selected`
+                    : `${sharing.urls[0]}${hostOf(sharing.dest) ? ` → ${hostOf(sharing.dest)}` : ""}`}
+                </div>
               </div>
               <button className="iconbtn" onClick={() => setSharing(null)} aria-label="Close">✕</button>
             </div>
             <div className="share-body">
               <label className="share-msg">
-                <span>Your message <span className="muted">— optional, but a note makes the link look trustworthy, not like spam</span></span>
+                <span>Your message <span className="muted">— optional, but a note makes {sharing.urls.length > 1 ? "them" : "the link"} look trustworthy, not like spam</span></span>
                 <textarea
                   className="fld-input"
                   rows={2}
-                  placeholder={hostOf(sharing.dest) ? `e.g. Here's the ${hostOf(sharing.dest)} page I mentioned…` : "e.g. Here's the page I mentioned…"}
+                  placeholder={hostOf(sharing.dest) ? `e.g. Here's the ${hostOf(sharing.dest)} page I mentioned…` : "e.g. Here are the links I mentioned…"}
                   value={shareMsg}
                   onChange={(e) => setShareMsg(e.target.value)}
                 />
               </label>
-              <ShareButtons content={shareContent(sharing.full, sharing.dest, shareMsg)} />
+              {sharing.urls.length > 1 && <pre className="share-list">{sharing.urls.join("\n")}</pre>}
+              <ShareButtons
+                content={sharing.urls.length > 1 ? bulkShareContent(sharing.urls, shareMsg) : shareContent(sharing.urls[0], sharing.dest, shareMsg)}
+                social={sharing.urls.length === 1}
+              />
             </div>
           </div>
         </div>
