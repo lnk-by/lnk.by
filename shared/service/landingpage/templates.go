@@ -199,6 +199,11 @@ var Templates = []TemplateInfo{
 				{Key: "options", Label: "Choices (one per line, for radio/checkbox)", Type: "textarea"},
 			}},
 			{Key: "submitLabel", Label: "Submit button", Type: "text"},
+			// Where answers go. Blank = just logged by lnk.by. The URL is called server-side, so headers
+			// (e.g. an API key) stay off the page and there's no CORS to deal with.
+			{Key: "action", Label: "Send answers to (URL — blank = just logged)", Type: "url"},
+			{Key: "method", Label: "HTTP method", Type: "select", Options: []string{"POST", "GET"}},
+			{Key: "headers", Label: "Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)", Type: "textarea"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
@@ -206,7 +211,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
 		Defaults: map[string]any{
-			"name": "Quick survey", "subtitle": "We'd love your feedback.", "submitLabel": "Submit",
+			"name": "Quick survey", "subtitle": "We'd love your feedback.", "submitLabel": "Submit", "method": "POST",
 			"questions": []any{
 				map[string]any{"label": "Your name", "type": "text"},
 				map[string]any{"label": "How did you hear about us?", "type": "radio", "options": "Search\nA friend\nSocial media"},
