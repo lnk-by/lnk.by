@@ -168,9 +168,26 @@ func parse(r io.Reader, base *url.URL) Meta {
 		}
 	}
 	m.Image = absolute(base, m.Image)
-	m.Title = strings.TrimSpace(m.Title)
-	m.Description = strings.TrimSpace(m.Description)
+	m.Title = clip(m.Title, 200)       // messengers show one line; keep the store tidy
+	m.Description = clip(m.Description, 300) // ~two lines in a card
 	return m
+}
+
+// clip trims to at most max runes, breaking at the last space near the limit and adding an ellipsis.
+func clip(s string, max int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	cut := max
+	for i := max; i > max-24 && i > 0; i-- {
+		if r[i] == ' ' {
+			cut = i
+			break
+		}
+	}
+	return strings.TrimSpace(string(r[:cut])) + "…"
 }
 
 func setIfEmpty(dst *string, v string) {
