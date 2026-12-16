@@ -10,6 +10,7 @@ import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
+import { ThumbHover } from "../components/ThumbHover";
 import { useEscape } from "../lib/useEscape";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
@@ -557,6 +558,7 @@ export default function Links() {
                         <td className="col-target">
                           {r.landingPageId ? (
                             <div className="lk-target">
+                              {previews[r.key]?.image && <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />}
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
                             </div>
                           ) : r.routerId ? (
@@ -565,7 +567,7 @@ export default function Links() {
                             </div>
                           ) : (
                             <div className="lk-target" title={previews[r.key]?.title ? `${previews[r.key].title}\n${r.target}` : r.target}>
-                              {previews[r.key]?.image && <img className="lk-thumb" src={previews[r.key].image} alt="" loading="lazy" />}
+                              {previews[r.key]?.image && <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />}
                               <span className="lk-target-text">{r.target}</span>
                             </div>
                           )}
@@ -695,6 +697,17 @@ export default function Links() {
             </div>
             <div className="edit-body">
               {editing.error && <div className="err">{editing.error}</div>}
+              {previews[editing.key]?.image && (
+                <div className="edit-preview">
+                  <img src={previews[editing.key].image} alt="" />
+                  {(previews[editing.key].title || previews[editing.key].description) && (
+                    <div className="edit-preview-cap">
+                      {previews[editing.key].title && <div className="edit-preview-title">{previews[editing.key].title}</div>}
+                      {previews[editing.key].description && <div className="edit-preview-desc">{previews[editing.key].description}</div>}
+                    </div>
+                  )}
+                </div>
+              )}
               <label className="sched-field">
                 <span>Active from</span>
                 <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />
