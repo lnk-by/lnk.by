@@ -23,8 +23,8 @@
     .phone-group { display: flex; flex-direction: column; align-items: center; gap: 10px; border: 1px solid var(--accent, #6e8bff); border-radius: 18px; padding: 12px 18px; }
     .phone-group .num { font-size: 15px; font-weight: 600; }
     .phone-group .acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
-    .phone-group .act { display: inline-flex; align-items: center; justify-content: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--accent, #6e8bff); border-radius: 50%; color: var(--text, #f6f8ff); text-decoration: none; }
-    .phone-group .act .ic { font-size: 18px; line-height: 1; }
+    .phone-group .act { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; text-decoration: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+    .phone-group .act svg { width: 22px; height: 22px; display: block; }
   </style>
 </head>
 <body>
@@ -35,7 +35,7 @@
     <p class="subtitle" data-field="subtitle">{{.subtitle}}</p>
     <div class="contact">
       {{range .channels}}{{if and .value .enabled}}
-      {{if eq .type "phone"}}{{if .actions}}<div class="phone-group"><span class="num">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{phoneLabel .}}"><span class="ic">{{phoneIcon .}}</span></a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">📞</span>{{.value}}</a>{{end}}
+      {{if eq .type "phone"}}{{if .actions}}<div class="phone-group"><span class="num">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}" style="background:{{phoneColor .}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{phoneLabel .}}" aria-label="{{phoneLabel .}}">{{phoneSVG .}}</a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">📞</span>{{.value}}</a>{{end}}
       {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{digits .value}}" target="_blank" rel="noopener"><span class="ic">🟢</span>WhatsApp</a>
       {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">💬</span>Text message</a>
       {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">📧</span>{{.value}}</a>
