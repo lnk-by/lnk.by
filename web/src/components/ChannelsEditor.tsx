@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useEscape } from "../lib/useEscape";
+import { useOverlayClose } from "../lib/useOverlayClose";
 import type { Channel } from "../api/types";
 
 // The contact-channel types a visit card supports. Each maps to a URI scheme in visit-card.gohtml, so
@@ -33,6 +34,7 @@ const typeInfo = (t: string) => CHANNEL_TYPES.find((c) => c.value === t) ?? CHAN
 
 export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel[]; onApply: (ch: Channel[]) => void; onClose: () => void }) {
   useEscape(onClose);
+  const overlay = useOverlayClose(onClose);
   const [rows, setRows] = useState<Channel[]>(initial.length ? initial : [{ type: "phone", value: "", enabled: true, actions: DEFAULT_PHONE_ACTIONS }]);
 
   const setRow = (i: number, patch: Partial<Channel>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -59,7 +61,7 @@ export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" {...overlay}>
       <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>

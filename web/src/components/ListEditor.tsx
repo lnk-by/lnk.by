@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useEscape } from "../lib/useEscape";
+import { useOverlayClose } from "../lib/useOverlayClose";
 import { FieldControl } from "./FieldControl";
 import type { TemplateField } from "../api/types";
 
@@ -26,6 +27,7 @@ export function ListEditor({
   addLabel?: string;
 }) {
   useEscape(onClose);
+  const overlay = useOverlayClose(onClose);
   const blank = (): Item => Object.fromEntries(fields.map((f) => [f.key, ""]));
   const [items, setItems] = useState<Item[]>(initial.length ? initial : [blank()]);
 
@@ -48,7 +50,7 @@ export function ListEditor({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" {...overlay}>
       <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
