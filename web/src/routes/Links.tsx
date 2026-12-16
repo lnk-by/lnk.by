@@ -78,6 +78,22 @@ const ShareIcon = (
 );
 const NEED_SELECTION = "Select one or more links for bulk actions";
 
+// RouteThumbs shows a smart route's possible destinations as a small fan of overlapping thumbnails
+// (the route resolves to one of them per request). Hovering spreads them apart. Renders nothing until
+// at least one destination has a cached preview image.
+function RouteThumbs({ targets }: { targets: { key: string; image?: string; host: string }[] }) {
+  const withImg = targets.filter((t) => t.image).slice(0, 3);
+  if (withImg.length === 0) return null;
+  const names = targets.map((t) => t.host || t.key).filter(Boolean);
+  return (
+    <span className="route-thumbs" title={names.length ? `Routes to: ${names.join(" · ")}` : undefined}>
+      {withImg.map((t, i) => (
+        <img key={t.key} className="route-thumb" src={t.image} alt="" loading="lazy" style={{ zIndex: 10 - i }} />
+      ))}
+    </span>
+  );
+}
+
 const YEAR_SEC = 365 * 24 * 3600;
 
 function clickRank(c: number | null | undefined): number {
@@ -177,6 +193,7 @@ export default function Links() {
   });
   const [page, setPage] = useState(() => Number(ssGet(SS_PAGE)) || 1);
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
+  const [routerTargets, setRouterTargets] = useState<Record<string, string[]>>({}); // routerId → dest keys
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
@@ -262,6 +279,21 @@ export default function Links() {
 
       // target thumbnails (Open Graph), one batch call for all links
       api.linkPreviews(list.map((s) => s.key)).then(setPreviews).catch(() => {});
+
+      // smart-route links: load each referenced router so we can fan out its destinations' thumbnails
+      const routerIds = [...new Set(list.map((s) => s.routerId).filter(Boolean) as string[])];
+      if (routerIds.length) {
+        Promise.allSettled(routerIds.map((id) => api.getRouter(id))).then((res) => {
+          const map: Record<string, string[]> = {};
+          res.forEach((r, i) => {
+            if (r.status === "fulfilled") {
+              const keys = [...r.value.branches.map((b) => b.targetKey), r.value.defaultTargetKey].filter(Boolean) as string[];
+              map[routerIds[i]] = [...new Set(keys)];
+            }
+          });
+          setRouterTargets(map);
+        });
+      }
 
       // fill click totals from the stats endpoint, matched by key
       const results = await Promise.allSettled(list.map((s) => api.stats(s.key)));
@@ -449,6 +481,10 @@ export default function Links() {
 
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
   const pageName = new Map(pages.map((p) => [p.id, p.name]));
+  const rowByKey = new Map(rows.map((r) => [r.key, r]));
+  // A smart route's destinations: each branch/default target key + its cached thumbnail and host.
+  const routeTargets = (routerId: string) =>
+    (routerTargets[routerId] ?? []).map((k) => ({ key: k, image: previews[k]?.image, host: hostOf(rowByKey.get(k)?.target ?? "") }));
   const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
   const now = Date.now();
@@ -827,7 +863,8 @@ export default function Links() {
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
                             </div>
                           ) : r.routerId ? (
-                            <div className="lk-target" title={"Smart route — falls back to " + r.target}>
+                            <div className="lk-target" title={"Smart route — resolves by device / country / language; falls back to " + r.target}>
+                              <RouteThumbs targets={routeTargets(r.routerId)} />
                               <span className="pagepill">🔀 Smart route</span>
                             </div>
                           ) : (

@@ -719,6 +719,17 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .lk-target { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lk-target-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lk-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; background: var(--surface-2); cursor: zoom-in; }
+
+/* Smart-route destination fan: overlapping thumbnails that spread apart on hover */
+.route-thumbs { display: inline-flex; align-items: center; flex: none; }
+.route-thumb {
+  width: 34px; height: 34px; object-fit: cover; border-radius: 6px; flex: none;
+  border: 2px solid var(--surface); background: var(--surface-2);
+  margin-left: -16px; transition: margin-left 0.15s ease;
+}
+.route-thumb:first-child { margin-left: 0; }
+.route-thumbs:hover .route-thumb { margin-left: 3px; }
+.route-thumbs:hover .route-thumb:first-child { margin-left: 0; }
 .links td.col-thumb, .links th.col-thumb { width: 46px; }
 .links td.col-thumb { padding-right: 4px; }
 /* placeholder box keeps the column aligned when a link has no preview yet */
