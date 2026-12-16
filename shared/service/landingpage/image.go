@@ -58,6 +58,13 @@ func SaveImage(ctx context.Context, orgID uuid.UUID, filename string, content []
 	return "/" + key, nil
 }
 
+// LoadImageBytes reads a stored page image by the root-relative path kept in a page's config, e.g.
+// "/landingpages/images/<org>/<id>.png" — used to render the page's own photo/avatar/logo into a
+// preview card.
+func LoadImageBytes(ctx context.Context, path string) ([]byte, error) {
+	return store.GetBytes(ctx, strings.TrimPrefix(path, "/"))
+}
+
 // previewImageKey is the store key of a short link's re-hosted preview thumbnail.
 func previewImageKey(key string) string { return "landingpages/images/previews/" + key + ".jpg" }
 

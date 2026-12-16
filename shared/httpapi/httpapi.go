@@ -328,15 +328,20 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 				return
 			}
 		}
-		// Remember the current target so we only re-capture the preview when the mapping actually
-		// changes (not on a validity-only edit).
+		// Remember the current mapping so we only re-capture the preview when it actually changes
+		// (not on a validity-only edit).
 		oldTarget := ""
+		var oldPageID *uuid.UUID
 		if existing, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
-			oldTarget = existing.Target
+			oldTarget, oldPageID = existing.Target, existing.LandingPageID
 		}
+		orgScope := authzOf(c).OrgScope()
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
 		updateOwnedScopedAndFinalize(c, shorturl.RetrieveSQL, shorturl.UpdateSQL, func(key string, su *shorturl.ShortURL) error {
-			if su.LandingPageID == nil && su.Target != "" && su.Target != oldTarget {
+			switch {
+			case su.LandingPageID != nil && (oldPageID == nil || *oldPageID != *su.LandingPageID):
+				go captureLandingPagePreview(key, *su.LandingPageID, orgScope) // card from the newly-attached page
+			case su.LandingPageID == nil && su.Target != "" && su.Target != oldTarget:
 				go preview.Capture(key, su.Target) // re-host the new target's thumbnail (overwrites the old)
 			}
 			return nil
@@ -419,9 +424,15 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		// config travels with the row; re-publish the baked HTML after the update.
+		// config travels with the row; re-publish the baked HTML after the update, then refresh the
+		// cached preview card of every short link pointing at this page (its content may have changed).
+		orgScope := authzOf(c).OrgScope()
 		updateOwnedAndFinalize(c, landingpage.RetrieveSQL, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
-			return landingpage.Publish(c.Request.Context(), p)
+			if err := landingpage.Publish(c.Request.Context(), p); err != nil {
+				return err
+			}
+			go refreshLandingPagePreviews(p, orgScope)
+			return nil
 		})
 	})
 	router.GET("/landingpages", func(c *gin.Context) {
@@ -1021,6 +1032,38 @@ func uploadImage(c *gin.Context) {
 	respond(c, http.StatusCreated, gin.H{"path": path}, err)
 }
 
+// captureLandingPagePreview renders a preview card for a short link that points to a landing page,
+// from the page's own content, and caches it under the link's key. Runs in a goroutine; panic-safe.
+func captureLandingPagePreview(key string, pageID uuid.UUID, orgScope *uuid.UUID) {
+	defer func() { _ = recover() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	p, err := service.Retrieve(ctx, landingpage.RetrieveSQL, pageID.String(), orgScope,
+		func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil })
+	if err != nil {
+		slog.Debug("landing-page preview skipped", "page", pageID, "error", err)
+		return
+	}
+	title, desc, img := landingpage.PreviewContent(p)
+	preview.CaptureLandingPage(ctx, key, p.Name, title, desc, img)
+}
+
+// refreshLandingPagePreviews re-renders the cached preview of every short link pointing at a page after
+// its content changed (an editor save). Runs in a goroutine; panic-safe.
+func refreshLandingPagePreviews(p *landingpage.LandingPage, orgScope *uuid.UUID) {
+	defer func() { _ = recover() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	keys, err := shorturl.KeysForLandingPage(ctx, p.ID, orgScope)
+	if err != nil || len(keys) == 0 {
+		return
+	}
+	title, desc, img := landingpage.PreviewContent(p)
+	for _, key := range keys {
+		preview.CaptureLandingPage(ctx, key, p.Name, title, desc, img)
+	}
+}
+
 func createShortURL(c *gin.Context) {
 	requestBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
@@ -1028,10 +1071,16 @@ func createShortURL(c *gin.Context) {
 		return
 	}
 	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, authzOf(c).OwnerOrg(), principalOf(c).UserID())
-	// Fetch the target's preview tags in the background so a shared link shows a thumbnail. Only for
-	// plain-target links — landing-page links already serve their own OG tags.
-	if err == nil && url != nil && url.Target != "" && url.LandingPageID == nil {
-		go preview.Capture(url.Key, url.Target)
+	// Build the link's preview card in the background so a shared link shows a thumbnail: a landing-page
+	// link renders a card from the page's own content; a plain-target link fetches the target's OG tags.
+	if err == nil && url != nil {
+		orgScope := authzOf(c).OrgScope()
+		switch {
+		case url.LandingPageID != nil:
+			go captureLandingPagePreview(url.Key, *url.LandingPageID, orgScope)
+		case url.Target != "":
+			go preview.Capture(url.Key, url.Target)
+		}
 	}
 	respond(c, http.StatusCreated, url, err)
 }
