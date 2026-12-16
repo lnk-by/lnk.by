@@ -79,10 +79,12 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 			if host == "" {
 				host = req.RequestContext.DomainName
 			}
+			base := "https://" + host
+			meta.Image = preview.AbsoluteImage(meta.Image, base)
 			return events.APIGatewayV2HTTPResponse{
 				StatusCode: http.StatusOK,
 				Headers:    map[string]string{"Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer"},
-				Body:       preview.HTML(meta, "https://"+host+"/"+key, url.Destination()),
+				Body:       preview.HTML(meta, base+"/"+key, url.Destination()),
 			}, nil
 		}
 	}

@@ -40,6 +40,15 @@ func IsCrawler(ua string) bool {
 	return false
 }
 
+// AbsoluteImage makes a re-hosted (root-relative) preview image absolute using the request base
+// (scheme://host), as crawlers require; an external image URL passes through unchanged.
+func AbsoluteImage(img, base string) string {
+	if strings.HasPrefix(img, "/") {
+		return base + img
+	}
+	return img
+}
+
 // HTML renders the minimal OG/Twitter-card page for a crawler. og:url is the short link so the card
 // still clicks back through the shortener (keeping tracking); the image/title/description come from
 // the target. A meta-refresh to the target is a safety net for a mis-detected human.

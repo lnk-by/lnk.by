@@ -1,11 +1,47 @@
 package preview
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"net/url"
 	"strings"
 	"testing"
 )
+
+// resizeToJPEG downscales an oversized image so its longest side is ≤1200 and re-encodes as JPEG —
+// the messenger-safe form. A smaller image keeps its dimensions.
+func TestResizeToJPEG(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 2000, 1000))
+	for y := 0; y < 1000; y++ {
+		for x := 0; x < 2000; x++ {
+			src.Set(x, y, color.RGBA{uint8(x), uint8(y), 120, 255})
+		}
+	}
+	var in bytes.Buffer
+	if err := png.Encode(&in, src); err != nil {
+		t.Fatal(err)
+	}
+	out, err := resizeToJPEG(in.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, format, err := image.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if format != "jpeg" {
+		t.Errorf("format = %q, want jpeg", format)
+	}
+	if img.Bounds().Dx() != 1200 || img.Bounds().Dy() != 600 {
+		t.Errorf("dims = %v, want 1200x600", img.Bounds().Size())
+	}
+	if len(out) > 300_000 {
+		t.Errorf("output %d bytes exceeds target", len(out))
+	}
+}
 
 // The SSRF guard must refuse to fetch private/loopback/link-local addresses (incl. the cloud
 // metadata endpoint), even though the URLs are syntactically valid.

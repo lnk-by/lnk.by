@@ -57,3 +57,14 @@ func SaveImage(ctx context.Context, orgID uuid.UUID, filename string, content []
 	}
 	return "/" + key, nil
 }
+
+// SavePreviewImage stores a re-hosted/resized link-preview thumbnail (JPEG) for a short-link key and
+// returns its public root-relative URL, under the same publicly-served images prefix. Overwrites any
+// previous thumbnail for that key, so a refresh doesn't accumulate files.
+func SavePreviewImage(ctx context.Context, key string, jpeg []byte) (string, error) {
+	path := "landingpages/images/previews/" + key + ".jpg"
+	if err := store.PutBytes(ctx, path, jpeg, "image/jpeg"); err != nil {
+		return "", fmt.Errorf("failed to store preview image: %w", err)
+	}
+	return "/" + path, nil
+}

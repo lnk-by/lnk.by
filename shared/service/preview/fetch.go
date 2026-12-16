@@ -16,6 +16,10 @@ import (
 
 const maxBody = 1 << 20 // 1 MB — preview tags live in the <head>; no need to read whole pages.
 
+// crawlerFetchUA presents us as a social link-preview crawler so UA-gating sites (e.g. share.google)
+// serve their rich Open Graph page; our identifier is appended so the request stays honest.
+const crawlerFetchUA = "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php) lnkby-preview/1.0 (+https://lnk.by)"
+
 // isPublic rejects loopback, private (RFC1918/ULA), link-local (incl. cloud metadata 169.254.169.254),
 // unspecified and multicast addresses — the SSRF guard for fetching user-submitted URLs.
 func isPublic(ip net.IP) bool {
@@ -70,10 +74,7 @@ func Fetch(ctx context.Context, target string) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	// Present as a social link-preview crawler: many sites (e.g. Google's share.google) serve their
-	// rich Open Graph page only to recognised crawler UAs and a generic shell to everyone else. We keep
-	// our own identifier appended so the request is still honest about who we are.
-	req.Header.Set("User-Agent", "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php) lnkby-preview/1.0 (+https://lnk.by)")
+	req.Header.Set("User-Agent", crawlerFetchUA)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
 	resp, err := safeClient().Do(req)

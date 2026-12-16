@@ -78,6 +78,11 @@ func Refresh(ctx context.Context, key, target string) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
+	if m.Image != "" {
+		if p := Rehost(ctx, key, m.Image); p != "" {
+			m.Image = p
+		}
+	}
 	if err := Store(ctx, key, m); err != nil {
 		return Meta{}, err
 	}
@@ -88,7 +93,7 @@ func Refresh(ctx context.Context, key, target string) (Meta, error) {
 // effort: a failure (unreachable/blocked/no tags) just leaves the link without a cached preview, and
 // the redirect falls back to a plain 302.
 func Capture(key, target string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second) // allow for the image fetch+resize
 	defer cancel()
 	m, err := Fetch(ctx, target)
 	if err != nil {
@@ -97,6 +102,11 @@ func Capture(key, target string) {
 	}
 	if m.Empty() {
 		return
+	}
+	if m.Image != "" {
+		if p := Rehost(ctx, key, m.Image); p != "" {
+			m.Image = p
+		}
 	}
 	if err := Store(ctx, key, m); err != nil {
 		slog.Warn("preview store failed", "key", key, "error", err)

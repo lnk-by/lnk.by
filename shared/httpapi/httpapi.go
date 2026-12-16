@@ -1902,8 +1902,9 @@ func redirect(c *gin.Context) {
 	// so a shared short link shows a thumbnail card. Not counted as a click.
 	if preview.IsCrawler(c.Request.UserAgent()) {
 		if meta, ok := preview.Load(c.Request.Context(), key); ok {
-			shortURL := "https://" + c.Request.Host + c.Request.URL.Path
-			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(preview.HTML(meta, shortURL, url.Destination())))
+			base := "https://" + c.Request.Host
+			meta.Image = preview.AbsoluteImage(meta.Image, base)
+			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(preview.HTML(meta, base+c.Request.URL.Path, url.Destination())))
 			return
 		}
 	}
