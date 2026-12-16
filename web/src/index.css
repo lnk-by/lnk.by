@@ -786,6 +786,9 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .iconbtn.is-disabled:hover { color: var(--slate); border-color: var(--line); cursor: default; }
 .bulk-clear { margin-left: auto; background: none; border: none; color: var(--slate); font-size: 13px; cursor: pointer; }
 .bulk-clear:hover { color: var(--ink); text-decoration: underline; }
+/* Subtitle phrase that reveals the selected links on hover */
+.sub-hover { border-bottom: 1px dotted currentColor; cursor: help; }
+
 /* Selected-link chips atop the combined-analytics panel */
 .sel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 14px; }
 .sel-chip {

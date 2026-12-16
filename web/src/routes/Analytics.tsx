@@ -131,7 +131,12 @@ export default function Analytics() {
   // The combined panel shows the selection, or ALL links when nothing is ticked, so the screen
   // lands on a full dashboard rather than an empty prompt.
   const allStats = links.map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
-  const selectedStats = links.filter((l) => selected.has(l.key)).map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
+  const selectedLinks = links.filter((l) => selected.has(l.key));
+  const selectedStats = selectedLinks.map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
+  // The selected short URLs as a hover list for the subtitle (capped so the tooltip stays readable).
+  const selectedList =
+    selectedLinks.slice(0, 25).map((l) => (shortBase ? shortUrl(shortBase, l.key) : l.key)).join("\n") +
+    (selectedLinks.length > 25 ? `\n…and ${selectedLinks.length - 25} more` : "");
   const activeStats = selected.size > 0 ? selectedStats : allStats;
   const merged = activeStats.length ? mergeStats(activeStats) : null;
   const statsReady = allStats.length > 0;
@@ -175,7 +180,18 @@ export default function Analytics() {
       <div className="page-head">
         <div>
           <h1>Analytics</h1>
-          <div className="sub">Clicks across all your links, by campaign, and per link.</div>
+          <div className="sub">
+            {selectedLinks.length > 0 ? (
+              <>
+                Clicks across your{" "}
+                <span className="sub-hover" title={selectedList}>
+                  {selectedLinks.length} selected {selectedLinks.length > 1 ? "links" : "link"}
+                </span>
+              </>
+            ) : (
+              "Clicks across all your links, by campaign, and per link."
+            )}
+          </div>
         </div>
         {cameFromLinks && (
           <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>← Back to links</button>
@@ -216,7 +232,7 @@ export default function Analytics() {
             </div>
             {selected.size > 0 && (
               <div className="sel-chips">
-                {links.filter((l) => selected.has(l.key)).slice(0, 12).map((l) => (
+                {selectedLinks.slice(0, 12).map((l) => (
                   <button
                     key={l.key}
                     type="button"
