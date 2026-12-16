@@ -1030,7 +1030,18 @@ export default function Links() {
               </div>
               {editing.full.landingPageId ? (
                 // A landing-page link: show the real baked page (read-only live render), not a card image.
-                <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title="Landing page preview" />
+                // The iframe is pointer-events:none, so this wrapper catches the click → open the editor.
+                <div
+                  className="edit-iframe-wrap"
+                  role="button"
+                  tabIndex={0}
+                  title="Open the landing-page editor"
+                  onClick={() => navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`); }}
+                >
+                  <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title="Landing page preview" />
+                  <span className="edit-iframe-hint">Edit page →</span>
+                </div>
               ) : previews[editing.key]?.image ? (
                 <div className="edit-preview">
                   <img src={previews[editing.key].image} alt="" />
