@@ -30,6 +30,10 @@ export const PHONE_ACTIONS: { value: string; label: string; icon: string; note?:
 ];
 const DEFAULT_PHONE_ACTIONS = ["call", "sms", "whatsapp"];
 
+// Optional qualifier shown next to a channel (e.g. "Mobile", "Work"). A free-type combobox: these are
+// suggestions, not a closed list. For a website channel the same field is the link's visible text.
+const LABEL_SUGGESTIONS = ["Mobile", "Home", "Office", "Work", "Private"];
+
 const typeInfo = (t: string) => CHANNEL_TYPES.find((c) => c.value === t) ?? CHANNEL_TYPES[0];
 
 export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel[]; onApply: (ch: Channel[]) => void; onClose: () => void }) {
@@ -71,6 +75,12 @@ export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel
           <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
+        <datalist id="ch-label-suggestions">
+          {LABEL_SUGGESTIONS.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+
         <div className="links-body">
           {rows.length === 0 && <div className="empty">No channels yet — add your first below.</div>}
           {rows.map((row, i) => {
@@ -101,6 +111,14 @@ export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel
                       <option key={c.value} value={c.value}>{c.icon} {c.label}</option>
                     ))}
                   </select>
+                  <input
+                    className="fld-input ch-label"
+                    list="ch-label-suggestions"
+                    placeholder={row.type === "website" ? "Link text" : "Label"}
+                    title={row.type === "website" ? "Link text" : "Optional label, e.g. Mobile / Work"}
+                    value={row.label ?? ""}
+                    onChange={(e) => setRow(i, { label: e.target.value })}
+                  />
                   <input
                     className="fld-input"
                     placeholder={info.placeholder}
