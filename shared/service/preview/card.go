@@ -89,11 +89,12 @@ func renderCard(d cardData) ([]byte, error) {
 	drawIcon(img, iconBox, accent, d)
 
 	// Title — bold, up to two lines.
+	titleText := firstNonEmpty(d.title, d.domain)
 	titleFace := newFace(boldFont, 58)
 	defer func() { _ = titleFace.Close() }()
 	y := iconBox.Max.Y + 64
 	titleLineH := titleFace.Metrics().Height.Ceil() + 6
-	for _, ln := range wrapText(titleFace, firstNonEmpty(d.title, d.domain), maxTextW, 2) {
+	for _, ln := range wrapText(titleFace, titleText, maxTextW, 2) {
 		drawText(img, titleFace, cardTitle, cardPad, y, ln)
 		y += titleLineH
 	}
@@ -110,7 +111,8 @@ func renderCard(d cardData) ([]byte, error) {
 		}
 	}
 
-	// Footer — divider, domain (accent) on the left, lnk.by on the right so it reads as our preview.
+	// Footer — divider, lnk.by on the right so it reads as our preview, and the domain (accent) on the
+	// left UNLESS it just repeats the title (a domain-only fallback card), to avoid showing it twice.
 	footFace := newFace(regularFont, 28)
 	defer func() { _ = footFace.Close() }()
 	footY := cardH - cardPad
@@ -118,7 +120,9 @@ func renderCard(d cardData) ([]byte, error) {
 	brand := "lnk.by"
 	brandW := font.MeasureString(footFace, brand).Ceil()
 	drawText(img, footFace, cardSubtle, cardW-cardPad-brandW, footY, brand)
-	drawText(img, footFace, accent, cardPad, footY, truncateToWidth(footFace, d.domain, maxTextW-brandW-32))
+	if domain := strings.TrimSpace(d.domain); domain != "" && domain != strings.TrimSpace(titleText) {
+		drawText(img, footFace, accent, cardPad, footY, truncateToWidth(footFace, domain, maxTextW-brandW-32))
+	}
 
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90}); err != nil {
