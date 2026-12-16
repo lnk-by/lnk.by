@@ -76,6 +76,25 @@ function humanDuration(sec: number): string {
   return `${Math.max(1, Math.floor(sec / 60))} minutes`;
 }
 
+// Remember the campaign + status filters across refreshes and navigation (go to another page and
+// back). A ?campaign= deep link (from the campaigns view) still takes precedence on first load.
+const LS_CAMPAIGN = "links.filter.campaign";
+const LS_STATUS = "links.filter.status";
+const lsGet = (k: string) => {
+  try {
+    return localStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+};
+const lsSet = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* storage may be blocked */
+  }
+};
+
 // Default validity window: start now, end at the plan cap (or a year if uncapped).
 function scheduleDefaults(capSec: number): { from: string; until: string } {
   const now = new Date();
@@ -101,7 +120,7 @@ export default function Links() {
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
+  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
   const [selectedRow, setSelectedRow] = useState<string | null>(null); // last link you interacted with — stays marked
@@ -117,7 +136,7 @@ export default function Links() {
   // When we arrive from the page editor (?focus=KEY), highlight that row and scroll it into view
   // rather than filtering — so the link is marked within the full list.
   const focusKey = searchParams.get("focus");
-  const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? "");
+  const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? lsGet(LS_CAMPAIGN));
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
   const customAllowed = ent?.customKeys ?? false;
@@ -191,6 +210,10 @@ export default function Links() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Persist the filters so they survive a refresh and leaving/returning to this view.
+  useEffect(() => lsSet(LS_CAMPAIGN, campaignFilter), [campaignFilter]);
+  useEffect(() => lsSet(LS_STATUS, statusFilter), [statusFilter]);
 
   // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
   useEffect(() => {
