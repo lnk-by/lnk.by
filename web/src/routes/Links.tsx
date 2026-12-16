@@ -84,12 +84,14 @@ const NEED_SELECTION = "Select one or more links for bulk actions";
 function RouteThumbs({ targets }: { targets: { key: string; image?: string; host: string }[] }) {
   const withImg = targets.filter((t) => t.image).slice(0, 3);
   if (withImg.length === 0) return null;
+  const extra = targets.length - withImg.length; // destinations not shown as a thumbnail
   const names = targets.map((t) => t.host || t.key).filter(Boolean);
   return (
     <span className="route-thumbs" title={names.length ? `Routes to: ${names.join(" · ")}` : undefined}>
       {withImg.map((t, i) => (
         <img key={t.key} className="route-thumb" src={t.image} alt="" loading="lazy" style={{ zIndex: 10 - i }} />
       ))}
+      {extra > 0 && <span className="route-more">+{extra}</span>}
     </span>
   );
 }
