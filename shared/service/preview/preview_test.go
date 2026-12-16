@@ -178,7 +178,7 @@ func TestRenderCard(t *testing.T) {
 
 func TestWrapText(t *testing.T) {
 	f := newFace(regularFont, 30)
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	// a long string into a narrow 2-line box must overflow and end with an ellipsis
 	lines := wrapText(f, "the quick brown fox jumps over the lazy dog again and again and again", 200, 2)
 	if len(lines) == 0 || len(lines) > 2 {

@@ -81,7 +81,7 @@ func Fetch(ctx context.Context, target string) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
 		return Meta{}, fmt.Errorf("target returned status %d", resp.StatusCode)
 	}

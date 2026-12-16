@@ -90,7 +90,7 @@ func renderCard(d cardData) ([]byte, error) {
 
 	// Title — bold, up to two lines.
 	titleFace := newFace(boldFont, 58)
-	defer titleFace.Close()
+	defer func() { _ = titleFace.Close() }()
 	y := iconBox.Max.Y + 64
 	titleLineH := titleFace.Metrics().Height.Ceil() + 6
 	for _, ln := range wrapText(titleFace, firstNonEmpty(d.title, d.domain), maxTextW, 2) {
@@ -101,7 +101,7 @@ func renderCard(d cardData) ([]byte, error) {
 	// Description — regular, up to two lines, muted.
 	if strings.TrimSpace(d.description) != "" {
 		descFace := newFace(regularFont, 30)
-		defer descFace.Close()
+		defer func() { _ = descFace.Close() }()
 		y += 14
 		descLineH := descFace.Metrics().Height.Ceil() + 4
 		for _, ln := range wrapText(descFace, d.description, maxTextW, 2) {
@@ -112,7 +112,7 @@ func renderCard(d cardData) ([]byte, error) {
 
 	// Footer — divider, domain (accent) on the left, lnk.by on the right so it reads as our preview.
 	footFace := newFace(regularFont, 28)
-	defer footFace.Close()
+	defer func() { _ = footFace.Close() }()
 	footY := cardH - cardPad
 	drawRect(img, image.Rect(cardPad, footY-44, cardW-cardPad, footY-43), cardDivider)
 	brand := "lnk.by"
@@ -138,7 +138,7 @@ func drawIcon(dst *image.RGBA, box image.Rectangle, accent color.RGBA, d cardDat
 	drawRect(dst, box, accent)
 	letter := monogram(firstNonEmpty(d.domain, d.title))
 	mf := newFace(boldFont, 68)
-	defer mf.Close()
+	defer func() { _ = mf.Close() }()
 	w := font.MeasureString(mf, letter).Ceil()
 	met := mf.Metrics()
 	tx := box.Min.X + (box.Dx()-w)/2
