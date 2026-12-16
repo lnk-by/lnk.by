@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -70,6 +70,8 @@ export default function Analytics() {
   // Arriving from the Links "Analytics" bulk action: pre-select the links passed via nav state, once
   // per navigation (location.key) and once the link list is loaded so we can drop any stale keys.
   const location = useLocation();
+  const navigate = useNavigate();
+  const cameFromLinks = !!(location.state as { selectKeys?: string[] } | null)?.selectKeys;
   const lastApplied = useRef("");
   useEffect(() => {
     const keys = (location.state as { selectKeys?: string[] } | null)?.selectKeys;
@@ -175,6 +177,9 @@ export default function Analytics() {
           <h1>Analytics</h1>
           <div className="sub">Clicks across all your links, by campaign, and per link.</div>
         </div>
+        {cameFromLinks && (
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>← Back to links</button>
+        )}
       </div>
 
       {error && <div className="err">{error}</div>}
@@ -209,6 +214,22 @@ export default function Analytics() {
                 {selected.size > 0 && <button className="iconbtn" onClick={clearSel}>Clear</button>}
               </div>
             </div>
+            {selected.size > 0 && (
+              <div className="sel-chips">
+                {links.filter((l) => selected.has(l.key)).slice(0, 12).map((l) => (
+                  <button
+                    key={l.key}
+                    type="button"
+                    className="sel-chip"
+                    title={shortBase ? shortUrl(shortBase, l.key) : l.key}
+                    onClick={() => navigate(`/analytics/${l.key}`)}
+                  >
+                    {l.key}
+                  </button>
+                ))}
+                {selected.size > 12 && <span className="sel-chip-more">+{selected.size - 12} more…</span>}
+              </div>
+            )}
             {!statsReady ? (
               <div className="empty"><span className="spinner" /> Loading…</div>
             ) : merged ? (

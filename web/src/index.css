@@ -767,6 +767,16 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .iconbtn.is-disabled:hover { color: var(--slate); border-color: var(--line); cursor: default; }
 .bulk-clear { margin-left: auto; background: none; border: none; color: var(--slate); font-size: 13px; cursor: pointer; }
 .bulk-clear:hover { color: var(--ink); text-decoration: underline; }
+/* Selected-link chips atop the combined-analytics panel */
+.sel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 14px; }
+.sel-chip {
+  font-family: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
+  padding: 3px 9px; border-radius: 999px; cursor: pointer;
+  color: var(--primary); background: var(--primary-wash); border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--line));
+}
+.sel-chip:hover { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+.sel-chip-more { font-size: 12px; color: var(--slate); align-self: center; padding: 3px 4px; }
+
 /* Pagination footer */
 .pager { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
 .pager-size { display: flex; align-items: center; gap: 6px; }

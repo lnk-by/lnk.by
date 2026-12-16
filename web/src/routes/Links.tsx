@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
@@ -120,6 +120,26 @@ const lsSet = (k: string, v: string) => {
   }
 };
 
+// Session-scoped view state (selection, page, scroll) so leaving the list and coming back — via the
+// browser, the sidebar, a "Back to links" button, or a page's back-to-link — returns to the same view.
+const SS_SELECTED = "links.selected";
+const SS_PAGE = "links.page";
+const SS_SCROLL = "links.scroll";
+const ssGet = (k: string) => {
+  try {
+    return sessionStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+};
+const ssSet = (k: string, v: string) => {
+  try {
+    sessionStorage.setItem(k, v);
+  } catch {
+    /* storage may be blocked */
+  }
+};
+
 // Default validity window: start now, end at the plan cap (or a year if uncapped).
 function scheduleDefaults(capSec: number): { from: string; until: string } {
   const now = new Date();
@@ -142,13 +162,20 @@ export default function Links() {
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
   const [sharing, setSharing] = useState<{ urls: string[]; dest: string } | null>(null);
-  const [selected, setSelected] = useState<Set<string>>(new Set()); // bulk-op selection, by key
+  const [selected, setSelected] = useState<Set<string>>(() => {
+    try {
+      const a = JSON.parse(ssGet(SS_SELECTED) || "[]");
+      return new Set<string>(Array.isArray(a) ? a : []);
+    } catch {
+      return new Set<string>();
+    }
+  }); // bulk-op selection, by key — restored on return
   const [copiedN, setCopiedN] = useState(0); // transient "copied N" confirmation
   const [pageSize, setPageSize] = useState(() => {
     const n = Number(lsGet(LS_PAGESIZE));
     return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_SIZE;
   });
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => Number(ssGet(SS_PAGE)) || 1);
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
@@ -182,15 +209,24 @@ export default function Links() {
 
   const load = useCallback(async () => {
     setError(null);
-    setSelected(new Set()); // a fresh list invalidates any prior selection
+    // Keep the restored selection, but drop any keys that no longer exist (e.g. deleted elsewhere).
+    const pruneSelection = (keys: string[]) => {
+      const live = new Set(keys);
+      setSelected((prev) => {
+        const n = new Set([...prev].filter((k) => live.has(k)));
+        return n.size === prev.size ? prev : n;
+      });
+    };
     setShortBase(await getShortUrlBase().catch(() => ""));
 
     if (!isLoggedIn) {
       setEnt(null);
       resetSchedule(0);
+      const anon = anonStore.list();
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
+        anon.map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
       );
+      pruneSelection(anon.map((a) => a.key));
       setLoading(false);
       return;
     }
@@ -221,6 +257,7 @@ export default function Links() {
           routerId: s.routerId,
         })),
       );
+      pruneSelection(list.map((s) => s.key));
       setLoading(false);
 
       // target thumbnails (Open Graph), one batch call for all links
@@ -244,27 +281,28 @@ export default function Links() {
     void load();
   }, [load]);
 
-  // Persist the filters + page size so they survive a refresh and leaving/returning to this view.
+  // Persist the filters + page size (localStorage, long-lived) and the selection + page (sessionStorage,
+  // this-tab) so they survive a refresh and leaving/returning to this view.
   useEffect(() => lsSet(LS_CAMPAIGN, campaignFilter), [campaignFilter]);
   useEffect(() => lsSet(LS_STATUS, statusFilter), [statusFilter]);
   useEffect(() => lsSet(LS_PAGESIZE, String(pageSize)), [pageSize]);
+  useEffect(() => ssSet(SS_SELECTED, JSON.stringify([...selected])), [selected]);
+  useEffect(() => ssSet(SS_PAGE, String(page)), [page]);
 
-  // Any change that reshapes the list sends you back to the first page.
-  useEffect(() => setPage(1), [campaignFilter, statusFilter, query, sort, pageSize]);
-
-  // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
+  // Any filter change reshapes the list → back to page 1. Skip the first run so a restored page (on
+  // return) isn't clobbered on mount.
+  const filtersMounted = useRef(false);
   useEffect(() => {
-    if (!focusKey || loading) return;
-    const el = document.getElementById(`linkrow-${focusKey}`);
-    if (el) {
-      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    if (!filtersMounted.current) {
+      filtersMounted.current = true;
       return;
     }
-    // Not on the current page: jump to the page that holds it, then this effect re-runs and scrolls.
-    const idx = visibleRows.findIndex((r) => r.key === focusKey);
-    if (idx >= 0) setPage(Math.floor(idx / pageSize) + 1);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusKey, loading, rows.length, page, pageSize]);
+    setPage(1);
+  }, [campaignFilter, statusFilter, query, sort, pageSize]);
+
+  // Save the scroll position when leaving, so returning lands where we were.
+  useEffect(() => () => ssSet(SS_SCROLL, String(window.scrollY)), []);
+  const restored = useRef(false);
 
   // Close the (click-opened) row toolbar when clicking anywhere outside an actions cell.
   useEffect(() => {
@@ -449,6 +487,30 @@ export default function Links() {
   const pageClamped = Math.min(page, pageCount);
   const pageStart = (pageClamped - 1) * pageSize;
   const pagedRows = visibleRows.slice(pageStart, pageStart + pageSize);
+
+  // Once loaded: restore the scroll (return visit), else bring a ?focus= deep-linked row into view —
+  // jumping to its page first if it's not on the current one. Runs once per mount.
+  useEffect(() => {
+    if (loading || restored.current) return;
+    if (focusKey) {
+      const idx = visibleRows.findIndex((r) => r.key === focusKey);
+      if (idx >= 0) {
+        const p = Math.floor(idx / pageSize) + 1;
+        if (p !== page) {
+          setPage(p);
+          return; // re-run after the page updates
+        }
+      }
+    }
+    restored.current = true;
+    const savedY = Number(ssGet(SS_SCROLL));
+    if (savedY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, savedY));
+    } else if (focusKey) {
+      requestAnimationFrame(() => document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, focusKey, page, pageSize, visibleRows]);
 
   // --- bulk selection (scoped to the current filter view, per the select-all contract) ---
   const selectedVisible = visibleRows.filter((r) => selected.has(r.key));
