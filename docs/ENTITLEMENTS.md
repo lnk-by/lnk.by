@@ -1,0 +1,255 @@
+# Entitlements
+
+How lnk.by decides *what a given actor is allowed to do and how much* — short-URL
+quotas, custom keys, smart routing, stats depth, etc. This is **capability**, and it is
+deliberately kept **separate from billing** (what a customer pays) and from **authorization**
+(who may act in an org at all — see `AUTHZ.md`).
+
+## Why this model
+
+The naive design stores capabilities *and* price together on a `plans` row and points an
+org at a plan number. That couples two things that change for different reasons and by
+different people:
+
+- **Price** changes for billing/marketing reasons; owned by billing (eventually Stripe).
+- **Capabilities** change per-tier *and* per-individual: a beta tester, a design partner, or
+  the CEO's kid should get more (or less) than their plan's default — **without** being moved
+  to a paid tier and charged.
+
+So we split capability out into its own structure and make per-subject overrides first-class.
+
+Two design rules fell out of the review that shaped this:
+
+1. **Don't duplicate the capability columns per scope.** "Default for org", "default for
+   personal user", "override for this org", "override for this member" are *not* different
+   entities — they are the same thing (a bundle of capabilities) at different positions in an
+   inheritance chain. One self-referential table, not one table per scope.
+2. **Inherit, don't copy.** A lower level stores only the fields it overrides; everything else
+   is `NULL` = "ask my parent". Changing a parent's default is instantly visible to every child
+   that didn't override it — there is **no propagation job**, and an explicit grant (non-null)
+   is never silently clobbered by a default change.
+
+## The model: three concerns, three tables
+
+| Table | Holds | Knows about the others? |
+|-------|-------|-------------------------|
+| `plan` | the billing SKU: `plan`, `name`, `price_cents`, `currency` | **no** |
+| `entitlement` | the capability tree: a bundle of nullable capabilities + a `parent_id` | **no** |
+| *(wiring)* | which default bundle a tier grants, per context | by **naming convention**, see below |
+
+The wiring is **not** a third table. The association "tier N, in org context → its default
+bundle" is encoded in the entitlement bundle's **readable primary key** (`def:org:2`). The
+only coupling between code and DB is a small block of ID constants (below) mirrored by the
+seed SQL — explicit and visible, in one place.
+
+### `plan` — pure billing SKU
+
+```sql
+CREATE TABLE plan (
+    plan        INT PRIMARY KEY,                 -- numeric tier, 0 = free, higher = more
+    name        VARCHAR(64) NOT NULL,            -- 'Free', 'Starter', 'Pro'
+    price_cents INT         NOT NULL DEFAULT 0,
+    currency    VARCHAR(3)  NOT NULL DEFAULT 'USD',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+Billing owns this. It has **zero** capability columns.
+
+### `entitlement` — the capability tree
+
+One row = one bundle. Every capability column is **nullable**: `NULL` means "inherit from
+`parent_id`". A nullable boolean is therefore *tri-state*: `NULL` = inherit, `true` = grant,
+`false` = explicitly deny.
+
+```sql
+CREATE TABLE entitlement (
+    id         VARCHAR(32) PRIMARY KEY,          -- readable constant for seeds; short random for overrides
+    parent_id  VARCHAR(32) REFERENCES entitlement(id) ON DELETE RESTRICT,  -- inherit from; NULL only on 'root'
+    -- capabilities; NULL = inherit. Keep in sync with the resolved Entitlements struct.
+    max_short_urls        INT,     -- -1 = unlimited
+    custom_keys           BOOLEAN,
+    max_campaigns         INT,     -- -1 = unlimited
+    max_urls_per_campaign INT,     -- -1 = unlimited
+    max_ttl_seconds       INT,     -- 0 = unlimited
+    stats_level           INT,     -- 0 none .. 3 hourly/geo
+    smart_routing         BOOLEAN,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+`VARCHAR(32)`, **not** `CHAR(16)`: a UUID string is 32–36 chars, the readable constants
+(`DEFAULT_INDEPENDENT_USER`-style) exceed 16, and `CHAR` space-pads (breaks `=` comparisons).
+Override rows use a 16-char random base-62 key (~95 bits, collision-free at any scale here);
+seed rows use the readable constants.
+
+### Subjects point at where their chain starts
+
+```sql
+ALTER TABLE organization ADD COLUMN entitlement_id VARCHAR(32) REFERENCES entitlement(id);
+ALTER TABLE membership   ADD COLUMN entitlement_id VARCHAR(32) REFERENCES entitlement(id);
+ALTER TABLE customer     ADD COLUMN entitlement_id VARCHAR(32) REFERENCES entitlement(id);
+ALTER TABLE customer     ADD COLUMN plan INT NOT NULL DEFAULT 0;   -- personal billing tier (org already has `plan`)
+```
+
+`organization.plan` / `customer.plan` remain the **billing** pointer (which tier). The
+`entitlement_id` columns point at the subject's own override bundle.
+
+## Seed rows (the "magic" rows)
+
+These are system-owned fixtures — the roots of the forest. Their IDs are **the** coupling
+between code and DB.
+
+```
+root                 parent = NULL   every column NON-NULL — the absolute floor, guarantees
+                                     resolution always terminates in a concrete value
+anon                 parent = root   anonymous / logged-out floor
+def:org:<N>          parent = root   default bundle an org on plan N receives
+def:usr:<N>          parent = root   default bundle an independent (org-less) user on plan N receives
+```
+
+Count = `2` singletons + `2 × (#plans)`. `def:org:N` and `def:usr:N` may point at the **same
+row** when an org and a solo user on tier N get identical capabilities — the split is allowed,
+not required.
+
+Code constants (one file, mirrored by the seed SQL):
+
+```go
+const (
+    EntRoot = "root"
+    EntAnon = "anon"
+)
+func OrgDefault(plan int) string      { return fmt.Sprintf("def:org:%d", plan) }
+func PersonalDefault(plan int) string { return fmt.Sprintf("def:usr:%d", plan) }
+```
+
+**Integrity guards** (because the tier→default link is a naming contract, not an FK):
+
+- **Startup healthcheck**: assert `root`, `anon`, and `def:org:N`/`def:usr:N` for every `plan`
+  row exist and `root` is fully populated. Fail fast on a bad deploy.
+- **`/plans` create is transactional**: minting tier N also inserts `def:org:N` + `def:usr:N`.
+  The seed SQL covers initial tiers; the service covers runtime-created ones.
+- `ON DELETE RESTRICT` on `parent_id` + subject FKs: a referenced bundle can't be dropped.
+
+## Provisioning (who gets which bundle, when)
+
+Every org and every customer gets its **own (initially empty) override bundle** at creation,
+so resolution always just follows FKs — no "compute the id from the plan at read time" branch.
+
+- **Org created** on plan P → insert `entitlement{id: rnd, parent: def:org:P}`; set
+  `organization.entitlement_id`.
+- **Customer created** on plan P → insert `entitlement{id: rnd, parent: def:usr:P}`; set
+  `customer.entitlement_id`.
+- **Member override** (per org+user) is created **lazily**, only when an admin first sets one:
+  `entitlement{id: rnd, parent: <org's bundle>}`; set `membership.entitlement_id`.
+- **Plan change** (billing) → `UPDATE` the subject's bundle `parent_id` to the new
+  `def:org:P'` / `def:usr:P'`, and set `organization.plan` / `customer.plan`. One update; every
+  inherited value follows; explicit overrides on that bundle are untouched.
+
+## Resolution
+
+Pick the **start** bundle by context, then walk `parent_id` to the root, taking the first
+non-null value per column:
+
+| Context | Start bundle |
+|---------|-------------|
+| anonymous | `anon` |
+| personal (org-less request) | `customer.entitlement_id` |
+| org request | `membership.entitlement_id` ?? `organization.entitlement_id` |
+
+```sql
+WITH RECURSIVE chain(id, parent_id, depth, <cols...>) AS (
+    SELECT e.*, 0 FROM entitlement e WHERE id = $start
+  UNION ALL
+    SELECT e.*, c.depth + 1 FROM entitlement e JOIN chain c ON e.id = c.parent_id
+    WHERE c.depth < 16                              -- cycle/runaway guard
+)
+SELECT
+  (SELECT custom_keys    FROM chain WHERE custom_keys    IS NOT NULL ORDER BY depth LIMIT 1),
+  (SELECT max_short_urls FROM chain WHERE max_short_urls IS NOT NULL ORDER BY depth LIMIT 1),
+  ... -- one line per capability
+;
+```
+
+`ORDER BY depth` makes the nearest (most specific) non-null win. Because `root` is fully
+populated, every column resolves. The resolved shape is the existing `Entitlements` struct
+(unchanged public surface), so enforcement call sites don't change their *usage*, only how the
+struct is obtained: `entitlement.Resolve(ctx, authzContext)` instead of `entitlement.For(plan)`.
+
+## Authorization — who may manage what
+
+Capability management is itself gated (see `AUTHZ.md` guards):
+
+| Actor | May edit |
+|-------|----------|
+| **Superadmin** | everything: `plan` catalog, seed bundles (`root`/`anon`/`def:*`), any org/member/personal override — including granting **above** a plan (comps, beta testers). |
+| **Org admin** | the **override bundles of their org's members** only. Values are **capped at the org's effective entitlement** — an admin may *restrict* a member or distribute what the org already has, but may **not** grant a member more than the org pays for (that would be revenue leakage). |
+| **Member / user** | nothing — read-only view of their own effective entitlements. |
+
+The cap is the key rule: `set-member-override` validates each numeric field `<=` the org's
+effective value and each feature flag is only grantable if the org's effective flag is on.
+Superadmin bypasses the cap. Org-level and seed-level edits are **superadmin-only** (that is
+where "give this org more than its plan" lives).
+
+## API
+
+Resolved/effective (read):
+
+- `GET /me/entitlements` → caller's effective bundle (personal or current org, per `X-Org-Id`).
+- `GET /organizations/:id/entitlements` → org effective + its override bundle *(org member; override edit superadmin-only)*.
+- `GET /organizations/:id/members/:cid/entitlements` → member effective + override *(org admin)*.
+
+Catalog (superadmin):
+
+- `GET /plans` · `POST /plans` · `PUT /plans/:plan` · `DELETE /plans/:plan` — billing SKUs;
+  create/delete also mint/guard the `def:org:N` + `def:usr:N` bundles.
+
+Bundle edits (write a sparse set of capability values; `null` clears an override → re-inherit):
+
+- `PUT /entitlements/:id` — generic bundle editor for seed/default bundles *(superadmin)*.
+- `PUT /organizations/:id/entitlements` — org override *(superadmin)*.
+- `PUT /organizations/:id/members/:cid/entitlements` — member override *(org admin, capped)*.
+- `PUT /customers/:id/entitlements` — personal override *(superadmin)*.
+
+Every write validates against `ErrValidation` (ranges) and, for org-admin writes, the cap.
+
+## UI
+
+- **Superadmin → "Plans & Entitlements"**: the `plan` catalog (name/price) beside each tier's
+  two default bundles (`def:org:N`, `def:usr:N`) as editable capability grids; plus the
+  `root`/`anon` floors. This is where the plan↔capability relationship is visible and edited.
+- **Superadmin → Organization detail**: the org's override bundle (grant an org above its plan).
+- **Org admin → Members**: per-member capability grid, each field a tri-state control
+  (**Inherit** / override value), disabled/clamped at the org's effective ceiling.
+- Each grid shows **effective value + provenance** (which level set it) so "why does this
+  member have X?" is answerable at a glance.
+
+The grid reuses the existing field-editor patterns; the tri-state (inherit vs override) maps
+directly to nullable columns.
+
+## Migration from today's `plans`
+
+Current state: a single `plans` table carrying capability columns **and** price; `entitlement.For`
+reads it; `organization.plan` selects the row.
+
+Migration `0007_entitlement_tree.sql` (idempotent, transactional):
+
+1. Create `plan`, `entitlement`; add `entitlement_id` to org/membership/customer and `plan` to customer.
+2. Seed `root` (fully populated floor) and `anon`.
+3. For each existing `plans` row N: insert `plan(N, name, price, currency)` and
+   `def:org:N` + `def:usr:N` bundles copying N's capability values (parent `root`).
+4. Backfill an override bundle for every existing organization (`parent def:org:<its plan>`)
+   and customer (`parent def:usr:0`), setting their `entitlement_id`.
+5. Leave the old `plans` table in place until the code cutover lands, then drop it in a
+   follow-up migration.
+
+`create.sql` (fresh DBs) is updated to the new schema + seeds directly.
+
+## Status
+
+Design agreed. Implementation on branch `feature/entitlement-hierarchy`:
+schema/migration → `entitlement` service (resolve + CRUD + provisioning) → wire enforcement
+call sites → HTTP API + authz → frontend. Billing (Stripe) remains out of scope; `plan` is the
+seam it will eventually write.
