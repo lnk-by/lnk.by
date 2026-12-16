@@ -177,6 +177,91 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /me/entitlements:
+    get:
+      tags: [auth]
+      summary: The caller's own effective entitlements (org context if an org is selected, else personal)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /organizations/{id}/entitlement-override:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: The organization's own capability override bundle (superadmin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Set the organization's override bundle — grant it above its plan (superadmin). Returns effective entitlements.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/members/{cid}/entitlements:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Cid" } ]
+    get:
+      tags: [organizations]
+      summary: A member's effective entitlements within the organization (any member)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/members/{cid}/entitlement-override:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Cid" } ]
+    get:
+      tags: [organizations]
+      summary: A member's capability override bundle (org admin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Set a member's override bundle (org admin; capped at the org's effective set — superadmin bypasses). Returns effective entitlements.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /entitlements/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string }, description: "A seed/default bundle id (root, anon, def:org:N, def:usr:N)." } ]
+    get:
+      tags: [plans]
+      summary: A seed/default capability bundle (superadmin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [plans]
+      summary: Edit a seed/default capability bundle (superadmin)
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/EntitlementBundle" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /config:
     get:
       tags: [auth]
@@ -1125,6 +1210,23 @@ components:
         maxUrlsPerCampaign: { type: integer, description: "Max short URLs per campaign; -1 = unlimited." }
         maxTtlSeconds: { type: integer, description: "Max link lifetime in seconds; 0 = unlimited. Not yet enforced (valid_until is not settable at create)." }
         statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
+    EntitlementBundle:
+      type: object
+      description: >-
+        A sparse capability OVERRIDE bundle. Every capability field is nullable — null (or omitted)
+        means "inherit from the parent bundle"; a set value pins it. A nullable boolean is tri-state:
+        null = inherit, true = grant, false = explicitly deny. This is the editable unit behind the
+        per-org / per-member / per-customer and seed/default (root, anon, def:org:N, def:usr:N) editors.
+      properties:
+        id: { type: string, description: "Bundle id — a readable constant for seeds, a short random key for overrides." }
+        parentId: { type: string, nullable: true, description: "The bundle this one inherits from (null only on 'root')." }
+        maxShortURLs: { type: integer, nullable: true, description: "-1 = unlimited; null = inherit." }
+        customKeys: { type: boolean, nullable: true }
+        maxCampaigns: { type: integer, nullable: true, description: "-1 = unlimited; null = inherit." }
+        maxUrlsPerCampaign: { type: integer, nullable: true, description: "-1 = unlimited; null = inherit." }
+        maxTtlSeconds: { type: integer, nullable: true, description: "0 = unlimited; null = inherit." }
+        statsLevel: { type: integer, nullable: true, description: "0..3; null = inherit." }
+        smartRouting: { type: boolean, nullable: true }
     Member:
       type: object
       properties:

@@ -178,6 +178,63 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			setOrgPlan(c, orgID)
 		}
 	})
+	// Caller's own effective entitlements (org context if an org is selected, else personal).
+	router.GET("/me/entitlements", func(c *gin.Context) {
+		if requireUser(c) {
+			myEntitlements(c)
+		}
+	})
+	// An org's own override bundle: grant the org above its plan. Superadmin only (comps).
+	router.GET("/organizations/:id/entitlement-override", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			getOrgOverride(c, orgID)
+		}
+	})
+	router.PUT("/organizations/:id/entitlement-override", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			putOrgOverride(c, orgID)
+		}
+	})
+	// A member's effective entitlements (any member may read) and override bundle (org admin
+	// manages, capped at the org's effective set; superadmin bypasses the cap).
+	router.GET("/organizations/:id/members/:cid/entitlements", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok {
+			return
+		}
+		if cid, ok := parseUUIDParam(c, "cid"); ok && requireOrgMember(c, orgID) {
+			memberEntitlements(c, orgID, cid)
+		}
+	})
+	router.GET("/organizations/:id/members/:cid/entitlement-override", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok {
+			return
+		}
+		if cid, ok := parseUUIDParam(c, "cid"); ok && requireOrgAdmin(c, orgID) {
+			getMemberOverride(c, orgID, cid)
+		}
+	})
+	router.PUT("/organizations/:id/members/:cid/entitlement-override", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok {
+			return
+		}
+		if cid, ok := parseUUIDParam(c, "cid"); ok && requireOrgAdmin(c, orgID) {
+			putMemberOverride(c, orgID, cid)
+		}
+	})
+	// Generic editor for the seed/default capability bundles (root, anon, def:org:N, def:usr:N).
+	router.GET("/entitlements/:id", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			getBundle(c, c.Param("id"))
+		}
+	})
+	router.PUT("/entitlements/:id", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			putBundle(c, c.Param("id"))
+		}
+	})
 
 	// Public runtime config for the web app (notably how to build a shareable short URL).
 	router.GET("/config", publicConfig)
@@ -1524,6 +1581,156 @@ func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 	}
 	ent, err := entitlement.ChangeOrgPlan(c.Request.Context(), orgID, body.Plan)
 	respond(c, http.StatusOK, ent, err)
+}
+
+// myEntitlements returns the caller's EFFECTIVE entitlements: within the selected org if one is
+// active (member override -> org -> plan), else their personal (org-less) resolution.
+func myEntitlements(c *gin.Context) {
+	ctx := c.Request.Context()
+	ac := authzOf(c)
+	if ac.OrgID != nil {
+		ent, err := entitlement.ForMember(ctx, *ac.OrgID, principalOf(c).ID)
+		respond(c, http.StatusOK, ent, err)
+		return
+	}
+	ent, err := entitlement.ForCustomer(ctx, principalOf(c).ID)
+	respond(c, http.StatusOK, ent, err)
+}
+
+// memberEntitlements returns a member's EFFECTIVE entitlements within an org.
+func memberEntitlements(c *gin.Context, orgID, customerID uuid.UUID) {
+	ent, err := entitlement.ForMember(c.Request.Context(), orgID, customerID)
+	respond(c, http.StatusOK, ent, err)
+}
+
+// getOrgOverride / putOrgOverride read & write an organization's own override bundle (superadmin:
+// grant an org above its plan). PUT returns the resulting effective entitlements.
+func getOrgOverride(c *gin.Context, orgID uuid.UUID) {
+	id, err := entitlement.OrgBundleID(c.Request.Context(), orgID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	b, err := entitlement.GetBundle(c.Request.Context(), id)
+	respond(c, http.StatusOK, b, err)
+}
+
+func putOrgOverride(c *gin.Context, orgID uuid.UUID) {
+	var b entitlement.Bundle
+	if err := c.ShouldBindJSON(&b); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid entitlement override", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	id, err := entitlement.OrgBundleID(ctx, orgID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if err := entitlement.UpdateBundle(ctx, id, &b); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	ent, err := entitlement.ForOrg(ctx, orgID)
+	respond(c, http.StatusOK, ent, err)
+}
+
+// getMemberOverride / putMemberOverride read & write a member's override bundle. A non-superadmin
+// org admin may only distribute/restrict within the org's effective entitlements — not grant a
+// member MORE than the org has (that would be revenue leakage); superadmin bypasses the cap.
+func getMemberOverride(c *gin.Context, orgID, customerID uuid.UUID) {
+	id, err := entitlement.MemberBundleID(c.Request.Context(), orgID, customerID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	b, err := entitlement.GetBundle(c.Request.Context(), id)
+	respond(c, http.StatusOK, b, err)
+}
+
+func putMemberOverride(c *gin.Context, orgID, customerID uuid.UUID) {
+	var b entitlement.Bundle
+	if err := c.ShouldBindJSON(&b); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid entitlement override", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	if !authzOf(c).IsSuperadmin() {
+		orgEff, err := entitlement.ForOrg(ctx, orgID)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if err := capMemberOverride(&b, orgEff); err != nil {
+			respond(c, http.StatusForbidden, nil, err)
+			return
+		}
+	}
+	id, err := entitlement.MemberBundleID(ctx, orgID, customerID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if err := entitlement.UpdateBundle(ctx, id, &b); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	ent, err := entitlement.ForMember(ctx, orgID, customerID)
+	respond(c, http.StatusOK, ent, err)
+}
+
+// getBundle / putBundle are the generic editor for the seed/default bundles (root, anon,
+// def:org:N, def:usr:N) — superadmin only (gated at the route).
+func getBundle(c *gin.Context, id string) {
+	b, err := entitlement.GetBundle(c.Request.Context(), id)
+	respond(c, http.StatusOK, b, err)
+}
+
+func putBundle(c *gin.Context, id string) {
+	var b entitlement.Bundle
+	if err := c.ShouldBindJSON(&b); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid entitlement bundle", service.ErrValidation))
+		return
+	}
+	if err := entitlement.UpdateBundle(c.Request.Context(), id, &b); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	out, err := entitlement.GetBundle(c.Request.Context(), id)
+	respond(c, http.StatusOK, out, err)
+}
+
+// capMemberOverride rejects an org-admin override that would grant a member more than the org's
+// own effective entitlements. nil (inherited) fields are ignored; superadmin callers skip this.
+func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) error {
+	over := func(name string, v *int, orgVal int) error {
+		if v == nil || entitlement.Unlimited(orgVal) {
+			return nil
+		}
+		if entitlement.Unlimited(*v) || *v > orgVal {
+			return fmt.Errorf("%w: %s above the organization's limit of %d", service.ErrForbidden, name, orgVal)
+		}
+		return nil
+	}
+	grant := func(name string, v *bool, orgVal bool) error {
+		if v != nil && *v && !orgVal {
+			return fmt.Errorf("%w: cannot grant %s a member — the organization does not have it", service.ErrForbidden, name)
+		}
+		return nil
+	}
+	for _, err := range []error{
+		over("maxShortURLs", b.MaxShortURLs, org.MaxShortURLs),
+		over("maxCampaigns", b.MaxCampaigns, org.MaxCampaigns),
+		over("maxUrlsPerCampaign", b.MaxURLsPerCampaign, org.MaxURLsPerCampaign),
+		over("statsLevel", b.StatsLevel, org.StatsLevel),
+		grant("customKeys", b.CustomKeys, org.CustomKeys),
+		grant("smartRouting", b.SmartRouting, org.SmartRouting),
+	} {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // enforceCampaignQuota rejects creating a campaign beyond the owning org's plan limit.
