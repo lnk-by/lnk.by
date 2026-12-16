@@ -380,7 +380,12 @@ export default function PageEditor() {
                 ) : (
                   <div className="fld" key={f.key}>
                     <label htmlFor={`fld-${f.key}`}>{f.label} <span className="cls mono">{f.key}</span></label>
-                    <FieldControl field={f} value={(config[f.key] as string) ?? ""} onChange={(v) => setField(f.key, v)} />
+                    <FieldControl
+                      field={f}
+                      value={(config[f.key] as string) ?? ""}
+                      onChange={(v) => setField(f.key, v)}
+                      selectDefault={typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
+                    />
                   </div>
                 ),
               )

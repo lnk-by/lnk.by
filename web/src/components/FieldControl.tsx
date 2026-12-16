@@ -1,14 +1,19 @@
-import { useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent, type FocusEvent } from "react";
 import { api } from "../api/client";
 import type { TemplateField } from "../api/types";
 
 // FieldControl renders the right input for a template field's type. Shared by the page editor's field
 // panel and the list/repeater editor (so an item's sub-fields get the same controls, incl. uploads).
-export function FieldControl({ field, value, onChange }: { field: TemplateField; value: string; onChange: (v: string) => void }) {
+// selectDefault: the value is still the template's example text, so select it on focus → the first
+// keystroke replaces it (no manual delete). The rAF defers past the click's mouseup so it sticks.
+export function FieldControl({ field, value, onChange, selectDefault }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean }) {
   const id = `fld-${field.key}`;
+  const onFocus = selectDefault
+    ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const t = e.currentTarget; requestAnimationFrame(() => t.select()); }
+    : undefined;
   switch (field.type) {
     case "textarea":
-      return <textarea id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} rows={3} />;
+      return <textarea id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
     case "color":
       return (
         <div className="color-row">
@@ -30,7 +35,7 @@ export function FieldControl({ field, value, onChange }: { field: TemplateField;
     case "number":
       return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:
-      return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
+      return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
   }
 }
 
