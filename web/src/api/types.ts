@@ -150,6 +150,21 @@ export interface Entitlements {
 // A plan tier in the catalog has the same shape as resolved Entitlements.
 export type Plan = Entitlements;
 
+// A sparse capability OVERRIDE bundle: every capability is nullable — null = "inherit from parent",
+// a set value pins it (a nullable boolean is tri-state: null inherit, true grant, false deny). The
+// editable unit behind the per-org / per-member / per-customer and seed/default editors.
+export interface EntitlementBundle {
+  id: string;
+  parentId?: string | null;
+  maxShortURLs: number | null;
+  customKeys: boolean | null;
+  maxCampaigns: number | null;
+  maxUrlsPerCampaign: number | null;
+  maxTtlSeconds: number | null;
+  statsLevel: number | null;
+  smartRouting: boolean | null;
+}
+
 export interface Me {
   userId: string | null;
   email: string;

@@ -8,7 +8,8 @@ import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { inviteMessage, inviteUrl } from "../lib/share";
 import { ShareButtons } from "../components/ShareButtons";
-import type { Member, Organization, OrgRole, PendingInvitation } from "../api/types";
+import { BundleEditor } from "../components/BundleEditor";
+import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 
 function switchOrg(id: string) {
   session.setActiveOrg(id);
@@ -22,8 +23,15 @@ export default function Organizations() {
 
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [myId, setMyId] = useState<string | null>(null);
+  const [superadmin, setSuperadmin] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [myRole, setMyRole] = useState<OrgRole | null>(null);
+
+  // Capability-override editor: a member's limits, or the whole org's (superadmin comp). `eff` holds
+  // the current effective entitlements so inherited rows can show the live value.
+  const [limitMember, setLimitMember] = useState<Member | null>(null);
+  const [limitOrg, setLimitOrg] = useState(false);
+  const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -41,6 +49,17 @@ export default function Organizations() {
   const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
   const isAdmin = myRole === "admin";
 
+  const openMemberLimits = async (m: Member) => {
+    setLimitMember(m);
+    setEff(null);
+    if (activeId) setEff(await api.memberEntitlements(activeId, m.customerId).catch(() => null));
+  };
+  const openOrgLimits = async () => {
+    setLimitOrg(true);
+    setEff(null);
+    if (activeId) setEff(await api.entitlements(activeId).catch(() => null));
+  };
+
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -48,6 +67,7 @@ export default function Organizations() {
       await ensureActiveOrg();
       const [me, list] = await Promise.all([api.me(), api.listOrganizations()]);
       setMyId(me.userId);
+      setSuperadmin(me.superadmin);
       setOrgs(list);
       if (session.orgId) {
         const mem = await api.listMembers(session.orgId).catch(() => [] as Member[]);
@@ -275,7 +295,14 @@ export default function Organizations() {
       {/* --- members & invitations (active org) --- */}
       {activeOrg && (
         <>
-          <div className="page-head"><div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div></div>
+          <div className="page-head">
+            <div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div>
+            {superadmin && (
+              <button className="btn btn-ghost btn-sm" onClick={() => void openOrgLimits()} title="Grant this org capabilities above its plan">
+                ⚡ Org limits
+              </button>
+            )}
+          </div>
 
           {isAdmin && (
             <form className="card create" onSubmit={sendInvite}>
@@ -363,7 +390,12 @@ export default function Organizations() {
                           <span className="muted">{m.role}</span>
                         )}
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {isAdmin && (
+                          <button className="iconbtn" title="Capability limits for this member" onClick={() => void openMemberLimits(m)}>
+                            ⚡ Limits
+                          </button>
+                        )}
                         {(isAdmin || m.customerId === myId) && (
                           <button className="iconbtn danger" onClick={() => void removeMember(m)}>
                             {m.customerId === myId ? "Leave" : "Remove"}
@@ -382,6 +414,27 @@ export default function Organizations() {
       <div style={{ marginTop: 16 }}>
         <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to links</button>
       </div>
+
+      {limitMember && activeId && (
+        <BundleEditor
+          title={`Limits · ${limitMember.name || limitMember.email}`}
+          subtitle="Override this member's capabilities within the org. Unchecked = inherit from the org. You can't grant above what the org has."
+          effective={eff}
+          load={() => api.memberOverride(activeId, limitMember.customerId)}
+          save={(b) => api.setMemberOverride(activeId, limitMember.customerId, b)}
+          onClose={() => { setLimitMember(null); setEff(null); }}
+        />
+      )}
+      {limitOrg && activeId && (
+        <BundleEditor
+          title={`Org limits · ${activeOrg?.name ?? ""}`}
+          subtitle="Grant this organization capabilities above its plan (superadmin comp). Unchecked = inherit from the plan."
+          effective={eff}
+          load={() => api.orgOverride(activeId)}
+          save={(b) => api.setOrgOverride(activeId, b)}
+          onClose={() => { setLimitOrg(false); setEff(null); }}
+        />
+      )}
     </>
   );
 }

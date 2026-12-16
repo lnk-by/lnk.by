@@ -5,6 +5,7 @@ import { session } from "../lib/session";
 import type {
   Campaign,
   Entitlements,
+  EntitlementBundle,
   InvitationDisplay,
   LandingPage,
   LoginResult,
@@ -141,6 +142,29 @@ export const api = {
     request<unknown>(`/invitations/${token}`, { method: "DELETE", orgScoped: true }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+
+  // --- effective entitlements + capability overrides (the entitlement tree) ---
+  myEntitlements: () => request<Entitlements>("/me/entitlements"),
+
+  memberEntitlements: (orgId: string, cid: string) =>
+    request<Entitlements>(`/organizations/${orgId}/members/${cid}/entitlements`, { orgScoped: true }),
+
+  // org's own override bundle (superadmin: grant the org above its plan)
+  orgOverride: (orgId: string) =>
+    request<EntitlementBundle>(`/organizations/${orgId}/entitlement-override`, { orgScoped: true }),
+  setOrgOverride: (orgId: string, b: EntitlementBundle) =>
+    request<Entitlements>(`/organizations/${orgId}/entitlement-override`, { method: "PUT", body: b, orgScoped: true }),
+
+  // a member's override bundle (org admin; capped at the org's effective set)
+  memberOverride: (orgId: string, cid: string) =>
+    request<EntitlementBundle>(`/organizations/${orgId}/members/${cid}/entitlement-override`, { orgScoped: true }),
+  setMemberOverride: (orgId: string, cid: string, b: EntitlementBundle) =>
+    request<Entitlements>(`/organizations/${orgId}/members/${cid}/entitlement-override`, { method: "PUT", body: b, orgScoped: true }),
+
+  // seed/default bundles (root, anon, def:org:N, def:usr:N) — superadmin
+  getBundle: (id: string) => request<EntitlementBundle>(`/entitlements/${encodeURIComponent(id)}`),
+  setBundle: (id: string, b: EntitlementBundle) =>
+    request<EntitlementBundle>(`/entitlements/${encodeURIComponent(id)}`, { method: "PUT", body: b }),
 
   // --- platform settings (superadmin) ---
   listSettings: () => request<Setting[]>("/settings"),
