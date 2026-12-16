@@ -3,6 +3,7 @@ package preview
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -10,6 +11,24 @@ import (
 	"strings"
 	"testing"
 )
+
+// The batch previews endpoint serializes Meta straight to JSON; the web app and openapi.yaml expect
+// lowercase keys, and Favicon must never leak. Guard the contract so it can't silently regress.
+func TestMetaJSONContract(t *testing.T) {
+	b, err := json.Marshal(Meta{Title: "t", Description: "d", Image: "/i.jpg", Favicon: "/f.ico"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{`"title":"t"`, `"description":"d"`, `"image":"/i.jpg"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("Meta JSON missing %s: %s", want, s)
+		}
+	}
+	if strings.Contains(strings.ToLower(s), "favicon") {
+		t.Errorf("Favicon must not be serialized: %s", s)
+	}
+}
 
 // resizeToJPEG downscales an oversized image so its longest side is ≤1200 and re-encodes as JPEG —
 // the messenger-safe form. A smaller image keeps its dimensions.

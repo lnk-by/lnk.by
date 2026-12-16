@@ -9,14 +9,16 @@ import (
 	"strings"
 )
 
-// Meta is the cached preview of a short link's target.
+// Meta is the cached preview of a short link's target. The json tags are the API contract the web
+// app and openapi.yaml expect (lowercase); without them the batch endpoint would emit Title/Image/…
+// and the UI would never find the thumbnail.
 type Meta struct {
-	Title       string
-	Description string
-	Image       string // absolute URL of the thumbnail (og:image / twitter:image), or our re-hosted copy
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Image       string `json:"image"` // absolute URL of the thumbnail (og:image / twitter:image), or our re-hosted copy
 	// Favicon is the target's resolved icon URL. Transient — set by parse, used only during capture to
 	// render a fallback card when the target ships no og:image; it is never persisted or served.
-	Favicon string
+	Favicon string `json:"-"`
 }
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }
