@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
@@ -69,6 +69,14 @@ function bulkShareContent(urls: string[], msg: string): ShareContent {
     body: m ? `${m}\n\n${list}` : list,
   };
 }
+
+// The share glyph — shared by the per-row share button and the bulk Share button so they match.
+const ShareIcon = (
+  <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
+    <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
+  </svg>
+);
+const NEED_SELECTION = "Select one or more links for bulk actions";
 
 const YEAR_SEC = 365 * 24 * 3600;
 
@@ -463,6 +471,23 @@ export default function Links() {
     });
   const clearSelection = () => setSelected(new Set());
 
+  // An icon-only bulk-toolbar button. It stays in the bar at all times; with no selection it reads as
+  // disabled (greyed, no-op) but still shows a tooltip explaining why — so hover teaches the gesture.
+  // We use aria-disabled rather than the native `disabled` so the title tooltip still appears on hover.
+  const hasSelection = selectedVisible.length > 0;
+  const bulkBtn = (icon: ReactNode, label: string, run: () => void, extra = "") => (
+    <button
+      type="button"
+      className={`iconbtn icon bulk-btn ${extra} ${hasSelection ? "" : "is-disabled"}`.trim()}
+      aria-disabled={!hasSelection}
+      aria-label={label}
+      title={hasSelection ? label : NEED_SELECTION}
+      onClick={hasSelection ? run : undefined}
+    >
+      {icon}
+    </button>
+  );
+
   async function bulkDelete() {
     const keys = selectedVisible.map((r) => r.key);
     const ok = await confirm({
@@ -660,25 +685,19 @@ export default function Links() {
                 {visibleRows.length} of {rows.length}
               </span>
             </div>
-            {selectedVisible.length > 0 && (
-              <div className="bulk-bar">
-                <span className="bulk-count">{selectedVisible.length} selected</span>
-                <div className="bulk-actions">
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bulkCopy()}>
-                    {copiedN ? `✓ Copied ${copiedN}` : "⧉ Copy"}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={bulkShare}>↗ Share</button>
-                  {isLoggedIn && (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bulkRefresh()}>🔄 Refresh</button>
-                  )}
-                  {isLoggedIn && (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={bulkAnalytics}>📊 Analytics</button>
-                  )}
-                  <button type="button" className="btn btn-sm btn-ghost danger" onClick={() => void bulkDelete()}>🗑 Delete</button>
-                </div>
-                <button type="button" className="bulk-clear" onClick={clearSelection}>Clear</button>
+            <div className="bulk-bar">
+              <span className="bulk-count">{hasSelection ? `${selectedVisible.length} selected` : "Select links for bulk actions"}</span>
+              <div className="bulk-actions">
+                {bulkBtn(copiedN ? <span className="bulk-check">✓</span> : "⧉", copiedN ? `Copied ${copiedN}` : "Copy links to clipboard", () => void bulkCopy())}
+                {bulkBtn(ShareIcon, "Share links", bulkShare)}
+                {isLoggedIn && bulkBtn("🔄", "Refresh preview thumbnails", () => void bulkRefresh())}
+                {isLoggedIn && bulkBtn("📊", "Combined analytics", bulkAnalytics)}
+                {bulkBtn("🗑", "Delete links", () => void bulkDelete(), "danger")}
               </div>
-            )}
+              {hasSelection && (
+                <button type="button" className="bulk-clear" onClick={clearSelection}>Clear</button>
+              )}
+            </div>
             <div className="table-wrap">
               <table className="links">
                 <thead>
@@ -833,9 +852,7 @@ export default function Links() {
                             )}
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
                             <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ urls: [full], dest: r.target }); setShareMsg(""); }}>
-                              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
-                                <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
-                              </svg>
+                              {ShareIcon}
                             </button>
                             {isLoggedIn && (
                               <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(r.key)}>✏️</button>
