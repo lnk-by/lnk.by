@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
@@ -12,6 +12,7 @@ import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
 import { useEscape } from "../lib/useEscape";
+import type { ShareContent } from "../lib/share";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
@@ -56,6 +57,52 @@ function shareContent(url: string, dest: string, msg: string) {
   };
 }
 
+// Share several links at once: one per line in the body, led by the sender's optional note. The
+// body-based channels (email, WhatsApp, native share) carry them all; url is a fallback for the
+// url-only channels. Mirrors shareContent() for the single-link case.
+function bulkShareContent(urls: string[], msg: string): ShareContent {
+  const m = msg.trim();
+  const list = urls.join("\n");
+  return {
+    url: urls[0] ?? "",
+    subject: m || `${urls.length} links`,
+    body: m ? `${m}\n\n${list}` : list,
+  };
+}
+
+// The share glyph — shared by the per-row share button and the bulk Share button so they match.
+const ShareIcon = (
+  <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
+    <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
+  </svg>
+);
+const NEED_SELECTION = "Select one or more links for bulk actions";
+
+// The QR glyph — shared by the per-row and edit-popup action toolbars.
+const QrIcon = (
+  <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
+    <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
+  </svg>
+);
+
+// RouteThumbs shows a smart route's possible destinations as a small fan of overlapping thumbnails
+// (the route resolves to one of them per request). Hovering spreads them apart. Renders nothing until
+// at least one destination has a cached preview image.
+function RouteThumbs({ targets }: { targets: { key: string; image?: string; host: string }[] }) {
+  const withImg = targets.filter((t) => t.image).slice(0, 3);
+  if (withImg.length === 0) return null;
+  const extra = targets.length - withImg.length; // destinations not shown as a thumbnail
+  const names = targets.map((t) => t.host || t.key).filter(Boolean);
+  return (
+    <span className="route-thumbs" title={names.length ? `Routes to: ${names.join(" · ")}` : undefined}>
+      {withImg.map((t, i) => (
+        <img key={t.key} className="route-thumb" src={t.image} alt="" loading="lazy" style={{ zIndex: 10 - i }} />
+      ))}
+      {extra > 0 && <span className="route-more">+{extra}</span>}
+    </span>
+  );
+}
+
 const YEAR_SEC = 365 * 24 * 3600;
 
 function clickRank(c: number | null | undefined): number {
@@ -75,6 +122,48 @@ function humanDuration(sec: number): string {
   if (h >= 1) return h === 1 ? "1 hour" : `${h} hours`;
   return `${Math.max(1, Math.floor(sec / 60))} minutes`;
 }
+
+// Remember the campaign + status filters across refreshes and navigation (go to another page and
+// back). A ?campaign= deep link (from the campaigns view) still takes precedence on first load.
+const LS_CAMPAIGN = "links.filter.campaign";
+const LS_STATUS = "links.filter.status";
+const LS_PAGESIZE = "links.pageSize";
+const PAGE_SIZES = [100, 200, 300, 400, 500];
+const DEFAULT_PAGE_SIZE = 100;
+const lsGet = (k: string) => {
+  try {
+    return localStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+};
+const lsSet = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch {
+    /* storage may be blocked */
+  }
+};
+
+// Session-scoped view state (selection, page, scroll) so leaving the list and coming back — via the
+// browser, the sidebar, a "Back to links" button, or a page's back-to-link — returns to the same view.
+const SS_SELECTED = "links.selected";
+const SS_PAGE = "links.page";
+const SS_SCROLL = "links.scroll";
+const ssGet = (k: string) => {
+  try {
+    return sessionStorage.getItem(k) ?? "";
+  } catch {
+    return "";
+  }
+};
+const ssSet = (k: string, v: string) => {
+  try {
+    sessionStorage.setItem(k, v);
+  } catch {
+    /* storage may be blocked */
+  }
+};
 
 // Default validity window: start now, end at the plan cap (or a year if uncapped).
 function scheduleDefaults(capSec: number): { from: string; until: string } {
@@ -97,11 +186,26 @@ export default function Links() {
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
   const [smart, setSmart] = useState<{ key: string; routerId: string | null; target: string } | null>(null);
-  const [sharing, setSharing] = useState<{ full: string; dest: string } | null>(null);
+  const [sharing, setSharing] = useState<{ urls: string[]; dest: string } | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(() => {
+    try {
+      const a = JSON.parse(ssGet(SS_SELECTED) || "[]");
+      return new Set<string>(Array.isArray(a) ? a : []);
+    } catch {
+      return new Set<string>();
+    }
+  }); // bulk-op selection, by key — restored on return
+  const [copiedN, setCopiedN] = useState(0); // transient "copied N" confirmation
+  const [pageSize, setPageSize] = useState(() => {
+    const n = Number(lsGet(LS_PAGESIZE));
+    return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_SIZE;
+  });
+  const [page, setPage] = useState(() => Number(ssGet(SS_PAGE)) || 1);
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
+  const [routerTargets, setRouterTargets] = useState<Record<string, string[]>>({}); // routerId → dest keys
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>("");
+  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
   const [selectedRow, setSelectedRow] = useState<string | null>(null); // last link you interacted with — stays marked
@@ -117,7 +221,7 @@ export default function Links() {
   // When we arrive from the page editor (?focus=KEY), highlight that row and scroll it into view
   // rather than filtering — so the link is marked within the full list.
   const focusKey = searchParams.get("focus");
-  const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? "");
+  const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? lsGet(LS_CAMPAIGN));
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
   const customAllowed = ent?.customKeys ?? false;
@@ -131,14 +235,24 @@ export default function Links() {
 
   const load = useCallback(async () => {
     setError(null);
+    // Keep the restored selection, but drop any keys that no longer exist (e.g. deleted elsewhere).
+    const pruneSelection = (keys: string[]) => {
+      const live = new Set(keys);
+      setSelected((prev) => {
+        const n = new Set([...prev].filter((k) => live.has(k)));
+        return n.size === prev.size ? prev : n;
+      });
+    };
     setShortBase(await getShortUrlBase().catch(() => ""));
 
     if (!isLoggedIn) {
       setEnt(null);
       resetSchedule(0);
+      const anon = anonStore.list();
       setRows(
-        anonStore.list().map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
+        anon.map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
       );
+      pruneSelection(anon.map((a) => a.key));
       setLoading(false);
       return;
     }
@@ -169,10 +283,26 @@ export default function Links() {
           routerId: s.routerId,
         })),
       );
+      pruneSelection(list.map((s) => s.key));
       setLoading(false);
 
       // target thumbnails (Open Graph), one batch call for all links
       api.linkPreviews(list.map((s) => s.key)).then(setPreviews).catch(() => {});
+
+      // smart-route links: load each referenced router so we can fan out its destinations' thumbnails
+      const routerIds = [...new Set(list.map((s) => s.routerId).filter(Boolean) as string[])];
+      if (routerIds.length) {
+        Promise.allSettled(routerIds.map((id) => api.getRouter(id))).then((res) => {
+          const map: Record<string, string[]> = {};
+          res.forEach((r, i) => {
+            if (r.status === "fulfilled") {
+              const keys = [...r.value.branches.map((b) => b.targetKey), r.value.defaultTargetKey].filter(Boolean) as string[];
+              map[routerIds[i]] = [...new Set(keys)];
+            }
+          });
+          setRouterTargets(map);
+        });
+      }
 
       // fill click totals from the stats endpoint, matched by key
       const results = await Promise.allSettled(list.map((s) => api.stats(s.key)));
@@ -192,11 +322,28 @@ export default function Links() {
     void load();
   }, [load]);
 
-  // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
+  // Persist the filters + page size (localStorage, long-lived) and the selection + page (sessionStorage,
+  // this-tab) so they survive a refresh and leaving/returning to this view.
+  useEffect(() => lsSet(LS_CAMPAIGN, campaignFilter), [campaignFilter]);
+  useEffect(() => lsSet(LS_STATUS, statusFilter), [statusFilter]);
+  useEffect(() => lsSet(LS_PAGESIZE, String(pageSize)), [pageSize]);
+  useEffect(() => ssSet(SS_SELECTED, JSON.stringify([...selected])), [selected]);
+  useEffect(() => ssSet(SS_PAGE, String(page)), [page]);
+
+  // Any filter change reshapes the list → back to page 1. Skip the first run so a restored page (on
+  // return) isn't clobbered on mount.
+  const filtersMounted = useRef(false);
   useEffect(() => {
-    if (!focusKey || loading) return;
-    document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [focusKey, loading, rows.length]);
+    if (!filtersMounted.current) {
+      filtersMounted.current = true;
+      return;
+    }
+    setPage(1);
+  }, [campaignFilter, statusFilter, query, sort, pageSize]);
+
+  // Save the scroll position when leaving, so returning lands where we were.
+  useEffect(() => () => ssSet(SS_SCROLL, String(window.scrollY)), []);
+  const restored = useRef(false);
 
   // Close the (click-opened) row toolbar when clicking anywhere outside an actions cell.
   useEffect(() => {
@@ -343,6 +490,10 @@ export default function Links() {
 
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
   const pageName = new Map(pages.map((p) => [p.id, p.name]));
+  const rowByKey = new Map(rows.map((r) => [r.key, r]));
+  // A smart route's destinations: each branch/default target key + its cached thumbnail and host.
+  const routeTargets = (routerId: string) =>
+    (routerTargets[routerId] ?? []).map((k) => ({ key: k, image: previews[k]?.image, host: hostOf(rowByKey.get(k)?.target ?? "") }));
   const nameOf = (id: string | null) => (id ? campaignName.get(id) ?? "" : "");
   const q = query.trim().toLowerCase();
   const now = Date.now();
@@ -375,6 +526,164 @@ export default function Links() {
         }
       }
     });
+
+  // Pagination slices only what's rendered; selection/filters still operate on the whole filtered set.
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
+  const pageClamped = Math.min(page, pageCount);
+  const pageStart = (pageClamped - 1) * pageSize;
+  const pagedRows = visibleRows.slice(pageStart, pageStart + pageSize);
+
+  // Once loaded: restore the scroll (return visit), else bring a ?focus= deep-linked row into view —
+  // jumping to its page first if it's not on the current one. Runs once per mount.
+  useEffect(() => {
+    if (loading || restored.current) return;
+    if (focusKey) {
+      const idx = visibleRows.findIndex((r) => r.key === focusKey);
+      if (idx >= 0) {
+        const p = Math.floor(idx / pageSize) + 1;
+        if (p !== page) {
+          setPage(p);
+          return; // re-run after the page updates
+        }
+      }
+    }
+    restored.current = true;
+    const savedY = Number(ssGet(SS_SCROLL));
+    if (savedY > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, savedY));
+    } else if (focusKey) {
+      requestAnimationFrame(() => document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, focusKey, page, pageSize, visibleRows]);
+
+  // --- bulk selection (scoped to the current filter view, per the select-all contract) ---
+  const selectedVisible = visibleRows.filter((r) => selected.has(r.key));
+  const allVisibleSelected = visibleRows.length > 0 && selectedVisible.length === visibleRows.length;
+  const someVisibleSelected = selectedVisible.length > 0 && !allVisibleSelected;
+  const selectedFullUrls = () => selectedVisible.map((r) => (shortBase ? shortUrl(shortBase, r.key) : r.key));
+
+  const toggleRow = (key: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const toggleAllVisible = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      visibleRows.forEach((r) => (allVisibleSelected ? next.delete(r.key) : next.add(r.key)));
+      return next;
+    });
+  const clearSelection = () => setSelected(new Set());
+
+  // An icon-only bulk-toolbar button. It stays in the bar at all times; with no selection it reads as
+  // disabled (greyed, no-op) but still shows a tooltip explaining why — so hover teaches the gesture.
+  // We use aria-disabled rather than the native `disabled` so the title tooltip still appears on hover.
+  const hasSelection = selectedVisible.length > 0;
+  const bulkBtn = (icon: ReactNode, label: string, run: () => void, extra = "") => (
+    <button
+      type="button"
+      className={`iconbtn icon bulk-btn ${extra} ${hasSelection ? "" : "is-disabled"}`.trim()}
+      aria-disabled={!hasSelection}
+      aria-label={label}
+      title={hasSelection ? label : NEED_SELECTION}
+      onClick={hasSelection ? run : undefined}
+    >
+      {icon}
+    </button>
+  );
+
+  async function bulkDelete() {
+    const keys = selectedVisible.map((r) => r.key);
+    const ok = await confirm({
+      title: `Delete ${keys.length} link${keys.length > 1 ? "s" : ""}?`,
+      body: <>They will stop working immediately and their click history is removed. This can’t be undone.</>,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    const results = await Promise.allSettled(keys.map((k) => (isLoggedIn ? api.deleteShortURL(k) : Promise.resolve(anonStore.remove(k)))));
+    const deleted = new Set(keys.filter((_, i) => results[i].status === "fulfilled"));
+    setRows((prev) => prev.filter((r) => !deleted.has(r.key)));
+    setSelected(new Set());
+    if (deleted.size < keys.length) setError(`Couldn't delete ${keys.length - deleted.size} of ${keys.length} link(s).`);
+  }
+
+  async function bulkRefresh() {
+    const keys = selectedVisible.map((r) => r.key);
+    const results = await Promise.allSettled(keys.map((k) => api.refreshPreview(k)));
+    setPreviews((m) => {
+      const next = { ...m };
+      results.forEach((res, i) => {
+        if (res.status === "fulfilled") next[keys[i]] = res.value;
+      });
+      return next;
+    });
+  }
+
+  async function bulkCopy() {
+    const urls = selectedFullUrls();
+    try {
+      await navigator.clipboard?.writeText(urls.join("\n"));
+      setCopiedN(urls.length);
+      setTimeout(() => setCopiedN(0), 1600);
+    } catch {
+      setError("Couldn't copy to the clipboard.");
+    }
+  }
+
+  function bulkShare() {
+    setSharing({ urls: selectedFullUrls(), dest: "" });
+    setShareMsg("");
+  }
+
+  // Combined analytics for the selection: the Analytics view already merges stats for a set of links,
+  // so hand it the chosen keys and let it do the aggregation.
+  function bulkAnalytics() {
+    navigate("/analytics", { state: { selectKeys: selectedVisible.map((r) => r.key) } });
+  }
+
+  // The per-link action buttons, shared by the row ⋯ menu and the edit popup. inEdit closes the popup
+  // before opening another modal (so they don't stack); navigation closes the list anyway.
+  function linkActions(a: { key: string; full: string; landingPageId: string | null; routerId: string | null; target: string; inEdit?: boolean }) {
+    const { key, full, landingPageId, routerId, target, inEdit } = a;
+    const leave = () => inEdit && setEditing(null);
+    return (
+      <>
+        {isLoggedIn && (
+          <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${key}`)}>📊</button>
+        )}
+        {isLoggedIn && (
+          <button
+            className={"iconbtn icon" + (landingPageId ? " on" : "")}
+            title={landingPageId ? "Edit landing page" : "Attach a landing page"}
+            aria-label={landingPageId ? "Edit landing page" : "Attach a landing page"}
+            onClick={() => navigate(landingPageId ? `/pages/${landingPageId}?from=${encodeURIComponent(key)}` : `/pages?attachTo=${encodeURIComponent(key)}`)}
+          >🪪</button>
+        )}
+        {isLoggedIn && (
+          <button
+            className={"iconbtn icon" + (routerId ? " on" : "")}
+            title={routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
+            aria-label="Smart route"
+            onClick={() => { leave(); setSmart({ key, routerId, target }); }}
+          >🔀</button>
+        )}
+        <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => { leave(); setQr({ url: full, key }); }}>{QrIcon}</button>
+        {isLoggedIn && !routerId && (
+          <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(key)}>🔄</button>
+        )}
+        <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+        <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { leave(); setSharing({ urls: [full], dest: target }); setShareMsg(""); }}>{ShareIcon}</button>
+        {isLoggedIn && !inEdit && (
+          <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(key)}>✏️</button>
+        )}
+        <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => { leave(); void del(key, full); }}>🗑</button>
+      </>
+    );
+  }
 
   const capHint =
     capSec > 0
@@ -523,10 +832,34 @@ export default function Links() {
                 {visibleRows.length} of {rows.length}
               </span>
             </div>
+            <div className="bulk-bar">
+              <span className="bulk-count">{hasSelection ? `${selectedVisible.length} selected` : "Select links for bulk actions"}</span>
+              <div className="bulk-actions">
+                {bulkBtn(copiedN ? <span className="bulk-check">✓</span> : "⧉", copiedN ? `Copied ${copiedN}` : "Copy links to clipboard", () => void bulkCopy())}
+                {bulkBtn(ShareIcon, "Share links", bulkShare)}
+                {isLoggedIn && bulkBtn("🔄", "Refresh preview thumbnails", () => void bulkRefresh())}
+                {isLoggedIn && bulkBtn("📊", "Combined analytics", bulkAnalytics)}
+                {bulkBtn("🗑", "Delete links", () => void bulkDelete(), "danger")}
+              </div>
+              {hasSelection && (
+                <button type="button" className="bulk-clear" onClick={clearSelection}>Clear</button>
+              )}
+            </div>
             <div className="table-wrap">
               <table className="links">
                 <thead>
                   <tr>
+                    <th className="col-sel">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all shown"
+                        checked={allVisibleSelected}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someVisibleSelected;
+                        }}
+                        onChange={toggleAllVisible}
+                      />
+                    </th>
                     <th className="col-thumb" aria-label="Preview" />
                     <Th col="short" label="Short link" />
                     <Th col="target" label="Points to" />
@@ -538,7 +871,7 @@ export default function Links() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRows.map((r) => {
+                  {pagedRows.map((r) => {
                     const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
                     return (
                       <tr
@@ -546,11 +879,21 @@ export default function Links() {
                         id={`linkrow-${r.key}`}
                         className={[
                           r.key === focusKey && focusActive ? "row-focus" : "",
+                          selected.has(r.key) ? "row-checked" : "",
                           r.key === selectedRow ? "row-selected" : "",
                           activeRow === r.key ? "row-open" : "",
                         ].filter(Boolean).join(" ") || undefined}
                         onClick={() => { setSelectedRow(r.key); if (focusActive) setFocusActive(false); }}
                       >
+                        <td className="col-sel">
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${r.key}`}
+                            checked={selected.has(r.key)}
+                            onChange={() => toggleRow(r.key)}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                        </td>
                         <td className="col-thumb">
                           {previews[r.key]?.image ? (
                             <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />
@@ -569,7 +912,8 @@ export default function Links() {
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
                             </div>
                           ) : r.routerId ? (
-                            <div className="lk-target" title={"Smart route — falls back to " + r.target}>
+                            <div className="lk-target" title={"Smart route — resolves by device / country / language; falls back to " + r.target}>
+                              <RouteThumbs targets={routeTargets(r.routerId)} />
                               <span className="pagepill">🔀 Smart route</span>
                             </div>
                           ) : (
@@ -618,53 +962,7 @@ export default function Links() {
                             ⋯
                           </button>
                           <div className="row-actions" onClick={() => setActiveRow(null)}>
-                            {isLoggedIn && (
-                              <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
-                            )}
-                            {isLoggedIn && (
-                              <button
-                                className={"iconbtn icon" + (r.landingPageId ? " on" : "")}
-                                title={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
-                                aria-label={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
-                                onClick={() =>
-                                  navigate(
-                                    r.landingPageId
-                                      ? `/pages/${r.landingPageId}?from=${encodeURIComponent(r.key)}`
-                                      : `/pages?attachTo=${encodeURIComponent(r.key)}`,
-                                  )
-                                }
-                              >
-                                🪪
-                              </button>
-                            )}
-                            {isLoggedIn && (
-                              <button
-                                className={"iconbtn icon" + (r.routerId ? " on" : "")}
-                                title={r.routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
-                                aria-label="Smart route"
-                                onClick={() => setSmart({ key: r.key, routerId: r.routerId, target: r.target })}
-                              >
-                                🔀
-                              </button>
-                            )}
-                            <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>
-                              <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
-                                <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
-                              </svg>
-                            </button>
-                            {isLoggedIn && !r.routerId && (
-                              <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(r.key)}>🔄</button>
-                            )}
-                            <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
-                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ full, dest: r.target }); setShareMsg(""); }}>
-                              <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
-                                <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
-                              </svg>
-                            </button>
-                            {isLoggedIn && (
-                              <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(r.key)}>✏️</button>
-                            )}
-                            <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => void del(r.key, full)}>🗑</button>
+                            {linkActions({ key: r.key, full, landingPageId: r.landingPageId, routerId: r.routerId, target: r.target })}
                           </div>
                         </td>
                       </tr>
@@ -673,6 +971,30 @@ export default function Links() {
                 </tbody>
               </table>
             </div>
+            {visibleRows.length > 0 && (
+              <div className="pager">
+                <label className="pager-size">
+                  <span className="muted">Rows per page</span>
+                  <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+                    {PAGE_SIZES.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <span className="pager-range muted">
+                  {pageStart + 1}–{Math.min(pageStart + pageSize, visibleRows.length)} of {visibleRows.length}
+                </span>
+                {pageCount > 1 && (
+                  <div className="pager-nav">
+                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage(1)} aria-label="First page">«</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label="Previous page">‹</button>
+                    <span className="pager-pos">Page {pageClamped} of {pageCount}</span>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))} aria-label="Next page">›</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage(pageCount)} aria-label="Last page">»</button>
+                  </div>
+                )}
+              </div>
+            )}
             {visibleRows.length === 0 && <div className="empty">No links match “{query}”.</div>}
           </>
         )}
@@ -703,7 +1025,24 @@ export default function Links() {
             </div>
             <div className="edit-body">
               {editing.error && <div className="err">{editing.error}</div>}
-              {previews[editing.key]?.image && (
+              <div className="edit-actions">
+                {linkActions({ key: editing.key, full: shortBase ? shortUrl(shortBase, editing.key) : editing.key, landingPageId: editing.full.landingPageId, routerId: editing.full.routerId, target: editing.full.target, inEdit: true })}
+              </div>
+              {editing.full.landingPageId ? (
+                // A landing-page link: show the real baked page (read-only live render), not a card image.
+                // The iframe is pointer-events:none, so this wrapper catches the click → open the editor.
+                <div
+                  className="edit-iframe-wrap"
+                  role="button"
+                  tabIndex={0}
+                  title="Open the landing-page editor"
+                  onClick={() => navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`)}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`); }}
+                >
+                  <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title="Landing page preview" />
+                  <span className="edit-iframe-hint">Edit page →</span>
+                </div>
+              ) : previews[editing.key]?.image ? (
                 <div className="edit-preview">
                   <img src={previews[editing.key].image} alt="" />
                   {(previews[editing.key].title || previews[editing.key].description) && (
@@ -713,7 +1052,7 @@ export default function Links() {
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
               <label className="sched-field">
                 <span>Active from</span>
                 <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />
@@ -738,23 +1077,31 @@ export default function Links() {
           <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h2>Share link</h2>
-                <div className="sub mono">{sharing.full}{hostOf(sharing.dest) && ` → ${hostOf(sharing.dest)}`}</div>
+                <h2>{sharing.urls.length > 1 ? `Share ${sharing.urls.length} links` : "Share link"}</h2>
+                <div className="sub mono">
+                  {sharing.urls.length > 1
+                    ? `${sharing.urls.length} links selected`
+                    : `${sharing.urls[0]}${hostOf(sharing.dest) ? ` → ${hostOf(sharing.dest)}` : ""}`}
+                </div>
               </div>
               <button className="iconbtn" onClick={() => setSharing(null)} aria-label="Close">✕</button>
             </div>
             <div className="share-body">
               <label className="share-msg">
-                <span>Your message <span className="muted">— optional, but a note makes the link look trustworthy, not like spam</span></span>
+                <span>Your message <span className="muted">— optional, but a note makes {sharing.urls.length > 1 ? "them" : "the link"} look trustworthy, not like spam</span></span>
                 <textarea
                   className="fld-input"
                   rows={2}
-                  placeholder={hostOf(sharing.dest) ? `e.g. Here's the ${hostOf(sharing.dest)} page I mentioned…` : "e.g. Here's the page I mentioned…"}
+                  placeholder={hostOf(sharing.dest) ? `e.g. Here's the ${hostOf(sharing.dest)} page I mentioned…` : "e.g. Here are the links I mentioned…"}
                   value={shareMsg}
                   onChange={(e) => setShareMsg(e.target.value)}
                 />
               </label>
-              <ShareButtons content={shareContent(sharing.full, sharing.dest, shareMsg)} />
+              {sharing.urls.length > 1 && <pre className="share-list">{sharing.urls.join("\n")}</pre>}
+              <ShareButtons
+                content={sharing.urls.length > 1 ? bulkShareContent(sharing.urls, shareMsg) : shareContent(sharing.urls[0], sharing.dest, shareMsg)}
+                social={sharing.urls.length === 1}
+              />
             </div>
           </div>
         </div>

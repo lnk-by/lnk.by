@@ -13,13 +13,15 @@ import (
 // CaptureLandingPage renders a preview card for a short link that points to one of our own landing
 // pages and caches it in link_preview under the link's key — so the redirect's crawler path serves it
 // exactly like any other link (no reliance on the baked page's own OG tags, no fetch). The card is
-// built from the page's content: title, description, and its hero image (photo/avatar/logo) as the
-// icon, else a monogram. Best-effort and synchronous; call as `go` (the caller recovers at the
-// goroutine boundary).
-func CaptureLandingPage(ctx context.Context, key, label, title, description, imagePath string) {
+// built from the page's content (title, description, hero image/monogram) AND its theme colours, so
+// the thumbnail looks like the real page instead of a generic dark card. Best-effort and synchronous;
+// call as `go` (the caller recovers at the goroutine boundary).
+func CaptureLandingPage(ctx context.Context, key string, p *landingpage.LandingPage) {
+	title, description, imagePath := landingpage.PreviewContent(p)
 	if title == "" && description == "" {
 		return // nothing worth a card
 	}
+	bg, text, accent := landingpage.PreviewTheme(p)
 	var icon image.Image
 	if imagePath != "" {
 		if data, err := loadCardImage(ctx, imagePath); err == nil {
@@ -30,7 +32,7 @@ func CaptureLandingPage(ctx context.Context, key, label, title, description, ima
 			}
 		}
 	}
-	jpg, err := renderCard(cardData{title: title, description: description, domain: label, icon: icon})
+	jpg, err := renderCard(cardData{title: title, description: description, domain: p.Name, icon: icon, bgHex: bg, textHex: text, accentHex: accent})
 	if err != nil {
 		return
 	}

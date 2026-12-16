@@ -541,6 +541,11 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
 }
 .links tr.row-open td.actions-cell .row-actions { display: flex; }
+/* Desktop: reveal the row toolbar on hover of the ⋯ cell (fewer clicks). Touch devices have no
+   hover, so they keep tapping ⋯ (the onClick toggle) to open it. */
+@media (hover: hover) {
+  .links td.actions-cell:hover .row-actions { display: flex; }
+}
 .row-actions .iconbtn.icon { padding: 6px 8px; }
 
 /* unified campaign selector in the create row */
@@ -653,7 +658,18 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .status-dot.active { background: var(--good); }
 .status-dot.scheduled { background: #e0a200; }
 .status-dot.expired { background: var(--slate-2); }
-.edit-modal { max-width: 440px; }
+.edit-modal { width: 520px; max-width: 100%; }
+.edit-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 2px; }
+/* Live, read-only render of a landing page inside the edit popup; click to open the page editor */
+.edit-iframe-wrap { position: relative; display: block; width: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; cursor: pointer; }
+.edit-iframe-wrap:hover, .edit-iframe-wrap:focus-visible { border-color: var(--primary); outline: none; }
+.edit-iframe { width: 100%; height: 340px; border: 0; background: #fff; pointer-events: none; display: block; }
+.edit-iframe-hint {
+  position: absolute; bottom: 8px; right: 8px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(10, 12, 18, 0.72); color: #fff; font-size: 11px; font-weight: 600;
+  opacity: 0; transition: opacity 0.15s ease; pointer-events: none;
+}
+.edit-iframe-wrap:hover .edit-iframe-hint, .edit-iframe-wrap:focus-visible .edit-iframe-hint { opacity: 1; }
 .edit-body { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
 .edit-body .sched-field { display: flex; flex-direction: column; gap: 6px; }
 .edit-body .sched-field span { font-size: 13px; color: var(--slate); }
@@ -701,6 +717,10 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .links tr.row-selected > td { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
 .links tr.row-selected:hover > td { background: color-mix(in srgb, var(--primary) 12%, var(--surface)); }
 .links tr.row-selected > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
+/* Checked for bulk actions: a clearer tint than the single-row highlight, with an accent rail. */
+.links tr.row-checked > td { background: color-mix(in srgb, var(--primary) 14%, var(--surface)); }
+.links tr.row-checked:hover > td { background: color-mix(in srgb, var(--primary) 20%, var(--surface)); }
+.links tr.row-checked > td:first-child { box-shadow: inset 3px 0 0 var(--primary); }
 
 /* Optional message in the share dialog */
 .share-msg { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; font-size: 13px; color: var(--slate); }
@@ -710,6 +730,25 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .lk-target { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lk-target-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lk-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; background: var(--surface-2); cursor: zoom-in; }
+
+/* Smart-route destination fan: overlapping thumbnails that spread apart on hover */
+.route-thumbs { display: inline-flex; align-items: center; flex: none; }
+.route-thumb {
+  width: 34px; height: 34px; object-fit: cover; border-radius: 6px; flex: none;
+  border: 2px solid var(--surface); background: var(--surface-2);
+  margin-left: -16px; transition: margin-left 0.15s ease;
+}
+.route-thumb:first-child { margin-left: 0; }
+.route-more {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  height: 34px; min-width: 26px; padding: 0 6px; margin-left: -16px;
+  border-radius: 6px; border: 2px solid var(--surface); background: var(--surface-2);
+  font-size: 11px; font-weight: 600; color: var(--slate); font-variant-numeric: tabular-nums;
+  transition: margin-left 0.15s ease;
+}
+.route-thumbs:hover .route-thumb { margin-left: 3px; }
+.route-thumbs:hover .route-thumb:first-child { margin-left: 0; }
+.route-thumbs:hover .route-more { margin-left: 3px; }
 .links td.col-thumb, .links th.col-thumb { width: 46px; }
 .links td.col-thumb { padding-right: 4px; }
 /* placeholder box keeps the column aligned when a link has no preview yet */
@@ -737,3 +776,52 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .edit-preview-cap { padding: 8px 11px; }
 .edit-preview-title { font-size: 13px; font-weight: 600; color: var(--ink); }
 .edit-preview-desc { font-size: 12px; color: var(--slate); margin-top: 2px; }
+
+/* Bulk-ops selection column + action bar */
+.links td.col-sel, .links th.col-sel { width: 34px; text-align: center; padding-right: 0; }
+.links td.col-sel input, .links th.col-sel input { cursor: pointer; }
+.bulk-bar {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 10px; padding: 8px 12px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--primary) 25%, var(--line));
+  border-radius: 10px;
+}
+.bulk-count { font-weight: 600; font-size: 13px; color: var(--ink); white-space: nowrap; }
+.bulk-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.bulk-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; }
+.bulk-btn.danger:not(.is-disabled):hover { color: var(--danger, #d64545); border-color: var(--danger, #d64545); }
+.bulk-check { color: #16a34a; font-weight: 700; }
+/* Disabled (no selection): still hoverable so the title tooltip shows, but visibly inert. */
+.iconbtn.is-disabled { opacity: 0.4; }
+.iconbtn.is-disabled:hover { color: var(--slate); border-color: var(--line); cursor: default; }
+.bulk-clear { margin-left: auto; background: none; border: none; color: var(--slate); font-size: 13px; cursor: pointer; }
+.bulk-clear:hover { color: var(--ink); text-decoration: underline; }
+/* Subtitle phrase that reveals the selected links on hover */
+.sub-hover { border-bottom: 1px dotted currentColor; cursor: help; }
+
+/* Selected-link chips atop the combined-analytics panel */
+.sel-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 14px; }
+.sel-chip {
+  font-family: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
+  padding: 3px 9px; border-radius: 999px; cursor: pointer;
+  color: var(--primary); background: var(--primary-wash); border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--line));
+}
+.sel-chip:hover { background: color-mix(in srgb, var(--primary) 16%, var(--surface)); }
+.sel-chip-more { font-size: 12px; color: var(--slate); align-self: center; padding: 3px 4px; }
+
+/* Pagination footer */
+.pager { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
+.pager-size { display: flex; align-items: center; gap: 6px; }
+.pager-size select { padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.pager-range { margin-right: auto; }
+.pager-nav { display: flex; align-items: center; gap: 4px; }
+.pager-pos { padding: 0 8px; white-space: nowrap; color: var(--slate); }
+.pager-nav .iconbtn.icon:disabled { opacity: 0.4; cursor: default; }
+
+/* The selected-URL list in the bulk share dialog */
+.share-list {
+  max-height: 120px; overflow: auto; margin: 0 0 12px; padding: 8px 10px;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
+  font-size: 12px; line-height: 1.5; white-space: pre; color: var(--slate);
+}

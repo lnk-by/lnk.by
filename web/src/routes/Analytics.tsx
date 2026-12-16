@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -66,6 +67,20 @@ export default function Analytics() {
     else setLoading(false);
   }, [isLoggedIn, load]);
 
+  // Arriving from the Links "Analytics" bulk action: pre-select the links passed via nav state, once
+  // per navigation (location.key) and once the link list is loaded so we can drop any stale keys.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const cameFromLinks = !!(location.state as { selectKeys?: string[] } | null)?.selectKeys;
+  const lastApplied = useRef("");
+  useEffect(() => {
+    const keys = (location.state as { selectKeys?: string[] } | null)?.selectKeys;
+    if (!keys?.length || links.length === 0 || lastApplied.current === location.key) return;
+    const valid = new Set(links.map((l) => l.key));
+    setSelected(new Set(keys.filter((k) => valid.has(k))));
+    lastApplied.current = location.key;
+  }, [location.key, location.state, links]);
+
   if (!isLoggedIn) {
     return (
       <>
@@ -116,7 +131,12 @@ export default function Analytics() {
   // The combined panel shows the selection, or ALL links when nothing is ticked, so the screen
   // lands on a full dashboard rather than an empty prompt.
   const allStats = links.map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
-  const selectedStats = links.filter((l) => selected.has(l.key)).map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
+  const selectedLinks = links.filter((l) => selected.has(l.key));
+  const selectedStats = selectedLinks.map((l) => statsByKey[l.key]).filter(Boolean) as Stats[];
+  // The selected short URLs as a hover list for the subtitle (capped so the tooltip stays readable).
+  const selectedList =
+    selectedLinks.slice(0, 25).map((l) => (shortBase ? shortUrl(shortBase, l.key) : l.key)).join("\n") +
+    (selectedLinks.length > 25 ? `\n…and ${selectedLinks.length - 25} more` : "");
   const activeStats = selected.size > 0 ? selectedStats : allStats;
   const merged = activeStats.length ? mergeStats(activeStats) : null;
   const statsReady = allStats.length > 0;
@@ -160,8 +180,22 @@ export default function Analytics() {
       <div className="page-head">
         <div>
           <h1>Analytics</h1>
-          <div className="sub">Clicks across all your links, by campaign, and per link.</div>
+          <div className="sub">
+            {selectedLinks.length > 0 ? (
+              <>
+                Clicks across your{" "}
+                <span className="sub-hover" title={selectedList}>
+                  {selectedLinks.length} selected {selectedLinks.length > 1 ? "links" : "link"}
+                </span>
+              </>
+            ) : (
+              "Clicks across all your links, by campaign, and per link."
+            )}
+          </div>
         </div>
+        {cameFromLinks && (
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>← Back to links</button>
+        )}
       </div>
 
       {error && <div className="err">{error}</div>}
@@ -196,6 +230,22 @@ export default function Analytics() {
                 {selected.size > 0 && <button className="iconbtn" onClick={clearSel}>Clear</button>}
               </div>
             </div>
+            {selected.size > 0 && (
+              <div className="sel-chips">
+                {selectedLinks.slice(0, 12).map((l) => (
+                  <button
+                    key={l.key}
+                    type="button"
+                    className="sel-chip"
+                    title={shortBase ? shortUrl(shortBase, l.key) : l.key}
+                    onClick={() => navigate(`/analytics/${l.key}`)}
+                  >
+                    {l.key}
+                  </button>
+                ))}
+                {selected.size > 12 && <span className="sel-chip-more">+{selected.size - 12} more…</span>}
+              </div>
+            )}
             {!statsReady ? (
               <div className="empty"><span className="spinner" /> Loading…</div>
             ) : merged ? (

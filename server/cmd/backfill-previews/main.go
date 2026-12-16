@@ -107,6 +107,5 @@ func capturePage(ctx context.Context, j job) {
 		slog.Warn("landing-page retrieve failed", "key", j.key, "error", err)
 		return
 	}
-	title, desc, img := landingpage.PreviewContent(p)
-	preview.CaptureLandingPage(ctx, j.key, p.Name, title, desc, img)
+	preview.CaptureLandingPage(ctx, j.key, p)
 }

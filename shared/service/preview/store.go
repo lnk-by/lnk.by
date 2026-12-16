@@ -6,6 +6,7 @@ import (
 	"image"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +14,20 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/landingpage"
 )
+
+// versionedImage appends ?v=<fetched_at> to one of OUR re-hosted/card images (a root-relative path) so
+// the browser re-fetches it whenever the card is regenerated — the path itself is stable per key, so
+// without this a refreshed card keeps serving the old cached bytes. Remote og:image URLs are left alone.
+func versionedImage(image string, fetchedAt time.Time) string {
+	if !strings.HasPrefix(image, "/") || fetchedAt.IsZero() {
+		return image
+	}
+	sep := "?"
+	if strings.Contains(image, "?") {
+		sep = "&"
+	}
+	return image + sep + "v=" + strconv.FormatInt(fetchedAt.Unix(), 10)
+}
 
 // Store upserts a short link's cached preview.
 func Store(ctx context.Context, key string, m Meta) error {
@@ -36,10 +51,12 @@ func Load(ctx context.Context, key string) (Meta, bool) {
 	}
 	defer conn.Release()
 	var m Meta
-	if err := conn.QueryRow(ctx, `SELECT title, description, image FROM link_preview WHERE key = $1`, key).
-		Scan(&m.Title, &m.Description, &m.Image); err != nil {
+	var fetchedAt time.Time
+	if err := conn.QueryRow(ctx, `SELECT title, description, image, fetched_at FROM link_preview WHERE key = $1`, key).
+		Scan(&m.Title, &m.Description, &m.Image, &fetchedAt); err != nil {
 		return Meta{}, false
 	}
+	m.Image = versionedImage(m.Image, fetchedAt)
 	return m, !m.Empty()
 }
 
@@ -56,7 +73,7 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 	}
 	defer conn.Release()
 	rows, err := conn.Query(ctx,
-		`SELECT lp.key, lp.title, lp.description, lp.image FROM link_preview lp
+		`SELECT lp.key, lp.title, lp.description, lp.image, lp.fetched_at FROM link_preview lp
 		 JOIN shorturl s ON s.key = lp.key
 		 WHERE lp.key = ANY($1) AND ($2::uuid IS NULL OR s.organization_id = $2)`,
 		keys, orgScope)
@@ -67,9 +84,11 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 	for rows.Next() {
 		var k string
 		var m Meta
-		if err := rows.Scan(&k, &m.Title, &m.Description, &m.Image); err != nil {
+		var fetchedAt time.Time
+		if err := rows.Scan(&k, &m.Title, &m.Description, &m.Image, &fetchedAt); err != nil {
 			continue
 		}
+		m.Image = versionedImage(m.Image, fetchedAt)
 		if !m.Empty() {
 			out[k] = m
 		}
@@ -78,41 +97,47 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 }
 
 // Refresh re-fetches a target's preview now and caches it (synchronous — used by the manual refresh).
+// A fetch failure (timeout / 403 / 404 / LinkedIn-style 999) is NOT surfaced as an error: we fall back
+// to a domain card, so the caller always gets a usable preview and never a 500.
 func Refresh(ctx context.Context, key, target string) (Meta, error) {
 	m, err := Fetch(ctx, target)
 	if err != nil {
-		return Meta{}, err
+		slog.Debug("preview fetch failed; using a domain card", "key", key, "error", err)
+		m = Meta{}
 	}
 	resolveImage(ctx, key, target, &m)
 	if err := Store(ctx, key, m); err != nil {
 		return Meta{}, err
 	}
+	m.Image = versionedImage(m.Image, time.Now()) // just stored → bust the cache for the returned preview
 	return m, nil
 }
 
 // Capture fetches and caches a target's preview in the background (call as `go Capture(...)`). Best
-// effort: a failure (unreachable/blocked/no tags) just leaves the link without a cached preview, and
-// the redirect falls back to a plain 302.
+// effort: even if the fetch fails or the page ships no tags, we still render a domain card so the link
+// gets a thumbnail.
 func Capture(key, target string) {
 	defer func() { _ = recover() }() // runs in a goroutine — a store/render hiccup must never crash the process
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second) // allow for the image fetch+resize
 	defer cancel()
 	m, err := Fetch(ctx, target)
 	if err != nil {
-		slog.Debug("preview fetch skipped", "key", key, "error", err)
-		return
-	}
-	if m.Empty() {
-		return
+		slog.Debug("preview fetch failed; using a domain card", "key", key, "error", err)
+		m = Meta{}
 	}
 	resolveImage(ctx, key, target, &m)
+	if m.Image == "" {
+		return // even the card couldn't be produced (e.g. the store is down) — nothing to cache
+	}
 	if err := Store(ctx, key, m); err != nil {
 		slog.Warn("preview store failed", "key", key, "error", err)
 	}
 }
 
 // resolveImage makes a parsed preview's image messenger-ready in place: re-host a real og:image, or —
-// when the target shipped none — render our own branded card so the link still previews richly.
+// when the target shipped none, or the fetch failed entirely — render our own branded card from
+// whatever we have (title + description + favicon), falling back to just the domain (a monogram card)
+// so every link still gets a thumbnail.
 func resolveImage(ctx context.Context, key, target string, m *Meta) {
 	if m.Image != "" {
 		if p := Rehost(ctx, key, m.Image); p != "" {
@@ -120,10 +145,11 @@ func resolveImage(ctx context.Context, key, target string, m *Meta) {
 		}
 		return
 	}
-	if m.Title == "" && m.Description == "" {
-		return // nothing worth putting on a card
+	domain := domainOf(target)
+	if m.Title == "" {
+		m.Title = domain // give the card a headline (and the served og:title something better than empty)
 	}
-	if p := generateCardImage(ctx, key, domainOf(target), *m); p != "" {
+	if p := generateCardImage(ctx, key, domain, *m); p != "" {
 		m.Image = p
 	}
 }
