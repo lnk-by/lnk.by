@@ -72,7 +72,14 @@ func SavePreviewImage(ctx context.Context, key string, jpeg []byte) (string, err
 }
 
 // DeletePreviewImage removes a short link's re-hosted preview thumbnail from the store (no-op if there
-// never was one). Called when the short link is deleted so the file doesn't orphan.
-func DeletePreviewImage(ctx context.Context, key string) error {
+// never was one). Called when the short link is deleted so the file doesn't orphan. Best-effort: a
+// store misconfiguration (e.g. an uninitialised client) is turned into an error rather than a panic,
+// so it can never break the caller (incl. a background cleanup goroutine).
+func DeletePreviewImage(ctx context.Context, key string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("preview image delete failed: %v", r)
+		}
+	}()
 	return store.Delete(ctx, previewImageKey(key))
 }

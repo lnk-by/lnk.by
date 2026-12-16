@@ -51,6 +51,11 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 
 	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
 	if err != nil {
+		// A preview crawler hitting an EXPIRED link: drop its cached preview + thumbnail. Synchronous
+		// (a lambda can't rely on a goroutine after it returns); only for crawlers, so it's rare.
+		if preview.IsCrawler(req.Headers["user-agent"]) {
+			preview.CleanupExpired(key)
+		}
 		status, body := transport.Respond(http.StatusOK, nil, err)
 		return events.APIGatewayV2HTTPResponse{
 			StatusCode: status,

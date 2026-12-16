@@ -1934,6 +1934,12 @@ func redirect(c *gin.Context) {
 	date := now.Format("2006-01-02")
 	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
 	if err != nil {
+		// The link didn't resolve. If a preview crawler hit an EXPIRED link, drop its cached preview +
+		// thumbnail (lazy storage hygiene for links still being shared). Crawler-gated so bogus-key /
+		// human 404s don't add a query each.
+		if preview.IsCrawler(c.Request.UserAgent()) {
+			go preview.CleanupExpired(key)
+		}
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
