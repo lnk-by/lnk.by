@@ -6,6 +6,7 @@ import (
 	"image"
 	"log/slog"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,6 +14,20 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/landingpage"
 )
+
+// versionedImage appends ?v=<fetched_at> to one of OUR re-hosted/card images (a root-relative path) so
+// the browser re-fetches it whenever the card is regenerated — the path itself is stable per key, so
+// without this a refreshed card keeps serving the old cached bytes. Remote og:image URLs are left alone.
+func versionedImage(image string, fetchedAt time.Time) string {
+	if !strings.HasPrefix(image, "/") || fetchedAt.IsZero() {
+		return image
+	}
+	sep := "?"
+	if strings.Contains(image, "?") {
+		sep = "&"
+	}
+	return image + sep + "v=" + strconv.FormatInt(fetchedAt.Unix(), 10)
+}
 
 // Store upserts a short link's cached preview.
 func Store(ctx context.Context, key string, m Meta) error {
@@ -36,10 +51,12 @@ func Load(ctx context.Context, key string) (Meta, bool) {
 	}
 	defer conn.Release()
 	var m Meta
-	if err := conn.QueryRow(ctx, `SELECT title, description, image FROM link_preview WHERE key = $1`, key).
-		Scan(&m.Title, &m.Description, &m.Image); err != nil {
+	var fetchedAt time.Time
+	if err := conn.QueryRow(ctx, `SELECT title, description, image, fetched_at FROM link_preview WHERE key = $1`, key).
+		Scan(&m.Title, &m.Description, &m.Image, &fetchedAt); err != nil {
 		return Meta{}, false
 	}
+	m.Image = versionedImage(m.Image, fetchedAt)
 	return m, !m.Empty()
 }
 
@@ -56,7 +73,7 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 	}
 	defer conn.Release()
 	rows, err := conn.Query(ctx,
-		`SELECT lp.key, lp.title, lp.description, lp.image FROM link_preview lp
+		`SELECT lp.key, lp.title, lp.description, lp.image, lp.fetched_at FROM link_preview lp
 		 JOIN shorturl s ON s.key = lp.key
 		 WHERE lp.key = ANY($1) AND ($2::uuid IS NULL OR s.organization_id = $2)`,
 		keys, orgScope)
@@ -67,9 +84,11 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 	for rows.Next() {
 		var k string
 		var m Meta
-		if err := rows.Scan(&k, &m.Title, &m.Description, &m.Image); err != nil {
+		var fetchedAt time.Time
+		if err := rows.Scan(&k, &m.Title, &m.Description, &m.Image, &fetchedAt); err != nil {
 			continue
 		}
+		m.Image = versionedImage(m.Image, fetchedAt)
 		if !m.Empty() {
 			out[k] = m
 		}
@@ -90,6 +109,7 @@ func Refresh(ctx context.Context, key, target string) (Meta, error) {
 	if err := Store(ctx, key, m); err != nil {
 		return Meta{}, err
 	}
+	m.Image = versionedImage(m.Image, time.Now()) // just stored → bust the cache for the returned preview
 	return m, nil
 }
 
