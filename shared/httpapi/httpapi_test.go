@@ -100,6 +100,14 @@ func joinOrg(t *testing.T, adminToken, org, email, role string) string {
 	return token
 }
 
+// openSeats lifts an org onto the top plan (unlimited seats) so authorization fixtures that add
+// several members aren't limited by the free-tier seat cap. Used by owner/admin tests.
+func openSeats(t *testing.T, adminToken, org string) {
+	t.Helper()
+	status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", adminToken, org, map[string]int{"plan": 3})
+	require.Equal(t, http.StatusOK, status)
+}
+
 // selfID returns the caller's own customer id (via /me).
 func selfID(t *testing.T, token string) string {
 	t.Helper()
@@ -197,6 +205,7 @@ func TestCampaignOwnerOrAdmin(t *testing.T) {
 	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "campaign"}, func() {
 		alice := login(t, "alice@own.test") // org creator → admin
 		org := createOrg(t, alice, "OwnCorp")
+		openSeats(t, alice, org)
 		bob := joinOrg(t, alice, org, "bob@own.test", "member")
 		dave := joinOrg(t, alice, org, "dave@own.test", "member")
 
@@ -226,6 +235,7 @@ func TestShortURLOwnerOrAdminDelete(t *testing.T) {
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@su.test")
 		org := createOrg(t, alice, "SUCorp")
+		openSeats(t, alice, org)
 		bob := joinOrg(t, alice, org, "bob@su.test", "member")
 		dave := joinOrg(t, alice, org, "dave@su.test", "member")
 
@@ -255,6 +265,7 @@ func TestShortURLQRDesign(t *testing.T) {
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@qr.test")
 		org := createOrg(t, alice, "QRCorp")
+		openSeats(t, alice, org)
 		bob := joinOrg(t, alice, org, "bob@qr.test", "member")
 		dave := joinOrg(t, alice, org, "dave@qr.test", "member")
 
@@ -1062,5 +1073,28 @@ func TestPageRouterButtons(t *testing.T) {
 		require.Equal(t, http.StatusCreated, statusBr)
 		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": bobR["id"].(string)})
 		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
+
+// TestOrgCreationLimit: a free user may create maxOrganizations (1) orgs; the next is forbidden.
+func TestOrgCreationLimit(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+		u := login(t, "solo@lim.test")
+		status, _ := do(t, http.MethodPost, "/organizations", u, "", map[string]string{"name": "One"})
+		require.Equal(t, http.StatusCreated, status)
+		status, _ = do(t, http.MethodPost, "/organizations", u, "", map[string]string{"name": "Two"})
+		require.Equal(t, http.StatusForbidden, status) // free plan: maxOrganizations = 1
+	})
+}
+
+// TestSeatLimit: on the free plan (maxSeats 2), members + pending invites can't exceed the cap.
+func TestSeatLimit(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {
+		alice := login(t, "a@seat.test")
+		org := createOrg(t, alice, "SeatCorp") // alice occupies 1 of 2 seats
+		status, _ := do(t, http.MethodPost, "/invitations", alice, org, map[string]string{"email": "b@seat.test", "role": "member"})
+		require.Equal(t, http.StatusCreated, status) // used = 1 member + 1 pending = 2
+		status, _ = do(t, http.MethodPost, "/invitations", alice, org, map[string]string{"email": "c@seat.test", "role": "member"})
+		require.Equal(t, http.StatusForbidden, status) // would be 3 > 2
 	})
 }

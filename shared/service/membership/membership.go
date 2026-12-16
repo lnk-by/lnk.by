@@ -121,6 +121,35 @@ func CountAdmins(ctx context.Context, orgID uuid.UUID) (int, error) {
 	return n, nil
 }
 
+// CountForOrg returns how many members (any role) the organization has — its seat count.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM membership WHERE organization_id = $1", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count members: %w", err)
+	}
+	return n, nil
+}
+
+// CountAdminFor returns how many organizations a customer is an admin of — a proxy for "orgs this
+// user created/owns", used to enforce the per-user organization-creation limit.
+func CountAdminFor(ctx context.Context, customerID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM membership WHERE customer_id = $1 AND role = 'admin'", customerID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count admin memberships: %w", err)
+	}
+	return n, nil
+}
+
 // EnsureNotLastAdmin returns ErrConflict if removing or demoting customerID would leave
 // orgID with no admin. A no-op for non-members and non-admins.
 func EnsureNotLastAdmin(ctx context.Context, customerID, orgID uuid.UUID) error {

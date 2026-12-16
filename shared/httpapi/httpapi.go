@@ -235,6 +235,28 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			putBundle(c, c.Param("id"))
 		}
 	})
+	// Personal (org-less) user entitlements — a superadmin comps an individual account's plan or
+	// capabilities, independent of any organization.
+	router.GET("/customers/:id/entitlements", func(c *gin.Context) {
+		if cid, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			customerEntitlements(c, cid)
+		}
+	})
+	router.GET("/customers/:id/entitlement-override", func(c *gin.Context) {
+		if cid, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			getCustomerOverride(c, cid)
+		}
+	})
+	router.PUT("/customers/:id/entitlement-override", func(c *gin.Context) {
+		if cid, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			putCustomerOverride(c, cid)
+		}
+	})
+	router.PUT("/customers/:id/plan", func(c *gin.Context) {
+		if cid, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			setCustomerPlan(c, cid)
+		}
+	})
 
 	// Public runtime config for the web app (notably how to build a shareable short URL).
 	router.GET("/config", publicConfig)
@@ -1026,13 +1048,42 @@ func respond(c *gin.Context, successStatus int, value any, err error) {
 	c.String(status, body)
 }
 
+// enforceOrgLimit rejects creating one more of something when the owning org is at its plan cap.
+// Ownerless context (e.g. a superadmin with no selected org) has no plan to enforce.
+func enforceOrgLimit(ctx context.Context, org *uuid.UUID, limit func(entitlement.Entitlements) int, count func(context.Context, uuid.UUID) (int, error), what string) error {
+	if org == nil {
+		return nil
+	}
+	ent, err := entitlement.ForOrg(ctx, *org)
+	if err != nil {
+		return err
+	}
+	l := limit(ent)
+	if entitlement.Unlimited(l) {
+		return nil
+	}
+	n, err := count(ctx, *org)
+	if err != nil {
+		return err
+	}
+	if n >= l {
+		return fmt.Errorf("%w: %s quota of %d reached for plan %d", service.ErrForbidden, what, l, ent.Plan)
+	}
+	return nil
+}
+
 func createLandingPage(c *gin.Context) {
+	org := authzOf(c).OwnerOrg()
+	if err := enforceOrgLimit(c.Request.Context(), org, func(e entitlement.Entitlements) int { return e.MaxLandingPages }, landingpage.CountForOrg, "landing-page"); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
 	content, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), authzOf(c).OwnerOrg(), principalOf(c).UserID())
+	page, err := landingpage.CreateLandingPage(c.Request.Context(), string(content), org, principalOf(c).UserID())
 	respond(c, http.StatusCreated, page, err)
 }
 
@@ -1147,15 +1198,24 @@ func createShortURL(c *gin.Context) {
 // may read them — the ownership check reuses the org-scoped retrieve.
 func shortURLStats(c *gin.Context) {
 	key := c.Param("id")
-	if _, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, key, authzOf(c).OrgScope(),
-		func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err != nil {
+	ctx := c.Request.Context()
+	su, err := service.Retrieve(ctx, shorturl.RetrieveSQL, key, authzOf(c).OrgScope(),
+		func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil })
+	if err != nil {
 		respond(c, http.StatusOK, nil, err) // 404 if not owned by the active org / not found
 		return
 	}
-	st, err := stats.Retrieve(c.Request.Context(), key)
+	st, err := stats.Retrieve(ctx, key)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
+	}
+	// Enforce the plan's stats depth SERVER-SIDE (the UI gate alone is bypassable via the API):
+	// strip detail above the org's entitled statsLevel. Superadmin and personal links are ungated.
+	if !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
+		if ent, e := entitlement.ForOrg(ctx, *su.OrganizationID); e == nil {
+			gateStats(st, ent.StatsLevel)
+		}
 	}
 	if c.Query("format") == "csv" {
 		data, err := stats.CSV(st)
@@ -1169,6 +1229,19 @@ func shortURLStats(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, st, nil)
+}
+
+// gateStats strips detail above a plan's stats depth: 0 none, 1 total, 2 +daily, 3 +hourly/geo.
+func gateStats(st *stats.Stats, level int) {
+	if level < 3 {
+		st.ByHour, st.ByHourDate, st.ByAgent, st.ByCountry = nil, nil, nil, nil
+	}
+	if level < 2 {
+		st.ByDay = nil
+	}
+	if level < 1 {
+		st.Total = 0
+	}
 }
 
 // refreshShortURLPreview re-fetches the target's Open Graph tags for a link the active org owns, and
@@ -1254,7 +1327,34 @@ func setShortURLQR(c *gin.Context) {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
+	// A plain QR is free; a BRANDED QR (center logo) is a plan feature. Gate org-owned links on
+	// customQR (personal links and superadmins are not gated here).
+	if qrHasLogo(body) && !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
+		ent, err := entitlement.ForOrg(c.Request.Context(), *su.OrganizationID)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if !ent.CustomQR {
+			respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: a branded QR (logo) is not available on plan %d", service.ErrForbidden, ent.Plan))
+			return
+		}
+	}
 	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
+}
+
+// qrHasLogo reports whether a QR design embeds a center logo/image — the "branded" signal.
+func qrHasLogo(config []byte) bool {
+	var m map[string]any
+	if json.Unmarshal(config, &m) != nil {
+		return false
+	}
+	for _, k := range []string{"logo", "image"} {
+		if s, ok := m[k].(string); ok && strings.TrimSpace(s) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveShortURLTarget returns the onward target for an interstitial landing page's CTA. Public:
@@ -1454,6 +1554,16 @@ func submitPageForm(c *gin.Context) {
 	if perr == nil {
 		action, _ = p.Configuration["action"].(string)
 	}
+	// Form relay (forwarding to an external URL) is a plan feature. If the owning org isn't
+	// entitled, fall back to log-only: the visitor still gets a thank-you, nothing is forwarded.
+	if strings.TrimSpace(action) != "" && perr == nil {
+		if orgID, _ := p.Owner(); orgID != nil {
+			if ent, err := entitlement.ForOrg(c.Request.Context(), *orgID); err == nil && !ent.FormRelay {
+				slog.Info("form relay not entitled; logging only", "pageId", pageID, "plan", ent.Plan)
+				action = ""
+			}
+		}
+	}
 	if strings.TrimSpace(action) == "" {
 		fields := make(map[string][]string, len(c.Request.PostForm))
 		for k, v := range c.Request.PostForm {
@@ -1558,7 +1668,29 @@ func createOrganization(c *gin.Context) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: name is required", service.ErrValidation))
 		return
 	}
-	org, err := tenant.CreateOrganizationWithOwner(c.Request.Context(), body.Name, principalOf(c).ID)
+	// How many orgs a user may create is a PER-USER entitlement (resolved from their personal
+	// bundle), not an org one. Superadmins are unlimited.
+	ctx := c.Request.Context()
+	uid := principalOf(c).ID
+	if !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForCustomer(ctx, uid)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if !entitlement.Unlimited(ent.MaxOrganizations) {
+			n, err := membership.CountAdminFor(ctx, uid)
+			if err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+			if n >= ent.MaxOrganizations {
+				respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOrganizations))
+				return
+			}
+		}
+	}
+	org, err := tenant.CreateOrganizationWithOwner(ctx, body.Name, uid)
 	respond(c, http.StatusCreated, org, err)
 }
 
@@ -1700,6 +1832,55 @@ func putBundle(c *gin.Context, id string) {
 	respond(c, http.StatusOK, out, err)
 }
 
+// customerEntitlements / getCustomerOverride / putCustomerOverride / setCustomerPlan manage an
+// org-less user's PERSONAL entitlements — superadmin-gated (comps for an individual account).
+func customerEntitlements(c *gin.Context, cid uuid.UUID) {
+	ent, err := entitlement.ForCustomer(c.Request.Context(), cid)
+	respond(c, http.StatusOK, ent, err)
+}
+
+func getCustomerOverride(c *gin.Context, cid uuid.UUID) {
+	id, err := entitlement.CustomerBundleID(c.Request.Context(), cid)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	b, err := entitlement.GetBundle(c.Request.Context(), id)
+	respond(c, http.StatusOK, b, err)
+}
+
+func putCustomerOverride(c *gin.Context, cid uuid.UUID) {
+	var b entitlement.Bundle
+	if err := c.ShouldBindJSON(&b); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid entitlement override", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	id, err := entitlement.CustomerBundleID(ctx, cid)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if err := entitlement.UpdateBundle(ctx, id, &b); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	ent, err := entitlement.ForCustomer(ctx, cid)
+	respond(c, http.StatusOK, ent, err)
+}
+
+func setCustomerPlan(c *gin.Context, cid uuid.UUID) {
+	var body struct {
+		Plan int `json:"plan"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: plan is required", service.ErrValidation))
+		return
+	}
+	ent, err := entitlement.ChangeCustomerPlan(c.Request.Context(), cid, body.Plan)
+	respond(c, http.StatusOK, ent, err)
+}
+
 // capMemberOverride rejects an org-admin override that would grant a member more than the org's
 // own effective entitlements. nil (inherited) fields are ignored; superadmin callers skip this.
 func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) error {
@@ -1723,8 +1904,16 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxCampaigns", b.MaxCampaigns, org.MaxCampaigns),
 		over("maxUrlsPerCampaign", b.MaxURLsPerCampaign, org.MaxURLsPerCampaign),
 		over("statsLevel", b.StatsLevel, org.StatsLevel),
+		over("maxSeats", b.MaxSeats, org.MaxSeats),
+		over("maxOrganizations", b.MaxOrganizations, org.MaxOrganizations),
+		over("maxLandingPages", b.MaxLandingPages, org.MaxLandingPages),
+		over("maxRouters", b.MaxRouters, org.MaxRouters),
+		over("maxProtectedEntries", b.MaxProtectedEntries, org.MaxProtectedEntries),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
+		grant("customQR", b.CustomQR, org.CustomQR),
+		grant("formRelay", b.FormRelay, org.FormRelay),
+		grant("brandProtection", b.BrandProtection, org.BrandProtection),
 	} {
 		if err != nil {
 			return err
@@ -1784,14 +1973,26 @@ func publicConfig(c *gin.Context) {
 // superadmin — the web app uses it to decide whether to show admin-only screens.
 func whoami(c *gin.Context) {
 	p := principalOf(c)
+	ctx := c.Request.Context()
 	// Best-effort display name for the avatar/greeting; falls back to the email.
 	name := p.Email
-	if conn, err := db.Get(c.Request.Context()); err == nil {
+	found := false
+	if conn, err := db.Get(ctx); err == nil {
 		var n string
-		if err := conn.QueryRow(c.Request.Context(), "SELECT name FROM customer WHERE id = $1", p.ID).Scan(&n); err == nil && n != "" {
-			name = n
+		if err := conn.QueryRow(ctx, "SELECT name FROM customer WHERE id = $1", p.ID).Scan(&n); err == nil {
+			found = true
+			if n != "" {
+				name = n
+			}
 		}
 		conn.Release()
+	}
+	// Self-heal: an authenticated user with no customer row (e.g. a failed/half-run Cognito
+	// post-confirmation trigger) is lazily registered + provisioned, so the app isn't stuck.
+	if !found && p.UserID() != nil {
+		if cu, err := tenant.RegisterCustomerWithID(ctx, p.ID, p.Email, p.Email, auth.IsSuperadminEmail(p.Email)); err == nil && cu.Name != "" {
+			name = cu.Name
+		}
 	}
 	respond(c, http.StatusOK, gin.H{
 		"userId":     p.UserID(),
@@ -1866,11 +2067,26 @@ func requestProtection(c *gin.Context) {
 		abort(c, http.StatusForbidden, "an active organization is required")
 		return
 	}
+	ctx := c.Request.Context()
+	// Brand protection is a plan feature; the number of protected entries is capped.
+	ent, err := entitlement.ForOrg(ctx, *org)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if !ent.BrandProtection {
+		respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: brand protection is not available on plan %d", service.ErrForbidden, ent.Plan))
+		return
+	}
+	if err := enforceOrgLimit(ctx, org, func(e entitlement.Entitlements) int { return e.MaxProtectedEntries }, protection.CountForOrg, "protected-entry"); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
 	var reqBy uuid.UUID
 	if id := principalOf(c).UserID(); id != nil {
 		reqBy = *id
 	}
-	e, err := protection.Request(c.Request.Context(), *org, reqBy, body.Kind, body.Value)
+	e, err := protection.Request(ctx, *org, reqBy, body.Kind, body.Value)
 	respond(c, http.StatusCreated, e, err)
 }
 
@@ -1941,7 +2157,34 @@ func createInvitation(c *gin.Context) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email and role are required", service.ErrValidation))
 		return
 	}
-	token, err := invitation.Create(c.Request.Context(), *authzOf(c).OrgID, principalOf(c).ID, body.Email, body.Role)
+	ctx := c.Request.Context()
+	orgID := *authzOf(c).OrgID
+	// Seats cap: current members + outstanding invites may not exceed the org's maxSeats (so you
+	// can't invite past the seats you've paid for). Superadmin is unlimited.
+	if !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(ctx, orgID)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if !entitlement.Unlimited(ent.MaxSeats) {
+			members, err := membership.CountForOrg(ctx, orgID)
+			if err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+			pending, err := invitation.List(ctx, orgID)
+			if err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+			if members+len(pending) >= ent.MaxSeats {
+				respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: seat limit of %d reached for plan %d (members + pending invites)", service.ErrForbidden, ent.MaxSeats, ent.Plan))
+				return
+			}
+		}
+	}
+	token, err := invitation.Create(ctx, orgID, principalOf(c).ID, body.Email, body.Role)
 	if err != nil {
 		respond(c, http.StatusCreated, nil, err)
 		return

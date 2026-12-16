@@ -26,6 +26,15 @@ type Bundle struct {
 	MaxTTLSeconds      *int  `json:"maxTtlSeconds"`
 	StatsLevel         *int  `json:"statsLevel"`
 	SmartRouting       *bool `json:"smartRouting"`
+
+	MaxSeats            *int  `json:"maxSeats"`
+	MaxOrganizations    *int  `json:"maxOrganizations"`
+	MaxLandingPages     *int  `json:"maxLandingPages"`
+	MaxRouters          *int  `json:"maxRouters"`
+	MaxProtectedEntries *int  `json:"maxProtectedEntries"`
+	CustomQR            *bool `json:"customQR"`
+	FormRelay           *bool `json:"formRelay"`
+	BrandProtection     *bool `json:"brandProtection"`
 }
 
 // execQuerier is the subset of *pgxpool.Conn and pgx.Tx the bundle helpers need.
@@ -57,9 +66,13 @@ func GetBundle(ctx context.Context, id string) (*Bundle, error) {
 
 	b := &Bundle{}
 	err = conn.QueryRow(ctx, `SELECT id, parent_id, max_short_urls, custom_keys, max_campaigns,
-		max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing FROM entitlement WHERE id = $1`, id).
+		max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
+		max_seats, max_organizations, max_landing_pages, max_routers, max_protected_entries, custom_qr, form_relay, brand_protection
+		FROM entitlement WHERE id = $1`, id).
 		Scan(&b.ID, &b.ParentID, &b.MaxShortURLs, &b.CustomKeys, &b.MaxCampaigns,
-			&b.MaxURLsPerCampaign, &b.MaxTTLSeconds, &b.StatsLevel, &b.SmartRouting)
+			&b.MaxURLsPerCampaign, &b.MaxTTLSeconds, &b.StatsLevel, &b.SmartRouting,
+			&b.MaxSeats, &b.MaxOrganizations, &b.MaxLandingPages, &b.MaxRouters,
+			&b.MaxProtectedEntries, &b.CustomQR, &b.FormRelay, &b.BrandProtection)
 	if err != nil {
 		return nil, wrapNoRows(err, "entitlement bundle %q", id)
 	}
@@ -83,6 +96,14 @@ func validateBundle(b *Bundle) error {
 	if b.StatsLevel != nil && (*b.StatsLevel < 0 || *b.StatsLevel > 3) {
 		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
 	}
+	for name, v := range map[string]*int{
+		"maxSeats": b.MaxSeats, "maxOrganizations": b.MaxOrganizations, "maxLandingPages": b.MaxLandingPages,
+		"maxRouters": b.MaxRouters, "maxProtectedEntries": b.MaxProtectedEntries,
+	} {
+		if v != nil && *v < -1 {
+			return fmt.Errorf("%w: %s must be >= -1 (-1 = unlimited)", service.ErrValidation, name)
+		}
+	}
 	return nil
 }
 
@@ -99,9 +120,13 @@ func UpdateBundle(ctx context.Context, id string, b *Bundle) error {
 	defer conn.Release()
 
 	tag, err := conn.Exec(ctx, `UPDATE entitlement SET max_short_urls = $2, custom_keys = $3,
-		max_campaigns = $4, max_urls_per_campaign = $5, max_ttl_seconds = $6, stats_level = $7, smart_routing = $8
+		max_campaigns = $4, max_urls_per_campaign = $5, max_ttl_seconds = $6, stats_level = $7, smart_routing = $8,
+		max_seats = $9, max_organizations = $10, max_landing_pages = $11, max_routers = $12,
+		max_protected_entries = $13, custom_qr = $14, form_relay = $15, brand_protection = $16
 		WHERE id = $1`, id, b.MaxShortURLs, b.CustomKeys, b.MaxCampaigns, b.MaxURLsPerCampaign,
-		b.MaxTTLSeconds, b.StatsLevel, b.SmartRouting)
+		b.MaxTTLSeconds, b.StatsLevel, b.SmartRouting,
+		b.MaxSeats, b.MaxOrganizations, b.MaxLandingPages, b.MaxRouters,
+		b.MaxProtectedEntries, b.CustomQR, b.FormRelay, b.BrandProtection)
 	if err != nil {
 		return fmt.Errorf("failed to update bundle %q: %w", id, err)
 	}

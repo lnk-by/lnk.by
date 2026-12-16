@@ -99,6 +99,29 @@ func enforceSmartRouting(ctx context.Context, r *Router, orgID *uuid.UUID) error
 	return nil
 }
 
+// enforceRouterQuota rejects creating a router beyond the owning org's plan limit. Ownerless
+// routers are not plan-gated.
+func enforceRouterQuota(ctx context.Context, orgID *uuid.UUID) error {
+	if orgID == nil {
+		return nil
+	}
+	ent, err := entitlement.ForOrg(ctx, *orgID)
+	if err != nil {
+		return err
+	}
+	if entitlement.Unlimited(ent.MaxRouters) {
+		return nil
+	}
+	n, err := CountForOrg(ctx, *orgID)
+	if err != nil {
+		return err
+	}
+	if n >= ent.MaxRouters {
+		return fmt.Errorf("%w: router quota of %d reached for plan %d", service.ErrForbidden, ent.MaxRouters, ent.Plan)
+	}
+	return nil
+}
+
 const selectCols = "id, name, mode, organization_id, customer_id, status, default_target_key, created_at, updated_at"
 
 func scanRouter(row pgx.Row, r *Router) error {
@@ -111,6 +134,9 @@ func CreateRouter(ctx context.Context, r *Router, orgID, userID *uuid.UUID) (*Ro
 		return nil, err
 	}
 	if err := enforceSmartRouting(ctx, r, orgID); err != nil {
+		return nil, err
+	}
+	if err := enforceRouterQuota(ctx, orgID); err != nil {
 		return nil, err
 	}
 	r.ID = service.UUID()
@@ -306,4 +332,18 @@ func DeleteRouter(ctx context.Context, id string, orgScope *uuid.UUID) error {
 		return fmt.Errorf("%w: router %s", service.ErrNotFound, id)
 	}
 	return nil
+}
+
+// CountForOrg returns how many active routers an organization has — for the plan quota.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM router WHERE organization_id = $1 AND status != 'deleted'", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count routers for organization %v: %w", orgID, err)
+	}
+	return n, nil
 }

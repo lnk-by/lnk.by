@@ -54,13 +54,18 @@ func RegisterCustomerWithID(ctx context.Context, id uuid.UUID, email, name strin
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 
-	if _, err := tx.Exec(ctx, string(customer.CreateSQL), c.FieldsVals()...); err != nil {
+	// Idempotent insert: the Cognito post-confirmation trigger can fire more than once for the
+	// same sub (retries), so a duplicate must be a no-op, not a PK error that strands the user.
+	tag, err := tx.Exec(ctx, "INSERT INTO customer (id, email, name, status) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING", c.FieldsVals()...)
+	if err != nil {
 		return nil, fmt.Errorf("failed to insert customer: %w", err)
 	}
-	// New users start on the free personal tier; give them an (empty) override bundle so a
-	// superadmin can grant an org-less user extra capabilities later without a schema dance.
-	if _, err := entitlement.ProvisionCustomerTx(ctx, tx, c.ID, 0); err != nil {
-		return nil, fmt.Errorf("failed to provision customer entitlements: %w", err)
+	if tag.RowsAffected() > 0 {
+		// Brand-new user: give them an (empty) personal override bundle on the free tier so a
+		// superadmin can grant an org-less user extra capabilities later without a schema dance.
+		if _, err := entitlement.ProvisionCustomerTx(ctx, tx, c.ID, 0); err != nil {
+			return nil, fmt.Errorf("failed to provision customer entitlements: %w", err)
+		}
 	}
 	if superadmin {
 		if _, err := tx.Exec(ctx, platformrole.InsertSQL, c.ID, platformrole.RoleSuperadmin); err != nil {

@@ -35,6 +35,16 @@ func validate(e Entitlements) error {
 		return fmt.Errorf("%w: maxTtlSeconds must be >= 0 (0 = unlimited)", service.ErrValidation)
 	case e.StatsLevel < 0 || e.StatsLevel > 3:
 		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
+	case e.MaxSeats < -1:
+		return fmt.Errorf("%w: maxSeats must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxOrganizations < -1:
+		return fmt.Errorf("%w: maxOrganizations must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxLandingPages < -1:
+		return fmt.Errorf("%w: maxLandingPages must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxRouters < -1:
+		return fmt.Errorf("%w: maxRouters must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxProtectedEntries < -1:
+		return fmt.Errorf("%w: maxProtectedEntries must be >= -1 (-1 = unlimited)", service.ErrValidation)
 	default:
 		return nil
 	}
@@ -170,13 +180,19 @@ func Delete(ctx context.Context, plan int) error {
 func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 	for _, id := range []string{OrgDefault(e.Plan), PersonalDefault(e.Plan)} {
 		_, err := tx.Exec(ctx, `
-			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing)
-			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
+				max_seats, max_organizations, max_landing_pages, max_routers, max_protected_entries, custom_qr, form_relay, brand_protection)
+			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 			ON CONFLICT (id) DO UPDATE SET
 				max_short_urls = EXCLUDED.max_short_urls, custom_keys = EXCLUDED.custom_keys,
 				max_campaigns = EXCLUDED.max_campaigns, max_urls_per_campaign = EXCLUDED.max_urls_per_campaign,
-				max_ttl_seconds = EXCLUDED.max_ttl_seconds, stats_level = EXCLUDED.stats_level, smart_routing = EXCLUDED.smart_routing`,
-			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting)
+				max_ttl_seconds = EXCLUDED.max_ttl_seconds, stats_level = EXCLUDED.stats_level, smart_routing = EXCLUDED.smart_routing,
+				max_seats = EXCLUDED.max_seats, max_organizations = EXCLUDED.max_organizations,
+				max_landing_pages = EXCLUDED.max_landing_pages, max_routers = EXCLUDED.max_routers,
+				max_protected_entries = EXCLUDED.max_protected_entries, custom_qr = EXCLUDED.custom_qr,
+				form_relay = EXCLUDED.form_relay, brand_protection = EXCLUDED.brand_protection`,
+			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting,
+			e.MaxSeats, e.MaxOrganizations, e.MaxLandingPages, e.MaxRouters, e.MaxProtectedEntries, e.CustomQR, e.FormRelay, e.BrandProtection)
 		if err != nil {
 			return fmt.Errorf("failed to upsert default bundle %q: %w", id, err)
 		}

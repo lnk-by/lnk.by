@@ -158,3 +158,17 @@ func applyDefaults(page *LandingPage) {
 		}
 	}
 }
+
+// CountForOrg returns how many active landing pages an organization has — for the plan quota.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM landingpage WHERE organization_id = $1 AND status = 'active'", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count landing pages for organization %v: %w", orgID, err)
+	}
+	return n, nil
+}
