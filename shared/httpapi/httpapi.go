@@ -353,16 +353,20 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 	router.DELETE("/shorturls/:id", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview
-			// row cascades (FK); the finalizer removes the re-hosted thumbnail file so it doesn't orphan.
-			deleteEntityScopedAndFinalize(c, shorturl.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(key string) error {
-				if err := landingpage.DeletePreviewImage(c.Request.Context(), key); err != nil {
-					slog.Debug("preview image cleanup skipped", "key", key, "error", err)
-				}
-				return nil // best-effort; the link is already deleted
-			})
+		if !requireActiveOrg(c) {
+			return
 		}
+		key := c.Param("id")
+		// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview row
+		// cascades via the FK. Delete the row first, then — post-commit and off the DB connection —
+		// remove the re-hosted thumbnail, so the object-store round-trip doesn't hold a pooled conn.
+		err := service.DeleteScoped(c.Request.Context(), shorturl.DeleteSQL, key, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(string) error { return nil })
+		if err == nil {
+			if derr := landingpage.DeletePreviewImage(c.Request.Context(), key); derr != nil {
+				slog.Debug("preview image cleanup skipped", "key", key, "error", derr)
+			}
+		}
+		respond(c, http.StatusNoContent, nil, err)
 	})
 	router.GET("/shorturls/:id/stats", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -897,13 +901,6 @@ func deleteEntityScoped[K any, T service.Retrievable[K]](c *gin.Context, sql ser
 
 func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID, finalizer func(id K) error) {
 	err := service.Delete(c.Request.Context(), sql, c.Param("id"), scope, finalizer)
-	respond(c, http.StatusNoContent, nil, err)
-}
-
-// deleteEntityScopedAndFinalize is deleteEntityScoped plus a finalizer that runs only on a successful,
-// authorized delete (the scope/owner predicates are in the DELETE's WHERE clause).
-func deleteEntityScopedAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope, ownerScope *uuid.UUID, finalizer func(id K) error) {
-	err := service.DeleteScoped(c.Request.Context(), sql, c.Param("id"), scope, ownerScope, finalizer)
 	respond(c, http.StatusNoContent, nil, err)
 }
 
