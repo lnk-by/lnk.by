@@ -1121,7 +1121,22 @@ func refreshShortURLPreview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if su.Target == "" || su.LandingPageID != nil {
+	if su.LandingPageID != nil {
+		// Landing-page link: render a card from the page's own content (synchronously, so the refreshed
+		// preview is returned to the caller), then hand back what was cached.
+		p, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, su.LandingPageID.String(), authzOf(c).OrgScope(),
+			func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil })
+		if err != nil {
+			respond(c, http.StatusOK, preview.Meta{}, err)
+			return
+		}
+		title, desc, img := landingpage.PreviewContent(p)
+		preview.CaptureLandingPage(c.Request.Context(), su.Key, p.Name, title, desc, img)
+		m, _ := preview.Load(c.Request.Context(), su.Key)
+		respond(c, http.StatusOK, m, nil)
+		return
+	}
+	if su.Target == "" {
 		respond(c, http.StatusOK, preview.Meta{}, nil)
 		return
 	}

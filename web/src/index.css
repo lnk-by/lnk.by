@@ -710,6 +710,10 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .lk-target { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lk-target-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lk-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; background: var(--surface-2); cursor: zoom-in; }
+.links td.col-thumb, .links th.col-thumb { width: 46px; }
+.links td.col-thumb { padding-right: 4px; }
+/* placeholder box keeps the column aligned when a link has no preview yet */
+.lk-thumb-empty { display: inline-block; background: transparent; border: 1px dashed var(--line); cursor: default; }
 
 /* Hover-enlarged preview, rendered in a portal (fixed) so it escapes the table's overflow clipping */
 .lk-thumb-zoom {

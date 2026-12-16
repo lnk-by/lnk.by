@@ -527,6 +527,7 @@ export default function Links() {
               <table className="links">
                 <thead>
                   <tr>
+                    <th className="col-thumb" aria-label="Preview" />
                     <Th col="short" label="Short link" />
                     <Th col="target" label="Points to" />
                     <Th col="campaign" label="Campaign" />
@@ -550,6 +551,13 @@ export default function Links() {
                         ].filter(Boolean).join(" ") || undefined}
                         onClick={() => { setSelectedRow(r.key); if (focusActive) setFocusActive(false); }}
                       >
+                        <td className="col-thumb">
+                          {previews[r.key]?.image ? (
+                            <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />
+                          ) : (
+                            <span className="lk-thumb lk-thumb-empty" aria-hidden="true" />
+                          )}
+                        </td>
                         <td className="col-key">
                           <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
@@ -558,7 +566,6 @@ export default function Links() {
                         <td className="col-target">
                           {r.landingPageId ? (
                             <div className="lk-target">
-                              {previews[r.key]?.image && <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />}
                               <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
                             </div>
                           ) : r.routerId ? (
@@ -567,7 +574,6 @@ export default function Links() {
                             </div>
                           ) : (
                             <div className="lk-target" title={previews[r.key]?.title ? `${previews[r.key].title}\n${r.target}` : r.target}>
-                              {previews[r.key]?.image && <ThumbHover src={previews[r.key].image} title={previews[r.key].title} description={previews[r.key].description} />}
                               <span className="lk-target-text">{r.target}</span>
                             </div>
                           )}
@@ -646,7 +652,7 @@ export default function Links() {
                                 <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
                               </svg>
                             </button>
-                            {isLoggedIn && !r.landingPageId && (
+                            {isLoggedIn && !r.routerId && (
                               <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(r.key)}>🔄</button>
                             )}
                             <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
