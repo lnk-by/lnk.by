@@ -87,6 +87,20 @@ func TestParseFallbacks(t *testing.T) {
 	}
 }
 
+func TestNormalizeImage(t *testing.T) {
+	cases := map[string]string{
+		"https://i.ytimg.com/vi/BqrWdMQnqPE/maxresdefault.jpg?v=6b2":        "https://i.ytimg.com/vi/BqrWdMQnqPE/hqdefault.jpg",
+		"https://i.ytimg.com/vi/nAgHlZ2XXVk/hqdefault.jpg?sqp=-oay&rs=AOn": "https://i.ytimg.com/vi/nAgHlZ2XXVk/hqdefault.jpg",
+		"https://i.ytimg.com/vi/abc/sddefault.jpg":                        "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+		"https://example.com/thumb.png":                                   "https://example.com/thumb.png", // untouched
+	}
+	for in, want := range cases {
+		if got := normalizeImage(in); got != want {
+			t.Errorf("normalizeImage(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestHTML(t *testing.T) {
 	out := HTML(Meta{Title: "T", Description: "D", Image: "https://i/x.png"}, "https://lnk.by/abc", "https://target.com")
 	for _, want := range []string{

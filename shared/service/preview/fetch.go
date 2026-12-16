@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -167,10 +168,24 @@ func parse(r io.Reader, base *url.URL) Meta {
 			m.Image = base.Scheme + "://" + base.Host + "/favicon.ico"
 		}
 	}
-	m.Image = absolute(base, m.Image)
+	m.Image = normalizeImage(absolute(base, m.Image))
 	m.Title = clip(m.Title, 200)       // messengers show one line; keep the store tidy
 	m.Description = clip(m.Description, 300) // ~two lines in a card
 	return m
+}
+
+// ytThumb matches a YouTube thumbnail URL of any resolution variant (with any query string).
+var ytThumb = regexp.MustCompile(`^(https?://i\.ytimg\.com/vi/[^/?#]+)/(?:maxres|sd|hq|mq)?default\.jpg`)
+
+// normalizeImage swaps YouTube's maxresdefault thumbnail (often >300 KB, past messenger preview size
+// limits, so the card shows no image) for hqdefault — small, always present — and drops the heavy
+// signed query params. Non-YouTube images pass through unchanged. A general fix (re-host + resize any
+// og:image) is a larger follow-up.
+func normalizeImage(img string) string {
+	if m := ytThumb.FindStringSubmatch(img); m != nil {
+		return m[1] + "/hqdefault.jpg"
+	}
+	return img
 }
 
 // clip trims to at most max runes, breaking at the last space near the limit and adding an ellipsis.
