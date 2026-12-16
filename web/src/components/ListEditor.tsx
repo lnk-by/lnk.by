@@ -73,7 +73,7 @@ export function ListEditor({
               {fields.map((f) => (
                 <div className="fld" key={f.key}>
                   <label>{f.label}</label>
-                  <FieldControl field={f} value={it[f.key] ?? ""} onChange={(v) => setItem(i, f.key, v)} />
+                  <FieldControl field={f} value={it[f.key] ?? ""} onChange={(v) => setItem(i, f.key, v)} idPrefix={`item${i}`} />
                 </div>
               ))}
             </div>

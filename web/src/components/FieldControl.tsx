@@ -6,8 +6,11 @@ import type { TemplateField } from "../api/types";
 // panel and the list/repeater editor (so an item's sub-fields get the same controls, incl. uploads).
 // selectDefault: the value is still the template's example text, so select it on focus → the first
 // keystroke replaces it (no manual delete). The rAF defers past the click's mouseup so it sticks.
-export function FieldControl({ field, value, onChange, selectDefault }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean }) {
-  const id = `fld-${field.key}`;
+// idPrefix: makes the input id unique when the SAME field schema is repeated (list/repeater items),
+// so a <label htmlFor> / file <input id> pair can't collide across items (which would route an upload
+// to the wrong item).
+export function FieldControl({ field, value, onChange, selectDefault, idPrefix }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string }) {
+  const id = `fld-${idPrefix ? idPrefix + "-" : ""}${field.key}`;
   const onFocus = selectDefault
     ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const t = e.currentTarget; requestAnimationFrame(() => t.select()); }
     : undefined;
