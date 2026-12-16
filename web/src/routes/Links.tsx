@@ -78,6 +78,13 @@ const ShareIcon = (
 );
 const NEED_SELECTION = "Select one or more links for bulk actions";
 
+// The QR glyph — shared by the per-row and edit-popup action toolbars.
+const QrIcon = (
+  <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
+    <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
+  </svg>
+);
+
 // RouteThumbs shows a smart route's possible destinations as a small fan of overlapping thumbnails
 // (the route resolves to one of them per request). Hovering spreads them apart. Renders nothing until
 // at least one destination has a cached preview image.
@@ -638,6 +645,46 @@ export default function Links() {
     navigate("/analytics", { state: { selectKeys: selectedVisible.map((r) => r.key) } });
   }
 
+  // The per-link action buttons, shared by the row ⋯ menu and the edit popup. inEdit closes the popup
+  // before opening another modal (so they don't stack); navigation closes the list anyway.
+  function linkActions(a: { key: string; full: string; landingPageId: string | null; routerId: string | null; target: string; inEdit?: boolean }) {
+    const { key, full, landingPageId, routerId, target, inEdit } = a;
+    const leave = () => inEdit && setEditing(null);
+    return (
+      <>
+        {isLoggedIn && (
+          <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${key}`)}>📊</button>
+        )}
+        {isLoggedIn && (
+          <button
+            className={"iconbtn icon" + (landingPageId ? " on" : "")}
+            title={landingPageId ? "Edit landing page" : "Attach a landing page"}
+            aria-label={landingPageId ? "Edit landing page" : "Attach a landing page"}
+            onClick={() => navigate(landingPageId ? `/pages/${landingPageId}?from=${encodeURIComponent(key)}` : `/pages?attachTo=${encodeURIComponent(key)}`)}
+          >🪪</button>
+        )}
+        {isLoggedIn && (
+          <button
+            className={"iconbtn icon" + (routerId ? " on" : "")}
+            title={routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
+            aria-label="Smart route"
+            onClick={() => { leave(); setSmart({ key, routerId, target }); }}
+          >🔀</button>
+        )}
+        <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => { leave(); setQr({ url: full, key }); }}>{QrIcon}</button>
+        {isLoggedIn && !routerId && (
+          <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(key)}>🔄</button>
+        )}
+        <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+        <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { leave(); setSharing({ urls: [full], dest: target }); setShareMsg(""); }}>{ShareIcon}</button>
+        {isLoggedIn && !inEdit && (
+          <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(key)}>✏️</button>
+        )}
+        <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => { leave(); void del(key, full); }}>🗑</button>
+      </>
+    );
+  }
+
   const capHint =
     capSec > 0
       ? `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(capSec)}.`
@@ -915,51 +962,7 @@ export default function Links() {
                             ⋯
                           </button>
                           <div className="row-actions" onClick={() => setActiveRow(null)}>
-                            {isLoggedIn && (
-                              <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${r.key}`)}>📊</button>
-                            )}
-                            {isLoggedIn && (
-                              <button
-                                className={"iconbtn icon" + (r.landingPageId ? " on" : "")}
-                                title={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
-                                aria-label={r.landingPageId ? "Edit landing page" : "Attach a landing page"}
-                                onClick={() =>
-                                  navigate(
-                                    r.landingPageId
-                                      ? `/pages/${r.landingPageId}?from=${encodeURIComponent(r.key)}`
-                                      : `/pages?attachTo=${encodeURIComponent(r.key)}`,
-                                  )
-                                }
-                              >
-                                🪪
-                              </button>
-                            )}
-                            {isLoggedIn && (
-                              <button
-                                className={"iconbtn icon" + (r.routerId ? " on" : "")}
-                                title={r.routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
-                                aria-label="Smart route"
-                                onClick={() => setSmart({ key: r.key, routerId: r.routerId, target: r.target })}
-                              >
-                                🔀
-                              </button>
-                            )}
-                            <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => setQr({ url: full, key: r.key })}>
-                              <svg viewBox="0 0 21 21" width="15" height="15" fill="currentColor" fillRule="evenodd" aria-hidden="true" style={{ display: "block" }}>
-                                <path d="M0 0h7v7H0z M1 1h5v5H1z M2 2h3v3H2z M14 0h7v7h-7z M15 1h5v5h-5z M16 2h3v3h-3z M0 14h7v7H0z M1 15h5v5H1z M2 16h3v3H2z M9 1h2v2H9z M10 4h1v3h-1z M12 9h2v2h-2z M9 12h2v2H9z M14 14h3v3h-3z M18 10h2v2h-2z M18 14h2v2h-2z M18 18h3v3h-3z M14 19h2v2h-2z M10 18h2v2h-2z M9 9h2v1H9z" />
-                              </svg>
-                            </button>
-                            {isLoggedIn && !r.routerId && (
-                              <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(r.key)}>🔄</button>
-                            )}
-                            <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
-                            <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { setSharing({ urls: [full], dest: r.target }); setShareMsg(""); }}>
-                              {ShareIcon}
-                            </button>
-                            {isLoggedIn && (
-                              <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(r.key)}>✏️</button>
-                            )}
-                            <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => void del(r.key, full)}>🗑</button>
+                            {linkActions({ key: r.key, full, landingPageId: r.landingPageId, routerId: r.routerId, target: r.target })}
                           </div>
                         </td>
                       </tr>
@@ -1022,7 +1025,13 @@ export default function Links() {
             </div>
             <div className="edit-body">
               {editing.error && <div className="err">{editing.error}</div>}
-              {previews[editing.key]?.image && (
+              <div className="edit-actions">
+                {linkActions({ key: editing.key, full: shortBase ? shortUrl(shortBase, editing.key) : editing.key, landingPageId: editing.full.landingPageId, routerId: editing.full.routerId, target: editing.full.target, inEdit: true })}
+              </div>
+              {editing.full.landingPageId ? (
+                // A landing-page link: show the real baked page (read-only live render), not a card image.
+                <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title="Landing page preview" />
+              ) : previews[editing.key]?.image ? (
                 <div className="edit-preview">
                   <img src={previews[editing.key].image} alt="" />
                   {(previews[editing.key].title || previews[editing.key].description) && (
@@ -1032,7 +1041,7 @@ export default function Links() {
                     </div>
                   )}
                 </div>
-              )}
+              ) : null}
               <label className="sched-field">
                 <span>Active from</span>
                 <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />
