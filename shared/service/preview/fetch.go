@@ -162,13 +162,13 @@ func parse(r io.Reader, base *url.URL) Meta {
 	}
 	setIfEmpty(&m.Title, title)
 	setIfEmpty(&m.Description, metaDesc)
-	if m.Image == "" {
-		if favicon != "" {
-			m.Image = favicon
-		} else if base != nil {
-			m.Image = base.Scheme + "://" + base.Host + "/favicon.ico"
-		}
+	// Favicon is kept separate from Image: Image holds only a real preview image (og:/twitter:). When a
+	// page ships none, Image stays empty and the capture step renders our own card — optionally using
+	// this favicon as the card's icon. Default to /favicon.ico when the page declares no icon link.
+	if favicon == "" && base != nil {
+		favicon = base.Scheme + "://" + base.Host + "/favicon.ico"
 	}
+	m.Favicon = absolute(base, favicon)
 	m.Image = normalizeImage(absolute(base, m.Image))
 	m.Title = clip(m.Title, 200)       // messengers show one line; keep the store tidy
 	m.Description = clip(m.Description, 300) // ~two lines in a card

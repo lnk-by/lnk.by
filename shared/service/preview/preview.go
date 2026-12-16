@@ -13,7 +13,10 @@ import (
 type Meta struct {
 	Title       string
 	Description string
-	Image       string // absolute URL of the thumbnail (og:image / twitter:image / favicon)
+	Image       string // absolute URL of the thumbnail (og:image / twitter:image), or our re-hosted copy
+	// Favicon is the target's resolved icon URL. Transient — set by parse, used only during capture to
+	// render a fallback card when the target ships no og:image; it is never persisted or served.
+	Favicon string
 }
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }

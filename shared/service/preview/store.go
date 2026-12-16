@@ -1,12 +1,17 @@
 package preview
 
 import (
+	"bytes"
 	"context"
+	"image"
 	"log/slog"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/service/landingpage"
 )
 
 // Store upserts a short link's cached preview.
@@ -78,11 +83,7 @@ func Refresh(ctx context.Context, key, target string) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	if m.Image != "" {
-		if p := Rehost(ctx, key, m.Image); p != "" {
-			m.Image = p
-		}
-	}
+	resolveImage(ctx, key, target, &m)
 	if err := Store(ctx, key, m); err != nil {
 		return Meta{}, err
 	}
@@ -103,12 +104,59 @@ func Capture(key, target string) {
 	if m.Empty() {
 		return
 	}
+	resolveImage(ctx, key, target, &m)
+	if err := Store(ctx, key, m); err != nil {
+		slog.Warn("preview store failed", "key", key, "error", err)
+	}
+}
+
+// resolveImage makes a parsed preview's image messenger-ready in place: re-host a real og:image, or —
+// when the target shipped none — render our own branded card so the link still previews richly.
+func resolveImage(ctx context.Context, key, target string, m *Meta) {
 	if m.Image != "" {
 		if p := Rehost(ctx, key, m.Image); p != "" {
 			m.Image = p
 		}
+		return
 	}
-	if err := Store(ctx, key, m); err != nil {
-		slog.Warn("preview store failed", "key", key, "error", err)
+	if m.Title == "" && m.Description == "" {
+		return // nothing worth putting on a card
 	}
+	if p := generateCardImage(ctx, key, domainOf(target), *m); p != "" {
+		m.Image = p
+	}
+}
+
+// generateCardImage renders and stores a fallback preview card for a target that shipped no og:image,
+// using a decodable favicon (≥64px) as the icon when there is one, else a domain monogram. It returns
+// the stored root-relative URL, or "" on any failure (so the link simply stays image-less).
+func generateCardImage(ctx context.Context, key, domain string, m Meta) string {
+	var icon image.Image
+	if m.Favicon != "" {
+		if data, err := fetchImage(ctx, m.Favicon); err == nil {
+			if img, _, derr := image.Decode(bytes.NewReader(data)); derr == nil {
+				if b := img.Bounds(); b.Dx() >= 64 && b.Dy() >= 64 {
+					icon = img
+				}
+			}
+		}
+	}
+	jpg, err := renderCard(cardData{title: m.Title, description: m.Description, domain: domain, icon: icon})
+	if err != nil {
+		return ""
+	}
+	path, err := landingpage.SavePreviewImage(ctx, key, jpg)
+	if err != nil {
+		return ""
+	}
+	return path
+}
+
+// domainOf is the target's host without a leading "www.", for the card's footer/monogram.
+func domainOf(target string) string {
+	u, err := url.Parse(target)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.TrimPrefix(u.Host, "www.")
 }

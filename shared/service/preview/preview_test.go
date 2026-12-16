@@ -107,19 +107,70 @@ func TestParseOG(t *testing.T) {
 
 func TestParseFallbacks(t *testing.T) {
 	base, _ := url.Parse("https://site.test/page")
-	// no og: tags → fall back to <title>, meta description, and favicon
+	// no og:image → Image stays empty (so capture renders a card); favicon lands in its own field
 	html := `<html><head><title>Page Title</title>
 		<meta name="description" content="Desc here">
 		<link rel="shortcut icon" href="https://cdn.test/fav.ico"></head></html>`
 	m := parse(strings.NewReader(html), base)
-	if m.Title != "Page Title" || m.Description != "Desc here" || m.Image != "https://cdn.test/fav.ico" {
+	if m.Title != "Page Title" || m.Description != "Desc here" || m.Image != "" || m.Favicon != "https://cdn.test/fav.ico" {
 		t.Errorf("fallbacks: %+v", m)
 	}
 
-	// no favicon at all → default to /favicon.ico on the host
+	// no favicon link → default to /favicon.ico on the host, Image still empty
 	m2 := parse(strings.NewReader(`<html><head><title>X</title></head></html>`), base)
-	if m2.Image != "https://site.test/favicon.ico" {
-		t.Errorf("default favicon = %q", m2.Image)
+	if m2.Image != "" || m2.Favicon != "https://site.test/favicon.ico" {
+		t.Errorf("default favicon = %q (image %q)", m2.Favicon, m2.Image)
+	}
+}
+
+// renderCard composes a fallback preview thumbnail: a valid 1200x630 JPEG under the messenger size cap,
+// for both the monogram path (no icon) and an embedded favicon.
+func TestRenderCard(t *testing.T) {
+	icon := image.NewRGBA(image.Rect(0, 0, 128, 128))
+	for y := 0; y < 128; y++ {
+		for x := 0; x < 128; x++ {
+			icon.Set(x, y, color.RGBA{uint8(x * 2), 80, uint8(y * 2), 255})
+		}
+	}
+	for _, d := range []cardData{
+		{title: "A Rather Long Headline That Should Wrap Across Two Lines Neatly", description: "Supporting description text that explains the page.", domain: "example.com"},
+		{title: "With Icon", description: "has a favicon", domain: "news.example.org", icon: icon},
+		{domain: "bare.test"}, // no title/description → monogram + domain only
+	} {
+		jpg, err := renderCard(d)
+		if err != nil {
+			t.Fatalf("renderCard(%+v): %v", d, err)
+		}
+		img, format, err := image.Decode(bytes.NewReader(jpg))
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if format != "jpeg" {
+			t.Errorf("format = %q, want jpeg", format)
+		}
+		if img.Bounds().Dx() != cardW || img.Bounds().Dy() != cardH {
+			t.Errorf("dims = %v, want %dx%d", img.Bounds().Size(), cardW, cardH)
+		}
+		if len(jpg) > 300_000 {
+			t.Errorf("card %d bytes exceeds messenger cap", len(jpg))
+		}
+	}
+}
+
+func TestWrapText(t *testing.T) {
+	f := newFace(regularFont, 30)
+	defer f.Close()
+	// a long string into a narrow 2-line box must overflow and end with an ellipsis
+	lines := wrapText(f, "the quick brown fox jumps over the lazy dog again and again and again", 200, 2)
+	if len(lines) == 0 || len(lines) > 2 {
+		t.Fatalf("lines = %v, want 1..2", lines)
+	}
+	if last := lines[len(lines)-1]; !strings.HasSuffix(last, "…") {
+		t.Errorf("expected ellipsis on overflow, got %q", last)
+	}
+	// a short string fits on one line, untouched
+	if got := wrapText(f, "short", 400, 2); len(got) != 1 || got[0] != "short" {
+		t.Errorf("short wrap = %v", got)
 	}
 }
 
