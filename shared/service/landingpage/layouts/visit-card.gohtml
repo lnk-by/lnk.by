@@ -31,7 +31,7 @@
     <div class="contact">
       {{range .channels}}{{if and .value .enabled}}
       {{if eq .type "phone"}}<a href="tel:{{.value}}"><span class="ic">☎</span>{{.value}}</a>
-      {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">💬</span>WhatsApp</a>
+      {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{digits .value}}" target="_blank" rel="noopener"><span class="ic">💬</span>WhatsApp</a>
       {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">✉</span>Text message</a>
       {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">✉</span>{{.value}}</a>
       {{else if eq .type "telegram"}}<a href="https://t.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">✈</span>Telegram</a>

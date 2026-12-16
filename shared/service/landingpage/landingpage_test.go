@@ -161,13 +161,14 @@ func TestGenerateAndPublish(t *testing.T) {
 		"channels": []any{
 			map[string]any{"type": "phone", "value": "15551234567", "enabled": true},
 			map[string]any{"type": "email", "value": "ada@example.com", "enabled": true},
-			map[string]any{"type": "whatsapp", "value": "15551234567", "enabled": true},
+			map[string]any{"type": "whatsapp", "value": "+1 (555) 123-4567", "enabled": true},
 		},
 	}})
 	require.NoError(t, err)
 	assert.Contains(t, card, "Ada Lovelace")
 	assert.Contains(t, card, `href="mailto:ada@example.com"`)
 	assert.Contains(t, card, `href="tel:15551234567"`)
+	// wa.me wants digits only: the +, spaces, parens and dashes are stripped
 	assert.Contains(t, card, `href="https://wa.me/15551234567"`)
 
 	// unknown template is a validation error

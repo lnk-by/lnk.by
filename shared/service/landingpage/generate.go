@@ -36,6 +36,17 @@ var layoutFuncs = template.FuncMap{
 		}
 		return out
 	},
+	// digits keeps only 0-9 — for a WhatsApp wa.me link, which wants the number without +, spaces or
+	// dashes (unlike tel:/sms:, which keep the leading +).
+	"digits": func(s string) string {
+		var b strings.Builder
+		for _, r := range s {
+			if r >= '0' && r <= '9' {
+				b.WriteRune(r)
+			}
+		}
+		return b.String()
+	},
 }
 
 var layouts = template.Must(
