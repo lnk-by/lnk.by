@@ -1,12 +1,15 @@
-// Package entitlement maps an organization's numeric plan level to the concrete
-// capabilities it unlocks. Plans are numeric and ordered — 0 = free, higher = more
-// entitled — and the plan level is stored on the organization.
+// Package entitlement resolves what an actor is allowed to do and how much — short-URL quotas,
+// custom keys, smart routing, stats depth. Capability is kept SEPARATE from billing (what a
+// customer pays) and from authorization (who may act at all). See docs/ENTITLEMENTS.md.
 //
-// What each level grants is DATA, not code: rows in the `plans` table, managed at runtime
-// by a superadmin (see the /plans API). This lets the operator define tier names, prices
-// and limits without a code change or redeploy — development never has to guess them.
-// The built-in `free` tier below is only a fail-safe fallback for an empty table; billing
-// (Stripe) wiring is still out of scope.
+// Two tables back this:
+//   - plan        : the billing SKU (plan, name, price, currency) — no capabilities.
+//   - entitlement : a self-referential capability tree. Each row is a bundle of NULLABLE
+//                   capabilities plus a parent_id to inherit from. NULL = "ask my parent".
+//
+// A subject (org / member / customer) points at its own override bundle, whose chain of
+// parents ends at a seed default (def:org:N / def:usr:N) and ultimately 'root' (fully
+// populated, so resolution always terminates). Resolving = walk parent_id, first non-null wins.
 package entitlement
 
 import (
@@ -14,203 +17,220 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
+
 	"github.com/lnk.by/shared/db"
-	"github.com/lnk.by/shared/service"
 )
 
-// Entitlements describes one plan tier: its display identity (name, price) and the
-// concrete capabilities it unlocks. Numeric limits use -1 for "unlimited".
+// Seed-row IDs — the only coupling between code and DB. Mirrored by the INSERTs in create.sql
+// and migration 0020. 'root' is the absolute floor (every column non-null); 'anon' is the
+// logged-out floor; def:org:N / def:usr:N are the defaults a tier hands an org / solo user.
+const (
+	EntRoot = "root"
+	EntAnon = "anon"
+)
+
+// OrgDefault / PersonalDefault name the default bundle a plan tier grants, per context. The
+// tier->bundle link is this naming convention, not an FK, so `plan` stays a pure billing table.
+func OrgDefault(plan int) string      { return fmt.Sprintf("def:org:%d", plan) }
+func PersonalDefault(plan int) string { return fmt.Sprintf("def:usr:%d", plan) }
+
+// Entitlements is the RESOLVED, fully-populated view handed to callers and the UI: the subject's
+// billing identity (Plan/Name/Price) plus its effective capabilities (after inheritance +
+// overrides). Its shape is deliberately stable — the enforcement call sites and the frontend
+// consume exactly these fields. Numeric limits use -1 (or 0 for TTL) for "unlimited".
 type Entitlements struct {
-	Plan         int    `json:"plan"`         // numeric plan level (0 = free, higher = more)
-	Name         string `json:"name"`         // display name, e.g. "Free", "Pro"
-	PriceCents   int    `json:"priceCents"`   // price per period in minor units (cents); 0 = free
-	Currency     string `json:"currency"`     // ISO 4217 code, e.g. "USD"
-	MaxShortURLs int    `json:"maxShortURLs"` // max active short URLs per org; -1 = unlimited
-	CustomKeys   bool   `json:"customKeys"`   // may choose a custom short code
-	// MaxCampaigns and MaxURLsPerCampaign cap campaign usage; -1 = unlimited.
-	MaxCampaigns       int `json:"maxCampaigns"`
-	MaxURLsPerCampaign int `json:"maxUrlsPerCampaign"`
-	// MaxTTLSeconds caps a link's lifetime; 0 = unlimited. NOT yet enforced — valid_until
-	// is not settable at create (see the shorturl TODO); carried for the catalog/UI.
-	MaxTTLSeconds int `json:"maxTtlSeconds"`
-	// StatsLevel controls how much of the (always-collected) stats the UI reveals:
-	// 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only — no backend gating.
-	StatsLevel int `json:"statsLevel"`
-	// SmartRouting allows conditional / transparent routing (routers with conditions or auto mode).
-	SmartRouting bool `json:"smartRouting"`
+	Plan         int    `json:"plan"`
+	Name         string `json:"name"`
+	PriceCents   int    `json:"priceCents"`
+	Currency     string `json:"currency"`
+	MaxShortURLs int    `json:"maxShortURLs"`
+	CustomKeys   bool   `json:"customKeys"`
+
+	MaxCampaigns       int  `json:"maxCampaigns"`
+	MaxURLsPerCampaign int  `json:"maxUrlsPerCampaign"`
+	MaxTTLSeconds      int  `json:"maxTtlSeconds"`
+	StatsLevel         int  `json:"statsLevel"`
+	SmartRouting       bool `json:"smartRouting"`
 }
 
-// columns is the plans column list, in struct-field order, shared by every query.
-const columns = "plan, name, price_cents, currency, max_short_urls, custom_keys, " +
-	"max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing"
+// resolveCapsSQL walks the parent chain from a start bundle and takes the nearest (lowest depth)
+// non-null value per column. The final COALESCE is an ultimate floor so a missing/empty chain
+// still yields concrete values — resolution never fails closed.
+const resolveCapsSQL = `
+WITH RECURSIVE chain AS (
+    SELECT id, parent_id, 0 AS depth,
+           max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing
+      FROM entitlement WHERE id = $1
+  UNION ALL
+    SELECT e.id, e.parent_id, c.depth + 1,
+           e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing
+      FROM entitlement e JOIN chain c ON e.id = c.parent_id
+     WHERE c.depth < 16
+)
+SELECT
+    COALESCE((SELECT max_short_urls        FROM chain WHERE max_short_urls        IS NOT NULL ORDER BY depth LIMIT 1), 25),
+    COALESCE((SELECT custom_keys           FROM chain WHERE custom_keys           IS NOT NULL ORDER BY depth LIMIT 1), false),
+    COALESCE((SELECT max_campaigns         FROM chain WHERE max_campaigns         IS NOT NULL ORDER BY depth LIMIT 1), 1),
+    COALESCE((SELECT max_urls_per_campaign FROM chain WHERE max_urls_per_campaign IS NOT NULL ORDER BY depth LIMIT 1), 5),
+    COALESCE((SELECT max_ttl_seconds       FROM chain WHERE max_ttl_seconds       IS NOT NULL ORDER BY depth LIMIT 1), 0),
+    COALESCE((SELECT stats_level           FROM chain WHERE stats_level           IS NOT NULL ORDER BY depth LIMIT 1), 1),
+    COALESCE((SELECT smart_routing         FROM chain WHERE smart_routing         IS NOT NULL ORDER BY depth LIMIT 1), false)
+`
 
-func (e *Entitlements) ptrs() []any {
-	return []any{
-		&e.Plan, &e.Name, &e.PriceCents, &e.Currency, &e.MaxShortURLs, &e.CustomKeys,
-		&e.MaxCampaigns, &e.MaxURLsPerCampaign, &e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
+// capQuerier is satisfied by both *pgxpool.Conn and pgx.Tx, so resolution works inside a tx.
+type capQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// resolveCaps fills the capability fields of e by walking the chain from startID.
+func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitlements) error {
+	return q.QueryRow(ctx, resolveCapsSQL, startID).Scan(
+		&e.MaxShortURLs, &e.CustomKeys, &e.MaxCampaigns, &e.MaxURLsPerCampaign,
+		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting)
+}
+
+// planIdentity fills Name/PriceCents/Currency from the billing catalog, clamping to the highest
+// tier at or below the level (so a level above the top tier still gets a name), defaulting to a
+// free identity when the catalog is empty.
+func planIdentity(ctx context.Context, q capQuerier, plan int, e *Entitlements) error {
+	err := q.QueryRow(ctx, "SELECT name, price_cents, currency FROM plan WHERE plan <= $1 ORDER BY plan DESC LIMIT 1", plan).
+		Scan(&e.Name, &e.PriceCents, &e.Currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		e.Name, e.PriceCents, e.Currency = "Free", 0, "USD"
+		return nil
 	}
+	e.Plan = plan
+	return err
 }
 
-// free is the built-in fallback used only when the plans table has no row at or below the
-// requested level (e.g. an empty table). It guarantees resolution never fails closed.
-var free = Entitlements{
-	Plan: 0, Name: "Free", Currency: "USD", MaxShortURLs: 25, CustomKeys: false,
-	MaxCampaigns: 1, MaxURLsPerCampaign: 5, MaxTTLSeconds: 0, StatsLevel: 1,
+// defaultID returns the id of the default bundle for a plan, CLAMPED to the highest seeded tier
+// at or below the level (so a level above the catalog still gets the top tier's defaults, never
+// the bare floor). personal selects def:usr:N over def:org:N.
+func defaultID(ctx context.Context, q capQuerier, plan int, personal bool) string {
+	cp := plan
+	var p int
+	if err := q.QueryRow(ctx, "SELECT plan FROM plan WHERE plan <= $1 ORDER BY plan DESC LIMIT 1", plan).Scan(&p); err == nil {
+		cp = p
+	}
+	if personal {
+		return PersonalDefault(cp)
+	}
+	return OrgDefault(cp)
 }
 
-// For resolves the entitlements for a plan level: the highest defined tier at or below the
-// level, so a level above the top tier gets the top tier (never under-served) and the
-// returned Plan echoes the requested level. Falls back to the built-in free tier if no
-// tier is defined at or below the level.
+// fallbackStart picks the subject's own bundle when it has one, else the clamped tier default.
+func fallbackStart(ctx context.Context, q capQuerier, eid *string, plan int, personal bool) string {
+	if eid != nil && *eid != "" {
+		return *eid
+	}
+	return defaultID(ctx, q, plan, personal)
+}
+
+// For resolves a plan tier's DEFAULT entitlements (its def:org:N bundle, no subject override) —
+// used to display "what this plan grants" in the catalog.
 func For(ctx context.Context, plan int) (Entitlements, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
-
-	var e Entitlements
-	q := "SELECT " + columns + " FROM plans WHERE plan <= $1 ORDER BY plan DESC LIMIT 1"
-	switch err := conn.QueryRow(ctx, q, plan).Scan(e.ptrs()...); {
-	case errors.Is(err, pgx.ErrNoRows):
-		f := free
-		f.Plan = plan
-		return f, nil
-	case err != nil:
-		return Entitlements{}, fmt.Errorf("failed to resolve plan entitlements: %w", err)
-	}
-	e.Plan = plan // echo the requested level, not the clamped tier
-	return e, nil
+	return resolve(ctx, conn, defaultID(ctx, conn, plan, false), plan)
 }
 
-// List returns every defined plan tier ascending by level — for a pricing page or the
-// superadmin plan manager.
-func List(ctx context.Context) ([]Entitlements, error) {
-	conn, err := db.Get(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get DB connection: %w", err)
-	}
-	defer conn.Release()
-
-	rows, err := conn.Query(ctx, "SELECT "+columns+" FROM plans ORDER BY plan")
-	if err != nil {
-		return nil, fmt.Errorf("failed to list plans: %w", err)
-	}
-	defer rows.Close()
-
-	out := []Entitlements{}
-	for rows.Next() {
-		var e Entitlements
-		if err := rows.Scan(e.ptrs()...); err != nil {
-			return nil, fmt.Errorf("failed to scan plan: %w", err)
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
-}
-
-// validate checks a tier before it is written.
-func (e *Entitlements) validate() error {
-	switch {
-	case e.Plan < 0:
-		return fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
-	case e.Name == "":
-		return fmt.Errorf("%w: plan name is required", service.ErrValidation)
-	case e.PriceCents < 0:
-		return fmt.Errorf("%w: priceCents must be >= 0", service.ErrValidation)
-	case e.MaxShortURLs < -1:
-		return fmt.Errorf("%w: maxShortURLs must be >= -1 (-1 = unlimited)", service.ErrValidation)
-	case e.MaxCampaigns < -1:
-		return fmt.Errorf("%w: maxCampaigns must be >= -1 (-1 = unlimited)", service.ErrValidation)
-	case e.MaxURLsPerCampaign < -1:
-		return fmt.Errorf("%w: maxUrlsPerCampaign must be >= -1 (-1 = unlimited)", service.ErrValidation)
-	case e.MaxTTLSeconds < 0:
-		return fmt.Errorf("%w: maxTtlSeconds must be >= 0 (0 = unlimited)", service.ErrValidation)
-	case e.StatsLevel < 0 || e.StatsLevel > 3:
-		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
-	default:
-		return nil
-	}
-}
-
-// Create inserts a new plan tier; the level must not already exist (ErrConflict otherwise).
-func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
-	if err := e.validate(); err != nil {
-		return Entitlements{}, err
-	}
-	if e.Currency == "" {
-		e.Currency = "USD"
-	}
+// ForOrg resolves an organization's EFFECTIVE entitlements: its override bundle (if any), else
+// the def:org:<plan> default, up to root. This is what enforcement uses.
+func ForOrg(ctx context.Context, orgID uuid.UUID) (Entitlements, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 
-	tag, err := conn.Exec(ctx,
-		"INSERT INTO plans ("+columns+") VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (plan) DO NOTHING",
-		e.Plan, e.Name, e.PriceCents, e.Currency, e.MaxShortURLs, e.CustomKeys,
-		e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting)
+	var plan int
+	var eid *string
+	err = conn.QueryRow(ctx, "SELECT plan, entitlement_id FROM organization WHERE id = $1 AND status = 'active'", orgID).Scan(&plan, &eid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entitlements{}, fmt.Errorf("organization %v not found", orgID)
+	}
 	if err != nil {
-		return Entitlements{}, fmt.Errorf("failed to create plan: %w", err)
+		return Entitlements{}, fmt.Errorf("failed to load organization %v: %w", orgID, err)
 	}
-	if tag.RowsAffected() == 0 {
-		return Entitlements{}, fmt.Errorf("%w: plan %d already exists", service.ErrConflict, e.Plan)
-	}
-	return e, nil
+	return resolve(ctx, conn, fallbackStart(ctx, conn, eid, plan, false), plan)
 }
 
-// Update replaces the fields of an existing plan tier; the level must exist (ErrNotFound
-// otherwise). The plan level itself is the identity and is not changed here.
-func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error) {
-	e.Plan = plan
-	if err := e.validate(); err != nil {
-		return Entitlements{}, err
-	}
-	if e.Currency == "" {
-		e.Currency = "USD"
-	}
+// ForMember resolves a member's EFFECTIVE entitlements within an org: member override, else org
+// override, else def:org:<plan>, up to root.
+func ForMember(ctx context.Context, orgID, customerID uuid.UUID) (Entitlements, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 
-	tag, err := conn.Exec(ctx,
-		"UPDATE plans SET name = $2, price_cents = $3, currency = $4, max_short_urls = $5, custom_keys = $6, "+
-			"max_campaigns = $7, max_urls_per_campaign = $8, max_ttl_seconds = $9, stats_level = $10, smart_routing = $11 WHERE plan = $1",
-		e.Plan, e.Name, e.PriceCents, e.Currency, e.MaxShortURLs, e.CustomKeys,
-		e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting)
-	if err != nil {
-		return Entitlements{}, fmt.Errorf("failed to update plan: %w", err)
+	var plan int
+	var orgEID, memEID *string
+	err = conn.QueryRow(ctx, `
+		SELECT o.plan, o.entitlement_id, m.entitlement_id
+		  FROM organization o
+		  LEFT JOIN membership m ON m.organization_id = o.id AND m.customer_id = $2
+		 WHERE o.id = $1 AND o.status = 'active'`, orgID, customerID).Scan(&plan, &orgEID, &memEID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entitlements{}, fmt.Errorf("organization %v not found", orgID)
 	}
-	if tag.RowsAffected() == 0 {
-		return Entitlements{}, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to load membership %v/%v: %w", orgID, customerID, err)
+	}
+	start := memEID
+	if start == nil {
+		start = orgEID
+	}
+	return resolve(ctx, conn, fallbackStart(ctx, conn, start, plan, false), plan)
+}
+
+// ForCustomer resolves an independent (org-less) user's EFFECTIVE entitlements: personal
+// override, else def:usr:<plan>, up to root.
+func ForCustomer(ctx context.Context, customerID uuid.UUID) (Entitlements, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var plan int
+	var eid *string
+	err = conn.QueryRow(ctx, "SELECT plan, entitlement_id FROM customer WHERE id = $1 AND status = 'active'", customerID).Scan(&plan, &eid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entitlements{}, fmt.Errorf("customer %v not found", customerID)
+	}
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to load customer %v: %w", customerID, err)
+	}
+	return resolve(ctx, conn, fallbackStart(ctx, conn, eid, plan, true), plan)
+}
+
+// ForAnon resolves the anonymous / logged-out floor.
+func ForAnon(ctx context.Context) (Entitlements, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	return resolve(ctx, conn, EntAnon, 0)
+}
+
+// resolve assembles caps (from the tree) + billing identity (from the catalog) for a start bundle.
+func resolve(ctx context.Context, q capQuerier, startID string, plan int) (Entitlements, error) {
+	e := Entitlements{Plan: plan}
+	if err := resolveCaps(ctx, q, startID, &e); err != nil {
+		return Entitlements{}, fmt.Errorf("failed to resolve entitlements from %q: %w", startID, err)
+	}
+	if err := planIdentity(ctx, q, plan, &e); err != nil {
+		return Entitlements{}, fmt.Errorf("failed to resolve plan %d identity: %w", plan, err)
 	}
 	return e, nil
 }
 
-// Delete removes a plan tier. Orgs still on a deleted level resolve down to the next lower
-// tier (or the built-in free fallback), so deletion never leaves an org un-served.
-func Delete(ctx context.Context, plan int) error {
-	conn, err := db.Get(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to get DB connection: %w", err)
-	}
-	defer conn.Release()
-
-	tag, err := conn.Exec(ctx, "DELETE FROM plans WHERE plan = $1", plan)
-	if err != nil {
-		return fmt.Errorf("failed to delete plan: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
-	}
-	return nil
-}
-
-// Unlimited reports whether a numeric limit (e.g. MaxShortURLs) means "no limit".
-func Unlimited(limit int) bool {
-	return limit < 0
-}
+// Unlimited reports whether a numeric limit means "no limit".
+func Unlimited(limit int) bool { return limit < 0 }

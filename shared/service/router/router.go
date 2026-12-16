@@ -18,7 +18,6 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
-	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/utils"
 )
@@ -90,11 +89,7 @@ func enforceSmartRouting(ctx context.Context, r *Router, orgID *uuid.UUID) error
 	if orgID == nil || !needsSmartRouting(r) {
 		return nil
 	}
-	plan, err := organization.PlanOf(ctx, *orgID)
-	if err != nil {
-		return err
-	}
-	ent, err := entitlement.For(ctx, plan)
+	ent, err := entitlement.ForOrg(ctx, *orgID)
 	if err != nil {
 		return err
 	}

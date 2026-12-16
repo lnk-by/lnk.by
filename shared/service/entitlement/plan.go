@@ -1,0 +1,195 @@
+package entitlement
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/service"
+)
+
+// A plan tier is presented to the catalog API/UI as a resolved Entitlements: billing identity
+// (plan/name/price/currency) plus the capabilities its default bundle grants. Editing a tier
+// writes the billing row AND the tier's two default bundles (def:org:N, def:usr:N), so the
+// superadmin console shows the plan<->capability relationship as one object.
+
+// validate checks a tier's values before it is written.
+func validate(e Entitlements) error {
+	switch {
+	case e.Plan < 0:
+		return fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
+	case e.Name == "":
+		return fmt.Errorf("%w: plan name is required", service.ErrValidation)
+	case e.PriceCents < 0:
+		return fmt.Errorf("%w: priceCents must be >= 0", service.ErrValidation)
+	case e.MaxShortURLs < -1:
+		return fmt.Errorf("%w: maxShortURLs must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxCampaigns < -1:
+		return fmt.Errorf("%w: maxCampaigns must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxURLsPerCampaign < -1:
+		return fmt.Errorf("%w: maxUrlsPerCampaign must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxTTLSeconds < 0:
+		return fmt.Errorf("%w: maxTtlSeconds must be >= 0 (0 = unlimited)", service.ErrValidation)
+	case e.StatsLevel < 0 || e.StatsLevel > 3:
+		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
+	default:
+		return nil
+	}
+}
+
+// List returns every billing tier ascending, each with the capabilities of its org default bundle.
+func List(ctx context.Context) ([]Entitlements, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	rows, err := conn.Query(ctx, "SELECT plan, name, price_cents, currency FROM plan ORDER BY plan")
+	if err != nil {
+		return nil, fmt.Errorf("failed to list plans: %w", err)
+	}
+	// Collect the billing rows first — we can't start a new query on the same conn mid-iteration.
+	out := []Entitlements{}
+	for rows.Next() {
+		var e Entitlements
+		if err := rows.Scan(&e.Plan, &e.Name, &e.PriceCents, &e.Currency); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("failed to scan plan: %w", err)
+		}
+		out = append(out, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if err := resolveCaps(ctx, conn, OrgDefault(out[i].Plan), &out[i]); err != nil {
+			return nil, fmt.Errorf("failed to resolve plan %d: %w", out[i].Plan, err)
+		}
+	}
+	return out, nil
+}
+
+// Create inserts a new billing tier plus its default bundles; the level must not already exist.
+func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
+	if err := validate(e); err != nil {
+		return Entitlements{}, err
+	}
+	if e.Currency == "" {
+		e.Currency = "USD"
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
+
+	tag, err := tx.Exec(ctx, "INSERT INTO plan (plan, name, price_cents, currency) VALUES ($1, $2, $3, $4) ON CONFLICT (plan) DO NOTHING",
+		e.Plan, e.Name, e.PriceCents, e.Currency)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to create plan: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return Entitlements{}, fmt.Errorf("%w: plan %d already exists", service.ErrConflict, e.Plan)
+	}
+	if err := upsertDefaults(ctx, tx, e); err != nil {
+		return Entitlements{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Entitlements{}, fmt.Errorf("failed to commit plan: %w", err)
+	}
+	return e, nil
+}
+
+// Update replaces an existing tier's billing fields and default-bundle capabilities.
+func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error) {
+	e.Plan = plan
+	if err := validate(e); err != nil {
+		return Entitlements{}, err
+	}
+	if e.Currency == "" {
+		e.Currency = "USD"
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	tag, err := tx.Exec(ctx, "UPDATE plan SET name = $2, price_cents = $3, currency = $4 WHERE plan = $1",
+		e.Plan, e.Name, e.PriceCents, e.Currency)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to update plan: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return Entitlements{}, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
+	}
+	if err := upsertDefaults(ctx, tx, e); err != nil {
+		return Entitlements{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Entitlements{}, fmt.Errorf("failed to commit plan: %w", err)
+	}
+	return e, nil
+}
+
+// Delete removes a billing tier. Its def:org:N / def:usr:N bundles are intentionally LEFT in
+// place: orgs/customers still on that level keep resolving (and planIdentity clamps their name
+// down to the next lower tier), so deletion never leaves a subject un-served.
+func Delete(ctx context.Context, plan int) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "DELETE FROM plan WHERE plan = $1", plan)
+	if err != nil {
+		return fmt.Errorf("failed to delete plan: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
+	}
+	return nil
+}
+
+// upsertDefaults writes the tier's org and personal default bundles from e's capability values.
+func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
+	for _, id := range []string{OrgDefault(e.Plan), PersonalDefault(e.Plan)} {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing)
+			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (id) DO UPDATE SET
+				max_short_urls = EXCLUDED.max_short_urls, custom_keys = EXCLUDED.custom_keys,
+				max_campaigns = EXCLUDED.max_campaigns, max_urls_per_campaign = EXCLUDED.max_urls_per_campaign,
+				max_ttl_seconds = EXCLUDED.max_ttl_seconds, stats_level = EXCLUDED.stats_level, smart_routing = EXCLUDED.smart_routing`,
+			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting)
+		if err != nil {
+			return fmt.Errorf("failed to upsert default bundle %q: %w", id, err)
+		}
+	}
+	return nil
+}
+
+// errNoRows lets callers in this package test for a missing row without importing pgx directly.
+var errNoRows = pgx.ErrNoRows
+
+func wrapNoRows(err error, msg string, args ...any) error {
+	if errors.Is(err, errNoRows) {
+		return fmt.Errorf("%w: "+msg, append([]any{service.ErrNotFound}, args...)...)
+	}
+	return err
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/customer"
+	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
@@ -56,6 +57,11 @@ func RegisterCustomerWithID(ctx context.Context, id uuid.UUID, email, name strin
 	if _, err := tx.Exec(ctx, string(customer.CreateSQL), c.FieldsVals()...); err != nil {
 		return nil, fmt.Errorf("failed to insert customer: %w", err)
 	}
+	// New users start on the free personal tier; give them an (empty) override bundle so a
+	// superadmin can grant an org-less user extra capabilities later without a schema dance.
+	if _, err := entitlement.ProvisionCustomerTx(ctx, tx, c.ID, 0); err != nil {
+		return nil, fmt.Errorf("failed to provision customer entitlements: %w", err)
+	}
 	if superadmin {
 		if _, err := tx.Exec(ctx, platformrole.InsertSQL, c.ID, platformrole.RoleSuperadmin); err != nil {
 			return nil, fmt.Errorf("failed to grant superadmin: %w", err)
@@ -90,6 +96,11 @@ func CreateOrganizationWithOwner(ctx context.Context, name string, ownerID uuid.
 
 	if _, err := tx.Exec(ctx, string(organization.CreateSQL), o.FieldsVals()...); err != nil {
 		return nil, fmt.Errorf("failed to insert organization: %w", err)
+	}
+	// Give the new org an (empty) override bundle parented at the free tier default, so it can
+	// be granted capabilities above its plan later (superadmin comps) without re-provisioning.
+	if _, err := entitlement.ProvisionOrgTx(ctx, tx, o.ID, 0); err != nil {
+		return nil, fmt.Errorf("failed to provision organization entitlements: %w", err)
 	}
 	if _, err := tx.Exec(ctx, membership.InsertSQL, ownerID, o.ID, membership.RoleAdmin); err != nil {
 		return nil, fmt.Errorf("failed to insert owner membership: %w", err)

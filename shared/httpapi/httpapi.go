@@ -1507,17 +1507,13 @@ func createOrganization(c *gin.Context) {
 
 // orgEntitlements returns the capabilities unlocked by the organization's current plan.
 func orgEntitlements(c *gin.Context, orgID uuid.UUID) {
-	plan, err := organization.PlanOf(c.Request.Context(), orgID)
-	if err != nil {
-		respond(c, http.StatusOK, nil, err)
-		return
-	}
-	ent, err := entitlement.For(c.Request.Context(), plan)
+	ent, err := entitlement.ForOrg(c.Request.Context(), orgID)
 	respond(c, http.StatusOK, ent, err)
 }
 
 // setOrgPlan changes an organization's plan level (superadmin only — stands in for the
-// billing system until Stripe is wired up) and returns the resulting entitlements.
+// billing system until Stripe is wired up) and returns the resulting entitlements. Repoints
+// the org's override bundle at the new tier default so inherited capabilities follow.
 func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 	var body struct {
 		Plan int `json:"plan"`
@@ -1526,12 +1522,7 @@ func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: plan is required", service.ErrValidation))
 		return
 	}
-	plan, err := organization.SetPlan(c.Request.Context(), orgID, body.Plan)
-	if err != nil {
-		respond(c, http.StatusOK, nil, err)
-		return
-	}
-	ent, err := entitlement.For(c.Request.Context(), plan)
+	ent, err := entitlement.ChangeOrgPlan(c.Request.Context(), orgID, body.Plan)
 	respond(c, http.StatusOK, ent, err)
 }
 
@@ -1543,11 +1534,7 @@ func enforceCampaignQuota(c *gin.Context) error {
 		return nil
 	}
 	ctx := c.Request.Context()
-	plan, err := organization.PlanOf(ctx, *org)
-	if err != nil {
-		return err
-	}
-	ent, err := entitlement.For(ctx, plan)
+	ent, err := entitlement.ForOrg(ctx, *org)
 	if err != nil {
 		return err
 	}

@@ -15,7 +15,6 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
-	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/utils"
 )
@@ -375,11 +374,9 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 	if orgID == nil {
 		return nil
 	}
-	plan, err := organization.PlanOf(ctx, *orgID)
-	if err != nil {
-		return err
-	}
-	ent, err := entitlement.For(ctx, plan)
+	// Resolve the org's EFFECTIVE entitlements (plan default + any superadmin override), not just
+	// the raw plan tier, so a comped org is enforced against what it was actually granted.
+	ent, err := entitlement.ForOrg(ctx, *orgID)
 	if err != nil {
 		return err
 	}
