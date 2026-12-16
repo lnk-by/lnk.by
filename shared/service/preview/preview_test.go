@@ -1,10 +1,26 @@
 package preview
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"testing"
 )
+
+// The SSRF guard must refuse to fetch private/loopback/link-local addresses (incl. the cloud
+// metadata endpoint), even though the URLs are syntactically valid.
+func TestFetchBlocksPrivate(t *testing.T) {
+	for _, u := range []string{
+		"http://127.0.0.1:1/",                      // loopback
+		"http://10.0.0.1/",                         // RFC1918
+		"http://192.168.1.1/",                      // RFC1918
+		"http://169.254.169.254/latest/meta-data/", // cloud metadata (link-local)
+	} {
+		if _, err := Fetch(context.Background(), u); err == nil {
+			t.Errorf("expected %s to be blocked by the SSRF guard", u)
+		}
+	}
+}
 
 func TestIsCrawler(t *testing.T) {
 	yes := []string{

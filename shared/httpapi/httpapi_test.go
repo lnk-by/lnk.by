@@ -16,6 +16,7 @@ import (
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/preview"
 	testdb "github.com/lnk.by/shared/test/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -423,6 +424,45 @@ func TestShortURLCreateAndRedirect(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		assert.Equal(t, http.StatusFound, resp.StatusCode)
 		assert.Equal(t, "http://example.com", resp.Header.Get("Location"))
+	})
+}
+
+// A messenger/social crawler gets the cached Open Graph tags (200) instead of a redirect, so a shared
+// short link shows a thumbnail; a normal browser still gets a 302. This is the end-to-end behaviour
+// the manual WhatsApp test exercises.
+func TestRedirectServesPreviewToCrawler(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		status, su := do(t, http.MethodPost, "/shorturls", "", "", map[string]string{"target": "https://example.com/article"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		// seed a cached preview for the link, as the background capture would
+		require.NoError(t, preview.Store(context.Background(), key, preview.Meta{
+			Title: "Great Article", Description: "Read this", Image: "https://example.com/thumb.png",
+		}))
+
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+		// crawler → 200 with the OG tags
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+		req.Header.Set("User-Agent", "WhatsApp/2.23.20.0 A")
+		resp, err := noFollow.Do(req)
+		require.NoError(t, err)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.Contains(t, string(body), `property="og:image" content="https://example.com/thumb.png"`)
+		assert.Contains(t, string(body), "Great Article")
+
+		// browser → 302 to the target
+		req2, _ := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+		req2.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh)")
+		resp2, err := noFollow.Do(req2)
+		require.NoError(t, err)
+		_ = resp2.Body.Close()
+		assert.Equal(t, http.StatusFound, resp2.StatusCode)
+		assert.Equal(t, "https://example.com/article", resp2.Header.Get("Location"))
 	})
 }
 
