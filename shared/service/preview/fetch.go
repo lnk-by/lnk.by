@@ -69,7 +69,10 @@ func Fetch(ctx context.Context, target string) (Meta, error) {
 	if err != nil {
 		return Meta{}, err
 	}
-	req.Header.Set("User-Agent", "lnkby-preview/1.0 (+https://lnk.by)")
+	// Present as a social link-preview crawler: many sites (e.g. Google's share.google) serve their
+	// rich Open Graph page only to recognised crawler UAs and a generic shell to everyone else. We keep
+	// our own identifier appended so the request is still honest about who we are.
+	req.Header.Set("User-Agent", "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php) lnkby-preview/1.0 (+https://lnk.by)")
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
 	resp, err := safeClient().Do(req)
