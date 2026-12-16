@@ -94,6 +94,9 @@ function humanDuration(sec: number): string {
 // back). A ?campaign= deep link (from the campaigns view) still takes precedence on first load.
 const LS_CAMPAIGN = "links.filter.campaign";
 const LS_STATUS = "links.filter.status";
+const LS_PAGESIZE = "links.pageSize";
+const PAGE_SIZES = [100, 200, 300, 400, 500];
+const DEFAULT_PAGE_SIZE = 100;
 const lsGet = (k: string) => {
   try {
     return localStorage.getItem(k) ?? "";
@@ -133,6 +136,11 @@ export default function Links() {
   const [sharing, setSharing] = useState<{ urls: string[]; dest: string } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set()); // bulk-op selection, by key
   const [copiedN, setCopiedN] = useState(0); // transient "copied N" confirmation
+  const [pageSize, setPageSize] = useState(() => {
+    const n = Number(lsGet(LS_PAGESIZE));
+    return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_SIZE;
+  });
+  const [page, setPage] = useState(1);
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
   const [shareMsg, setShareMsg] = useState("");
   const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
@@ -228,15 +236,27 @@ export default function Links() {
     void load();
   }, [load]);
 
-  // Persist the filters so they survive a refresh and leaving/returning to this view.
+  // Persist the filters + page size so they survive a refresh and leaving/returning to this view.
   useEffect(() => lsSet(LS_CAMPAIGN, campaignFilter), [campaignFilter]);
   useEffect(() => lsSet(LS_STATUS, statusFilter), [statusFilter]);
+  useEffect(() => lsSet(LS_PAGESIZE, String(pageSize)), [pageSize]);
+
+  // Any change that reshapes the list sends you back to the first page.
+  useEffect(() => setPage(1), [campaignFilter, statusFilter, query, sort, pageSize]);
 
   // Bring the focused link (from the page editor) into view once the list has loaded, and flash it.
   useEffect(() => {
     if (!focusKey || loading) return;
-    document.getElementById(`linkrow-${focusKey}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [focusKey, loading, rows.length]);
+    const el = document.getElementById(`linkrow-${focusKey}`);
+    if (el) {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    // Not on the current page: jump to the page that holds it, then this effect re-runs and scrolls.
+    const idx = visibleRows.findIndex((r) => r.key === focusKey);
+    if (idx >= 0) setPage(Math.floor(idx / pageSize) + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusKey, loading, rows.length, page, pageSize]);
 
   // Close the (click-opened) row toolbar when clicking anywhere outside an actions cell.
   useEffect(() => {
@@ -415,6 +435,12 @@ export default function Links() {
         }
       }
     });
+
+  // Pagination slices only what's rendered; selection/filters still operate on the whole filtered set.
+  const pageCount = Math.max(1, Math.ceil(visibleRows.length / pageSize));
+  const pageClamped = Math.min(page, pageCount);
+  const pageStart = (pageClamped - 1) * pageSize;
+  const pagedRows = visibleRows.slice(pageStart, pageStart + pageSize);
 
   // --- bulk selection (scoped to the current filter view, per the select-all contract) ---
   const selectedVisible = visibleRows.filter((r) => selected.has(r.key));
@@ -679,7 +705,7 @@ export default function Links() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRows.map((r) => {
+                  {pagedRows.map((r) => {
                     const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
                     return (
                       <tr
@@ -823,6 +849,30 @@ export default function Links() {
                 </tbody>
               </table>
             </div>
+            {visibleRows.length > 0 && (
+              <div className="pager">
+                <label className="pager-size">
+                  <span className="muted">Rows per page</span>
+                  <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+                    {PAGE_SIZES.map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <span className="pager-range muted">
+                  {pageStart + 1}–{Math.min(pageStart + pageSize, visibleRows.length)} of {visibleRows.length}
+                </span>
+                {pageCount > 1 && (
+                  <div className="pager-nav">
+                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage(1)} aria-label="First page">«</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label="Previous page">‹</button>
+                    <span className="pager-pos">Page {pageClamped} of {pageCount}</span>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))} aria-label="Next page">›</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage(pageCount)} aria-label="Last page">»</button>
+                  </div>
+                )}
+              </div>
+            )}
             {visibleRows.length === 0 && <div className="empty">No links match “{query}”.</div>}
           </>
         )}
