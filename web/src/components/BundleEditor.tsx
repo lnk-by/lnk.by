@@ -6,7 +6,9 @@ import type { EntitlementBundle, Entitlements } from "../api/types";
 // One editable capability. A row is tri-state: inherit (value null) vs override (a set value); a
 // boolean override is Allowed/Denied, a numeric one may be "Unlimited" (its sentinel: -1, or 0 for TTL).
 type Field = {
-  key: "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting";
+  key:
+    | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
+    | "maxSeats" | "maxOrganizations" | "maxLandingPages" | "maxRouters" | "maxProtectedEntries" | "customQR" | "formRelay" | "brandProtection";
   label: string;
   kind: "int" | "bool";
   unlimited?: number;
@@ -21,6 +23,14 @@ const FIELDS: Field[] = [
   { key: "maxTtlSeconds", label: "Max link lifetime (s)", kind: "int", unlimited: 0, help: "0 = unlimited" },
   { key: "statsLevel", label: "Stats depth (0–3)", kind: "int" },
   { key: "smartRouting", label: "Smart routing", kind: "bool" },
+  { key: "maxSeats", label: "Max seats (members)", kind: "int", unlimited: -1 },
+  { key: "maxOrganizations", label: "Max organizations (per user)", kind: "int", unlimited: -1 },
+  { key: "maxLandingPages", label: "Max landing pages", kind: "int", unlimited: -1 },
+  { key: "maxRouters", label: "Max routers", kind: "int", unlimited: -1 },
+  { key: "maxProtectedEntries", label: "Max protected entries", kind: "int", unlimited: -1 },
+  { key: "customQR", label: "Branded QR (logo)", kind: "bool" },
+  { key: "formRelay", label: "Form relay", kind: "bool" },
+  { key: "brandProtection", label: "Brand protection", kind: "bool" },
 ];
 
 function fmtEffective(v: number | boolean | undefined, f: Field): string {

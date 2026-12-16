@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
+import { BundleEditor } from "../components/BundleEditor";
 import type { Plan } from "../api/types";
 
 const EMPTY: Plan = {
@@ -15,6 +16,14 @@ const EMPTY: Plan = {
   maxUrlsPerCampaign: 5,
   maxTtlSeconds: 0,
   statsLevel: 1,
+  maxSeats: 2,
+  maxOrganizations: 1,
+  maxLandingPages: 3,
+  maxRouters: 1,
+  maxProtectedEntries: 0,
+  customQR: false,
+  formRelay: false,
+  brandProtection: false,
 };
 
 const NUMS: { key: keyof Plan; label: string }[] = [
@@ -24,6 +33,19 @@ const NUMS: { key: keyof Plan; label: string }[] = [
   { key: "maxUrlsPerCampaign", label: "URLs / campaign  (-1 = ∞)" },
   { key: "maxTtlSeconds", label: "Max TTL sec  (0 = ∞)" },
   { key: "statsLevel", label: "Stats level  (0–3)" },
+  { key: "maxSeats", label: "Max seats  (-1 = ∞)" },
+  { key: "maxOrganizations", label: "Max orgs / user  (-1 = ∞)" },
+  { key: "maxLandingPages", label: "Max landing pages  (-1 = ∞)" },
+  { key: "maxRouters", label: "Max routers  (-1 = ∞)" },
+  { key: "maxProtectedEntries", label: "Max protections  (-1 = ∞)" },
+];
+
+const FLAGS: { key: keyof Plan; label: string }[] = [
+  { key: "customKeys", label: "Custom short codes" },
+  { key: "smartRouting", label: "Smart routing (conditions / transparent)" },
+  { key: "customQR", label: "Branded QR (logo)" },
+  { key: "formRelay", label: "Form relay (forward to external URL)" },
+  { key: "brandProtection", label: "Brand protection" },
 ];
 
 function PlanFields({
@@ -70,22 +92,16 @@ function PlanFields({
           />
         </label>
       ))}
-      <label className="af af-check">
-        <input
-          type="checkbox"
-          checked={value.customKeys}
-          onChange={(e) => set("customKeys", e.target.checked)}
-        />
-        <span>Custom short codes</span>
-      </label>
-      <label className="af af-check">
-        <input
-          type="checkbox"
-          checked={value.smartRouting}
-          onChange={(e) => set("smartRouting", e.target.checked)}
-        />
-        <span>Smart routing (conditions / transparent)</span>
-      </label>
+      {FLAGS.map((f) => (
+        <label className="af af-check" key={f.key}>
+          <input
+            type="checkbox"
+            checked={value[f.key] as boolean}
+            onChange={(e) => set(f.key, e.target.checked)}
+          />
+          <span>{f.label}</span>
+        </label>
+      ))}
     </div>
   );
 }
@@ -163,6 +179,8 @@ export default function PlanAdmin() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<Plan>({ ...EMPTY });
   const [addBusy, setAddBusy] = useState(false);
+  // Seed/default capability bundle currently open in the editor (root, anon, def:org:N, def:usr:N).
+  const [editBundle, setEditBundle] = useState<{ id: string; title: string } | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
@@ -243,7 +261,39 @@ export default function PlanAdmin() {
               </button>
             </div>
           </div>
+
+          <div className="card admin-card">
+            <div className="admin-card-head">
+              <strong>Capability defaults &amp; floors</strong>
+            </div>
+            <div className="sub" style={{ marginBottom: 10 }}>
+              The seed bundles the whole tree inherits from. <strong>root</strong> is the absolute floor; <strong>anonymous</strong> is the logged-out floor; each tier’s <em>org</em> and <em>personal</em> defaults are what an organization vs. a solo user on that tier receives. (The per-tier numbers above write these too; edit here to set an org/personal default that differs.)
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: "root", title: "Floor · root" })}>Floor (root)</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: "anon", title: "Anonymous floor" })}>Anonymous</button>
+            </div>
+            <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
+              {(plans ?? []).map((p) => (
+                <div key={p.plan} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <span className="muted" style={{ minWidth: 150 }}>L{p.plan} · {p.name}</span>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: `def:org:${p.plan}`, title: `Org default · ${p.name}` })}>org default</button>
+                  <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: `def:usr:${p.plan}`, title: `Personal default · ${p.name}` })}>personal default</button>
+                </div>
+              ))}
+            </div>
+          </div>
         </>
+      )}
+
+      {editBundle && (
+        <BundleEditor
+          title={editBundle.title}
+          subtitle="Seed / default capability bundle. Unchecked = inherit from the parent floor."
+          load={() => api.getBundle(editBundle.id)}
+          save={(b) => api.setBundle(editBundle.id, b)}
+          onClose={() => setEditBundle(null)}
+        />
       )}
     </>
   );

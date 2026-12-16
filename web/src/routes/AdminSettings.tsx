@@ -3,7 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
-import type { PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
+import { BundleEditor } from "../components/BundleEditor";
+import type { Customer, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
@@ -79,6 +80,12 @@ export default function AdminSettings() {
   const [addEmail, setAddEmail] = useState("");
   const [inviteLink, setInviteLink] = useState<Link | null>(null);
 
+  // Comp-a-user: pick an org-less account by email and edit their personal override.
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [compEmail, setCompEmail] = useState("");
+  const [compOpen, setCompOpen] = useState(false);
+  const compUser = customers.find((c) => c.email.toLowerCase() === compEmail.trim().toLowerCase()) ?? null;
+
   const loadAdmins = useCallback(async () => {
     const [a, i] = await Promise.all([api.listSuperadmins(), api.listSuperadminInvites()]);
     setAdmins(a);
@@ -107,6 +114,7 @@ export default function AdminSettings() {
       } catch (e) {
         setError(msg(e, "Failed to load settings — is the platform_setting migration applied?"));
       }
+      setCustomers(await api.listCustomers().catch(() => []));
     })();
   }, [loadAdmins]);
 
@@ -164,6 +172,31 @@ export default function AdminSettings() {
 
       {error && <div className="err">{error}</div>}
       {notice && <div className="banner" style={{ background: "var(--primary-wash)" }}><div>{notice}</div></div>}
+
+      {/* --- Comp an individual user --- */}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Comp an individual user</h2></div>
+        <div className="sub" style={{ padding: "0 4px 10px" }}>
+          Grant an org-less user capabilities above their personal plan (beta testers, friends, the CEO’s kid). Org members are comped from the organization’s Members screen.
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "0 4px" }}>
+          <input
+            className="fld-input"
+            list="comp-users"
+            placeholder="user email"
+            value={compEmail}
+            onChange={(e) => setCompEmail(e.target.value)}
+            style={{ minWidth: 240 }}
+          />
+          <datalist id="comp-users">
+            {customers.map((c) => (
+              <option key={c.id} value={c.email} />
+            ))}
+          </datalist>
+          <button className="btn btn-ghost btn-sm" disabled={!compUser} onClick={() => setCompOpen(true)}>Edit limits</button>
+          {compEmail.trim() && !compUser && <span className="muted" style={{ fontSize: 12 }}>No account with that email.</span>}
+        </div>
+      </div>
 
       {/* --- Superadmins --- */}
       <div className="card" style={{ marginBottom: 16 }}>
@@ -291,6 +324,16 @@ export default function AdminSettings() {
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/plans")}>Open Plan catalog →</button>
         </div>
       </div>
+
+      {compOpen && compUser && (
+        <BundleEditor
+          title={`Personal limits · ${compUser.email}`}
+          subtitle="Override this user's personal capabilities, above their plan. Unchecked = inherit from their plan."
+          load={() => api.customerOverride(compUser.id)}
+          save={(b) => api.setCustomerOverride(compUser.id, b)}
+          onClose={() => setCompOpen(false)}
+        />
+      )}
     </>
   );
 }

@@ -31,6 +31,13 @@ export interface LinkPreview {
   image: string;
 }
 
+export interface Customer {
+  id: string;
+  email: string;
+  name: string;
+  status: Status;
+}
+
 export type OrgRole = "admin" | "member";
 
 export interface Member {
@@ -143,8 +150,17 @@ export interface Entitlements {
   maxCampaigns: number; // -1 = unlimited
   maxUrlsPerCampaign: number; // -1 = unlimited
   maxTtlSeconds: number; // 0 = unlimited (not yet enforced)
-  statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — UI reveal only
+  statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — now enforced server-side
   smartRouting: boolean; // conditional / transparent routing (routers with conditions or auto mode)
+
+  maxSeats: number; // members per org; -1 = unlimited
+  maxOrganizations: number; // orgs a user may create (per-user); -1 = unlimited
+  maxLandingPages: number; // -1 = unlimited
+  maxRouters: number; // -1 = unlimited
+  maxProtectedEntries: number; // brand/short-code protections per org; -1 = unlimited
+  customQR: boolean; // branded QR (logo/colours)
+  formRelay: boolean; // server-side form forwarding to an external URL
+  brandProtection: boolean; // may request brand/short-code protection
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -163,6 +179,15 @@ export interface EntitlementBundle {
   maxTtlSeconds: number | null;
   statsLevel: number | null;
   smartRouting: boolean | null;
+
+  maxSeats: number | null;
+  maxOrganizations: number | null;
+  maxLandingPages: number | null;
+  maxRouters: number | null;
+  maxProtectedEntries: number | null;
+  customQR: boolean | null;
+  formRelay: boolean | null;
+  brandProtection: boolean | null;
 }
 
 export interface Me {

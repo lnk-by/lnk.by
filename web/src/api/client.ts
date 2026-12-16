@@ -4,6 +4,7 @@
 import { session } from "../lib/session";
 import type {
   Campaign,
+  Customer,
   Entitlements,
   EntitlementBundle,
   InvitationDisplay,
@@ -165,6 +166,17 @@ export const api = {
   getBundle: (id: string) => request<EntitlementBundle>(`/entitlements/${encodeURIComponent(id)}`),
   setBundle: (id: string, b: EntitlementBundle) =>
     request<EntitlementBundle>(`/entitlements/${encodeURIComponent(id)}`, { method: "PUT", body: b }),
+
+  // all customers (superadmin: self-scope is nil → full list) — for the comp-a-user picker
+  listCustomers: () => request<Customer[]>("/customers"),
+
+  // personal (org-less) user entitlements — superadmin comps an individual account
+  customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),
+  customerOverride: (cid: string) => request<EntitlementBundle>(`/customers/${cid}/entitlement-override`),
+  setCustomerOverride: (cid: string, b: EntitlementBundle) =>
+    request<Entitlements>(`/customers/${cid}/entitlement-override`, { method: "PUT", body: b }),
+  setCustomerPlan: (cid: string, plan: number) =>
+    request<Entitlements>(`/customers/${cid}/plan`, { method: "PUT", body: { plan } }),
 
   // --- platform settings (superadmin) ---
   listSettings: () => request<Setting[]>("/settings"),

@@ -247,9 +247,31 @@ Migration `0007_entitlement_tree.sql` (idempotent, transactional):
 
 `create.sql` (fresh DBs) is updated to the new schema + seeds directly.
 
+## Capability fields
+
+The tree started with `max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign,
+max_ttl_seconds, stats_level, smart_routing`. A later pass added fields for features built after
+the set was frozen (migration 0021):
+
+| Field | Kind | Scope | Enforced at |
+|-------|------|-------|-------------|
+| `max_seats` | int | org | invite create (members + pending ≤ cap) |
+| `max_organizations` | int | **per-user** | org create (`ForCustomer`) |
+| `max_landing_pages` | int | org | page create |
+| `max_routers` | int | org | router create |
+| `max_protected_entries` | int | org | protection request |
+| `custom_qr` | bool | org | QR save (only when a logo is embedded) |
+| `form_relay` | bool | org | form submit (log-only when unentitled) |
+| `brand_protection` | bool | org | protection request |
+
+`stats_level` is now enforced **server-side** (`gateStats` strips detail above the plan), closing
+the earlier UI-only (fail-open) gate. `max_ttl_seconds` is still carried but unenforced.
+
 ## Status
 
-Design agreed. Implementation on branch `feature/entitlement-hierarchy`:
-schema/migration → `entitlement` service (resolve + CRUD + provisioning) → wire enforcement
-call sites → HTTP API + authz → frontend. Billing (Stripe) remains out of scope; `plan` is the
-seam it will eventually write.
+Implemented on branch `feature/entitlement-hierarchy`: schema/migrations (0020, 0021) → the
+`entitlement` service (resolve + catalog CRUD + per-subject override CRUD + provisioning) → the
+enforcement call sites → the HTTP API (effective + org/member/personal/seed overrides) → the
+frontend (PlanAdmin tiers + defaults/floors editor, per-member and org override editors, the
+comp-an-individual-user panel). Billing (Stripe) remains out of scope; `plan` is the seam it will
+eventually write. A follow-up migration will drop the legacy `plans` table.
