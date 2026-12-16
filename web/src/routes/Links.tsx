@@ -481,6 +481,12 @@ export default function Links() {
     setShareMsg("");
   }
 
+  // Combined analytics for the selection: the Analytics view already merges stats for a set of links,
+  // so hand it the chosen keys and let it do the aggregation.
+  function bulkAnalytics() {
+    navigate("/analytics", { state: { selectKeys: selectedVisible.map((r) => r.key) } });
+  }
+
   const capHint =
     capSec > 0
       ? `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(capSec)}.`
@@ -638,6 +644,9 @@ export default function Links() {
                   <button type="button" className="btn btn-sm btn-ghost" onClick={bulkShare}>↗ Share</button>
                   {isLoggedIn && (
                     <button type="button" className="btn btn-sm btn-ghost" onClick={() => void bulkRefresh()}>🔄 Refresh</button>
+                  )}
+                  {isLoggedIn && (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={bulkAnalytics}>📊 Analytics</button>
                   )}
                   <button type="button" className="btn btn-sm btn-ghost danger" onClick={() => void bulkDelete()}>🗑 Delete</button>
                 </div>

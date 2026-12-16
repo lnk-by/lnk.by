@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "../api/client";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -65,6 +66,18 @@ export default function Analytics() {
     if (isLoggedIn) void load();
     else setLoading(false);
   }, [isLoggedIn, load]);
+
+  // Arriving from the Links "Analytics" bulk action: pre-select the links passed via nav state, once
+  // per navigation (location.key) and once the link list is loaded so we can drop any stale keys.
+  const location = useLocation();
+  const lastApplied = useRef("");
+  useEffect(() => {
+    const keys = (location.state as { selectKeys?: string[] } | null)?.selectKeys;
+    if (!keys?.length || links.length === 0 || lastApplied.current === location.key) return;
+    const valid = new Set(links.map((l) => l.key));
+    setSelected(new Set(keys.filter((k) => valid.has(k))));
+    lastApplied.current = location.key;
+  }, [location.key, location.state, links]);
 
   if (!isLoggedIn) {
     return (
