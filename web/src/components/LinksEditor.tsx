@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useEscape } from "../lib/useEscape";
+import { useOverlayClose } from "../lib/useOverlayClose";
 
 export interface LinkRow {
   text: string;
@@ -20,6 +21,7 @@ export function LinksEditor({
   onClose: () => void;
 }) {
   useEscape(onClose);
+  const overlay = useOverlayClose(onClose);
   const [rows, setRows] = useState<LinkRow[]>(initial.length ? initial : [{ text: "", url: "" }]);
 
   const setRow = (i: number, patch: Partial<LinkRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
@@ -40,7 +42,7 @@ export function LinksEditor({
   }
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div className="modal-overlay" {...overlay}>
       <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>

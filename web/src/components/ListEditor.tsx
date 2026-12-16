@@ -1,0 +1,93 @@
+import { useState } from "react";
+import { useEscape } from "../lib/useEscape";
+import { useOverlayClose } from "../lib/useOverlayClose";
+import { FieldControl } from "./FieldControl";
+import type { TemplateField } from "../api/types";
+
+type Item = Record<string, string>;
+
+// A generic repeater: edits a variable-length list of items, each described by the same sub-field
+// schema (fields). Powers the restaurant-menu items and the form's questions — any template with a
+// "list" field. Reuses FieldControl so item sub-fields get the same inputs (incl. image upload).
+export function ListEditor({
+  title,
+  subtitle,
+  fields,
+  initial,
+  onApply,
+  onClose,
+  addLabel = "+ Add item",
+}: {
+  title: string;
+  subtitle?: string;
+  fields: TemplateField[];
+  initial: Item[];
+  onApply: (items: Item[]) => void;
+  onClose: () => void;
+  addLabel?: string;
+}) {
+  useEscape(onClose);
+  const overlay = useOverlayClose(onClose);
+  const blank = (): Item => Object.fromEntries(fields.map((f) => [f.key, ""]));
+  const [items, setItems] = useState<Item[]>(initial.length ? initial : [blank()]);
+
+  const setItem = (i: number, key: string, v: string) => setItems((its) => its.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
+  const add = () => setItems((its) => [...its, blank()]);
+  const remove = (i: number) => setItems((its) => its.filter((_, j) => j !== i));
+  const move = (i: number, d: number) =>
+    setItems((its) => {
+      const j = i + d;
+      if (j < 0 || j >= its.length) return its;
+      const copy = [...its];
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+      return copy;
+    });
+
+  const done = () => {
+    // Drop entirely-blank items so an accidental empty card doesn't render.
+    onApply(items.filter((it) => fields.some((f) => (it[f.key] ?? "").trim())));
+    onClose();
+  };
+
+  return (
+    <div className="modal-overlay" {...overlay}>
+      <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <div className="sub">{subtitle}</div>}
+          </div>
+          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+        </div>
+
+        <div className="links-body">
+          {items.length === 0 && <div className="empty">Nothing yet — add your first below.</div>}
+          {items.map((it, i) => (
+            <div className="branch list-item" key={i}>
+              <div className="list-item-head">
+                <span className="list-item-n">#{i + 1}</span>
+                <div className="link-reorder">
+                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">▲</button>
+                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label="Move down">▼</button>
+                </div>
+                <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label="Remove">✕</button>
+              </div>
+              {fields.map((f) => (
+                <div className="fld" key={f.key}>
+                  <label>{f.label}</label>
+                  <FieldControl field={f} value={it[f.key] ?? ""} onChange={(v) => setItem(i, f.key, v)} idPrefix={`item${i}`} />
+                </div>
+              ))}
+            </div>
+          ))}
+          <button className="btn btn-ghost btn-sm" onClick={add}>{addLabel}</button>
+        </div>
+
+        <div className="links-foot">
+          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" onClick={done}>Apply</button>
+        </div>
+      </div>
+    </div>
+  );
+}

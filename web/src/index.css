@@ -825,3 +825,23 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
   background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px;
   font-size: 12px; line-height: 1.5; white-space: pre; color: var(--slate);
 }
+
+/* Visit-card contact channels editor */
+.ch-type { flex: 0 0 150px; }
+.ch-label { flex: 0 0 110px; }
+.ch-on { flex: none; width: 18px; height: 18px; cursor: pointer; }
+.ch-hint { font-size: 11.5px; color: var(--slate-2); margin: 4px 0 0 58px; }
+/* Phone-group action toggles: one number, pick Call / SMS / WhatsApp / … */
+.ch-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 58px; }
+.ch-act-chip {
+  font: inherit; font-size: 12px; cursor: pointer; padding: 3px 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface); color: var(--slate);
+}
+.ch-act-chip:hover { border-color: var(--slate-2); color: var(--ink); }
+.ch-act-chip.on { background: var(--primary-wash); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); color: var(--primary); font-weight: 600; }
+
+/* Generic list/repeater editor (menu items, form questions) */
+.list-item-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.list-item-n { font-weight: 700; color: var(--slate-2); font-family: var(--font-mono); font-size: 13px; }
+.list-item .fld { margin-bottom: 8px; }
+.list-item .fld label { font-size: 12.5px; color: var(--slate); }

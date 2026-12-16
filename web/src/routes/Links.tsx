@@ -12,6 +12,7 @@ import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
 import { useEscape } from "../lib/useEscape";
+import { useOverlayClose } from "../lib/useOverlayClose";
 import type { ShareContent } from "../lib/share";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
@@ -211,6 +212,8 @@ export default function Links() {
   const [selectedRow, setSelectedRow] = useState<string | null>(null); // last link you interacted with — stays marked
   useEscape(() => setSharing(null), !!sharing);
   useEscape(() => setEditing(null), !!editing);
+  const editOverlay = useOverlayClose(() => setEditing(null));
+  const shareOverlay = useOverlayClose(() => setSharing(null));
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [pages, setPages] = useState<LandingPage[]>([]);
   const [shortBase, setShortBase] = useState("");
@@ -1014,7 +1017,7 @@ export default function Links() {
         />
       )}
       {editing && (
-        <div className="modal-overlay" onClick={() => setEditing(null)}>
+        <div className="modal-overlay" {...editOverlay}>
           <div className="modal edit-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
@@ -1073,7 +1076,7 @@ export default function Links() {
         </div>
       )}
       {sharing && (
-        <div className="modal-overlay" onClick={() => setSharing(null)}>
+        <div className="modal-overlay" {...shareOverlay}>
           <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>

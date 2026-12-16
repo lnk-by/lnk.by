@@ -654,6 +654,18 @@ paths:
           content: { application/json: { schema: { type: object, properties: { buttons: { type: array, items: { type: object, properties: { label: { type: string }, href: { type: string } } } } } } } }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /landingpages/{id}/submit:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [landingpages]
+      summary: Submit a form-template page's answers (public; v1 logs them)
+      security: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
+      responses:
+        "200": { description: A thank-you page (text/html), content: { text/html: { schema: { type: string } } } }
+
   /routers:
     get:
       tags: [routers]

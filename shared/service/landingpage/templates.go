@@ -1,21 +1,24 @@
 package landingpage
 
-// Field describes one editable property a page template exposes. Type drives which control
-// the editor renders (and, for "image", wires in the upload endpoint).
+// Field describes one editable property a page template exposes. Type drives which control the
+// editor renders (and, for "image", wires in the upload endpoint). A "channels" field holds a list
+// of contact channels; a "list" field holds a repeating group whose shape is given by Item.
 type Field struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Type  string `json:"type"` // text | textarea | color | url | tel | email | image | number
+	Key     string   `json:"key"`
+	Label   string   `json:"label"`
+	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | channels | list
+	Item    []Field  `json:"item,omitempty"`    // for Type=="list": the fields of one repeated item
+	Options []string `json:"options,omitempty"` // for Type=="select": the choices
 }
 
-// TemplateInfo is the editor-facing description of a page type: its layout name, the fields it
-// lets a user edit, and sensible Defaults seeded into a new page's config so it looks styled from
-// the start (especially colours — an un-set colour renders as empty and looks broken).
+// TemplateInfo is the editor-facing description of a page type: its layout name, the fields it lets
+// a user edit, and sensible Defaults seeded into a new page's config. Defaults is map[string]any so a
+// default can be a list (e.g. starter contact channels), not only a string.
 type TemplateInfo struct {
-	Name     string            `json:"name"`
-	Label    string            `json:"label"`
-	Fields   []Field           `json:"fields"`
-	Defaults map[string]string `json:"defaults,omitempty"`
+	Name     string         `json:"name"`
+	Label    string         `json:"label"`
+	Fields   []Field        `json:"fields"`
+	Defaults map[string]any `json:"defaults,omitempty"`
 }
 
 // Templates is the registry the editor reads. Each entry must stay in sync with the matching
@@ -36,7 +39,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"headline": "Welcome", "subtitle": "A short sentence about what this page is for.",
 			"buttonLabel": "Get started", "autoRedirectSeconds": "0",
 			"bg": "#ffffff", "headerColor": "#15171c", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
@@ -50,17 +53,22 @@ var Templates = []TemplateInfo{
 			{Key: "title", Label: "Job title", Type: "text"},
 			{Key: "company", Label: "Company", Type: "text"},
 			{Key: "subtitle", Label: "Tagline", Type: "textarea"},
-			{Key: "phone", Label: "Phone", Type: "tel"},
-			{Key: "email", Label: "Email", Type: "email"},
 			{Key: "photo", Label: "Photo", Type: "image"},
+			{Key: "channels", Label: "Contact channels", Type: "channels"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"name": "Your name", "title": "Job title", "company": "Company",
 			"subtitle": "A short tagline about what you do.",
-			"bg":       "#0e1326", "textColor": "#f6f8ff", "accent": "#6e8bff",
+			// Starter channels. One phone number drives several actions (Call / SMS / WhatsApp / …);
+			// edit the number + tick which actions to show in the Channels editor.
+			"channels": []any{
+				map[string]any{"type": "phone", "value": "+1 555 123 4567", "enabled": true, "actions": []any{"call", "sms", "whatsapp"}},
+				map[string]any{"type": "email", "value": "you@example.com", "enabled": true},
+			},
+			"bg": "#0e1326", "textColor": "#f6f8ff", "accent": "#6e8bff",
 		},
 	},
 	{
@@ -85,7 +93,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			// Starter links so the template is usable out of the box. To change where a button goes,
 			// edit its "Link N URL" field (the inline text is only its label). A link renders once
 			// it has a URL (see links.gohtml), so clearing a URL removes that button.
@@ -111,7 +119,7 @@ var Templates = []TemplateInfo{
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"title": "Event name", "date": "Fri, 1 Aug · 7:00 PM", "location": "Venue, City",
 			"description": "A sentence or two about the event.",
 			"buttonLabel": "RSVP", "buttonHref": "https://example.com", "autoRedirectSeconds": "0",
@@ -130,7 +138,7 @@ var Templates = []TemplateInfo{
 			{Key: "buttonBg", Label: "Button color", Type: "color"},
 			{Key: "buttonColor", Label: "Button text color", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"name": "Your name", "bio": "A short line about you.",
 			"bg": "#0e0f13", "textColor": "#e9ebef", "buttonBg": "#5c78ff", "buttonColor": "#ffffff",
 		},
@@ -148,9 +156,69 @@ var Templates = []TemplateInfo{
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
-		Defaults: map[string]string{
+		Defaults: map[string]any{
 			"message": "Taking you there…", "buttonLabel": "Continue", "autoRedirectSeconds": "3",
 			"bg": "#0e0f13", "textColor": "#e9ebef", "accent": "#5c78ff",
+		},
+	},
+	{
+		Name:  "menu",
+		Label: "Menu / list",
+		Fields: []Field{
+			{Key: "name", Label: "Title", Type: "text"},
+			{Key: "subtitle", Label: "Sub-text", Type: "textarea"},
+			{Key: "items", Label: "Items", Type: "list", Item: []Field{
+				{Key: "image", Label: "Picture", Type: "image"},
+				{Key: "title", Label: "Name", Type: "text"},
+				{Key: "text", Label: "Description", Type: "textarea"},
+				{Key: "price", Label: "Price / note", Type: "text"},
+				{Key: "href", Label: "Link (optional)", Type: "url"},
+			}},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"name": "Our menu",
+			"items": []any{
+				map[string]any{"title": "Dish one", "text": "A short, tasty description.", "price": "$12"},
+				map[string]any{"title": "Dish two", "text": "A short, tasty description.", "price": "$14"},
+			},
+			"bg": "#fffdf8", "textColor": "#201a12", "accent": "#c2410c",
+		},
+	},
+	{
+		Name:  "form",
+		Label: "Form / survey",
+		Fields: []Field{
+			{Key: "name", Label: "Title", Type: "text"},
+			{Key: "subtitle", Label: "Intro text", Type: "textarea"},
+			{Key: "questions", Label: "Questions", Type: "list", Item: []Field{
+				{Key: "label", Label: "Question", Type: "text"},
+				{Key: "type", Label: "Answer type", Type: "select", Options: []string{"text", "textarea", "radio", "checkbox"}},
+				{Key: "options", Label: "Choices (one per line, for radio/checkbox)", Type: "textarea"},
+			}},
+			{Key: "submitLabel", Label: "Submit button", Type: "text"},
+			// Where answers go. Blank = just logged by lnk.by. The URL is called server-side, so headers
+			// (e.g. an API key) stay off the page and there's no CORS to deal with.
+			{Key: "action", Label: "Send answers to (URL — blank = just logged)", Type: "url"},
+			{Key: "method", Label: "HTTP method", Type: "select", Options: []string{"POST", "GET"}},
+			{Key: "headers", Label: "Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)", Type: "textarea"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"name": "Quick survey", "subtitle": "We'd love your feedback.", "submitLabel": "Submit", "method": "POST",
+			"questions": []any{
+				map[string]any{"label": "Your name", "type": "text"},
+				map[string]any{"label": "How did you hear about us?", "type": "radio", "options": "Search\nA friend\nSocial media"},
+				map[string]any{"label": "What are you interested in?", "type": "checkbox", "options": "Updates\nEvents\nOffers"},
+				map[string]any{"label": "Anything else?", "type": "textarea"},
+			},
+			"bg": "#ffffff", "textColor": "#15171c", "accent": "#1b35e0", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
 		},
 	},
 }

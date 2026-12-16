@@ -220,17 +220,28 @@ export interface PageInput {
   configuration: PageConfig;
 }
 
-export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number";
+export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number" | "select" | "channels" | "list";
 
 export interface TemplateField {
   key: string;
   label: string;
   type: FieldType;
+  item?: TemplateField[]; // for type "list": the fields of one repeated item
+  options?: string[]; // for type "select": the choices
 }
 
 export interface PageTemplate {
   name: string;
   label: string;
   fields: TemplateField[];
-  defaults?: Record<string, string>;
+  defaults?: Record<string, unknown>;
+}
+
+// One contact channel on a visit card (type drives the href scheme + icon in the template).
+export interface Channel {
+  type: string; // phone | email | telegram | linkedin | slack | teams | website
+  value: string;
+  enabled: boolean;
+  actions?: string[]; // for type "phone": which phone-based actions to expose (call | sms | whatsapp | signal | viber | facetime)
+  label?: string;
 }
