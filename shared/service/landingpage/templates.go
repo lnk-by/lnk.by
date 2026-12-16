@@ -62,11 +62,10 @@ var Templates = []TemplateInfo{
 		Defaults: map[string]any{
 			"name": "Your name", "title": "Job title", "company": "Company",
 			"subtitle": "A short tagline about what you do.",
-			// Starter channels — the same number can be reused for Call and WhatsApp. Each is clickable
-			// via the right scheme (tel:, wa.me, mailto:, …); edit/remove them in the Channels editor.
+			// Starter channels. One phone number drives several actions (Call / SMS / WhatsApp / …);
+			// edit the number + tick which actions to show in the Channels editor.
 			"channels": []any{
-				map[string]any{"type": "phone", "value": "+1 555 123 4567", "enabled": true},
-				map[string]any{"type": "whatsapp", "value": "15551234567", "enabled": true},
+				map[string]any{"type": "phone", "value": "+1 555 123 4567", "enabled": true, "actions": []any{"call", "sms", "whatsapp"}},
 				map[string]any{"type": "email", "value": "you@example.com", "enabled": true},
 			},
 			"bg": "#0e1326", "textColor": "#f6f8ff", "accent": "#6e8bff",

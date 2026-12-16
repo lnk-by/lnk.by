@@ -159,17 +159,21 @@ func TestGenerateAndPublish(t *testing.T) {
 	card, err := Generate(&LandingPage{ID: service.UUID(), Name: "Me", Template: "visit-card", Configuration: Config{
 		"name": "Ada Lovelace", "title": "Engineer",
 		"channels": []any{
-			map[string]any{"type": "phone", "value": "15551234567", "enabled": true},
+			// one phone number drives several actions; a different identifier for email
+			map[string]any{"type": "phone", "value": "+1 (555) 123-4567", "enabled": true, "actions": []any{"call", "sms", "whatsapp", "signal", "facetime"}},
 			map[string]any{"type": "email", "value": "ada@example.com", "enabled": true},
-			map[string]any{"type": "whatsapp", "value": "+1 (555) 123-4567", "enabled": true},
 		},
 	}})
 	require.NoError(t, err)
 	assert.Contains(t, card, "Ada Lovelace")
 	assert.Contains(t, card, `href="mailto:ada@example.com"`)
-	assert.Contains(t, card, `href="tel:15551234567"`)
-	// wa.me wants digits only: the +, spaces, parens and dashes are stripped
+	assert.Contains(t, card, `data-act="call"`)
+	// wa.me / viber want digits only; tel:/sms:/signal/facetime keep the + (as &#43;, which the browser
+	// decodes). The +, spaces, parens and dashes are normalized away.
 	assert.Contains(t, card, `href="https://wa.me/15551234567"`)
+	assert.Contains(t, card, `href="tel:&#43;15551234567"`)
+	assert.Contains(t, card, `href="https://signal.me/#p/&#43;15551234567"`)
+	assert.Contains(t, card, `data-act="facetime"`)
 
 	// unknown template is a validation error
 	_, err = Generate(&LandingPage{Template: "nope"})

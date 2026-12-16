@@ -239,8 +239,9 @@ export interface PageTemplate {
 
 // One contact channel on a visit card (type drives the href scheme + icon in the template).
 export interface Channel {
-  type: string; // phone | whatsapp | sms | email | telegram | linkedin | slack | teams | website
+  type: string; // phone | email | telegram | linkedin | slack | teams | website
   value: string;
   enabled: boolean;
+  actions?: string[]; // for type "phone": which phone-based actions to expose (call | sms | whatsapp | signal | viber | facetime)
   label?: string;
 }

@@ -2,13 +2,11 @@ import { useState } from "react";
 import { useEscape } from "../lib/useEscape";
 import type { Channel } from "../api/types";
 
-// The contact-channel types a visit card supports. Each maps to a URI scheme in visit-card.gohtml,
-// so what you enter here is the id (number / username / email), except slack/teams/website which take
-// a full link. The same phone number can be reused for Call and WhatsApp — just add two rows.
+// The contact-channel types a visit card supports. Each maps to a URI scheme in visit-card.gohtml, so
+// what you enter is the id (number / username / email), except teams/website which take a full link.
+// "phone" is a group: enter the number once and tick the phone-based actions (PHONE_ACTIONS) below.
 export const CHANNEL_TYPES: { value: string; label: string; icon: string; placeholder: string; hint?: string }[] = [
-  { value: "phone", label: "Call", icon: "☎", placeholder: "+1 555 123 4567" },
-  { value: "whatsapp", label: "WhatsApp", icon: "💬", placeholder: "15551234567", hint: "digits only, incl. country code" },
-  { value: "sms", label: "SMS", icon: "✉", placeholder: "+1 555 123 4567" },
+  { value: "phone", label: "Phone", icon: "☎", placeholder: "+1 555 123 4567" },
   { value: "email", label: "Email", icon: "✉", placeholder: "you@example.com" },
   { value: "telegram", label: "Telegram", icon: "✈", placeholder: "username", hint: "without the @" },
   { value: "linkedin", label: "LinkedIn", icon: "in", placeholder: "username", hint: "the part after /in/" },
@@ -18,14 +16,33 @@ export const CHANNEL_TYPES: { value: string; label: string; icon: string; placeh
   { value: "website", label: "Website / link", icon: "🔗", placeholder: "https://…" },
 ];
 
+// The actions one phone number can drive. tel:/sms: are universal; wa.me/signal.me are https links
+// that open the app if installed (else a web fallback); viber needs the app; FaceTime is Apple-only
+// (hidden on other devices by a small script in the template).
+export const PHONE_ACTIONS: { value: string; label: string; icon: string; note?: string }[] = [
+  { value: "call", label: "Call", icon: "☎" },
+  { value: "sms", label: "SMS", icon: "✉" },
+  { value: "whatsapp", label: "WhatsApp", icon: "💬" },
+  { value: "signal", label: "Signal", icon: "🔵" },
+  { value: "viber", label: "Viber", icon: "🟣" },
+  { value: "facetime", label: "FaceTime", icon: "🎥", note: "Apple only" },
+];
+const DEFAULT_PHONE_ACTIONS = ["call", "sms", "whatsapp"];
+
 const typeInfo = (t: string) => CHANNEL_TYPES.find((c) => c.value === t) ?? CHANNEL_TYPES[0];
 
 export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel[]; onApply: (ch: Channel[]) => void; onClose: () => void }) {
   useEscape(onClose);
-  const [rows, setRows] = useState<Channel[]>(initial.length ? initial : [{ type: "phone", value: "", enabled: true }]);
+  const [rows, setRows] = useState<Channel[]>(initial.length ? initial : [{ type: "phone", value: "", enabled: true, actions: DEFAULT_PHONE_ACTIONS }]);
 
   const setRow = (i: number, patch: Partial<Channel>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const add = () => setRows((rs) => [...rs, { type: "phone", value: "", enabled: true }]);
+  const add = () => setRows((rs) => [...rs, { type: "phone", value: "", enabled: true, actions: DEFAULT_PHONE_ACTIONS }]);
+  const toggleAction = (i: number, action: string) =>
+    setRows((rs) => rs.map((r, j) => {
+      if (j !== i) return r;
+      const cur = r.actions ?? [];
+      return { ...r, actions: cur.includes(action) ? cur.filter((a) => a !== action) : [...cur, action] };
+    }));
   const remove = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
   const move = (i: number, d: number) =>
     setRows((rs) => {
@@ -70,7 +87,14 @@ export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel
                     title={row.enabled ? "Shown — untick to hide" : "Hidden"}
                     onChange={(e) => setRow(i, { enabled: e.target.checked })}
                   />
-                  <select className="fld-input ch-type" value={row.type} onChange={(e) => setRow(i, { type: e.target.value })}>
+                  <select
+                    className="fld-input ch-type"
+                    value={row.type}
+                    onChange={(e) => {
+                      const type = e.target.value;
+                      setRow(i, type === "phone" && !row.actions?.length ? { type, actions: DEFAULT_PHONE_ACTIONS } : { type });
+                    }}
+                  >
                     {CHANNEL_TYPES.map((c) => (
                       <option key={c.value} value={c.value}>{c.icon} {c.label}</option>
                     ))}
@@ -83,7 +107,23 @@ export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel
                   />
                   <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label="Remove">✕</button>
                 </div>
-                {info.hint && <div className="ch-hint">{info.hint}</div>}
+                {row.type === "phone" ? (
+                  <div className="ch-acts">
+                    {PHONE_ACTIONS.map((a) => (
+                      <button
+                        type="button"
+                        key={a.value}
+                        className={"ch-act-chip" + ((row.actions ?? []).includes(a.value) ? " on" : "")}
+                        title={a.note ? `${a.label} — ${a.note}` : a.label}
+                        onClick={() => toggleAction(i, a.value)}
+                      >
+                        {a.icon} {a.label}
+                      </button>
+                    ))}
+                  </div>
+                ) : info.hint ? (
+                  <div className="ch-hint">{info.hint}</div>
+                ) : null}
               </div>
             );
           })}

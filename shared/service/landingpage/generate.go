@@ -36,17 +36,48 @@ var layoutFuncs = template.FuncMap{
 		}
 		return out
 	},
-	// digits keeps only 0-9 — for a WhatsApp wa.me link, which wants the number without +, spaces or
-	// dashes (unlike tel:/sms:, which keep the leading +).
-	"digits": func(s string) string {
-		var b strings.Builder
-		for _, r := range s {
-			if r >= '0' && r <= '9' {
-				b.WriteRune(r)
-			}
+	// digits keeps only 0-9 — for a WhatsApp wa.me / Viber link, which want the number without +,
+	// spaces or dashes.
+	"digits": digitsOnly,
+	// e164 is the normalized "+<digits>" form, for a legacy single tel: link.
+	"e164": func(s string) string { return "+" + digitsOnly(s) },
+	// phoneURL is the exact deep link for a phone action. template.URL keeps html/template from
+	// re-escaping the + (which breaks signal.me's #p/+… fragment) or filtering the viber:/facetime:
+	// schemes; safe because the number is reduced to digits and the scheme is a fixed literal.
+	"phoneURL": func(action, value string) template.URL {
+		d := digitsOnly(value)
+		switch action {
+		case "call":
+			return template.URL("tel:+" + d)
+		case "sms":
+			return template.URL("sms:+" + d)
+		case "whatsapp":
+			return template.URL("https://wa.me/" + d)
+		case "signal":
+			return template.URL("https://signal.me/#p/+" + d)
+		case "viber":
+			return template.URL("viber://chat?number=" + d)
+		case "facetime":
+			return template.URL("facetime:+" + d)
 		}
-		return b.String()
+		return template.URL("#")
 	},
+	"phoneLabel": func(a string) string {
+		return map[string]string{"call": "Call", "sms": "Text message", "whatsapp": "WhatsApp", "signal": "Signal", "viber": "Viber", "facetime": "FaceTime"}[a]
+	},
+	"phoneIcon": func(a string) string {
+		return map[string]string{"call": "☎", "sms": "✉", "whatsapp": "💬", "signal": "🔵", "viber": "🟣", "facetime": "🎥"}[a]
+	},
+}
+
+func digitsOnly(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 var layouts = template.Must(
