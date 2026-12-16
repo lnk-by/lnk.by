@@ -9,6 +9,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"math"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -65,11 +66,16 @@ func newFace(f *opentype.Font, size float64) font.Face {
 }
 
 // cardData is the content a rendered card draws. icon is optional — a monogram is drawn when it's nil.
+// bgHex/textHex/accentHex are optional "#rrggbb" theme colours (e.g. a landing page's own palette); an
+// empty or unparseable value falls back to the default dark card.
 type cardData struct {
 	title       string
 	description string
 	domain      string
 	icon        image.Image
+	bgHex       string
+	textHex     string
+	accentHex   string
 }
 
 // renderCard draws the card and returns it as a JPEG. The output is a flat design, so it encodes to a
@@ -78,10 +84,27 @@ func renderCard(d cardData) ([]byte, error) {
 	if regularFont == nil || boldFont == nil {
 		return nil, fmt.Errorf("card fonts unavailable")
 	}
-	img := image.NewRGBA(image.Rect(0, 0, cardW, cardH))
-	draw.Draw(img, img.Bounds(), image.NewUniform(cardBg), image.Point{}, draw.Src)
-
+	// Palette: the page's own theme colours when given (so a landing-page card looks like the page),
+	// else the default dark card. Text/subtle/divider derive from (text, bg) so contrast always holds.
+	bg, titleCol, subtleCol, dividerCol := cardBg, cardTitle, cardSubtle, cardDivider
 	accent := accentFor(d.domain)
+	if bgC, ok := parseHex(d.bgHex); ok {
+		bg = bgC
+		if txC, ok2 := parseHex(d.textHex); ok2 {
+			titleCol = txC
+		} else {
+			titleCol = contrastText(bg)
+		}
+		subtleCol = blend(titleCol, bg, 0.42)
+		dividerCol = blend(bg, titleCol, 0.16)
+	}
+	if acC, ok := parseHex(d.accentHex); ok {
+		accent = acC
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, cardW, cardH))
+	draw.Draw(img, img.Bounds(), image.NewUniform(bg), image.Point{}, draw.Src)
+
 	maxTextW := cardW - 2*cardPad
 
 	// Icon / monogram, top-left.
@@ -95,7 +118,7 @@ func renderCard(d cardData) ([]byte, error) {
 	y := iconBox.Max.Y + 64
 	titleLineH := titleFace.Metrics().Height.Ceil() + 6
 	for _, ln := range wrapText(titleFace, titleText, maxTextW, 2) {
-		drawText(img, titleFace, cardTitle, cardPad, y, ln)
+		drawText(img, titleFace, titleCol, cardPad, y, ln)
 		y += titleLineH
 	}
 
@@ -106,7 +129,7 @@ func renderCard(d cardData) ([]byte, error) {
 		y += 14
 		descLineH := descFace.Metrics().Height.Ceil() + 4
 		for _, ln := range wrapText(descFace, d.description, maxTextW, 2) {
-			drawText(img, descFace, cardSubtle, cardPad, y, ln)
+			drawText(img, descFace, subtleCol, cardPad, y, ln)
 			y += descLineH
 		}
 	}
@@ -116,10 +139,10 @@ func renderCard(d cardData) ([]byte, error) {
 	footFace := newFace(regularFont, 28)
 	defer func() { _ = footFace.Close() }()
 	footY := cardH - cardPad
-	drawRect(img, image.Rect(cardPad, footY-44, cardW-cardPad, footY-43), cardDivider)
+	drawRect(img, image.Rect(cardPad, footY-44, cardW-cardPad, footY-43), dividerCol)
 	brand := "lnk.by"
 	brandW := font.MeasureString(footFace, brand).Ceil()
-	drawText(img, footFace, cardSubtle, cardW-cardPad-brandW, footY, brand)
+	drawText(img, footFace, subtleCol, cardW-cardPad-brandW, footY, brand)
 	if domain := strings.TrimSpace(d.domain); domain != "" && domain != strings.TrimSpace(titleText) {
 		drawText(img, footFace, accent, cardPad, footY, truncateToWidth(footFace, domain, maxTextW-brandW-32))
 	}
@@ -147,7 +170,37 @@ func drawIcon(dst *image.RGBA, box image.Rectangle, accent color.RGBA, d cardDat
 	met := mf.Metrics()
 	tx := box.Min.X + (box.Dx()-w)/2
 	ty := box.Min.Y + (box.Dy()+met.Ascent.Ceil()-met.Descent.Ceil())/2
-	drawText(dst, mf, cardWhite, tx, ty, letter)
+	drawText(dst, mf, contrastText(accent), tx, ty, letter) // legible on any accent (light or dark)
+}
+
+// parseHex parses "#rgb" / "#rrggbb" (with or without the #) into an opaque colour.
+func parseHex(s string) (color.RGBA, bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if len(s) == 3 {
+		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
+	}
+	if len(s) != 6 {
+		return color.RGBA{}, false
+	}
+	v, err := strconv.ParseUint(s, 16, 32)
+	if err != nil {
+		return color.RGBA{}, false
+	}
+	return color.RGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), 0xff}, true
+}
+
+// blend mixes a toward b by t∈[0,1].
+func blend(a, b color.RGBA, t float64) color.RGBA {
+	mix := func(x, y uint8) uint8 { return uint8(float64(x)*(1-t) + float64(y)*t) }
+	return color.RGBA{mix(a.R, b.R), mix(a.G, b.G), mix(a.B, b.B), 0xff}
+}
+
+// contrastText returns a light or dark text colour that reads on c.
+func contrastText(c color.RGBA) color.RGBA {
+	if 0.299*float64(c.R)+0.587*float64(c.G)+0.114*float64(c.B) < 140 {
+		return color.RGBA{0xf8, 0xfa, 0xfc, 0xff} // light text on a dark colour
+	}
+	return color.RGBA{0x14, 0x16, 0x1b, 0xff} // dark text on a light colour
 }
 
 // fitImage scales src to fit inside box (preserving aspect, never upscaling past the box) and centres it.

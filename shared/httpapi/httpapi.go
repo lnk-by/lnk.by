@@ -1044,8 +1044,7 @@ func captureLandingPagePreview(key string, pageID uuid.UUID, orgScope *uuid.UUID
 		slog.Debug("landing-page preview skipped", "page", pageID, "error", err)
 		return
 	}
-	title, desc, img := landingpage.PreviewContent(p)
-	preview.CaptureLandingPage(ctx, key, p.Name, title, desc, img)
+	preview.CaptureLandingPage(ctx, key, p)
 }
 
 // refreshLandingPagePreviews re-renders the cached preview of every short link pointing at a page after
@@ -1058,9 +1057,8 @@ func refreshLandingPagePreviews(p *landingpage.LandingPage, orgScope *uuid.UUID)
 	if err != nil || len(keys) == 0 {
 		return
 	}
-	title, desc, img := landingpage.PreviewContent(p)
 	for _, key := range keys {
-		preview.CaptureLandingPage(ctx, key, p.Name, title, desc, img)
+		preview.CaptureLandingPage(ctx, key, p)
 	}
 }
 
@@ -1130,8 +1128,7 @@ func refreshShortURLPreview(c *gin.Context) {
 			respond(c, http.StatusOK, preview.Meta{}, err)
 			return
 		}
-		title, desc, img := landingpage.PreviewContent(p)
-		preview.CaptureLandingPage(c.Request.Context(), su.Key, p.Name, title, desc, img)
+		preview.CaptureLandingPage(c.Request.Context(), su.Key, p)
 		m, _ := preview.Load(c.Request.Context(), su.Key)
 		respond(c, http.StatusOK, m, nil)
 		return

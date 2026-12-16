@@ -27,6 +27,17 @@ func PreviewContent(p *LandingPage) (title, description, image string) {
 	}
 }
 
+// PreviewTheme returns the page's background, text and accent colours (hex "#rrggbb") so its preview
+// card can look like the real page instead of a generic dark card. Field names vary by template; a
+// missing field returns "" and the card falls back to its default palette.
+func PreviewTheme(p *LandingPage) (bg, text, accent string) {
+	get := func(k string) string {
+		s, _ := p.Configuration[k].(string)
+		return strings.TrimSpace(s)
+	}
+	return get("bg"), firstOf(get("textColor"), get("headerColor")), firstOf(get("accent"), get("buttonBg"))
+}
+
 func firstOf(ss ...string) string {
 	for _, s := range ss {
 		if strings.TrimSpace(s) != "" {
