@@ -328,8 +328,19 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 				return
 			}
 		}
+		// Remember the current target so we only re-capture the preview when the mapping actually
+		// changes (not on a validity-only edit).
+		oldTarget := ""
+		if existing, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
+			oldTarget = existing.Target
+		}
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
-		updateOwnedScoped(c, shorturl.RetrieveSQL, shorturl.UpdateSQL)
+		updateOwnedScopedAndFinalize(c, shorturl.RetrieveSQL, shorturl.UpdateSQL, func(key string, su *shorturl.ShortURL) error {
+			if su.LandingPageID == nil && su.Target != "" && su.Target != oldTarget {
+				go preview.Capture(key, su.Target) // re-host the new target's thumbnail (overwrites the old)
+			}
+			return nil
+		})
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -343,8 +354,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	router.DELETE("/shorturls/:id", func(c *gin.Context) {
 		if requireActiveOrg(c) {
-			// Owner-or-admin: only the creator or an org admin may delete a short URL.
-			deleteEntityScoped(c, shorturl.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope())
+			// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview
+			// row cascades (FK); the finalizer removes the re-hosted thumbnail file so it doesn't orphan.
+			deleteEntityScopedAndFinalize(c, shorturl.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(key string) error {
+				if err := landingpage.DeletePreviewImage(c.Request.Context(), key); err != nil {
+					slog.Debug("preview image cleanup skipped", "key", key, "error", err)
+				}
+				return nil // best-effort; the link is already deleted
+			})
 		}
 	})
 	router.GET("/shorturls/:id/stats", func(c *gin.Context) {
@@ -881,6 +898,35 @@ func deleteEntityScoped[K any, T service.Retrievable[K]](c *gin.Context, sql ser
 func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID, finalizer func(id K) error) {
 	err := service.Delete(c.Request.Context(), sql, c.Param("id"), scope, finalizer)
 	respond(c, http.StatusNoContent, nil, err)
+}
+
+// deleteEntityScopedAndFinalize is deleteEntityScoped plus a finalizer that runs only on a successful,
+// authorized delete (the scope/owner predicates are in the DELETE's WHERE clause).
+func deleteEntityScopedAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope, ownerScope *uuid.UUID, finalizer func(id K) error) {
+	err := service.DeleteScoped(c.Request.Context(), sql, c.Param("id"), scope, ownerScope, finalizer)
+	respond(c, http.StatusNoContent, nil, err)
+}
+
+// updateOwnedScopedAndFinalize is updateOwnedScoped (org scope + owner-or-admin check) plus a finalizer
+// that receives the updated entity — used to react to a short URL's new target.
+func updateOwnedScopedAndFinalize[K any, T interface {
+	service.Retrievable[K]
+	service.Updatable[K]
+	service.OrgOwned
+}](c *gin.Context, retrieveSQL service.RetrieveSQL[T], updateSQL service.UpdateSQL[T], finalizer func(id K, t T) error) {
+	ac := authzOf(c)
+	if !ac.IsOrgAdmin() {
+		existing, err := service.Retrieve(c.Request.Context(), retrieveSQL, c.Param("id"), ac.OrgScope(), func(t T) (T, error) { return t, nil })
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if _, ownerID := existing.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can edit this")
+			return
+		}
+	}
+	updateOwnedAndFinalize(c, retrieveSQL, updateSQL, finalizer)
 }
 
 func create[T service.Creatable](c *gin.Context, sql service.CreateSQL[T]) {

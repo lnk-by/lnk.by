@@ -58,13 +58,21 @@ func SaveImage(ctx context.Context, orgID uuid.UUID, filename string, content []
 	return "/" + key, nil
 }
 
+// previewImageKey is the store key of a short link's re-hosted preview thumbnail.
+func previewImageKey(key string) string { return "landingpages/images/previews/" + key + ".jpg" }
+
 // SavePreviewImage stores a re-hosted/resized link-preview thumbnail (JPEG) for a short-link key and
 // returns its public root-relative URL, under the same publicly-served images prefix. Overwrites any
 // previous thumbnail for that key, so a refresh doesn't accumulate files.
 func SavePreviewImage(ctx context.Context, key string, jpeg []byte) (string, error) {
-	path := "landingpages/images/previews/" + key + ".jpg"
-	if err := store.PutBytes(ctx, path, jpeg, "image/jpeg"); err != nil {
+	if err := store.PutBytes(ctx, previewImageKey(key), jpeg, "image/jpeg"); err != nil {
 		return "", fmt.Errorf("failed to store preview image: %w", err)
 	}
-	return "/" + path, nil
+	return "/" + previewImageKey(key), nil
+}
+
+// DeletePreviewImage removes a short link's re-hosted preview thumbnail from the store (no-op if there
+// never was one). Called when the short link is deleted so the file doesn't orphan.
+func DeletePreviewImage(ctx context.Context, key string) error {
+	return store.Delete(ctx, previewImageKey(key))
 }
