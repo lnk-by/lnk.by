@@ -7,8 +7,8 @@ import type { Channel } from "../api/types";
 // what you enter is the id (number / username / email), except teams/website which take a full link.
 // "phone" is a group: enter the number once and tick the phone-based actions (PHONE_ACTIONS) below.
 export const CHANNEL_TYPES: { value: string; label: string; icon: string; placeholder: string; hint?: string }[] = [
-  { value: "phone", label: "Phone", icon: "☎", placeholder: "+1 555 123 4567" },
-  { value: "email", label: "Email", icon: "✉", placeholder: "you@example.com" },
+  { value: "phone", label: "Phone", icon: "📞", placeholder: "+1 555 123 4567" },
+  { value: "email", label: "Email", icon: "📧", placeholder: "you@example.com" },
   { value: "telegram", label: "Telegram", icon: "✈", placeholder: "username", hint: "without the @" },
   { value: "linkedin", label: "LinkedIn", icon: "in", placeholder: "username", hint: "the part after /in/" },
   // Slack is intentionally omitted until it works cleanly (needs a workspace team-ID setting) — see
@@ -21,9 +21,9 @@ export const CHANNEL_TYPES: { value: string; label: string; icon: string; placeh
 // that open the app if installed (else a web fallback); viber needs the app; FaceTime is Apple-only
 // (hidden on other devices by a small script in the template).
 export const PHONE_ACTIONS: { value: string; label: string; icon: string; note?: string }[] = [
-  { value: "call", label: "Call", icon: "☎" },
-  { value: "sms", label: "SMS", icon: "✉" },
-  { value: "whatsapp", label: "WhatsApp", icon: "💬" },
+  { value: "call", label: "Call", icon: "📞" },
+  { value: "sms", label: "SMS", icon: "💬" },
+  { value: "whatsapp", label: "WhatsApp", icon: "🟢" },
   { value: "signal", label: "Signal", icon: "🔵" },
   { value: "viber", label: "Viber", icon: "🟣" },
   { value: "facetime", label: "FaceTime", icon: "🎥", note: "Apple only" },

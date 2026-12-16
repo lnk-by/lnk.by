@@ -66,7 +66,9 @@ var layoutFuncs = template.FuncMap{
 		return map[string]string{"call": "Call", "sms": "Text message", "whatsapp": "WhatsApp", "signal": "Signal", "viber": "Viber", "facetime": "FaceTime"}[a]
 	},
 	"phoneIcon": func(a string) string {
-		return map[string]string{"call": "☎", "sms": "✉", "whatsapp": "💬", "signal": "🔵", "viber": "🟣", "facetime": "🎥"}[a]
+		// Emoji-presentation glyphs only (☎/✉ render as thin text or not at all on some systems). SMS
+		// is the chat bubble; WhatsApp/Signal/Viber use their brand-colour dots.
+		return map[string]string{"call": "📞", "sms": "💬", "whatsapp": "🟢", "signal": "🔵", "viber": "🟣", "facetime": "🎥"}[a]
 	},
 }
 

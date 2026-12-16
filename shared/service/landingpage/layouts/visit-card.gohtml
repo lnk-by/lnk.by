@@ -35,11 +35,11 @@
     <p class="subtitle" data-field="subtitle">{{.subtitle}}</p>
     <div class="contact">
       {{range .channels}}{{if and .value .enabled}}
-      {{if eq .type "phone"}}{{if .actions}}<div class="phone-group"><span class="num">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{phoneLabel .}}"><span class="ic">{{phoneIcon .}}</span></a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">☎</span>{{.value}}</a>{{end}}
-      {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{digits .value}}" target="_blank" rel="noopener"><span class="ic">💬</span>WhatsApp</a>
-      {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">✉</span>Text message</a>
-      {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">✉</span>{{.value}}</a>
-      {{else if eq .type "telegram"}}<a href="https://t.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">✈</span>Telegram</a>
+      {{if eq .type "phone"}}{{if .actions}}<div class="phone-group"><span class="num">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{phoneLabel .}}"><span class="ic">{{phoneIcon .}}</span></a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">📞</span>{{.value}}</a>{{end}}
+      {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{digits .value}}" target="_blank" rel="noopener"><span class="ic">🟢</span>WhatsApp</a>
+      {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">💬</span>Text message</a>
+      {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">📧</span>{{.value}}</a>
+      {{else if eq .type "telegram"}}<a href="https://t.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">✈️</span>Telegram</a>
       {{else if eq .type "linkedin"}}<a href="https://www.linkedin.com/in/{{.value}}" target="_blank" rel="noopener"><span class="ic">in</span>LinkedIn</a>
       {{else if eq .type "slack"}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">#</span>Slack</a>
       {{else if eq .type "teams"}}<a href="https://teams.microsoft.com/l/chat/0/0?users={{.value}}" target="_blank" rel="noopener"><span class="ic">T</span>Teams</a>
