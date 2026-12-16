@@ -541,6 +541,11 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
   background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
 }
 .links tr.row-open td.actions-cell .row-actions { display: flex; }
+/* Desktop: reveal the row toolbar on hover of the ⋯ cell (fewer clicks). Touch devices have no
+   hover, so they keep tapping ⋯ (the onClick toggle) to open it. */
+@media (hover: hover) {
+  .links td.actions-cell:hover .row-actions { display: flex; }
+}
 .row-actions .iconbtn.icon { padding: 6px 8px; }
 
 /* unified campaign selector in the create row */
