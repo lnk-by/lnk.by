@@ -346,3 +346,24 @@ func TestLimitIsolatedPerPeriod(t *testing.T) {
 		assert.Empty(t, msg, "a different period's maxed counter must not block the current period")
 	})
 }
+
+// TestAutoBlockOnRepeatedPhishing: a user who submits flagged targets past their maxBlockedAttempts
+// entitlement (free = 3) is auto-blocked with a note.
+func TestAutoBlockOnRepeatedPhishing(t *testing.T) {
+	db.WithTables(t, append([]string{"blocked_attempt", "customer", "organization", "membership"}, statsTables...), func() {
+		ctx := context.Background()
+		u, err := service.Create(ctx, customer.CreateSQL, []byte(`{"email":"abuser@test.io","name":"A"}`))
+		require.NoError(t, err)
+
+		body := []byte(`{"target":"https://g00gle.com/login"}`)
+		for i := 0; i < 3; i++ { // free tolerates 3 flagged submissions
+			_, err = CreateShortURL(ctx, body, nil, &u.ID)
+			require.ErrorIs(t, err, service.ErrUnsafeURL)
+		}
+
+		status, note, err := customer.StatusOf(ctx, u.ID)
+		require.NoError(t, err)
+		assert.Equal(t, utils.StatusBlocked, status)
+		assert.Contains(t, note, "auto-blocked")
+	})
+}

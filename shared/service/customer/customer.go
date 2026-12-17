@@ -53,6 +53,21 @@ func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note stri
 	return nil
 }
 
+// BumpBlocked increments a customer's running count of flagged URL-creation attempts and returns
+// the new total — used to decide auto-block against the maxBlockedAttempts entitlement.
+func BumpBlocked(ctx context.Context, id uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "UPDATE customer SET blocked_attempts = blocked_attempts + 1 WHERE id = $1 RETURNING blocked_attempts", id).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to bump blocked attempts: %w", err)
+	}
+	return n, nil
+}
+
 type Customer struct {
 	ID     uuid.UUID    `json:"id"`
 	Email  string       `json:"email"`

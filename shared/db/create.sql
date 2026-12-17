@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	custom_qr             BOOLEAN,  -- branded QR (logo/colours)
 	form_relay            BOOLEAN,  -- server-side form forwarding to an external URL
 	brand_protection      BOOLEAN,  -- may request brand/short-code protection
+	max_blocked_attempts  INT,      -- flagged URL-creation attempts tolerated before auto-block; -1 = never
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -49,17 +50,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false),
-	('anon',      'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
+	('anon',      'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -69,6 +70,7 @@ CREATE TABLE IF NOT EXISTS organization (
 	name VARCHAR(255) NOT NULL,
 	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
 	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
+	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of flagged URL-creation attempts by members
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -99,6 +101,7 @@ CREATE TABLE IF NOT EXISTS customer (
 	name VARCHAR(255) NOT NULL,
 	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
 	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
+	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of this user's flagged URL-creation attempts
 	-- Personal billing tier for an org-less (independent) user — mirrors organization.plan.
 	plan INT NOT NULL DEFAULT 0,
 	-- The user's personal capability override bundle; its parent is def:usr:<plan>.

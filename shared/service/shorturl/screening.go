@@ -9,9 +9,41 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/blocked"
+	"github.com/lnk.by/shared/service/customer"
+	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/protection"
 	"github.com/lnk.by/shared/service/urlrisk"
+	"github.com/lnk.by/shared/utils"
 )
+
+// autoModerate records a flagged URL-creation attempt against the submitter's and the org's running
+// counters, and auto-blocks the user once they exceed their maxBlockedAttempts entitlement (-1 =
+// never). Best-effort: a moderation failure never affects the (already-refused) create path.
+func autoModerate(ctx context.Context, orgID, userID *uuid.UUID, reason string) {
+	if orgID != nil {
+		_, _ = organization.BumpBlocked(ctx, *orgID)
+	}
+	if userID == nil {
+		return // anonymous "quick shorten" has no account to block
+	}
+	n, err := customer.BumpBlocked(ctx, *userID)
+	if err != nil {
+		return
+	}
+	var ent entitlement.Entitlements
+	if orgID != nil {
+		ent, err = entitlement.ForMember(ctx, *orgID, *userID)
+	} else {
+		ent, err = entitlement.ForCustomer(ctx, *userID)
+	}
+	if err != nil {
+		return
+	}
+	if !entitlement.Unlimited(ent.MaxBlockedAttempts) && n >= ent.MaxBlockedAttempts {
+		_ = customer.SetStatus(ctx, *userID, utils.StatusBlocked, fmt.Sprintf("auto-blocked: %d flagged URL submissions (%s)", n, reason))
+	}
+}
 
 // screener runs the URL-risk detector chain over shorten targets, built once from the
 // environment: the offline heuristic always; Google Web Risk when its API key is set. With a
@@ -48,7 +80,7 @@ func supportContact() string {
 // error is user-facing: it says why and offers an appeal path. We reject at creation (rather
 // than warn at redirect) so a known-bad link never lives under our domain — which would get
 // the whole domain blocklisted. Protecting our reputation is the point.
-func screenTarget(ctx context.Context, target string, orgID *uuid.UUID) error {
+func screenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) error {
 	if !screeningEnabled() {
 		return nil
 	}
@@ -60,8 +92,10 @@ func screenTarget(ctx context.Context, target string, orgID *uuid.UUID) error {
 	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
 		return nil
 	}
-	// Log the block for superadmin review, then refuse.
+	// Log the block for superadmin review, count it against the submitter + org, and auto-block a
+	// repeat offender; then refuse.
 	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID)
+	autoModerate(ctx, orgID, userID, v.Reason)
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
 		service.ErrUnsafeURL, v.Reason, supportContact())

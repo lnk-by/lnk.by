@@ -424,7 +424,7 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	// domain (it would get the whole domain blocklisted). A link pointing at one of our own
 	// landing pages has no external target to screen (its stored target is derived below).
 	if url.LandingPageID == nil {
-		if err := screenTarget(ctx, url.Target, orgID); err != nil {
+		if err := screenTarget(ctx, url.Target, orgID, userID); err != nil {
 			return nil, err
 		}
 	}

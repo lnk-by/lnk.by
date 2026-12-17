@@ -112,6 +112,20 @@ func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note stri
 	return nil
 }
 
+// BumpBlocked increments an org's running count of flagged URL-creation attempts by its members.
+func BumpBlocked(ctx context.Context, id uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "UPDATE organization SET blocked_attempts = blocked_attempts + 1 WHERE id = $1 RETURNING blocked_attempts", id).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to bump blocked attempts: %w", err)
+	}
+	return n, nil
+}
+
 // PlanOf returns the numeric plan level of an active organization. A missing or
 // cancelled org is ErrNotFound.
 func PlanOf(ctx context.Context, orgID uuid.UUID) (int, error) {
