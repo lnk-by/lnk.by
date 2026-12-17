@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -12,6 +13,44 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
+
+// AdminUser is the superadmin moderation view of an account: identity + status + moderation note +
+// the running flagged-attempt count.
+type AdminUser struct {
+	ID              uuid.UUID    `json:"id"`
+	Email           string       `json:"email"`
+	Name            string       `json:"name"`
+	Status          utils.Status `json:"status"`
+	StatusNote      string       `json:"statusNote"`
+	BlockedAttempts int          `json:"blockedAttempts"`
+	CreatedAt       time.Time    `json:"createdAt"`
+}
+
+// ListForAdmin returns accounts for the superadmin Users screen, optionally filtered by status,
+// newest first.
+func ListForAdmin(ctx context.Context, status string) ([]AdminUser, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	rows, err := conn.Query(ctx,
+		"SELECT id, email, name, status, status_note, blocked_attempts, created_at FROM customer WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
+		status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list users: %w", err)
+	}
+	defer rows.Close()
+	out := []AdminUser{}
+	for rows.Next() {
+		var u AdminUser
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Status, &u.StatusNote, &u.BlockedAttempts, &u.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan user: %w", err)
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
 
 // StatusOf returns a customer's status + moderation note. An empty status means no such row (the
 // caller treats that as not-blocked — e.g. a Cognito user before /me self-heals the row).

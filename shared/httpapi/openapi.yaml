@@ -483,6 +483,30 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /admin/users:
+    get:
+      tags: [customers]
+      summary: List all accounts for moderation, optionally by status, with the flagged-attempt count (superadmin)
+      parameters: [ { name: status, in: query, required: false, schema: { type: string, enum: [active, blocked, cancelled, deleted] } } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string, format: uuid }
+                    email: { type: string }
+                    name: { type: string }
+                    status: { type: string }
+                    statusNote: { type: string }
+                    blockedAttempts: { type: integer }
+                    createdAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /admin/protections:
     get:
       tags: [protections]

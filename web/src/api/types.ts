@@ -4,7 +4,7 @@
 // `npm run gen:api` to generate src/api/schema.d.ts from the spec and migrate these to
 // the generated types — the spec is the source of truth (and has a drift-guard test).
 
-export type Status = "active" | "cancelled" | "deleted";
+export type Status = "active" | "blocked" | "cancelled" | "deleted";
 
 export interface ShortURL {
   key: string;
@@ -36,6 +36,20 @@ export interface Customer {
   email: string;
   name: string;
   status: Status;
+}
+
+// Account status incl. moderation states. 'blocked' = disabled by a superadmin or auto-moderation.
+export type AccountStatus = "active" | "blocked" | "cancelled" | "deleted";
+
+// Superadmin moderation view of a user account.
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  status: AccountStatus;
+  statusNote: string;
+  blockedAttempts: number;
+  createdAt: string;
 }
 
 export type OrgRole = "admin" | "member";
@@ -161,6 +175,7 @@ export interface Entitlements {
   customQR: boolean; // branded QR (logo/colours)
   formRelay: boolean; // server-side form forwarding to an external URL
   brandProtection: boolean; // may request brand/short-code protection
+  maxBlockedAttempts: number; // flagged URL-creation attempts tolerated before auto-block; -1 = never
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -188,6 +203,7 @@ export interface EntitlementBundle {
   customQR: boolean | null;
   formRelay: boolean | null;
   brandProtection: boolean | null;
+  maxBlockedAttempts: number | null;
 }
 
 export interface Me {

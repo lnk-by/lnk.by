@@ -176,6 +176,23 @@ export default function Organizations() {
     }
   }
 
+  // Block / unblock an organization (superadmin). Blocking disables it for all its members.
+  async function setOrgBlocked(o: Organization, block: boolean) {
+    let note = "";
+    if (block) {
+      const r = window.prompt(`Block organization "${o.name}"? Reason:`, "");
+      if (r === null) return;
+      note = r;
+    }
+    setError(null);
+    try {
+      await api.setOrgStatus(o.id, block ? "blocked" : "active", note);
+      setOrgs((prev) => prev.map((x) => (x.id === o.id ? { ...x, status: (block ? "blocked" : "active") as Organization["status"] } : x)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't change the organization status.");
+    }
+  }
+
   async function cancelInvite(token: string) {
     setError(null);
     try {
@@ -289,10 +306,14 @@ export default function Organizations() {
                           <strong>{o.name}</strong>
                         )}
                         {active && <span className="plan-tag" style={{ position: "static", marginLeft: 8 }}>Active</span>}
+                        {o.status !== "active" && <span className="plan-tag" style={{ position: "static", marginLeft: 8, background: "#c0392b22", color: "#c0392b" }}>{o.status}</span>}
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                           {superadmin && <button className="iconbtn" title="Override this organization's limits" onClick={() => void openOrgLimits(o.id)}>⚡ Limits</button>}
+                          {superadmin && (o.status === "active"
+                            ? <button className="iconbtn danger" title="Block this organization" onClick={() => void setOrgBlocked(o, true)}>Block</button>
+                            : <button className="iconbtn" title="Unblock this organization" onClick={() => void setOrgBlocked(o, false)}>Unblock</button>)}
                           {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
                           {canManage && editingId === o.id && (
                             <>

@@ -3,6 +3,7 @@
 
 import { session } from "../lib/session";
 import type {
+  AdminUser,
   Campaign,
   Customer,
   Entitlements,
@@ -83,8 +84,13 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     if (res.status === 401 && token && !opts.anonymous) {
       session.signOut();
     }
-    const errObj = data as { error?: string } | null;
+    const errObj = data as { error?: string; note?: string } | null;
     const message = (errObj && typeof errObj === "object" && errObj.error) || res.statusText || "request failed";
+    // A 403 whose error names an account status means this account is blocked/cancelled — surface it
+    // globally so the app shows a "you're blocked" screen instead of a pile of failed requests.
+    if (res.status === 403 && token && !opts.anonymous && typeof message === "string" && message.startsWith("account ")) {
+      window.dispatchEvent(new CustomEvent("account-blocked", { detail: { message, note: errObj?.note ?? "" } }));
+    }
     throw new ApiError(res.status, message);
   }
   return data as T;
@@ -169,6 +175,13 @@ export const api = {
 
   // all customers (superadmin: self-scope is nil → full list) — for the comp-a-user picker
   listCustomers: () => request<Customer[]>("/customers"),
+
+  // --- account / org moderation (superadmin) ---
+  listUsers: (status?: string) => request<AdminUser[]>(`/admin/users${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  setCustomerStatus: (cid: string, status: string, note: string) =>
+    request<{ status: string; note: string }>(`/customers/${cid}/status`, { method: "PUT", body: { status, note } }),
+  setOrgStatus: (orgId: string, status: string, note: string) =>
+    request<{ status: string; note: string }>(`/organizations/${orgId}/status`, { method: "PUT", body: { status, note } }),
 
   // personal (org-less) user entitlements — superadmin comps an individual account
   customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),

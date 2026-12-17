@@ -24,6 +24,7 @@ const EMPTY: Plan = {
   customQR: false,
   formRelay: false,
   brandProtection: false,
+  maxBlockedAttempts: 3,
 };
 
 const NUMS: { key: keyof Plan; label: string }[] = [
@@ -38,6 +39,7 @@ const NUMS: { key: keyof Plan; label: string }[] = [
   { key: "maxLandingPages", label: "Max landing pages  (-1 = unlimited)" },
   { key: "maxRouters", label: "Max routers  (-1 = unlimited)" },
   { key: "maxBrandProtections", label: "Max brand protections  (-1 = unlimited)" },
+  { key: "maxBlockedAttempts", label: "Max flagged URL attempts before auto-block  (-1 = never)" },
 ];
 
 const FLAGS: { key: keyof Plan; label: string }[] = [
