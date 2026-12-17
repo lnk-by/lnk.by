@@ -788,10 +788,10 @@ export default function Links() {
           <span className="ico">🗂️</span>
           <div>
             <h3>These links live in this browser only.</h3>
-            <p>Create a free account to keep them, see where your clicks come from, and change where a link points.</p>
+            <p>They’ll be lost if you clear your browser. Create a free account to save new links, see where your clicks come from, and change where a link points.</p>
           </div>
           <button className="btn btn-coral cta" onClick={() => navigate("/login")}>
-            Claim my links
+            Create free account
           </button>
         </div>
       )}
