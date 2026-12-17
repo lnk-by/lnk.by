@@ -41,7 +41,7 @@ export default function Analytics() {
 
   useEffect(() => {
     if (!isLoggedIn) return;
-    api.me().then((me) => { if (me.superadmin) api.fraudTrend(30).then(setFraud).catch(() => {}); }).catch(() => {});
+    api.me().then((me) => { if (me.superadmin) api.fraudTrend(90).then(setFraud).catch(() => {}); }).catch(() => {});
   }, [isLoggedIn]);
 
   const load = useCallback(async () => {
