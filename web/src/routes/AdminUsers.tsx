@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useConfirm, usePrompt } from "../components/Confirm";
-import { CountrySelect } from "../components/CountrySelect";
 import type { AccountStatus, AdminOrg, AdminUser } from "../api/types";
 
 const STATUSES: AccountStatus[] = ["active", "blocked", "cancelled", "deleted"];
@@ -76,15 +75,6 @@ export default function AdminUsers() {
   const reactivateOrg = async (o: AdminOrg) => {
     if (await confirm({ title: "Reactivate organization?", body: `“${o.name}” will be usable again.`, confirmLabel: "Reactivate" }))
       await act(() => api.setOrgStatus(o.id, "active", ""));
-  };
-  const saveExpectedCountry = async (o: AdminOrg, code: string) => {
-    setError(null);
-    try {
-      await api.setOrgExpectedCountry(o.id, code);
-      setOrgs((prev) => (prev ?? []).map((x) => (x.id === o.id ? { ...x, expectedCountry: code } : x)));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't set geo hint.");
-    }
   };
 
   if (forbidden) {
@@ -161,14 +151,13 @@ export default function AdminUsers() {
         ) : (
           <div className="table-wrap">
             <table className="links">
-              <thead><tr><th>Organization</th><th>Status</th><th>Flagged URLs</th><th>Geo hint</th><th>Note</th><th /></tr></thead>
+              <thead><tr><th>Organization</th><th>Status</th><th>Flagged URLs</th><th>Note</th><th /></tr></thead>
               <tbody>
                 {visibleOrgs.map((x) => (
                   <tr key={x.id}>
                     <td><strong>{x.name}</strong><div className="muted" style={{ fontSize: 12.5 }}>plan {x.plan}</div></td>
                     <td><StatusTag s={x.status} /></td>
                     <td style={{ textAlign: "right", color: x.blockedAttempts ? "#c0392b" : undefined }}>{x.blockedAttempts || ""}</td>
-                    <td><CountrySelect value={x.expectedCountry} onChange={(code) => void saveExpectedCountry(x, code)} style={{ maxWidth: 190 }} /></td>
                     <td><span className="muted" style={{ fontSize: 12.5 }}>{x.statusNote}</span></td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       {x.status === "active"
@@ -177,7 +166,7 @@ export default function AdminUsers() {
                     </td>
                   </tr>
                 ))}
-                {visibleOrgs.length === 0 && <tr><td colSpan={6}><div className="empty">No organizations.</div></td></tr>}
+                {visibleOrgs.length === 0 && <tr><td colSpan={5}><div className="empty">No organizations.</div></td></tr>}
               </tbody>
             </table>
           </div>

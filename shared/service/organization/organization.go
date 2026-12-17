@@ -22,7 +22,6 @@ type AdminOrg struct {
 	Status          utils.Status `json:"status"`
 	StatusNote      string       `json:"statusNote"`
 	BlockedAttempts int          `json:"blockedAttempts"`
-	ExpectedCountry string       `json:"expectedCountry"`
 	Plan            int          `json:"plan"`
 	CreatedAt       time.Time    `json:"createdAt"`
 }
@@ -36,7 +35,7 @@ func ListForAdmin(ctx context.Context, status string) ([]AdminOrg, error) {
 	}
 	defer conn.Release()
 	rows, err := conn.Query(ctx,
-		"SELECT id, name, status, status_note, blocked_attempts, expected_country, plan, created_at FROM organization WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
+		"SELECT id, name, status, status_note, blocked_attempts, plan, created_at FROM organization WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
 		status)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list organizations: %w", err)
@@ -45,7 +44,7 @@ func ListForAdmin(ctx context.Context, status string) ([]AdminOrg, error) {
 	out := []AdminOrg{}
 	for rows.Next() {
 		var o AdminOrg
-		if err := rows.Scan(&o.ID, &o.Name, &o.Status, &o.StatusNote, &o.BlockedAttempts, &o.ExpectedCountry, &o.Plan, &o.CreatedAt); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &o.Status, &o.StatusNote, &o.BlockedAttempts, &o.Plan, &o.CreatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan organization: %w", err)
 		}
 		out = append(out, o)
