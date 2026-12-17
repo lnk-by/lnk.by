@@ -52,6 +52,17 @@ export interface AdminUser {
   createdAt: string;
 }
 
+// Superadmin moderation view of an organization.
+export interface AdminOrg {
+  id: string;
+  name: string;
+  status: AccountStatus;
+  statusNote: string;
+  blockedAttempts: number;
+  plan: number;
+  createdAt: string;
+}
+
 export type OrgRole = "admin" | "member";
 
 export interface Member {

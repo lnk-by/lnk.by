@@ -3,6 +3,7 @@
 
 import { session } from "../lib/session";
 import type {
+  AdminOrg,
   AdminUser,
   Campaign,
   Customer,
@@ -178,6 +179,7 @@ export const api = {
 
   // --- account / org moderation (superadmin) ---
   listUsers: (status?: string) => request<AdminUser[]>(`/admin/users${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  listAdminOrgs: (status?: string) => request<AdminOrg[]>(`/admin/organizations${status ? `?status=${encodeURIComponent(status)}` : ""}`),
   setCustomerStatus: (cid: string, status: string, note: string) =>
     request<{ status: string; note: string }>(`/customers/${cid}/status`, { method: "PUT", body: { status, note } }),
   setOrgStatus: (orgId: string, status: string, note: string) =>

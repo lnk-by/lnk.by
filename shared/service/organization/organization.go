@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,44 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
+
+// AdminOrg is the superadmin moderation view of an organization: identity + status + note + the
+// running flagged-attempt count by its members.
+type AdminOrg struct {
+	ID              uuid.UUID    `json:"id"`
+	Name            string       `json:"name"`
+	Status          utils.Status `json:"status"`
+	StatusNote      string       `json:"statusNote"`
+	BlockedAttempts int          `json:"blockedAttempts"`
+	Plan            int          `json:"plan"`
+	CreatedAt       time.Time    `json:"createdAt"`
+}
+
+// ListForAdmin returns organizations for the superadmin moderation view, optionally filtered by
+// status, newest first.
+func ListForAdmin(ctx context.Context, status string) ([]AdminOrg, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	rows, err := conn.Query(ctx,
+		"SELECT id, name, status, status_note, blocked_attempts, plan, created_at FROM organization WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
+		status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list organizations: %w", err)
+	}
+	defer rows.Close()
+	out := []AdminOrg{}
+	for rows.Next() {
+		var o AdminOrg
+		if err := rows.Scan(&o.ID, &o.Name, &o.Status, &o.StatusNote, &o.BlockedAttempts, &o.Plan, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan organization: %w", err)
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
 
 type Organization struct {
 	ID     uuid.UUID    `json:"id"`

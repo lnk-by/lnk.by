@@ -140,6 +140,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			listAdminUsers(c)
 		}
 	})
+	// Superadmin moderation: list all organizations with status + flagged-attempt count.
+	router.GET("/admin/organizations", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listAdminOrgs(c)
+		}
+	})
 	// Block / unblock / reactivate a user account (superadmin moderation). Soft — nothing is
 	// deleted, so a blocked user's short links keep working.
 	router.PUT("/customers/:id/status", func(c *gin.Context) {
@@ -1820,6 +1826,12 @@ func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 func listAdminUsers(c *gin.Context) {
 	users, err := customer.ListForAdmin(c.Request.Context(), strings.TrimSpace(c.Query("status")))
 	respond(c, http.StatusOK, users, err)
+}
+
+// listAdminOrgs returns all organizations (optionally ?status=) for superadmin moderation.
+func listAdminOrgs(c *gin.Context) {
+	orgs, err := organization.ListForAdmin(c.Request.Context(), strings.TrimSpace(c.Query("status")))
+	respond(c, http.StatusOK, orgs, err)
 }
 
 // setCustomerStatus / setOrgStatus block, unblock (→ active) or cancel an account/org and record a
