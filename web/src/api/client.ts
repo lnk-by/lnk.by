@@ -248,6 +248,10 @@ export const api = {
 
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
 
+  // claim guest ("quick shorten") links made before signing in, into the active org
+  claimShortURLs: (keys: string[]) =>
+    request<{ claimed: number }>("/shorturls/claim", { method: "POST", body: { keys }, orgScoped: true }),
+
   listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 
   getCampaign: (id: string) => request<Campaign>(`/campaigns/${id}`, { orgScoped: true }),

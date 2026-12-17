@@ -1094,3 +1094,34 @@ func TestSeatLimit(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, status) // would be 3 > 2
 	})
 }
+
+// TestClaimGuestLinks: a guest-created ownerless link can be claimed once into an org, and then
+// can't be re-claimed or stolen by another account.
+func TestClaimGuestLinks(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}, func() {
+		// a guest (no auth) creates an ownerless short link
+		status, link := do(t, http.MethodPost, "/shorturls", "", "", map[string]string{"target": "http://example.com/guest"})
+		require.Equal(t, http.StatusCreated, status)
+		key := link["key"].(string)
+
+		alice := login(t, "alice@claim.test")
+		org := createOrg(t, alice, "ClaimCorp")
+
+		// alice claims it
+		status, res := do(t, http.MethodPost, "/shorturls/claim", alice, org, map[string][]string{"keys": {key}})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), res["claimed"])
+
+		// re-claiming is a no-op — it now belongs to alice, not ownerless
+		status, res = do(t, http.MethodPost, "/shorturls/claim", alice, org, map[string][]string{"keys": {key}})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(0), res["claimed"])
+
+		// another account cannot steal an already-owned link
+		bob := login(t, "bob@claim.test")
+		borg := createOrg(t, bob, "BobCorp")
+		status, res = do(t, http.MethodPost, "/shorturls/claim", bob, borg, map[string][]string{"keys": {key}})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(0), res["claimed"])
+	})
+}

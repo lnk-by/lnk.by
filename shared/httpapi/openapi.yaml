@@ -567,6 +567,19 @@ paths:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ShortURL" } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "422": { description: Target refused by phishing/malware screening, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /shorturls/claim:
+    post:
+      tags: [shorturls]
+      summary: Claim guest ("quick shorten") links into the caller's active org (only still-ownerless links are claimed)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { claimed: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /shorturls/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:

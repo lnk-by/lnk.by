@@ -266,6 +266,19 @@ export default function Links() {
       setEnt(e);
       resetSchedule(e?.maxTtlSeconds ?? 0);
 
+      // Claim any guest ("quick shorten") links made before signing in: assign them to this
+      // account (keys + clicks preserved), then clear the browser store. On failure, keep them so
+      // the next load retries.
+      const pending = anonStore.list();
+      if (pending.length) {
+        try {
+          await api.claimShortURLs(pending.map((a) => a.key));
+          anonStore.clear();
+        } catch {
+          /* leave the store intact; retried on the next load */
+        }
+      }
+
       const [list, camps, pgs] = await Promise.all([
         api.listShortURLs(),
         api.listCampaigns().catch(() => []),
@@ -788,10 +801,10 @@ export default function Links() {
           <span className="ico">🗂️</span>
           <div>
             <h3>These links live in this browser only.</h3>
-            <p>They’ll be lost if you clear your browser. Create a free account to save new links, see where your clicks come from, and change where a link points.</p>
+            <p>Create a free account to keep them, see where your clicks come from, and change where a link points.</p>
           </div>
           <button className="btn btn-coral cta" onClick={() => navigate("/login")}>
-            Create free account
+            Keep my links
           </button>
         </div>
       )}

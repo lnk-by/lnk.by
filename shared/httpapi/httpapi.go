@@ -384,6 +384,13 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// authenticated caller's link is stamped with the active org. Managing short URLs
 	// (list / get / update / delete) is org-scoped.
 	router.POST("/shorturls", createShortURL)
+	// Claim guest ("quick shorten") links made before signing in — assigns the given keys to the
+	// caller's active org. Only still-ownerless links are claimed.
+	router.POST("/shorturls/claim", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			claimShortURLs(c)
+		}
+	})
 	// Public: an interstitial landing page resolves its CTA's onward target by the entry key.
 	router.GET("/shorturls/:id/target", resolveShortURLTarget)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
@@ -1186,6 +1193,31 @@ func createShortURL(c *gin.Context) {
 		}
 	}
 	respond(c, http.StatusCreated, url, err)
+}
+
+// claimShortURLs assigns the caller's guest ("quick shorten") links — created ownerless before they
+// signed in and tracked in the browser — to their active org. Only still-ownerless links are
+// claimed; the keys (and any clicks already collected) are preserved. Not quota-gated: these links
+// already exist, so claiming them never fails on the plan's short-URL cap.
+func claimShortURLs(c *gin.Context) {
+	var body struct {
+		Keys []string `json:"keys"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: keys are required", service.ErrValidation))
+		return
+	}
+	org := authzOf(c).OwnerOrg()
+	if org == nil {
+		abort(c, http.StatusForbidden, "an active organization is required")
+		return
+	}
+	var uid uuid.UUID
+	if id := principalOf(c).UserID(); id != nil {
+		uid = *id
+	}
+	n, err := shorturl.ClaimOwnerless(c.Request.Context(), body.Keys, *org, uid)
+	respond(c, http.StatusOK, gin.H{"claimed": n}, err)
 }
 
 // shortURLStats returns click statistics for a short URL owned by the active org, as JSON

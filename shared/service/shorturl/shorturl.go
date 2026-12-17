@@ -496,3 +496,24 @@ func GetLimitExceededMessage(url *ShortURL) (string, int) {
 func seconds(t time.Time) int {
 	return int(time.Until(t).Seconds())
 }
+
+// ClaimOwnerless assigns guest-created ("quick shorten") short URLs to orgID/customerID. Only rows
+// still ownerless are claimed, so a link can't be hijacked once it belongs to someone. Returns how
+// many were claimed. The keys preserve their existing click stats.
+func ClaimOwnerless(ctx context.Context, keys []string, orgID, customerID uuid.UUID) (int, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx,
+		"UPDATE shorturl SET organization_id = $1, customer_id = $2 WHERE key = ANY($3) AND organization_id IS NULL AND customer_id IS NULL",
+		orgID, customerID, keys)
+	if err != nil {
+		return 0, fmt.Errorf("failed to claim short URLs: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
