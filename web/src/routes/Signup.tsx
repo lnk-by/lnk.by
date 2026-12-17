@@ -10,9 +10,10 @@ export default function Signup() {
   const navigate = useNavigate();
   const next = params.get("next") || "/";
   const [providers, setProviders] = useState<string[]>([]);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(params.get("email") ?? "");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
@@ -21,6 +22,10 @@ export default function Signup() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    if (password !== confirm) {
+      setError("The passwords don't match.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -61,12 +66,14 @@ export default function Signup() {
         <label htmlFor="email">Email</label>
         <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
         <label htmlFor="password">Password</label>
-        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 10 characters" />
-        <button className="btn btn-primary" style={{ width: "100%" }} disabled={busy}>
+        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 10 characters, with a digit or symbol" />
+        <label htmlFor="confirm">Confirm password</label>
+        <input id="confirm" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Re-enter your password" />
+        <button className="btn btn-primary" style={{ width: "100%", marginTop: 4 }} disabled={busy}>
           {busy ? <span className="spinner" /> : "Create account"}
         </button>
         <div style={{ marginTop: 12, fontSize: 13, textAlign: "center" }}>
-          Already have an account? <Link to="/login">Sign in</Link>
+          Already have an account? <Link to={`/login${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}>Sign in</Link>
         </div>
         <SocialButtons providers={providers} next={next} />
       </form>

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
+import { getAuthConfig } from "../lib/config";
 import { useTheme } from "../lib/useTheme";
 import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
 import { UserMenu } from "./UserMenu";
@@ -84,6 +85,7 @@ export default function AppShell() {
   const { isLoggedIn, email } = useSession();
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
+  const [canSignup, setCanSignup] = useState(false); // server is in local-auth mode → offer Sign up
   const [toast, setToast] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("lnkby.navCollapsed") === "1");
   // Full-window mode: let the app fill the browser window's width instead of the centered max-width.
@@ -119,6 +121,10 @@ export default function AppShell() {
     api.me().then(setMe).catch(() => setMe(null));
   }, [isLoggedIn]);
 
+  useEffect(() => {
+    getAuthConfig().then((c) => setCanSignup(c.authMode === "local")).catch(() => {});
+  }, []);
+
   return (
     <div className={"app" + (wide ? " app-wide" : "")}>
       <header className="topbar">
@@ -149,9 +155,10 @@ export default function AppShell() {
           ) : (
             <>
               <span className="plan-badge">● Guest</span>
-              <button className="btn btn-primary btn-sm" onClick={() => navigate("/login")}>
-                Sign in
-              </button>
+              <button className="btn btn-ghost btn-sm" onClick={() => navigate("/login")}>Log in</button>
+              {canSignup && (
+                <button className="btn btn-primary btn-sm" onClick={() => navigate("/signup")}>Sign up</button>
+              )}
             </>
           )}
         </div>

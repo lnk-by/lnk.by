@@ -97,10 +97,15 @@ export default function Login() {
 
         {isLocal && (
           <>
-            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 12, fontSize: 13 }}>
-              <Link to={`/signup${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Create account</Link>
-              <Link to="/forgot">Forgot password?</Link>
+            <div style={{ textAlign: "right", marginTop: 8, fontSize: 13 }}>
+              <Link to={`/forgot${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}>Forgot password?</Link>
             </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "14px 0 10px", color: "var(--muted)", fontSize: 12.5 }}>
+              <span style={{ flex: 1, height: 1, background: "var(--line)" }} /> new here? <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
+            </div>
+            <Link className="btn btn-ghost" style={{ width: "100%", textAlign: "center" }} to={`/signup?${new URLSearchParams({ ...(email.trim() && { email: email.trim() }), ...(next !== "/" && { next }) }).toString()}`}>
+              Create an account
+            </Link>
             <SocialButtons providers={providers} next={next} />
           </>
         )}
