@@ -587,6 +587,14 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { date: { type: string }, count: { type: integer } } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/anonymous-flagged:
+    get:
+      tags: [admin]
+      summary: Count of flagged URL attempts with no account (anonymous) — a moderation summary row (superadmin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { count: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /admin/protections:
     get:
       tags: [protections]

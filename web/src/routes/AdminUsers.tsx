@@ -30,6 +30,7 @@ export default function AdminUsers() {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [orgs, setOrgs] = useState<AdminOrg[] | null>(null);
   const [trend, setTrend] = useState<{ date: string; count: number }[]>([]);
+  const [anonFlagged, setAnonFlagged] = useState(0);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Per-column filters.
@@ -46,10 +47,16 @@ export default function AdminUsers() {
         setForbidden(true);
         return;
       }
-      const [u, o, tr] = await Promise.all([api.listUsers(), api.listAdminOrgs(), api.fraudTrend(30).catch(() => [])]);
+      const [u, o, tr, anon] = await Promise.all([
+        api.listUsers(),
+        api.listAdminOrgs(),
+        api.fraudTrend(30).catch(() => []),
+        api.anonymousFlagged().then((r) => r.count).catch(() => 0),
+      ]);
       setUsers(u);
       setOrgs(o);
       setTrend(tr);
+      setAnonFlagged(anon);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load.");
     }
@@ -106,7 +113,8 @@ export default function AdminUsers() {
 
   const u = users ?? [];
   const o = orgs ?? [];
-  const totalFlagged = u.reduce((s, x) => s + x.blockedAttempts, 0);
+  // Total includes anonymous attempts, which never attach to any account.
+  const totalFlagged = u.reduce((s, x) => s + x.blockedAttempts, 0) + anonFlagged;
   const blockedAccounts = u.filter((x) => x.status === "blocked").length + o.filter((x) => x.status === "blocked").length;
   const flaggedAccounts = u.filter((x) => x.blockedAttempts > 0).length;
 
@@ -195,6 +203,16 @@ export default function AdminUsers() {
                 {filterRow}
               </thead>
               <tbody>
+                {statusFilter === "" && !q && anonFlagged >= minFlagged && anonFlagged > 0 && (
+                  <tr style={{ background: "#8a6d3b11" }}>
+                    <td />
+                    <td><strong>🕶️ Anonymous</strong><div className="muted" style={{ fontSize: 12.5 }}>no account — “quick shorten” submissions</div></td>
+                    <td><span className="muted">—</span></td>
+                    {flaggedCell(anonFlagged)}
+                    <td><span className="muted" style={{ fontSize: 12.5 }}>No account to block; controlled by rate limits</span></td>
+                    <td />
+                  </tr>
+                )}
                 {visibleUsers.map((x) => (
                   <tr key={x.id} style={selected.has(x.id) ? { background: "var(--accent-weak, #0a84ff14)" } : undefined}>
                     <td><input type="checkbox" checked={selected.has(x.id)} onChange={() => toggle(x.id)} /></td>

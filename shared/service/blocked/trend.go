@@ -16,6 +16,21 @@ type DayCount struct {
 	Count int    `json:"count"`
 }
 
+// AnonymousFlagged is the total number of flagged URL attempts with no account to attribute them to
+// (anonymous "quick shorten"). These never move any per-account counter, so this is the only place
+// they're tallied for the moderation view. Sums the dedup log's attempt counts for target blocks.
+func AnonymousFlagged(ctx context.Context) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	err = conn.QueryRow(ctx,
+		"SELECT COALESCE(SUM(attempts), 0) FROM blocked_attempt WHERE kind = 'target' AND customer_id IS NULL").Scan(&n)
+	return n, err
+}
+
 // RecordDaily bumps the platform-wide flagged-attempt counter for the UTC day of t. Same UPDATE-first
 // upsert as the click daily_count, but global (one row per year/month). Best-effort.
 func RecordDaily(ctx context.Context, t time.Time) error {
