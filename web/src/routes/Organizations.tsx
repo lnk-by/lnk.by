@@ -342,7 +342,9 @@ export default function Organizations() {
                           {superadmin && (o.status === "active"
                             ? <button className="iconbtn danger" title="Block this organization" onClick={() => void setOrgBlocked(o, true)}>Block</button>
                             : <button className="iconbtn" title="Unblock this organization" onClick={() => void setOrgBlocked(o, false)}>Unblock</button>)}
-                          {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
+                          {!active
+                            ? <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>
+                            : <button className="iconbtn" aria-hidden="true" tabIndex={-1} disabled style={{ visibility: "hidden" }}>Switch</button>}
                           {canManage && editingId === o.id && (
                             <>
                               <button className="iconbtn" onClick={() => void saveRename(o)}>Save</button>
