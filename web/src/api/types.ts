@@ -157,7 +157,7 @@ export interface Entitlements {
   maxOrganizations: number; // orgs a user may create (per-user); -1 = unlimited
   maxLandingPages: number; // -1 = unlimited
   maxRouters: number; // -1 = unlimited
-  maxProtectedEntries: number; // brand/short-code protections per org; -1 = unlimited
+  maxBrandProtections: number; // brand/short-code protections per org; -1 = unlimited
   customQR: boolean; // branded QR (logo/colours)
   formRelay: boolean; // server-side form forwarding to an external URL
   brandProtection: boolean; // may request brand/short-code protection
@@ -184,7 +184,7 @@ export interface EntitlementBundle {
   maxOrganizations: number | null;
   maxLandingPages: number | null;
   maxRouters: number | null;
-  maxProtectedEntries: number | null;
+  maxBrandProtections: number | null;
   customQR: boolean | null;
   formRelay: boolean | null;
   brandProtection: boolean | null;

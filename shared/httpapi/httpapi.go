@@ -677,11 +677,6 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			listSuperadmins(c)
 		}
 	})
-	router.POST("/superadmins", func(c *gin.Context) {
-		if requireSuperadmin(c) {
-			grantSuperadmin(c)
-		}
-	})
 	router.DELETE("/superadmins/:cid", func(c *gin.Context) {
 		cid, ok := parseUUIDParam(c, "cid")
 		if ok && requireSuperadmin(c) {
@@ -1908,7 +1903,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxOrganizations", b.MaxOrganizations, org.MaxOrganizations),
 		over("maxLandingPages", b.MaxLandingPages, org.MaxLandingPages),
 		over("maxRouters", b.MaxRouters, org.MaxRouters),
-		over("maxProtectedEntries", b.MaxProtectedEntries, org.MaxProtectedEntries),
+		over("maxBrandProtections", b.MaxBrandProtections, org.MaxBrandProtections),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),
@@ -2078,7 +2073,7 @@ func requestProtection(c *gin.Context) {
 		respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: brand protection is not available on plan %d", service.ErrForbidden, ent.Plan))
 		return
 	}
-	if err := enforceOrgLimit(ctx, org, func(e entitlement.Entitlements) int { return e.MaxProtectedEntries }, protection.CountForOrg, "protected-entry"); err != nil {
+	if err := enforceOrgLimit(ctx, org, func(e entitlement.Entitlements) int { return e.MaxBrandProtections }, protection.CountForOrg, "protected-entry"); err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
@@ -2260,28 +2255,6 @@ func removeMember(c *gin.Context, orgID, customerID uuid.UUID) {
 		return
 	}
 	respond(c, http.StatusNoContent, nil, membership.Remove(ctx, customerID, orgID))
-}
-
-func grantSuperadmin(c *gin.Context) {
-	var body struct {
-		CustomerID string `json:"customerId"`
-		Email      string `json:"email"`
-	}
-	_ = c.ShouldBindJSON(&body)
-	ctx := c.Request.Context()
-	switch {
-	case strings.TrimSpace(body.Email) != "":
-		// Grant to an existing account by email (resolves email -> customer id).
-		respond(c, http.StatusCreated, nil, platformrole.GrantByEmail(ctx, body.Email))
-	case body.CustomerID != "":
-		cid, ok := uuidOrErr(c, body.CustomerID)
-		if !ok {
-			return
-		}
-		respond(c, http.StatusCreated, nil, platformrole.Grant(ctx, cid))
-	default:
-		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: customerId or email is required", service.ErrValidation))
-	}
 }
 
 // listSuperadmins returns the current platform superadmins.

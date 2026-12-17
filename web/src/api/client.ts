@@ -187,8 +187,6 @@ export const api = {
   // --- superadmin management (superadmin) ---
   listSuperadmins: () => request<Superadmin[]>("/superadmins"),
 
-  grantSuperadmin: (email: string) => request<unknown>("/superadmins", { method: "POST", body: { email } }),
-
   revokeSuperadmin: (cid: string) => request<unknown>(`/superadmins/${cid}`, { method: "DELETE" }),
 
   listSuperadminInvites: () => request<PendingSuperadminInvite[]>("/superadmin-invites"),

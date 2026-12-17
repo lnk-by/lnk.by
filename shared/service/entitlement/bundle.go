@@ -31,7 +31,7 @@ type Bundle struct {
 	MaxOrganizations    *int  `json:"maxOrganizations"`
 	MaxLandingPages     *int  `json:"maxLandingPages"`
 	MaxRouters          *int  `json:"maxRouters"`
-	MaxProtectedEntries *int  `json:"maxProtectedEntries"`
+	MaxBrandProtections *int  `json:"maxBrandProtections"`
 	CustomQR            *bool `json:"customQR"`
 	FormRelay           *bool `json:"formRelay"`
 	BrandProtection     *bool `json:"brandProtection"`
@@ -67,12 +67,12 @@ func GetBundle(ctx context.Context, id string) (*Bundle, error) {
 	b := &Bundle{}
 	err = conn.QueryRow(ctx, `SELECT id, parent_id, max_short_urls, custom_keys, max_campaigns,
 		max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-		max_seats, max_organizations, max_landing_pages, max_routers, max_protected_entries, custom_qr, form_relay, brand_protection
+		max_seats, max_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection
 		FROM entitlement WHERE id = $1`, id).
 		Scan(&b.ID, &b.ParentID, &b.MaxShortURLs, &b.CustomKeys, &b.MaxCampaigns,
 			&b.MaxURLsPerCampaign, &b.MaxTTLSeconds, &b.StatsLevel, &b.SmartRouting,
 			&b.MaxSeats, &b.MaxOrganizations, &b.MaxLandingPages, &b.MaxRouters,
-			&b.MaxProtectedEntries, &b.CustomQR, &b.FormRelay, &b.BrandProtection)
+			&b.MaxBrandProtections, &b.CustomQR, &b.FormRelay, &b.BrandProtection)
 	if err != nil {
 		return nil, wrapNoRows(err, "entitlement bundle %q", id)
 	}
@@ -98,7 +98,7 @@ func validateBundle(b *Bundle) error {
 	}
 	for name, v := range map[string]*int{
 		"maxSeats": b.MaxSeats, "maxOrganizations": b.MaxOrganizations, "maxLandingPages": b.MaxLandingPages,
-		"maxRouters": b.MaxRouters, "maxProtectedEntries": b.MaxProtectedEntries,
+		"maxRouters": b.MaxRouters, "maxBrandProtections": b.MaxBrandProtections,
 	} {
 		if v != nil && *v < -1 {
 			return fmt.Errorf("%w: %s must be >= -1 (-1 = unlimited)", service.ErrValidation, name)
@@ -122,11 +122,11 @@ func UpdateBundle(ctx context.Context, id string, b *Bundle) error {
 	tag, err := conn.Exec(ctx, `UPDATE entitlement SET max_short_urls = $2, custom_keys = $3,
 		max_campaigns = $4, max_urls_per_campaign = $5, max_ttl_seconds = $6, stats_level = $7, smart_routing = $8,
 		max_seats = $9, max_organizations = $10, max_landing_pages = $11, max_routers = $12,
-		max_protected_entries = $13, custom_qr = $14, form_relay = $15, brand_protection = $16
+		max_brand_protections = $13, custom_qr = $14, form_relay = $15, brand_protection = $16
 		WHERE id = $1`, id, b.MaxShortURLs, b.CustomKeys, b.MaxCampaigns, b.MaxURLsPerCampaign,
 		b.MaxTTLSeconds, b.StatsLevel, b.SmartRouting,
 		b.MaxSeats, b.MaxOrganizations, b.MaxLandingPages, b.MaxRouters,
-		b.MaxProtectedEntries, b.CustomQR, b.FormRelay, b.BrandProtection)
+		b.MaxBrandProtections, b.CustomQR, b.FormRelay, b.BrandProtection)
 	if err != nil {
 		return fmt.Errorf("failed to update bundle %q: %w", id, err)
 	}

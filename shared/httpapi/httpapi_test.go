@@ -177,25 +177,20 @@ func TestInvitationFlow(t *testing.T) {
 }
 
 func TestSuperadminGrantGating(t *testing.T) {
-	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {
 		alice := login(t, "alice@sa.test")
-		status, me := do(t, http.MethodGet, "/customers", alice, "", nil)
-		require.Equal(t, http.StatusOK, status)
-		_ = me
+		login(t, "bob@sa.test") // ensure bob's account exists so add-by-email grants immediately
 
-		bob := login(t, "bob@sa.test")
-		// bob's id via self-scoped customer list
-		_, bobList := doList(t, http.MethodGet, "/customers", bob)
-		bobID := bobList[0]["id"].(string)
-
-		// a non-superadmin cannot grant
-		status, _ = do(t, http.MethodPost, "/superadmins", alice, "", map[string]string{"customerId": bobID})
+		// a non-superadmin cannot add a superadmin
+		status, _ := do(t, http.MethodPost, "/superadmin-invites", alice, "", map[string]string{"email": "bob@sa.test"})
 		assert.Equal(t, http.StatusForbidden, status)
 
-		// the genesis superadmin (root@test.io via SUPERADMIN_EMAILS) can
+		// the genesis superadmin (root@test.io via SUPERADMIN_EMAILS) can — bob has an account, so
+		// add-by-email grants on the spot rather than minting an invite.
 		root := login(t, "root@test.io")
-		status, _ = do(t, http.MethodPost, "/superadmins", root, "", map[string]string{"customerId": bobID})
-		assert.Equal(t, http.StatusCreated, status)
+		status, res := do(t, http.MethodPost, "/superadmin-invites", root, "", map[string]string{"email": "bob@sa.test"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "granted", res["status"])
 	})
 }
 
@@ -319,8 +314,9 @@ func TestSelfDemotionGuards(t *testing.T) {
 		rootID := selfID(t, root)
 		carol := login(t, "carol@sd.test")
 		carolID := selfID(t, carol)
-		status, _ = do(t, http.MethodPost, "/superadmins", root, "", map[string]string{"customerId": carolID})
-		require.Equal(t, http.StatusCreated, status)
+		status, res := do(t, http.MethodPost, "/superadmin-invites", root, "", map[string]string{"email": "carol@sd.test"})
+		require.Equal(t, http.StatusOK, status)
+		require.Equal(t, "granted", res["status"]) // carol has an account → granted immediately
 
 		status, _ = do(t, http.MethodDelete, "/superadmins/"+rootID, root, "", nil)
 		assert.Equal(t, http.StatusConflict, status)

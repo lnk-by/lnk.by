@@ -259,7 +259,7 @@ the set was frozen (migration 0021):
 | `max_organizations` | int | **per-user** | org create (`ForCustomer`) |
 | `max_landing_pages` | int | org | page create |
 | `max_routers` | int | org | router create |
-| `max_protected_entries` | int | org | protection request |
+| `max_brand_protections` | int | org | protection request |
 | `custom_qr` | bool | org | QR save (only when a logo is embedded) |
 | `form_relay` | bool | org | form submit (log-only when unentitled) |
 | `brand_protection` | bool | org | protection request |

@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	max_organizations     INT,      -- orgs a user may create (resolved per-user); -1 = unlimited
 	max_landing_pages     INT,      -- -1 = unlimited
 	max_routers           INT,      -- -1 = unlimited
-	max_protected_entries INT,      -- brand/short-code protections per org; -1 = unlimited
+	max_brand_protections INT,      -- brand/short-code protections per org; -1 = unlimited
 	custom_qr             BOOLEAN,  -- branded QR (logo/colours)
 	form_relay            BOOLEAN,  -- server-side form forwarding to an external URL
 	brand_protection      BOOLEAN,  -- may request brand/short-code protection
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_organizations, max_landing_pages, max_routers, max_protected_entries, custom_qr, form_relay, brand_protection) VALUES
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection) VALUES
 	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false),
 	('anon',      'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false),
 	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false),

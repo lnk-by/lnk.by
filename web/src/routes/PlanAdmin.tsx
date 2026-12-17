@@ -20,7 +20,7 @@ const EMPTY: Plan = {
   maxOrganizations: 1,
   maxLandingPages: 3,
   maxRouters: 1,
-  maxProtectedEntries: 0,
+  maxBrandProtections: 0,
   customQR: false,
   formRelay: false,
   brandProtection: false,
@@ -37,7 +37,7 @@ const NUMS: { key: keyof Plan; label: string }[] = [
   { key: "maxOrganizations", label: "Max orgs / user  (-1 = ∞)" },
   { key: "maxLandingPages", label: "Max landing pages  (-1 = ∞)" },
   { key: "maxRouters", label: "Max routers  (-1 = ∞)" },
-  { key: "maxProtectedEntries", label: "Max protections  (-1 = ∞)" },
+  { key: "maxBrandProtections", label: "Max brand protections  (-1 = ∞)" },
 ];
 
 const FLAGS: { key: keyof Plan; label: string }[] = [

@@ -8,7 +8,7 @@ import type { EntitlementBundle, Entitlements } from "../api/types";
 type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
-    | "maxSeats" | "maxOrganizations" | "maxLandingPages" | "maxRouters" | "maxProtectedEntries" | "customQR" | "formRelay" | "brandProtection";
+    | "maxSeats" | "maxOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection";
   label: string;
   kind: "int" | "bool";
   unlimited?: number;
@@ -27,7 +27,7 @@ const FIELDS: Field[] = [
   { key: "maxOrganizations", label: "Max organizations (per user)", kind: "int", unlimited: -1 },
   { key: "maxLandingPages", label: "Max landing pages", kind: "int", unlimited: -1 },
   { key: "maxRouters", label: "Max routers", kind: "int", unlimited: -1 },
-  { key: "maxProtectedEntries", label: "Max protected entries", kind: "int", unlimited: -1 },
+  { key: "maxBrandProtections", label: "Max brand protections", kind: "int", unlimited: -1 },
   { key: "customQR", label: "Branded QR (logo)", kind: "bool" },
   { key: "formRelay", label: "Form relay", kind: "bool" },
   { key: "brandProtection", label: "Brand protection", kind: "bool" },

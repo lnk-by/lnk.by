@@ -959,18 +959,6 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Superadmin" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-    post:
-      tags: [superadmins]
-      summary: Grant the platform superadmin role to an existing account, by customerId or email (superadmin only)
-      requestBody:
-        required: true
-        content: { application/json: { schema: { type: object, properties: { customerId: { type: string, format: uuid }, email: { type: string, format: email } } } } }
-      responses:
-        "201": { description: Granted }
-        "400": { $ref: "#/components/responses/BadRequest" }
-        "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
   /superadmins/{cid}:
     parameters: [ { $ref: "#/components/parameters/Cid" } ]
     delete:
