@@ -280,3 +280,17 @@ func loadApprovedBrands(ctx context.Context) ([]urlrisk.Brand, error) {
 	}
 	return out, rows.Err()
 }
+
+// CountForOrg returns how many protection entries an org has (any status) — for the plan quota.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM protected_entry WHERE organization_id = $1", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count protections for organization %v: %w", orgID, err)
+	}
+	return n, nil
+}

@@ -8,6 +8,7 @@ import Pages from "./routes/Pages";
 import PageEditor from "./routes/PageEditor";
 import Plan from "./routes/Plan";
 import PlanAdmin from "./routes/PlanAdmin";
+import AdminUsers from "./routes/AdminUsers";
 import Campaigns from "./routes/Campaigns";
 import CampaignDetail from "./routes/CampaignDetail";
 import Organizations from "./routes/Organizations";
@@ -17,10 +18,13 @@ import AdminSafety from "./routes/AdminSafety";
 import AdminSettings from "./routes/AdminSettings";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
+import { BlockedOverlay } from "./components/BlockedOverlay";
 
 export default function App() {
   return (
-    <Routes>
+    <>
+      <BlockedOverlay />
+      <Routes>
       <Route path="/login" element={<Login />} />
       {/* full-screen pages outside the app shell */}
       <Route path="/pages/:id" element={<PageEditor />} />
@@ -38,10 +42,12 @@ export default function App() {
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
+        <Route path="/admin/users" element={<AdminUsers />} />
         <Route path="/admin/safety" element={<AdminSafety />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+      </Routes>
+    </>
   );
 }

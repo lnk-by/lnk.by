@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -11,6 +12,44 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
+
+// AdminOrg is the superadmin moderation view of an organization: identity + status + note + the
+// running flagged-attempt count by its members.
+type AdminOrg struct {
+	ID              uuid.UUID    `json:"id"`
+	Name            string       `json:"name"`
+	Status          utils.Status `json:"status"`
+	StatusNote      string       `json:"statusNote"`
+	BlockedAttempts int          `json:"blockedAttempts"`
+	Plan            int          `json:"plan"`
+	CreatedAt       time.Time    `json:"createdAt"`
+}
+
+// ListForAdmin returns organizations for the superadmin moderation view, optionally filtered by
+// status, newest first.
+func ListForAdmin(ctx context.Context, status string) ([]AdminOrg, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	rows, err := conn.Query(ctx,
+		"SELECT id, name, status, status_note, blocked_attempts, plan, created_at FROM organization WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
+		status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list organizations: %w", err)
+	}
+	defer rows.Close()
+	out := []AdminOrg{}
+	for rows.Next() {
+		var o AdminOrg
+		if err := rows.Scan(&o.ID, &o.Name, &o.Status, &o.StatusNote, &o.BlockedAttempts, &o.Plan, &o.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan organization: %w", err)
+		}
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
 
 type Organization struct {
 	ID     uuid.UUID    `json:"id"`
@@ -73,6 +112,58 @@ var (
 	// billing/superadmin action (gated at the transport), never self-service.
 	SetPlanSQL = "UPDATE organization SET plan = $2 WHERE id = $1 AND status = 'active'"
 )
+
+// StatusOf returns an organization's status + moderation note (empty if no such row).
+func StatusOf(ctx context.Context, id uuid.UUID) (utils.Status, string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var status utils.Status
+	var note string
+	switch err := conn.QueryRow(ctx, "SELECT status, status_note FROM organization WHERE id = $1", id).Scan(&status, &note); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", "", nil
+	case err != nil:
+		return "", "", fmt.Errorf("failed to read organization status: %w", err)
+	}
+	return status, note, nil
+}
+
+// SetStatus sets an organization's status + moderation note (superadmin or auto-moderation).
+func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note string) error {
+	if !utils.ValidStatus(status) {
+		return fmt.Errorf("%w: invalid status %q", service.ErrValidation, status)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE organization SET status = $2, status_note = $3 WHERE id = $1", id, status, note)
+	if err != nil {
+		return fmt.Errorf("failed to set organization status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
+	}
+	return nil
+}
+
+// BumpBlocked increments an org's running count of flagged URL-creation attempts by its members.
+func BumpBlocked(ctx context.Context, id uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "UPDATE organization SET blocked_attempts = blocked_attempts + 1 WHERE id = $1 RETURNING blocked_attempts", id).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to bump blocked attempts: %w", err)
+	}
+	return n, nil
+}
 
 // PlanOf returns the numeric plan level of an active organization. A missing or
 // cancelled org is ErrNotFound.

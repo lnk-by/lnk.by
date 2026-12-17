@@ -15,7 +15,6 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
-	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/utils"
 )
@@ -375,11 +374,9 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 	if orgID == nil {
 		return nil
 	}
-	plan, err := organization.PlanOf(ctx, *orgID)
-	if err != nil {
-		return err
-	}
-	ent, err := entitlement.For(ctx, plan)
+	// Resolve the org's EFFECTIVE entitlements (plan default + any superadmin override), not just
+	// the raw plan tier, so a comped org is enforced against what it was actually granted.
+	ent, err := entitlement.ForOrg(ctx, *orgID)
 	if err != nil {
 		return err
 	}
@@ -427,7 +424,7 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	// domain (it would get the whole domain blocklisted). A link pointing at one of our own
 	// landing pages has no external target to screen (its stored target is derived below).
 	if url.LandingPageID == nil {
-		if err := screenTarget(ctx, url.Target, orgID); err != nil {
+		if err := screenTarget(ctx, url.Target, orgID, userID); err != nil {
 			return nil, err
 		}
 	}
@@ -498,4 +495,45 @@ func GetLimitExceededMessage(url *ShortURL) (string, int) {
 
 func seconds(t time.Time) int {
 	return int(time.Until(t).Seconds())
+}
+
+// ClaimOwnerless assigns guest-created ("quick shorten") short URLs to orgID/customerID. Only rows
+// still ownerless are claimed, so a link can't be hijacked once it belongs to someone. Returns how
+// many were claimed. The keys preserve their existing click stats.
+func ClaimOwnerless(ctx context.Context, keys []string, orgID, customerID uuid.UUID) (int, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx,
+		"UPDATE shorturl SET organization_id = $1, customer_id = $2 WHERE key = ANY($3) AND organization_id IS NULL AND customer_id IS NULL",
+		orgID, customerID, keys)
+	if err != nil {
+		return 0, fmt.Errorf("failed to claim short URLs: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}
+
+// MoveToCampaign reassigns the given links to campaignID (nil = remove from any campaign), scoped to
+// the org and to owner-or-admin (ownerScope nil = admin may move any). Returns how many were moved.
+func MoveToCampaign(ctx context.Context, keys []string, campaignID, orgScope, ownerScope *uuid.UUID) (int, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx,
+		"UPDATE shorturl SET campaign_id = $1 WHERE key = ANY($2) AND status = 'active' AND ($3::uuid IS NULL OR organization_id = $3) AND ($4::uuid IS NULL OR customer_id = $4)",
+		campaignID, keys, orgScope, ownerScope)
+	if err != nil {
+		return 0, fmt.Errorf("failed to move short URLs to campaign: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
 }

@@ -34,6 +34,12 @@ DROP TABLE IF EXISTS customer;
 
 DROP TABLE IF EXISTS organization;
 
+DROP INDEX IF EXISTS idx_entitlement_parent;
+
+DROP TABLE IF EXISTS entitlement;
+
+DROP TABLE IF EXISTS plan;
+
 DROP TABLE IF EXISTS total_count;
 
 DROP TABLE IF EXISTS daily_count;

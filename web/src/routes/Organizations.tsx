@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
-import { useConfirm } from "../components/Confirm";
+import { useConfirm, usePrompt } from "../components/Confirm";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { inviteMessage, inviteUrl } from "../lib/share";
 import { ShareButtons } from "../components/ShareButtons";
-import type { Member, Organization, OrgRole, PendingInvitation } from "../api/types";
+import { BundleEditor } from "../components/BundleEditor";
+import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 
 function switchOrg(id: string) {
   session.setActiveOrg(id);
@@ -19,11 +20,19 @@ export default function Organizations() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const prompt = usePrompt();
 
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [myId, setMyId] = useState<string | null>(null);
+  const [superadmin, setSuperadmin] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [myRole, setMyRole] = useState<OrgRole | null>(null);
+
+  // Capability-override editor: a member's limits, or the whole org's (superadmin comp). `eff` holds
+  // the current effective entitlements so inherited rows can show the live value.
+  const [limitMember, setLimitMember] = useState<Member | null>(null);
+  const [limitOrgId, setLimitOrgId] = useState<string | null>(null); // org whose limits are open (any org, superadmin)
+  const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +48,20 @@ export default function Organizations() {
 
   const activeId = session.orgId;
   const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
-  const isAdmin = myRole === "admin";
+  // A superadmin may manage any org they're viewing (the backend already allows it), so they get the
+  // admin UI even without being a member.
+  const isAdmin = myRole === "admin" || superadmin;
+
+  const openMemberLimits = async (m: Member) => {
+    setLimitMember(m);
+    setEff(null);
+    if (activeId) setEff(await api.memberEntitlements(activeId, m.customerId).catch(() => null));
+  };
+  const openOrgLimits = async (orgId: string) => {
+    setLimitOrgId(orgId);
+    setEff(null);
+    setEff(await api.entitlements(orgId).catch(() => null));
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,6 +70,7 @@ export default function Organizations() {
       await ensureActiveOrg();
       const [me, list] = await Promise.all([api.me(), api.listOrganizations()]);
       setMyId(me.userId);
+      setSuperadmin(me.superadmin);
       setOrgs(list);
       if (session.orgId) {
         const mem = await api.listMembers(session.orgId).catch(() => [] as Member[]);
@@ -132,6 +155,42 @@ export default function Organizations() {
       setInvites(await api.listInvitations().catch(() => []));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't create the invitation.");
+    }
+  }
+
+  // Resend re-surfaces the invite link (+ share buttons) so you can send it again. The app doesn't
+  // send email itself, so "resend" = share the link again. An expired invite is re-minted (fresh
+  // token + expiry) and the stale one dropped.
+  async function resendInvite(i: PendingInvitation) {
+    setError(null);
+    if (new Date(i.validUntil).getTime() > Date.now()) {
+      setInvite({ token: i.token, email: i.email });
+      return;
+    }
+    try {
+      const res = await api.createInvitation(i.email, i.role);
+      await api.cancelInvitation(i.token).catch(() => {});
+      setInvite({ token: res.token, email: i.email });
+      setInvites(await api.listInvitations().catch(() => []));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't resend the invitation.");
+    }
+  }
+
+  // Block / unblock an organization (superadmin). Blocking disables it for all its members.
+  async function setOrgBlocked(o: Organization, block: boolean) {
+    let note = "";
+    if (block) {
+      const r = await prompt({ title: `Block organization "${o.name}"`, body: "Blocking disables the organization for all its members.", label: "Reason", placeholder: "e.g. spam", confirmLabel: "Block", danger: true });
+      if (r === null) return;
+      note = r;
+    }
+    setError(null);
+    try {
+      await api.setOrgStatus(o.id, block ? "blocked" : "active", note);
+      setOrgs((prev) => prev.map((x) => (x.id === o.id ? { ...x, status: (block ? "blocked" : "active") as Organization["status"] } : x)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't change the organization status.");
     }
   }
 
@@ -230,6 +289,9 @@ export default function Organizations() {
               <tbody>
                 {visibleOrgs.map((o) => {
                   const active = o.id === activeId;
+                  // The UI only knows your role in the ACTIVE org, so for others only a superadmin
+                  // (admin-equivalent everywhere, which the backend enforces) may rename/delete.
+                  const canManage = superadmin || (active && isAdmin);
                   return (
                     <tr key={o.id}>
                       <td>
@@ -245,17 +307,22 @@ export default function Organizations() {
                           <strong>{o.name}</strong>
                         )}
                         {active && <span className="plan-tag" style={{ position: "static", marginLeft: 8 }}>Active</span>}
+                        {o.status !== "active" && <span className="plan-tag" style={{ position: "static", marginLeft: 8, background: "#c0392b22", color: "#c0392b" }}>{o.status}</span>}
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                          {superadmin && <button className="iconbtn" title="Override this organization's limits" onClick={() => void openOrgLimits(o.id)}>⚡ Limits</button>}
+                          {superadmin && (o.status === "active"
+                            ? <button className="iconbtn danger" title="Block this organization" onClick={() => void setOrgBlocked(o, true)}>Block</button>
+                            : <button className="iconbtn" title="Unblock this organization" onClick={() => void setOrgBlocked(o, false)}>Unblock</button>)}
                           {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
-                          {active && isAdmin && editingId === o.id && (
+                          {canManage && editingId === o.id && (
                             <>
                               <button className="iconbtn" onClick={() => void saveRename(o)}>Save</button>
                               <button className="iconbtn" onClick={() => setEditingId(null)}>Cancel</button>
                             </>
                           )}
-                          {active && isAdmin && editingId !== o.id && (
+                          {canManage && editingId !== o.id && (
                             <>
                               <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>Rename</button>
                               <button className="iconbtn danger" onClick={() => void deleteOrg(o)}>Delete</button>
@@ -275,7 +342,14 @@ export default function Organizations() {
       {/* --- members & invitations (active org) --- */}
       {activeOrg && (
         <>
-          <div className="page-head"><div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div></div>
+          <div className="page-head">
+            <div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div>
+            {superadmin && (
+              <button className="btn btn-ghost btn-sm" onClick={() => activeId && void openOrgLimits(activeId)} title="Grant this organization capabilities above its plan">
+                ⚡ Organization limits
+              </button>
+            )}
+          </div>
 
           {isAdmin && (
             <form className="card create" onSubmit={sendInvite}>
@@ -322,7 +396,8 @@ export default function Organizations() {
                         </td>
                         <td><span className="muted">{i.role}</span></td>
                         <td><span className="muted" title={new Date(i.validUntil).toLocaleString()}>{new Date(i.validUntil).toLocaleDateString()}</span></td>
-                        <td style={{ textAlign: "right" }}>
+                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                          <button className="iconbtn" onClick={() => void resendInvite(i)} title="Show the invite link again to resend it">Resend</button>
                           <button className="iconbtn danger" onClick={() => void cancelInvite(i.token)}>Cancel</button>
                         </td>
                       </tr>
@@ -363,7 +438,12 @@ export default function Organizations() {
                           <span className="muted">{m.role}</span>
                         )}
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {isAdmin && (
+                          <button className="iconbtn" title="Capability limits for this member" onClick={() => void openMemberLimits(m)}>
+                            ⚡ Limits
+                          </button>
+                        )}
                         {(isAdmin || m.customerId === myId) && (
                           <button className="iconbtn danger" onClick={() => void removeMember(m)}>
                             {m.customerId === myId ? "Leave" : "Remove"}
@@ -382,6 +462,27 @@ export default function Organizations() {
       <div style={{ marginTop: 16 }}>
         <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to links</button>
       </div>
+
+      {limitMember && activeId && (
+        <BundleEditor
+          title={`Limits · ${limitMember.name || limitMember.email}`}
+          subtitle="Override this member's capabilities within the org. Unchecked = inherit from the org. You can't grant above what the org has."
+          effective={eff}
+          load={() => api.memberOverride(activeId, limitMember.customerId)}
+          save={(b) => api.setMemberOverride(activeId, limitMember.customerId, b)}
+          onClose={() => { setLimitMember(null); setEff(null); }}
+        />
+      )}
+      {limitOrgId && (
+        <BundleEditor
+          title={`Organization limits · ${orgs.find((o) => o.id === limitOrgId)?.name ?? ""}`}
+          subtitle="Grant this organization capabilities above its plan (superadmin comp). Unchecked = inherit from the plan."
+          effective={eff}
+          load={() => api.orgOverride(limitOrgId)}
+          save={(b) => api.setOrgOverride(limitOrgId, b)}
+          onClose={() => { setLimitOrgId(null); setEff(null); }}
+        />
+      )}
     </>
   );
 }

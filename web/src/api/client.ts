@@ -3,8 +3,12 @@
 
 import { session } from "../lib/session";
 import type {
+  AdminOrg,
+  AdminUser,
   Campaign,
+  Customer,
   Entitlements,
+  EntitlementBundle,
   InvitationDisplay,
   LandingPage,
   LoginResult,
@@ -81,8 +85,13 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     if (res.status === 401 && token && !opts.anonymous) {
       session.signOut();
     }
-    const errObj = data as { error?: string } | null;
+    const errObj = data as { error?: string; note?: string } | null;
     const message = (errObj && typeof errObj === "object" && errObj.error) || res.statusText || "request failed";
+    // A 403 whose error names an account status means this account is blocked/cancelled — surface it
+    // globally so the app shows a "you're blocked" screen instead of a pile of failed requests.
+    if (res.status === 403 && token && !opts.anonymous && typeof message === "string" && message.startsWith("account ")) {
+      window.dispatchEvent(new CustomEvent("account-blocked", { detail: { message, note: errObj?.note ?? "" } }));
+    }
     throw new ApiError(res.status, message);
   }
   return data as T;
@@ -122,7 +131,7 @@ export const api = {
   // --- invitations ---
   // creates an invite into the ACTIVE org; returns the token (link is built client-side)
   createInvitation: (email: string, role: OrgRole) =>
-    request<{ token: string; acceptPath: string }>("/invitations", {
+    request<{ token: string }>("/invitations", {
       method: "POST",
       body: { email, role },
       orgScoped: true,
@@ -142,6 +151,48 @@ export const api = {
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
 
+  // --- effective entitlements + capability overrides (the entitlement tree) ---
+  myEntitlements: () => request<Entitlements>("/me/entitlements"),
+
+  memberEntitlements: (orgId: string, cid: string) =>
+    request<Entitlements>(`/organizations/${orgId}/members/${cid}/entitlements`, { orgScoped: true }),
+
+  // org's own override bundle (superadmin: grant the org above its plan)
+  orgOverride: (orgId: string) =>
+    request<EntitlementBundle>(`/organizations/${orgId}/entitlement-override`, { orgScoped: true }),
+  setOrgOverride: (orgId: string, b: EntitlementBundle) =>
+    request<Entitlements>(`/organizations/${orgId}/entitlement-override`, { method: "PUT", body: b, orgScoped: true }),
+
+  // a member's override bundle (org admin; capped at the org's effective set)
+  memberOverride: (orgId: string, cid: string) =>
+    request<EntitlementBundle>(`/organizations/${orgId}/members/${cid}/entitlement-override`, { orgScoped: true }),
+  setMemberOverride: (orgId: string, cid: string, b: EntitlementBundle) =>
+    request<Entitlements>(`/organizations/${orgId}/members/${cid}/entitlement-override`, { method: "PUT", body: b, orgScoped: true }),
+
+  // seed/default bundles (root, anon, def:org:N, def:usr:N) — superadmin
+  getBundle: (id: string) => request<EntitlementBundle>(`/entitlements/${encodeURIComponent(id)}`),
+  setBundle: (id: string, b: EntitlementBundle) =>
+    request<EntitlementBundle>(`/entitlements/${encodeURIComponent(id)}`, { method: "PUT", body: b }),
+
+  // all customers (superadmin: self-scope is nil → full list) — for the comp-a-user picker
+  listCustomers: () => request<Customer[]>("/customers"),
+
+  // --- account / org moderation (superadmin) ---
+  listUsers: (status?: string) => request<AdminUser[]>(`/admin/users${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  listAdminOrgs: (status?: string) => request<AdminOrg[]>(`/admin/organizations${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  setCustomerStatus: (cid: string, status: string, note: string) =>
+    request<{ status: string; note: string }>(`/customers/${cid}/status`, { method: "PUT", body: { status, note } }),
+  setOrgStatus: (orgId: string, status: string, note: string) =>
+    request<{ status: string; note: string }>(`/organizations/${orgId}/status`, { method: "PUT", body: { status, note } }),
+
+  // personal (org-less) user entitlements — superadmin comps an individual account
+  customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),
+  customerOverride: (cid: string) => request<EntitlementBundle>(`/customers/${cid}/entitlement-override`),
+  setCustomerOverride: (cid: string, b: EntitlementBundle) =>
+    request<Entitlements>(`/customers/${cid}/entitlement-override`, { method: "PUT", body: b }),
+  setCustomerPlan: (cid: string, plan: number) =>
+    request<Entitlements>(`/customers/${cid}/plan`, { method: "PUT", body: { plan } }),
+
   // --- platform settings (superadmin) ---
   listSettings: () => request<Setting[]>("/settings"),
 
@@ -151,8 +202,6 @@ export const api = {
   // --- superadmin management (superadmin) ---
   listSuperadmins: () => request<Superadmin[]>("/superadmins"),
 
-  grantSuperadmin: (email: string) => request<unknown>("/superadmins", { method: "POST", body: { email } }),
-
   revokeSuperadmin: (cid: string) => request<unknown>(`/superadmins/${cid}`, { method: "DELETE" }),
 
   listSuperadminInvites: () => request<PendingSuperadminInvite[]>("/superadmin-invites"),
@@ -160,7 +209,7 @@ export const api = {
   // Add a superadmin by email: grants now if the account exists ("granted"/"already"), else
   // mints an invitation ("invited", with a token).
   addSuperadmin: (email: string) =>
-    request<{ status: "granted" | "already" | "invited"; token?: string; acceptPath?: string }>("/superadmin-invites", {
+    request<{ status: "granted" | "already" | "invited"; token?: string }>("/superadmin-invites", {
       method: "POST",
       body: { email },
     }),
@@ -213,6 +262,14 @@ export const api = {
   deletePlan: (level: number) => request<unknown>(`/plans/${level}`, { method: "DELETE" }),
 
   listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
+
+  // claim guest ("quick shorten") links made before signing in, into the active org
+  claimShortURLs: (keys: string[]) =>
+    request<{ claimed: number }>("/shorturls/claim", { method: "POST", body: { keys }, orgScoped: true }),
+
+  // move links to a campaign within the org (campaignId null/"" detaches). Owner-or-admin.
+  moveToCampaign: (keys: string[], campaignId: string | null) =>
+    request<{ moved: number }>("/shorturls/campaign", { method: "POST", body: { keys, campaignId }, orgScoped: true }),
 
   listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 

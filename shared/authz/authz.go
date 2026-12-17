@@ -14,8 +14,11 @@ import (
 	"github.com/gofrs/uuid"
 
 	"github.com/lnk.by/shared/auth"
+	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/service/membership"
+	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
+	"github.com/lnk.by/shared/utils"
 )
 
 // Context is the resolved authorization state for one request.
@@ -23,6 +26,23 @@ type Context struct {
 	Principal *auth.Principal
 	OrgID     *uuid.UUID // active org (from X-Org-Id), membership verified; nil if none selected
 	OrgRole   string     // caller's role in the active org; "" if none
+
+	// Account moderation. CustomerStatus/StatusNote are the caller's own account state; OrgStatus is
+	// the selected org's. Empty = unknown/no row (treated as active). The middleware rejects a
+	// non-active account, and requireActiveOrg rejects a non-active org.
+	CustomerStatus utils.Status
+	StatusNote     string
+	OrgStatus      utils.Status
+}
+
+// AccountBlocked reports whether the caller's own account is not active (blocked/cancelled/deleted).
+func (a *Context) AccountBlocked() bool {
+	return a.CustomerStatus != "" && a.CustomerStatus != utils.StatusActive
+}
+
+// OrgBlocked reports whether the selected org is not active (a superadmin is never org-blocked).
+func (a *Context) OrgBlocked() bool {
+	return !a.IsSuperadmin() && a.OrgStatus != "" && a.OrgStatus != utils.StatusActive
 }
 
 // IsSuperadmin reports the platform-level superadmin bypass.
@@ -96,6 +116,13 @@ func Resolve(ctx context.Context, p *auth.Principal, orgID *uuid.UUID) (*Context
 	}
 	p.Roles = mergeRoles(p.Roles, roles)
 
+	// Account moderation: load the caller's own status (a non-active account is rejected by the
+	// middleware). An empty status (no row yet) is treated as active.
+	if status, note, err := customer.StatusOf(ctx, p.ID); err == nil {
+		ac.CustomerStatus = status
+		ac.StatusNote = note
+	}
+
 	if orgID != nil {
 		role, ok, err := membership.Role(ctx, p.ID, *orgID)
 		if err != nil {
@@ -103,6 +130,9 @@ func Resolve(ctx context.Context, p *auth.Principal, orgID *uuid.UUID) (*Context
 		}
 		if ok {
 			ac.OrgRole = role
+		}
+		if status, _, err := organization.StatusOf(ctx, *orgID); err == nil {
+			ac.OrgStatus = status
 		}
 	}
 	return ac, nil

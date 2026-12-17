@@ -4,7 +4,7 @@
 // `npm run gen:api` to generate src/api/schema.d.ts from the spec and migrate these to
 // the generated types — the spec is the source of truth (and has a drift-guard test).
 
-export type Status = "active" | "cancelled" | "deleted";
+export type Status = "active" | "blocked" | "cancelled" | "deleted";
 
 export interface ShortURL {
   key: string;
@@ -29,6 +29,38 @@ export interface LinkPreview {
   title: string;
   description: string;
   image: string;
+}
+
+export interface Customer {
+  id: string;
+  email: string;
+  name: string;
+  status: Status;
+}
+
+// Account status incl. moderation states. 'blocked' = disabled by a superadmin or auto-moderation.
+export type AccountStatus = "active" | "blocked" | "cancelled" | "deleted";
+
+// Superadmin moderation view of a user account.
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string;
+  status: AccountStatus;
+  statusNote: string;
+  blockedAttempts: number;
+  createdAt: string;
+}
+
+// Superadmin moderation view of an organization.
+export interface AdminOrg {
+  id: string;
+  name: string;
+  status: AccountStatus;
+  statusNote: string;
+  blockedAttempts: number;
+  plan: number;
+  createdAt: string;
 }
 
 export type OrgRole = "admin" | "member";
@@ -143,12 +175,47 @@ export interface Entitlements {
   maxCampaigns: number; // -1 = unlimited
   maxUrlsPerCampaign: number; // -1 = unlimited
   maxTtlSeconds: number; // 0 = unlimited (not yet enforced)
-  statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — UI reveal only
+  statsLevel: number; // 0 none, 1 total, 2 +daily, 3 +hourly/geo — now enforced server-side
   smartRouting: boolean; // conditional / transparent routing (routers with conditions or auto mode)
+
+  maxSeats: number; // members per org; -1 = unlimited
+  maxOwnedOrganizations: number; // orgs a user may create (per-user); -1 = unlimited
+  maxLandingPages: number; // -1 = unlimited
+  maxRouters: number; // -1 = unlimited
+  maxBrandProtections: number; // brand/short-code protections per org; -1 = unlimited
+  customQR: boolean; // branded QR (logo/colours)
+  formRelay: boolean; // server-side form forwarding to an external URL
+  brandProtection: boolean; // may request brand/short-code protection
+  maxBlockedAttempts: number; // flagged URL-creation attempts tolerated before auto-block; -1 = never
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
 export type Plan = Entitlements;
+
+// A sparse capability OVERRIDE bundle: every capability is nullable — null = "inherit from parent",
+// a set value pins it (a nullable boolean is tri-state: null inherit, true grant, false deny). The
+// editable unit behind the per-org / per-member / per-customer and seed/default editors.
+export interface EntitlementBundle {
+  id: string;
+  parentId?: string | null;
+  maxShortURLs: number | null;
+  customKeys: boolean | null;
+  maxCampaigns: number | null;
+  maxUrlsPerCampaign: number | null;
+  maxTtlSeconds: number | null;
+  statsLevel: number | null;
+  smartRouting: boolean | null;
+
+  maxSeats: number | null;
+  maxOwnedOrganizations: number | null;
+  maxLandingPages: number | null;
+  maxRouters: number | null;
+  maxBrandProtections: number | null;
+  customQR: boolean | null;
+  formRelay: boolean | null;
+  brandProtection: boolean | null;
+  maxBlockedAttempts: number | null;
+}
 
 export interface Me {
   userId: string | null;

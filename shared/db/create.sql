@@ -1,41 +1,85 @@
-CREATE TABLE IF NOT EXISTS organization (
-	id UUID PRIMARY KEY,
-	name VARCHAR(255) NOT NULL,
-	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
-	-- Numeric subscription plan: 0 = free, higher = more entitled. Only the level is
-	-- stored here; what each level grants lives in the `plans` catalog (resolved by
-	-- service/entitlement). There is intentionally no FK to plans: resolution clamps to
-	-- the highest tier at or below the level, so an org is never left un-served.
-	plan INT NOT NULL DEFAULT 0,
-	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+-- Billing catalog: one row per subscription tier — purely what the customer is CHARGED.
+-- It holds no capabilities; those live in the `entitlement` tree (see docs/ENTITLEMENTS.md).
+-- The link "tier N -> its default capability bundle" is the naming convention def:org:N /
+-- def:usr:N in `entitlement`, not an FK here, so this table stays a pure billing object.
+CREATE TABLE IF NOT EXISTS plan (
+	plan        INT PRIMARY KEY,                 -- numeric level (0 = free, higher = more)
+	name        VARCHAR(64) NOT NULL,            -- display name, e.g. 'Free', 'Pro'
+	price_cents INT NOT NULL DEFAULT 0,          -- price per period in minor units; 0 = free
+	currency    VARCHAR(3) NOT NULL DEFAULT 'USD',
+	created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Plan catalog: one row per subscription tier. Managed at runtime by a superadmin (see the
--- /plans API), so names, prices and limits are data, not code. Seeded below with sensible
--- defaults so the system works out of the box; the operator may edit them freely.
-CREATE TABLE IF NOT EXISTS plans (
-	plan                  INT PRIMARY KEY,          -- numeric level (0 = free, higher = more)
-	name                  VARCHAR(64) NOT NULL,     -- display name, e.g. 'Free', 'Pro'
-	price_cents           INT NOT NULL DEFAULT 0,   -- price per period in minor units; 0 = free
-	currency              VARCHAR(3) NOT NULL DEFAULT 'USD',
-	max_short_urls        INT NOT NULL DEFAULT 25,  -- active short URLs per org; -1 = unlimited
-	custom_keys           BOOLEAN NOT NULL DEFAULT false,
-	max_campaigns         INT NOT NULL DEFAULT 1,   -- active campaigns per org; -1 = unlimited
-	max_urls_per_campaign INT NOT NULL DEFAULT 5,   -- short URLs per campaign; -1 = unlimited
-	max_ttl_seconds       INT NOT NULL DEFAULT 0,   -- max link lifetime; 0 = unlimited (not yet enforced: valid_until is not settable at create — see shorturl TODO)
-	stats_level           INT NOT NULL DEFAULT 1,   -- UI reveal only (stats are always collected): 0 none, 1 total, 2 +daily, 3 +hourly/geo
-	smart_routing         BOOLEAN NOT NULL DEFAULT false, -- conditional / transparent routing (routers with conditions or auto mode)
+INSERT INTO plan (plan, name, price_cents) VALUES
+	(0, 'Free',       0),
+	(1, 'Starter',    900),
+	(2, 'Pro',        2900),
+	(3, 'Enterprise', 9900)
+ON CONFLICT (plan) DO NOTHING;
+
+-- Capability tree. One row = one bundle of (nullable) capabilities + a parent to inherit from;
+-- NULL column = "ask my parent". Resolution walks parent_id to the root, first non-null wins.
+-- Seed rows have readable PKs (the only code<->DB coupling): 'root' (absolute floor, every
+-- column non-null so resolution always terminates), 'anonymous' (logged-out floor), and def:org:N /
+-- def:usr:N (the default an org / independent user on plan N receives). Override rows (per org,
+-- member or customer) get short random PKs and point their parent at the relevant default.
+CREATE TABLE IF NOT EXISTS entitlement (
+	id                    VARCHAR(32) PRIMARY KEY,
+	parent_id             VARCHAR(32) REFERENCES entitlement(id) ON DELETE RESTRICT,
+	max_short_urls        INT,      -- -1 = unlimited
+	custom_keys           BOOLEAN,
+	max_campaigns         INT,      -- -1 = unlimited
+	max_urls_per_campaign INT,      -- -1 = unlimited
+	max_ttl_seconds       INT,      -- 0 = unlimited
+	stats_level           INT,      -- 0 none .. 3 hourly/geo
+	smart_routing         BOOLEAN,
+	max_seats             INT,      -- members per org; -1 = unlimited
+	max_owned_organizations     INT,      -- orgs a user may create (resolved per-user); -1 = unlimited
+	max_landing_pages     INT,      -- -1 = unlimited
+	max_routers           INT,      -- -1 = unlimited
+	max_brand_protections INT,      -- brand/short-code protections per org; -1 = unlimited
+	custom_qr             BOOLEAN,  -- branded QR (logo/colours)
+	form_relay            BOOLEAN,  -- server-side form forwarding to an external URL
+	brand_protection      BOOLEAN,  -- may request brand/short-code protection
+	max_blocked_attempts  INT,      -- flagged URL-creation attempts tolerated before auto-block; -1 = never
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
-INSERT INTO plans (plan, name, price_cents, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing) VALUES
-	(0, 'Free',       0,    25,    false, 1,   5,    2592000,  1, false),
-	(1, 'Starter',    900,  500,   true,  10,  100,  31536000, 2, true),
-	(2, 'Pro',        2900, 10000, true,  100, 1000, 0,        3, true),
-	(3, 'Enterprise', 9900, -1,    true,  -1,  -1,   0,        3, true)
-ON CONFLICT (plan) DO NOTHING;
+-- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
+-- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
+-- solo user on the same tier can diverge later without a schema change.
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
+
+CREATE TABLE IF NOT EXISTS organization (
+	id UUID PRIMARY KEY,
+	name VARCHAR(255) NOT NULL,
+	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
+	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
+	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of flagged URL-creation attempts by members
+	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
+	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
+	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
+	plan INT NOT NULL DEFAULT 0,
+	-- The org's own (initially empty) capability override bundle. Its parent is def:org:<plan>.
+	entitlement_id VARCHAR(32) REFERENCES entitlement(id),
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Cached URL-risk verdicts (phishing/malware screening). Keyed by scope-prefixed normalized
 -- target ('h:<host>' or 'u:<url>'); dedupes across short URLs and persists external (paid)
@@ -55,7 +99,13 @@ CREATE TABLE IF NOT EXISTS customer (
 	id UUID PRIMARY KEY,
 	email VARCHAR(255) NOT NULL,
 	name VARCHAR(255) NOT NULL,
-	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
+	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
+	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
+	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of this user's flagged URL-creation attempts
+	-- Personal billing tier for an org-less (independent) user — mirrors organization.plan.
+	plan INT NOT NULL DEFAULT 0,
+	-- The user's personal capability override bundle; its parent is def:usr:<plan>.
+	entitlement_id VARCHAR(32) REFERENCES entitlement(id),
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -84,6 +134,9 @@ CREATE TABLE IF NOT EXISTS membership (
 	customer_id UUID NOT NULL REFERENCES customer(id) ON DELETE CASCADE,
 	organization_id UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
 	role VARCHAR(16) NOT NULL CHECK (role IN ('admin', 'member')),
+	-- Optional per-member capability override within this org; parent is the org's bundle.
+	-- Created lazily, only when an admin first sets an override for this member.
+	entitlement_id VARCHAR(32) REFERENCES entitlement(id),
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	PRIMARY KEY (customer_id, organization_id)
@@ -306,6 +359,12 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS set_updated_at_organization_trigger ON organization;
 CREATE TRIGGER set_updated_at_organization_trigger BEFORE UPDATE ON organization FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
+
+DROP TRIGGER IF EXISTS set_updated_at_plan_trigger ON plan;
+CREATE TRIGGER set_updated_at_plan_trigger BEFORE UPDATE ON plan FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS set_updated_at_entitlement_trigger ON entitlement;
+CREATE TRIGGER set_updated_at_entitlement_trigger BEFORE UPDATE ON entitlement FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 DROP TRIGGER IF EXISTS set_updated_at_customer_trigger ON customer;
 CREATE TRIGGER set_updated_at_customer_trigger BEFORE UPDATE ON customer FOR EACH ROW EXECUTE FUNCTION set_updated_at();

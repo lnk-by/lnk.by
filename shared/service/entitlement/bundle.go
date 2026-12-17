@@ -1,0 +1,339 @@
+package entitlement
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+
+	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/service"
+)
+
+// Bundle is a sparse capability override row: a nil field means "inherit from parent". It is the
+// editable unit behind the per-org / per-member / per-customer and seed/default editors.
+type Bundle struct {
+	ID       string  `json:"id"`
+	ParentID *string `json:"parentId,omitempty"`
+
+	MaxShortURLs       *int  `json:"maxShortURLs"`
+	CustomKeys         *bool `json:"customKeys"`
+	MaxCampaigns       *int  `json:"maxCampaigns"`
+	MaxURLsPerCampaign *int  `json:"maxUrlsPerCampaign"`
+	MaxTTLSeconds      *int  `json:"maxTtlSeconds"`
+	StatsLevel         *int  `json:"statsLevel"`
+	SmartRouting       *bool `json:"smartRouting"`
+
+	MaxSeats            *int  `json:"maxSeats"`
+	MaxOwnedOrganizations    *int  `json:"maxOwnedOrganizations"`
+	MaxLandingPages     *int  `json:"maxLandingPages"`
+	MaxRouters          *int  `json:"maxRouters"`
+	MaxBrandProtections *int  `json:"maxBrandProtections"`
+	CustomQR            *bool `json:"customQR"`
+	FormRelay           *bool `json:"formRelay"`
+	BrandProtection     *bool `json:"brandProtection"`
+	MaxBlockedAttempts  *int  `json:"maxBlockedAttempts"`
+}
+
+// execQuerier is the subset of *pgxpool.Conn and pgx.Tx the bundle helpers need.
+type execQuerier interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+const base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+// newBundleID returns a 16-char base-62 id (~95 bits) for an override row — distinct from the
+// readable seed ids (root/anon/def:*), which is how a row dump tells overrides from defaults.
+func newBundleID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	for i := range b {
+		b[i] = base62[int(b[i])%len(base62)]
+	}
+	return string(b)
+}
+
+// GetBundle loads one bundle (its own override values, nil = inherited).
+func GetBundle(ctx context.Context, id string) (*Bundle, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	b := &Bundle{}
+	err = conn.QueryRow(ctx, `SELECT id, parent_id, max_short_urls, custom_keys, max_campaigns,
+		max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
+		max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts
+		FROM entitlement WHERE id = $1`, id).
+		Scan(&b.ID, &b.ParentID, &b.MaxShortURLs, &b.CustomKeys, &b.MaxCampaigns,
+			&b.MaxURLsPerCampaign, &b.MaxTTLSeconds, &b.StatsLevel, &b.SmartRouting,
+			&b.MaxSeats, &b.MaxOwnedOrganizations, &b.MaxLandingPages, &b.MaxRouters,
+			&b.MaxBrandProtections, &b.CustomQR, &b.FormRelay, &b.BrandProtection, &b.MaxBlockedAttempts)
+	if err != nil {
+		return nil, wrapNoRows(err, "entitlement bundle %q", id)
+	}
+	return b, nil
+}
+
+// validateBundle range-checks the non-nil (overridden) fields; nil fields inherit and are skipped.
+func validateBundle(b *Bundle) error {
+	if b.MaxShortURLs != nil && *b.MaxShortURLs < -1 {
+		return fmt.Errorf("%w: maxShortURLs must be >= -1", service.ErrValidation)
+	}
+	if b.MaxCampaigns != nil && *b.MaxCampaigns < -1 {
+		return fmt.Errorf("%w: maxCampaigns must be >= -1", service.ErrValidation)
+	}
+	if b.MaxURLsPerCampaign != nil && *b.MaxURLsPerCampaign < -1 {
+		return fmt.Errorf("%w: maxUrlsPerCampaign must be >= -1", service.ErrValidation)
+	}
+	if b.MaxTTLSeconds != nil && *b.MaxTTLSeconds < 0 {
+		return fmt.Errorf("%w: maxTtlSeconds must be >= 0", service.ErrValidation)
+	}
+	if b.StatsLevel != nil && (*b.StatsLevel < 0 || *b.StatsLevel > 3) {
+		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
+	}
+	for name, v := range map[string]*int{
+		"maxSeats": b.MaxSeats, "maxOwnedOrganizations": b.MaxOwnedOrganizations, "maxLandingPages": b.MaxLandingPages,
+		"maxRouters": b.MaxRouters, "maxBrandProtections": b.MaxBrandProtections, "maxBlockedAttempts": b.MaxBlockedAttempts,
+	} {
+		if v != nil && *v < -1 {
+			return fmt.Errorf("%w: %s must be >= -1 (-1 = unlimited)", service.ErrValidation, name)
+		}
+	}
+	return nil
+}
+
+// UpdateBundle replaces a bundle's override values wholesale: a nil field CLEARS the override
+// (re-inherit), a set field pins it. Parent and id are never changed here.
+func UpdateBundle(ctx context.Context, id string, b *Bundle) error {
+	if err := validateBundle(b); err != nil {
+		return err
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	tag, err := conn.Exec(ctx, `UPDATE entitlement SET max_short_urls = $2, custom_keys = $3,
+		max_campaigns = $4, max_urls_per_campaign = $5, max_ttl_seconds = $6, stats_level = $7, smart_routing = $8,
+		max_seats = $9, max_owned_organizations = $10, max_landing_pages = $11, max_routers = $12,
+		max_brand_protections = $13, custom_qr = $14, form_relay = $15, brand_protection = $16, max_blocked_attempts = $17
+		WHERE id = $1`, id, b.MaxShortURLs, b.CustomKeys, b.MaxCampaigns, b.MaxURLsPerCampaign,
+		b.MaxTTLSeconds, b.StatsLevel, b.SmartRouting,
+		b.MaxSeats, b.MaxOwnedOrganizations, b.MaxLandingPages, b.MaxRouters,
+		b.MaxBrandProtections, b.CustomQR, b.FormRelay, b.BrandProtection, b.MaxBlockedAttempts)
+	if err != nil {
+		return fmt.Errorf("failed to update bundle %q: %w", id, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: entitlement bundle %q", service.ErrNotFound, id)
+	}
+	return nil
+}
+
+// insertBundle creates an empty override bundle with the given parent and returns its id.
+func insertBundle(ctx context.Context, q execQuerier, parentID string) (string, error) {
+	id := newBundleID()
+	if _, err := q.Exec(ctx, "INSERT INTO entitlement (id, parent_id) VALUES ($1, $2)", id, parentID); err != nil {
+		return "", fmt.Errorf("failed to create entitlement bundle: %w", err)
+	}
+	return id, nil
+}
+
+// ProvisionOrgTx creates an org's empty override bundle (parent def:org:<plan>) and points the org
+// at it. Called inside the org-creation transaction so a new org can be granted overrides later.
+func ProvisionOrgTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, plan int) (string, error) {
+	id, err := insertBundle(ctx, tx, OrgDefault(plan))
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE organization SET entitlement_id = $1 WHERE id = $2", id, orgID); err != nil {
+		return "", fmt.Errorf("failed to attach bundle to organization %v: %w", orgID, err)
+	}
+	return id, nil
+}
+
+// ProvisionCustomerTx creates a customer's personal override bundle (parent def:usr:<plan>) and
+// points the customer at it. Called inside the customer-registration transaction.
+func ProvisionCustomerTx(ctx context.Context, tx pgx.Tx, customerID uuid.UUID, plan int) (string, error) {
+	id, err := insertBundle(ctx, tx, PersonalDefault(plan))
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE customer SET entitlement_id = $1 WHERE id = $2", id, customerID); err != nil {
+		return "", fmt.Errorf("failed to attach bundle to customer %v: %w", customerID, err)
+	}
+	return id, nil
+}
+
+// OrgBundleID returns the org's override bundle id, provisioning one lazily if absent (for orgs
+// created before the entitlement tree, or whose provisioning was skipped).
+func OrgBundleID(ctx context.Context, orgID uuid.UUID) (string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var plan int
+	var eid *string
+	err = conn.QueryRow(ctx, "SELECT plan, entitlement_id FROM organization WHERE id = $1 AND status = 'active'", orgID).Scan(&plan, &eid)
+	if err != nil {
+		return "", wrapNoRows(err, "organization %v", orgID)
+	}
+	if eid != nil && *eid != "" {
+		return *eid, nil
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	id, err := ProvisionOrgTx(ctx, tx, orgID, plan)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("failed to commit: %w", err)
+	}
+	return id, nil
+}
+
+// CustomerBundleID returns the customer's personal override bundle id, provisioning one lazily.
+func CustomerBundleID(ctx context.Context, customerID uuid.UUID) (string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var plan int
+	var eid *string
+	err = conn.QueryRow(ctx, "SELECT plan, entitlement_id FROM customer WHERE id = $1 AND status = 'active'", customerID).Scan(&plan, &eid)
+	if err != nil {
+		return "", wrapNoRows(err, "customer %v", customerID)
+	}
+	if eid != nil && *eid != "" {
+		return *eid, nil
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	id, err := ProvisionCustomerTx(ctx, tx, customerID, plan)
+	if err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("failed to commit: %w", err)
+	}
+	return id, nil
+}
+
+// MemberBundleID returns a member's override bundle id within an org, provisioning one lazily
+// (and the org's bundle too, since it is the member bundle's parent). Errors if not a member.
+func MemberBundleID(ctx context.Context, orgID, customerID uuid.UUID) (string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+
+	var plan int
+	var memEID, orgEID *string
+	err = conn.QueryRow(ctx, `
+		SELECT o.plan, o.entitlement_id, m.entitlement_id
+		  FROM membership m JOIN organization o ON o.id = m.organization_id
+		 WHERE m.organization_id = $1 AND m.customer_id = $2 AND o.status = 'active'`,
+		orgID, customerID).Scan(&plan, &orgEID, &memEID)
+	if err != nil {
+		return "", wrapNoRows(err, "membership %v/%v", orgID, customerID)
+	}
+	if memEID != nil && *memEID != "" {
+		return *memEID, nil
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	parent := ""
+	if orgEID != nil && *orgEID != "" {
+		parent = *orgEID
+	} else {
+		if parent, err = ProvisionOrgTx(ctx, tx, orgID, plan); err != nil {
+			return "", err
+		}
+	}
+	id, err := insertBundle(ctx, tx, parent)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, "UPDATE membership SET entitlement_id = $1 WHERE organization_id = $2 AND customer_id = $3", id, orgID, customerID); err != nil {
+		return "", fmt.Errorf("failed to attach bundle to membership %v/%v: %w", orgID, customerID, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("failed to commit: %w", err)
+	}
+	return id, nil
+}
+
+// ChangeOrgPlan sets an org's billing tier and repoints its override bundle's parent at the new
+// tier default, so inherited capabilities follow while explicit overrides are preserved.
+func ChangeOrgPlan(ctx context.Context, orgID uuid.UUID, plan int) (Entitlements, error) {
+	if plan < 0 {
+		return Entitlements{}, fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
+	}
+	if err := changePlan(ctx, "organization", orgID, plan, OrgDefault(plan)); err != nil {
+		return Entitlements{}, err
+	}
+	return ForOrg(ctx, orgID)
+}
+
+// ChangeCustomerPlan is ChangeOrgPlan for an independent (org-less) user's personal tier.
+func ChangeCustomerPlan(ctx context.Context, customerID uuid.UUID, plan int) (Entitlements, error) {
+	if plan < 0 {
+		return Entitlements{}, fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
+	}
+	if err := changePlan(ctx, "customer", customerID, plan, PersonalDefault(plan)); err != nil {
+		return Entitlements{}, err
+	}
+	return ForCustomer(ctx, customerID)
+}
+
+// changePlan updates <table>.plan and repoints the subject's bundle parent (a no-op if the
+// subject has no bundle yet — resolution falls back to the computed default id either way).
+func changePlan(ctx context.Context, table string, id uuid.UUID, plan int, defaultID string) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+
+	tag, err := tx.Exec(ctx, "UPDATE "+table+" SET plan = $2 WHERE id = $1 AND status = 'active'", id, plan)
+	if err != nil {
+		return fmt.Errorf("failed to set plan on %s %v: %w", table, id, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: %s %v", service.ErrNotFound, table, id)
+	}
+	if _, err := tx.Exec(ctx,
+		"UPDATE entitlement SET parent_id = $1 WHERE id = (SELECT entitlement_id FROM "+table+" WHERE id = $2)",
+		defaultID, id); err != nil {
+		return fmt.Errorf("failed to repoint bundle for %s %v: %w", table, id, err)
+	}
+	return tx.Commit(ctx)
+}

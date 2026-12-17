@@ -85,7 +85,9 @@ var (
 	// The editor's PUT carries no status, so keep the existing one when $7 is empty (an empty
 	// status would violate the status CHECK constraint).
 	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = COALESCE(NULLIF($7, ''), status), config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)"
-	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
+	// $2 = org scope; $3 = owner scope (customer_id) — nil for an org admin, so only the creator or
+	// an admin can delete (matches short URLs).
+	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
 	ListSQL     service.ListSQL[*LandingPage]     = `
 		SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, created_at, updated_at
 		FROM landingpage
@@ -157,4 +159,18 @@ func applyDefaults(page *LandingPage) {
 			page.Configuration[k] = v
 		}
 	}
+}
+
+// CountForOrg returns how many active landing pages an organization has — for the plan quota.
+func CountForOrg(ctx context.Context, orgID uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM landingpage WHERE organization_id = $1 AND status = 'active'", orgID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to count landing pages for organization %v: %w", orgID, err)
+	}
+	return n, nil
 }

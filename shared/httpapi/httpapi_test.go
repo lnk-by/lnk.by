@@ -81,11 +81,17 @@ func login(t *testing.T, email string) string {
 	return body["accessToken"].(string)
 }
 
+// createOrg returns the caller's org id under the given name. Every user now has a default org from
+// registration (and a free user can't create a second), so this renames that default org rather
+// than creating a new one — tests just need "an org this user admins", and name assertions hold.
 func createOrg(t *testing.T, token, name string) string {
 	t.Helper()
-	status, body := do(t, http.MethodPost, "/organizations", token, "", map[string]string{"name": name})
-	require.Equal(t, http.StatusCreated, status)
-	return body["id"].(string)
+	_, list := doList(t, http.MethodGet, "/organizations", token)
+	require.NotEmpty(t, list)
+	id := list[0]["id"].(string)
+	status, _ := do(t, http.MethodPut, "/organizations/"+id, token, "", map[string]string{"name": name, "status": "active"})
+	require.Equal(t, http.StatusOK, status)
+	return id
 }
 
 // joinOrg invites email into org with the given role (using the admin token) and accepts it,
@@ -98,6 +104,14 @@ func joinOrg(t *testing.T, adminToken, org, email, role string) string {
 	status, _ = do(t, http.MethodPost, "/invitations/accept", token, "", map[string]string{"token": inv["token"].(string)})
 	require.Equal(t, http.StatusOK, status)
 	return token
+}
+
+// openSeats lifts an org onto the top plan (unlimited seats) so authorization fixtures that add
+// several members aren't limited by the free-tier seat cap. Used by owner/admin tests.
+func openSeats(t *testing.T, adminToken, org string) {
+	t.Helper()
+	status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", adminToken, org, map[string]int{"plan": 3})
+	require.Equal(t, http.StatusOK, status)
 }
 
 // selfID returns the caller's own customer id (via /me).
@@ -169,25 +183,20 @@ func TestInvitationFlow(t *testing.T) {
 }
 
 func TestSuperadminGrantGating(t *testing.T) {
-	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {
 		alice := login(t, "alice@sa.test")
-		status, me := do(t, http.MethodGet, "/customers", alice, "", nil)
-		require.Equal(t, http.StatusOK, status)
-		_ = me
+		login(t, "bob@sa.test") // ensure bob's account exists so add-by-email grants immediately
 
-		bob := login(t, "bob@sa.test")
-		// bob's id via self-scoped customer list
-		_, bobList := doList(t, http.MethodGet, "/customers", bob)
-		bobID := bobList[0]["id"].(string)
-
-		// a non-superadmin cannot grant
-		status, _ = do(t, http.MethodPost, "/superadmins", alice, "", map[string]string{"customerId": bobID})
+		// a non-superadmin cannot add a superadmin
+		status, _ := do(t, http.MethodPost, "/superadmin-invites", alice, "", map[string]string{"email": "bob@sa.test"})
 		assert.Equal(t, http.StatusForbidden, status)
 
-		// the genesis superadmin (root@test.io via SUPERADMIN_EMAILS) can
+		// the genesis superadmin (root@test.io via SUPERADMIN_EMAILS) can — bob has an account, so
+		// add-by-email grants on the spot rather than minting an invite.
 		root := login(t, "root@test.io")
-		status, _ = do(t, http.MethodPost, "/superadmins", root, "", map[string]string{"customerId": bobID})
-		assert.Equal(t, http.StatusCreated, status)
+		status, res := do(t, http.MethodPost, "/superadmin-invites", root, "", map[string]string{"email": "bob@sa.test"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "granted", res["status"])
 	})
 }
 
@@ -197,6 +206,7 @@ func TestCampaignOwnerOrAdmin(t *testing.T) {
 	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "campaign"}, func() {
 		alice := login(t, "alice@own.test") // org creator → admin
 		org := createOrg(t, alice, "OwnCorp")
+		openSeats(t, alice, org)
 		bob := joinOrg(t, alice, org, "bob@own.test", "member")
 		dave := joinOrg(t, alice, org, "dave@own.test", "member")
 
@@ -226,6 +236,7 @@ func TestShortURLOwnerOrAdminDelete(t *testing.T) {
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@su.test")
 		org := createOrg(t, alice, "SUCorp")
+		openSeats(t, alice, org)
 		bob := joinOrg(t, alice, org, "bob@su.test", "member")
 		dave := joinOrg(t, alice, org, "dave@su.test", "member")
 
@@ -255,6 +266,7 @@ func TestShortURLQRDesign(t *testing.T) {
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@qr.test")
 		org := createOrg(t, alice, "QRCorp")
+		openSeats(t, alice, org)
 		bob := joinOrg(t, alice, org, "bob@qr.test", "member")
 		dave := joinOrg(t, alice, org, "dave@qr.test", "member")
 
@@ -308,8 +320,9 @@ func TestSelfDemotionGuards(t *testing.T) {
 		rootID := selfID(t, root)
 		carol := login(t, "carol@sd.test")
 		carolID := selfID(t, carol)
-		status, _ = do(t, http.MethodPost, "/superadmins", root, "", map[string]string{"customerId": carolID})
-		require.Equal(t, http.StatusCreated, status)
+		status, res := do(t, http.MethodPost, "/superadmin-invites", root, "", map[string]string{"email": "carol@sd.test"})
+		require.Equal(t, http.StatusOK, status)
+		require.Equal(t, "granted", res["status"]) // carol has an account → granted immediately
 
 		status, _ = do(t, http.MethodDelete, "/superadmins/"+rootID, root, "", nil)
 		assert.Equal(t, http.StatusConflict, status)
@@ -1062,5 +1075,157 @@ func TestPageRouterButtons(t *testing.T) {
 		require.Equal(t, http.StatusCreated, statusBr)
 		status, _ = do(t, http.MethodPut, "/landingpages/"+pid+"/router", alice, org, map[string]any{"routerId": bobR["id"].(string)})
 		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
+
+// TestOrgCreationLimit: registration already gives a free user their one org (maxOwnedOrganizations
+// = 1), so creating another is forbidden.
+func TestOrgCreationLimit(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+		u := login(t, "solo@lim.test") // registration created their 1 default org
+		status, list := doList(t, http.MethodGet, "/organizations", u)
+		require.Equal(t, http.StatusOK, status)
+		require.Len(t, list, 1) // the default org
+		status, _ = do(t, http.MethodPost, "/organizations", u, "", map[string]string{"name": "Second"})
+		require.Equal(t, http.StatusForbidden, status) // free plan: maxOwnedOrganizations = 1
+	})
+}
+
+// TestSeatLimit: on the free plan (maxSeats 2), members + pending invites can't exceed the cap.
+func TestSeatLimit(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {
+		alice := login(t, "a@seat.test")
+		org := createOrg(t, alice, "SeatCorp") // alice occupies 1 of 2 seats
+		status, _ := do(t, http.MethodPost, "/invitations", alice, org, map[string]string{"email": "b@seat.test", "role": "member"})
+		require.Equal(t, http.StatusCreated, status) // used = 1 member + 1 pending = 2
+		status, _ = do(t, http.MethodPost, "/invitations", alice, org, map[string]string{"email": "c@seat.test", "role": "member"})
+		require.Equal(t, http.StatusForbidden, status) // would be 3 > 2
+	})
+}
+
+// TestClaimGuestLinks: a guest-created ownerless link can be claimed once into an org, and then
+// can't be re-claimed or stolen by another account.
+func TestClaimGuestLinks(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}, func() {
+		// a guest (no auth) creates an ownerless short link
+		status, link := do(t, http.MethodPost, "/shorturls", "", "", map[string]string{"target": "http://example.com/guest"})
+		require.Equal(t, http.StatusCreated, status)
+		key := link["key"].(string)
+
+		alice := login(t, "alice@claim.test")
+		org := createOrg(t, alice, "ClaimCorp")
+
+		// alice claims it
+		status, res := do(t, http.MethodPost, "/shorturls/claim", alice, org, map[string][]string{"keys": {key}})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), res["claimed"])
+
+		// re-claiming is a no-op — it now belongs to alice, not ownerless
+		status, res = do(t, http.MethodPost, "/shorturls/claim", alice, org, map[string][]string{"keys": {key}})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(0), res["claimed"])
+
+		// another account cannot steal an already-owned link
+		bob := login(t, "bob@claim.test")
+		borg := createOrg(t, bob, "BobCorp")
+		status, res = do(t, http.MethodPost, "/shorturls/claim", bob, borg, map[string][]string{"keys": {key}})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(0), res["claimed"])
+	})
+}
+
+// TestPageOwnerOrAdmin: landing pages are creator-or-admin for edit/delete (matching short URLs) —
+// a regular member cannot change another member's page.
+func TestPageOwnerOrAdmin(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "landingpage"}, func() {
+		alice := login(t, "alice@po.test")
+		org := createOrg(t, alice, "POCorp")
+		openSeats(t, alice, org)
+		bob := joinOrg(t, alice, org, "bob@po.test", "member")
+		dave := joinOrg(t, alice, org, "dave@po.test", "member")
+
+		status, page := do(t, http.MethodPost, "/landingpages", bob, org, map[string]any{"name": "BobPage", "template": "landing", "configuration": map[string]any{"headline": "Hi"}})
+		require.Equal(t, http.StatusCreated, status)
+		id := page["id"].(string)
+
+		// dave (member, not the owner) can neither edit nor delete it
+		status, _ = do(t, http.MethodPut, "/landingpages/"+id, dave, org, map[string]any{"name": "Hijacked", "template": "landing", "configuration": map[string]any{"headline": "X"}})
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodDelete, "/landingpages/"+id, dave, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// bob (owner) can edit his own
+		status, _ = do(t, http.MethodPut, "/landingpages/"+id, bob, org, map[string]any{"name": "BobPage2", "template": "landing", "configuration": map[string]any{"headline": "Hi2"}})
+		assert.Equal(t, http.StatusOK, status)
+
+		// alice (admin) can delete another member's page
+		status, _ = do(t, http.MethodDelete, "/landingpages/"+id, alice, org, nil)
+		assert.Equal(t, http.StatusNoContent, status)
+	})
+}
+
+// TestMoveToCampaign: links can be reassigned between campaigns in the org; a foreign campaign is
+// rejected; a non-owner member can't move someone else's link.
+func TestMoveToCampaign(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "campaign", "shorturl"}, func() {
+		alice := login(t, "alice@mc.test")
+		org := createOrg(t, alice, "MCCorp")
+		openSeats(t, alice, org) // top plan: unlimited campaigns (free allows only 1)
+		status, c1 := do(t, http.MethodPost, "/campaigns", alice, org, map[string]string{"name": "C1"})
+		require.Equal(t, http.StatusCreated, status)
+		status, c2 := do(t, http.MethodPost, "/campaigns", alice, org, map[string]string{"name": "C2"})
+		require.Equal(t, http.StatusCreated, status)
+
+		status, link := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "http://example.com/m"})
+		require.Equal(t, http.StatusCreated, status)
+		key := link["key"].(string)
+
+		// move it to C1, then C2
+		status, res := do(t, http.MethodPost, "/shorturls/campaign", alice, org, map[string]any{"keys": []string{key}, "campaignId": c1["id"]})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), res["moved"])
+		status, res = do(t, http.MethodPost, "/shorturls/campaign", alice, org, map[string]any{"keys": []string{key}, "campaignId": c2["id"]})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), res["moved"])
+
+		// a campaign from another org is rejected
+		bob := login(t, "bob@mc.test")
+		borg := createOrg(t, bob, "BobMC")
+		status, bc := do(t, http.MethodPost, "/campaigns", bob, borg, map[string]string{"name": "BC"})
+		require.Equal(t, http.StatusCreated, status)
+		status, _ = do(t, http.MethodPost, "/shorturls/campaign", alice, org, map[string]any{"keys": []string{key}, "campaignId": bc["id"]})
+		assert.Equal(t, http.StatusNotFound, status) // foreign campaign not visible to alice's org
+	})
+}
+
+// TestAccountBlocking: a superadmin can block a user (with a note); a blocked user is rejected
+// everywhere; unblocking restores access. Non-superadmins can't change status.
+func TestAccountBlocking(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+		root := login(t, "root@test.io") // genesis superadmin
+		bob := login(t, "bob@blk.test")
+		bobID := selfID(t, bob)
+		carol := login(t, "carol@blk.test") // active, not a superadmin
+
+		// a non-superadmin cannot change status
+		status, _ := do(t, http.MethodPut, "/customers/"+bobID+"/status", carol, "", map[string]string{"status": "blocked"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// superadmin blocks bob with a note
+		status, _ = do(t, http.MethodPut, "/customers/"+bobID+"/status", root, "", map[string]string{"status": "blocked", "note": "phishing"})
+		require.Equal(t, http.StatusOK, status)
+
+		// bob is now rejected everywhere
+		status, body := do(t, http.MethodGet, "/me", bob, "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
+		assert.Equal(t, "phishing", body["note"])
+
+		// superadmin reactivates bob
+		status, _ = do(t, http.MethodPut, "/customers/"+bobID+"/status", root, "", map[string]string{"status": "active", "note": ""})
+		require.Equal(t, http.StatusOK, status)
+		status, _ = do(t, http.MethodGet, "/me", bob, "", nil)
+		assert.Equal(t, http.StatusOK, status)
 	})
 }

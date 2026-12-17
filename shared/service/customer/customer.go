@@ -1,13 +1,111 @@
 package customer
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
+
+// AdminUser is the superadmin moderation view of an account: identity + status + moderation note +
+// the running flagged-attempt count.
+type AdminUser struct {
+	ID              uuid.UUID    `json:"id"`
+	Email           string       `json:"email"`
+	Name            string       `json:"name"`
+	Status          utils.Status `json:"status"`
+	StatusNote      string       `json:"statusNote"`
+	BlockedAttempts int          `json:"blockedAttempts"`
+	CreatedAt       time.Time    `json:"createdAt"`
+}
+
+// ListForAdmin returns accounts for the superadmin Users screen, optionally filtered by status,
+// newest first.
+func ListForAdmin(ctx context.Context, status string) ([]AdminUser, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	rows, err := conn.Query(ctx,
+		"SELECT id, email, name, status, status_note, blocked_attempts, created_at FROM customer WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
+		status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list users: %w", err)
+	}
+	defer rows.Close()
+	out := []AdminUser{}
+	for rows.Next() {
+		var u AdminUser
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.Status, &u.StatusNote, &u.BlockedAttempts, &u.CreatedAt); err != nil {
+			return nil, fmt.Errorf("failed to scan user: %w", err)
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// StatusOf returns a customer's status + moderation note. An empty status means no such row (the
+// caller treats that as not-blocked — e.g. a Cognito user before /me self-heals the row).
+func StatusOf(ctx context.Context, id uuid.UUID) (utils.Status, string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var status utils.Status
+	var note string
+	switch err := conn.QueryRow(ctx, "SELECT status, status_note FROM customer WHERE id = $1", id).Scan(&status, &note); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", "", nil
+	case err != nil:
+		return "", "", fmt.Errorf("failed to read customer status: %w", err)
+	}
+	return status, note, nil
+}
+
+// SetStatus sets a customer's status + moderation note (superadmin or auto-moderation). Soft — no
+// rows are deleted, so a blocked user's short links keep working.
+func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note string) error {
+	if !utils.ValidStatus(status) {
+		return fmt.Errorf("%w: invalid status %q", service.ErrValidation, status)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE customer SET status = $2, status_note = $3 WHERE id = $1", id, status, note)
+	if err != nil {
+		return fmt.Errorf("failed to set customer status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: customer %v", service.ErrNotFound, id)
+	}
+	return nil
+}
+
+// BumpBlocked increments a customer's running count of flagged URL-creation attempts and returns
+// the new total — used to decide auto-block against the maxBlockedAttempts entitlement.
+func BumpBlocked(ctx context.Context, id uuid.UUID) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var n int
+	if err := conn.QueryRow(ctx, "UPDATE customer SET blocked_attempts = blocked_attempts + 1 WHERE id = $1 RETURNING blocked_attempts", id).Scan(&n); err != nil {
+		return 0, fmt.Errorf("failed to bump blocked attempts: %w", err)
+	}
+	return n, nil
+}
 
 type Customer struct {
 	ID     uuid.UUID    `json:"id"`
