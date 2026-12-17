@@ -1,6 +1,11 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import Login from "./routes/Login";
+import Signup from "./routes/Signup";
+import ForgotPassword from "./routes/ForgotPassword";
+import ResetPassword from "./routes/ResetPassword";
+import VerifyEmail from "./routes/VerifyEmail";
+import AuthCallback from "./routes/AuthCallback";
 import Links from "./routes/Links";
 import Analytics from "./routes/Analytics";
 import AnalyticsDetail from "./routes/AnalyticsDetail";
@@ -26,6 +31,11 @@ export default function App() {
       <BlockedOverlay />
       <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot" element={<ForgotPassword />} />
+      <Route path="/reset" element={<ResetPassword />} />
+      <Route path="/verify" element={<VerifyEmail />} />
+      <Route path="/auth/callback" element={<AuthCallback />} />
       {/* full-screen pages outside the app shell */}
       <Route path="/pages/:id" element={<PageEditor />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />

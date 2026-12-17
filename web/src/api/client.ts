@@ -37,7 +37,7 @@ import type {
   Superadmin,
 } from "./types";
 
-const BASE = import.meta.env.VITE_API_BASE ?? "/api";
+export const BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
 export class ApiError extends Error {
   status: number;
@@ -103,7 +103,22 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
-  config: () => request<{ shortUrlBase: string }>("/config", { anonymous: true }),
+  config: () => request<{ shortUrlBase: string; authMode: string; oauthProviders: string[] }>("/config", { anonymous: true }),
+
+  // --- local auth (AUTH_MODE=local): the server is the identity provider ---
+  signup: (email: string, name: string, password: string) =>
+    request<{ accessToken?: string; message?: string; sub?: string; email?: string }>("/auth/signup", { method: "POST", body: { email, name, password }, anonymous: true }),
+  login: (email: string, password: string) =>
+    request<{ accessToken: string; sub: string; email: string }>("/auth/login", { method: "POST", body: { email, password }, anonymous: true }),
+  logout: () => request<unknown>("/auth/logout", { method: "POST" }).catch(() => {}),
+  verifyEmail: (token: string) =>
+    request<{ accessToken: string; sub: string; email: string }>("/auth/verify-email", { method: "POST", body: { token }, anonymous: true }),
+  resendVerification: (email: string) =>
+    request<{ message: string }>("/auth/resend-verification", { method: "POST", body: { email }, anonymous: true }),
+  requestReset: (email: string) =>
+    request<{ message: string }>("/auth/request-reset", { method: "POST", body: { email }, anonymous: true }),
+  resetPassword: (token: string, password: string) =>
+    request<{ message: string }>("/auth/reset", { method: "POST", body: { token, password }, anonymous: true }),
 
   me: () => request<Me>("/me"),
 

@@ -17,3 +17,13 @@ export function getShortUrlBase(): Promise<string> {
 export function shortUrl(base: string, key: string): string {
   return `${base.replace(/\/$/, "")}/${key}`;
 }
+
+// The server's auth mode + enabled social providers, so the sign-in UI renders the right controls.
+let cachedAuth: Promise<{ authMode: string; oauthProviders: string[] }> | null = null;
+export function getAuthConfig(): Promise<{ authMode: string; oauthProviders: string[] }> {
+  cachedAuth ??= api
+    .config()
+    .then((c) => ({ authMode: c.authMode ?? "", oauthProviders: c.oauthProviders ?? [] }))
+    .catch(() => ({ authMode: "", oauthProviders: [] }));
+  return cachedAuth;
+}
