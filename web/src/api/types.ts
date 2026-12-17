@@ -65,6 +65,25 @@ export interface AdminOrg {
 
 export type OrgRole = "admin" | "member";
 
+export interface OrgContentCounts {
+  shortURLs: number;
+  campaigns: number;
+  landingPages: number;
+  routers: number;
+}
+export interface OrgDeleteImpactMember {
+  customerId: string;
+  name: string;
+  email: string;
+  role: OrgRole;
+  stranded: boolean;
+}
+export interface OrgDeleteImpact {
+  status: string;
+  members: OrgDeleteImpactMember[];
+  content: OrgContentCounts;
+}
+
 export interface Member {
   customerId: string;
   email: string;

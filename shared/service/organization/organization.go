@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -105,8 +106,9 @@ var (
 	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)"
 	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2))"
 	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status = $3 WHERE id = $1 AND ($4::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $4 AND role = 'admin'))"
-	DeleteSQL   service.DeleteSQL[*Organization]   = "DELETE FROM organization WHERE id = $1 AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2 AND role = 'admin'))"
 	ListSQL     service.ListSQL[*Organization]     = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $1)) OFFSET $2 LIMIT $3"
+	// NOTE: deleting an organization is NOT a generic delete — it cascade-deletes content and re-homes
+	// stranded members (see tenant.DeleteCascade), so there is no DeleteSQL here on purpose.
 
 	// SetPlanSQL changes only the plan level. It is unscoped: plan changes are a
 	// billing/superadmin action (gated at the transport), never self-service.
@@ -144,6 +146,46 @@ func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note stri
 	tag, err := conn.Exec(ctx, "UPDATE organization SET status = $2, status_note = $3 WHERE id = $1", id, status, note)
 	if err != nil {
 		return fmt.Errorf("failed to set organization status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
+	}
+	return nil
+}
+
+// ExpectedCountry returns an org's configured ISO-3166 alpha-2 geo hint ("" if none or no such row).
+// The stats geo step uses it only as a last-resort fallback when a click's country can't otherwise be
+// resolved, so this is read on the rare UNKNOWN click, not on every redirect.
+func ExpectedCountry(ctx context.Context, id uuid.UUID) string {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return ""
+	}
+	defer conn.Release()
+	var code string
+	if err := conn.QueryRow(ctx, "SELECT expected_country FROM organization WHERE id = $1", id).Scan(&code); err != nil {
+		return ""
+	}
+	return code
+}
+
+// SetExpectedCountry sets (or clears, with "") an org's ISO-3166 alpha-2 geo hint. The code is
+// normalized to upper-case; an empty string clears the hint. Any value that isn't a known country
+// (one with a column in country_count) is rejected, so a hint can never name a country the click
+// stats can't record.
+func SetExpectedCountry(ctx context.Context, id uuid.UUID, code string) error {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code != "" && !utils.ValidCountryCode(code) {
+		return fmt.Errorf("%w: expected_country must be a known ISO-3166 alpha-2 country code or empty", service.ErrValidation)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE organization SET expected_country = $2 WHERE id = $1", id, code)
+	if err != nil {
+		return fmt.Errorf("failed to set expected country: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)

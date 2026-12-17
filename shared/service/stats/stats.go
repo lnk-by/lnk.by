@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
-	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
 type Event struct {
@@ -19,6 +19,15 @@ type Event struct {
 	Referer   string    `json:"referer,omitempty"`
 	Timestamp time.Time `json:"timestamp"`
 	Language  string    `json:"language,omitempty"`
+	// Country is the visitor's resolved ISO-3166 alpha-2 code, decided at the transport boundary
+	// (see ResolveCountry): an upstream geo header, else MaxMind on IP, else the org's expectedCountry
+	// hint. Empty here becomes UNKNOWN in the counter. Carried on the event so the geo receiver stays
+	// a pure SQL builder and the (rare) org-hint DB read happens off the counter-write path.
+	Country string `json:"country,omitempty"`
+	// OrgID is the owning organization of the clicked link, carried so the org's expectedCountry hint
+	// can be consulted when Country can't be resolved. On AWS the mmdb + DB live in the stats-record
+	// lambda, not redirect, so redirect leaves Country empty and this lets that lambda finish the job.
+	OrgID *uuid.UUID `json:"orgId,omitempty"`
 }
 
 // The daily/hourly tables carry the period in their key, so these receivers must create the
@@ -55,7 +64,7 @@ var receivers []func(context.Context, Event) string = []func(context.Context, Ev
 			col, t.Format("2006-01-02"))
 	},
 	updateUserAgentBasedStatistics,
-	geoFactory(maxmind.IPToCountry),
+	geoReceiver,
 }
 
 func Process(ctx context.Context, event Event) error {

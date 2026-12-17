@@ -9,6 +9,8 @@ import { useSession } from "../lib/useSession";
 import { inviteMessage, inviteUrl } from "../lib/share";
 import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
+import { CountrySelect } from "../components/CountrySelect";
+import { DeleteOrgDialog } from "../components/DeleteOrgDialog";
 import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 
 function switchOrg(id: string) {
@@ -27,11 +29,14 @@ export default function Organizations() {
   const [superadmin, setSuperadmin] = useState(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [myRole, setMyRole] = useState<OrgRole | null>(null);
+  // Per-org geo hint (ISO-3166 alpha-2), loaded alongside the org list so admins can set it here.
+  const [geoByOrg, setGeoByOrg] = useState<Record<string, string>>({});
 
   // Capability-override editor: a member's limits, or the whole org's (superadmin comp). `eff` holds
   // the current effective entitlements so inherited rows can show the live value.
   const [limitMember, setLimitMember] = useState<Member | null>(null);
   const [limitOrgId, setLimitOrgId] = useState<string | null>(null); // org whose limits are open (any org, superadmin)
+  const [delTarget, setDelTarget] = useState<Organization | null>(null); // org whose delete dialog is open
   const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +77,10 @@ export default function Organizations() {
       setMyId(me.userId);
       setSuperadmin(me.superadmin);
       setOrgs(list);
+      // Geo hint per org (any member may read it); failures default to "no hint".
+      Promise.all(list.map((o) => api.getOrgExpectedCountry(o.id).then((r) => [o.id, r.expectedCountry] as const).catch(() => [o.id, ""] as const)))
+        .then((pairs) => setGeoByOrg(Object.fromEntries(pairs)))
+        .catch(() => {});
       if (session.orgId) {
         const mem = await api.listMembers(session.orgId).catch(() => [] as Member[]);
         setMembers(mem);
@@ -120,26 +129,17 @@ export default function Organizations() {
     }
   }
 
-  async function deleteOrg(o: Organization) {
-    const ok = await confirm({
-      title: "Delete organization?",
-      body: `“${o.name}” and its membership will be permanently removed.`,
-      confirmLabel: "Delete",
-      danger: true,
-    });
-    if (!ok) return;
-    setError(null);
-    try {
-      await api.deleteOrganization(o.id);
-      if (o.id === activeId) {
-        session.setActiveOrg(null);
-        window.location.reload();
-        return;
-      }
-      setOrgs((prev) => prev.filter((x) => x.id !== o.id));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Delete failed.");
+  // Org deletion opens the full "delete workspace" dialog (impact + move-content escape hatch +
+  // explicit confirm). onDone handles the aftermath: if we deleted the active org, switch to the
+  // caller's re-homed org (or clear it) and reload so every view re-scopes.
+  function onDeleted(deletedId: string, newOrgId: string | null) {
+    setDelTarget(null);
+    if (deletedId === activeId) {
+      session.setActiveOrg(newOrgId);
+      window.location.reload();
+      return;
     }
+    setOrgs((prev) => prev.filter((x) => x.id !== deletedId));
   }
 
   async function sendInvite(e: FormEvent) {
@@ -174,6 +174,18 @@ export default function Organizations() {
       setInvites(await api.listInvitations().catch(() => []));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't resend the invitation.");
+    }
+  }
+
+  // Set an org's geo hint (ISO-3166 alpha-2; "" clears). Org admins may set their own org; superadmin any.
+  async function saveOrgGeo(o: Organization, code: string) {
+    if (code === (geoByOrg[o.id] ?? "")) return;
+    setError(null);
+    try {
+      await api.setOrgExpectedCountry(o.id, code);
+      setGeoByOrg((prev) => ({ ...prev, [o.id]: code }));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't set the audience region.");
     }
   }
 
@@ -310,12 +322,22 @@ export default function Organizations() {
                         {o.status !== "active" && <span className="plan-tag" style={{ position: "static", marginLeft: 8, background: "#c0392b22", color: "#c0392b" }}>{o.status}</span>}
                       </td>
                       <td style={{ textAlign: "right" }}>
-                        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                        <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
+                          {canManage && (
+                            <CountrySelect
+                              value={geoByOrg[o.id] ?? ""}
+                              onChange={(code) => void saveOrgGeo(o, code)}
+                              emptyLabel="🌍 Region…"
+                              style={{ maxWidth: 170 }}
+                            />
+                          )}
                           {superadmin && <button className="iconbtn" title="Override this organization's limits" onClick={() => void openOrgLimits(o.id)}>⚡ Limits</button>}
                           {superadmin && (o.status === "active"
                             ? <button className="iconbtn danger" title="Block this organization" onClick={() => void setOrgBlocked(o, true)}>Block</button>
                             : <button className="iconbtn" title="Unblock this organization" onClick={() => void setOrgBlocked(o, false)}>Unblock</button>)}
-                          {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
+                          {!active
+                            ? <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>
+                            : <button className="iconbtn" aria-hidden="true" tabIndex={-1} disabled style={{ visibility: "hidden" }}>Switch</button>}
                           {canManage && editingId === o.id && (
                             <>
                               <button className="iconbtn" onClick={() => void saveRename(o)}>Save</button>
@@ -325,7 +347,7 @@ export default function Organizations() {
                           {canManage && editingId !== o.id && (
                             <>
                               <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>Rename</button>
-                              <button className="iconbtn danger" onClick={() => void deleteOrg(o)}>Delete</button>
+                              <button className="iconbtn danger" onClick={() => setDelTarget(o)}>Delete</button>
                             </>
                           )}
                         </div>
@@ -481,6 +503,14 @@ export default function Organizations() {
           load={() => api.orgOverride(limitOrgId)}
           save={(b) => api.setOrgOverride(limitOrgId, b)}
           onClose={() => { setLimitOrgId(null); setEff(null); }}
+        />
+      )}
+      {delTarget && (
+        <DeleteOrgDialog
+          org={{ id: delTarget.id, name: delTarget.name }}
+          otherOrgs={orgs.filter((o) => o.id !== delTarget.id).map((o) => ({ id: o.id, name: o.name }))}
+          onClose={() => setDelTarget(null)}
+          onDone={({ newOrgId }) => onDeleted(delTarget.id, newOrgId)}
         />
       )}
     </>

@@ -388,8 +388,11 @@ func TestOrganizationCRUD(t *testing.T) {
 		require.Equal(t, http.StatusOK, status)
 		assert.Len(t, listed, 1)
 
-		status, _ = do(t, http.MethodDelete, "/organizations/"+org, alice, "", nil)
-		assert.Equal(t, http.StatusNoContent, status)
+		// Delete now cascades content and re-homes the (stranded) owner, returning 200 with the
+		// caller's fresh personal org rather than 204.
+		status, del := do(t, http.MethodDelete, "/organizations/"+org, alice, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.NotEmpty(t, del["newOrgId"]) // alice had only this org, so she was re-homed
 	})
 }
 

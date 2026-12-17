@@ -38,12 +38,25 @@ func TestB2I(t *testing.T) {
 	assert.Equal(t, 0, b2i(false))
 }
 
-func TestGeoFactory(t *testing.T) {
-	known := geoFactory(func(ctx context.Context, ip string) string { return "US" })
-	assert.Contains(t, known(context.Background(), Event{IP: "1.2.3.4"}), "C_US")
+func TestGeoReceiver(t *testing.T) {
+	// The receiver is a pure SQL builder over the country already resolved onto the event.
+	assert.Contains(t, geoReceiver(context.Background(), Event{Country: "US"}), "C_US = C_US + 1")
+	assert.Contains(t, geoReceiver(context.Background(), Event{}), "C_UNKNOWN = C_UNKNOWN + 1")
+}
 
-	unknown := geoFactory(func(ctx context.Context, ip string) string { return "" })
-	assert.Contains(t, unknown(context.Background(), Event{}), "C_UNKNOWN")
+func TestResolveCountryEdgeHeader(t *testing.T) {
+	// An edge-provided country short-circuits ahead of IP geo / org hint, normalized to upper-case,
+	// so this path needs neither MaxMind nor the DB.
+	assert.Equal(t, "GB", ResolveCountry(context.Background(), " gb ", "1.2.3.4", nil))
+	assert.Equal(t, "US", ResolveCountry(context.Background(), "us", "", nil))
+}
+
+func TestResolveCountryFallsThroughToEmpty(t *testing.T) {
+	// No edge header, MaxMind is uninitialized in unit tests (IPToCountry returns ""), and no org, so
+	// the chain exhausts to "" — which the receiver records as UNKNOWN. A blank/whitespace edge header
+	// must not count as a resolved country.
+	assert.Equal(t, "", ResolveCountry(context.Background(), "", "8.8.8.8", nil))
+	assert.Equal(t, "", ResolveCountry(context.Background(), "   ", "8.8.8.8", nil))
 }
 
 func TestUpdateUserAgentBasedStatistics(t *testing.T) {

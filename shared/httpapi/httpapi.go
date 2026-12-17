@@ -7,8 +7,8 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,11 +33,10 @@ import (
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
-	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
-	"github.com/lnk.by/shared/utils"
 	"github.com/lnk.by/shared/service/platformrole"
+	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/protection"
 	routersvc "github.com/lnk.by/shared/service/router"
 	"github.com/lnk.by/shared/service/routing"
@@ -46,6 +45,7 @@ import (
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
 	"github.com/lnk.by/shared/transport"
+	"github.com/lnk.by/shared/utils"
 )
 
 const (
@@ -92,6 +92,50 @@ const swaggerUIHTML = `<!doctype html>
 </body>
 </html>`
 
+// configureTrustedProxies tells gin how to derive the real client IP, a deployment-topology concern
+// set once at startup via env (not a tenant setting):
+//
+//	TRUSTED_PROXIES  — unset or "none" (default): trust no proxy, so ClientIP() is the real socket
+//	                   peer and a client-supplied X-Forwarded-For can't spoof it. Correct for a bare
+//	                   instance (e.g. Lightsail) with nothing in front. "all"/"*": trust every proxy
+//	                   (only behind a load balancer/CDN that overwrites XFF). Otherwise a comma list
+//	                   of proxy CIDRs/IPs to trust (the LB's subnet, "127.0.0.1" for a local nginx).
+//	TRUSTED_PLATFORM — optional shortcut when a known CDN puts the real client IP in its own header:
+//	                   "cloudflare" (CF-Connecting-IP), "google"/"gae", "flyio", or a raw header name.
+//	                   When set, gin reads that header directly and TRUSTED_PROXIES no longer matters.
+func configureTrustedProxies(router *gin.Engine) {
+	switch tp := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); strings.ToLower(tp) {
+	case "", "none":
+		_ = router.SetTrustedProxies(nil)
+	case "all", "*":
+		_ = router.SetTrustedProxies([]string{"0.0.0.0/0", "::/0"})
+	default:
+		var list []string
+		for _, p := range strings.Split(tp, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				list = append(list, p)
+			}
+		}
+		if err := router.SetTrustedProxies(list); err != nil {
+			slog.Warn("invalid TRUSTED_PROXIES; trusting none", "value", tp, "error", err)
+			_ = router.SetTrustedProxies(nil)
+		}
+	}
+
+	switch plat := strings.TrimSpace(os.Getenv("TRUSTED_PLATFORM")); strings.ToLower(plat) {
+	case "":
+		// leave gin's default (walk X-Forwarded-For within the trusted-proxy set above)
+	case "cloudflare", "cf":
+		router.TrustedPlatform = gin.PlatformCloudflare
+	case "google", "gae", "appengine":
+		router.TrustedPlatform = gin.PlatformGoogleAppEngine
+	case "flyio", "fly":
+		router.TrustedPlatform = gin.PlatformFlyIO
+	default:
+		router.TrustedPlatform = plat // treat an unrecognized value as a raw header name
+	}
+}
+
 // BuildRouter constructs the full API router with the given authenticator. It does not
 // init the DB, serve static assets, or listen — those are the transport's job (the
 // server adds static routes and listens; the lambda wraps the router).
@@ -99,6 +143,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	authenticator = a
 
 	router := gin.New()
+	configureTrustedProxies(router)
 	router.Use(gin.Logger(), gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware)
 	router.RemoveExtraSlash = true
 
@@ -176,9 +221,25 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			retrieve(c, organization.RetrieveSQL, authzOf(c).SelfScope())
 		}
 	})
+	// Deleting an org cascade-deletes its content and re-homes any member it would strand; the
+	// confirmation/"move content first" flow lives in the UI. Admin (or superadmin) only.
 	router.DELETE("/organizations/:id", func(c *gin.Context) {
-		if requireUser(c) {
-			deleteEntity(c, organization.DeleteSQL, authzOf(c).SelfScope())
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			deleteOrganization(c, orgID)
+		}
+	})
+	// Blast radius of deleting an org (members + content counts), for the confirmation dialog.
+	router.GET("/organizations/:id/delete-impact", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			impact, err := tenant.DeleteImpact(c.Request.Context(), orgID)
+			respond(c, http.StatusOK, impact, err)
+		}
+	})
+	// Move all of an org's content into another org (existing one you admin, or a new one created
+	// inline) — the "preserve it instead of deleting" escape hatch.
+	router.POST("/organizations/:id/move-content", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			moveOrgContent(c, orgID)
 		}
 	})
 	// Entitlements: any member may read what their org's plan allows; setting the plan
@@ -202,6 +263,21 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.PUT("/organizations/:id/status", func(c *gin.Context) {
 		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
 			setOrgStatus(c, orgID)
+		}
+	})
+	// A per-org geo hint (ISO-3166 alpha-2) used as a last-resort fallback when a click's country
+	// can't be resolved from an edge header or IP geo. A benign analytics preference, so an org
+	// admin may set it for their own org (superadmin for any).
+	router.GET("/organizations/:id/expected-country", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			respond(c, http.StatusOK, gin.H{"expectedCountry": organization.ExpectedCountry(c.Request.Context(), orgID)}, nil)
+		}
+	})
+	router.PUT("/organizations/:id/expected-country", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgAdmin(c, orgID) {
+			setOrgExpectedCountry(c, orgID)
 		}
 	})
 	// Caller's own effective entitlements (org context if an org is selected, else personal).
@@ -1775,30 +1851,37 @@ func createOrganization(c *gin.Context) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: name is required", service.ErrValidation))
 		return
 	}
-	// How many orgs a user may create is a PER-USER entitlement (resolved from their personal
-	// bundle), not an org one. Superadmins are unlimited.
 	ctx := c.Request.Context()
 	uid := principalOf(c).ID
 	if !authzOf(c).IsSuperadmin() {
-		ent, err := entitlement.ForCustomer(ctx, uid)
-		if err != nil {
+		if err := orgCreateLimitErr(ctx, uid); err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
-		}
-		if !entitlement.Unlimited(ent.MaxOwnedOrganizations) {
-			n, err := membership.CountAdminFor(ctx, uid)
-			if err != nil {
-				respond(c, http.StatusOK, nil, err)
-				return
-			}
-			if n >= ent.MaxOwnedOrganizations {
-				respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOwnedOrganizations))
-				return
-			}
 		}
 	}
 	org, err := tenant.CreateOrganizationWithOwner(ctx, body.Name, uid)
 	respond(c, http.StatusCreated, org, err)
+}
+
+// orgCreateLimitErr returns ErrForbidden if uid is at their per-user organization-creation limit
+// (maxOwnedOrganizations, resolved from their personal bundle). How many orgs a user may create is a
+// PER-USER entitlement, not an org one. Returns nil when under the limit or unlimited.
+func orgCreateLimitErr(ctx context.Context, uid uuid.UUID) error {
+	ent, err := entitlement.ForCustomer(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if entitlement.Unlimited(ent.MaxOwnedOrganizations) {
+		return nil
+	}
+	n, err := membership.CountAdminFor(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if n >= ent.MaxOwnedOrganizations {
+		return fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOwnedOrganizations)
+	}
+	return nil
 }
 
 // orgEntitlements returns the capabilities unlocked by the organization's current plan.
@@ -1862,6 +1945,101 @@ func setOrgStatus(c *gin.Context, orgID uuid.UUID) {
 	note := strings.TrimSpace(body.Note)
 	err := organization.SetStatus(c.Request.Context(), orgID, utils.Status(body.Status), note)
 	respond(c, http.StatusOK, gin.H{"status": body.Status, "note": note}, err)
+}
+
+// deleteOrganization cascade-deletes an org (content + the org) and re-homes any stranded member.
+// Guard: a non-superadmin may not delete an org under moderation (blocked/cancelled) — that would
+// erase the moderation record and let an abuser escape a manual org block.
+func deleteOrganization(c *gin.Context, orgID uuid.UUID) {
+	ctx := c.Request.Context()
+	if !authzOf(c).IsSuperadmin() {
+		status, _, err := organization.StatusOf(ctx, orgID)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if status != utils.StatusActive {
+			respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: an organization under moderation can only be removed by a platform admin", service.ErrForbidden))
+			return
+		}
+	}
+	healed, err := tenant.DeleteCascade(ctx, orgID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	// If the acting user was re-homed, hand back their new org so the UI can switch to it.
+	var newOrgID *uuid.UUID
+	uid := principalOf(c).ID
+	for _, h := range healed {
+		if h.CustomerID == uid {
+			id := h.NewOrgID
+			newOrgID = &id
+		}
+	}
+	respond(c, http.StatusOK, gin.H{"rehomed": len(healed), "newOrgId": newOrgID}, nil)
+}
+
+// moveOrgContent re-parents sourceID's content into a target org — either an existing one the caller
+// administers (targetOrgId) or a new one created inline (newOrgName, which counts against the
+// caller's org-creation limit).
+func moveOrgContent(c *gin.Context, sourceID uuid.UUID) {
+	var body struct {
+		TargetOrgID string `json:"targetOrgId"`
+		NewOrgName  string `json:"newOrgName"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: targetOrgId or newOrgName is required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	uid := principalOf(c).ID
+
+	var targetID uuid.UUID
+	switch {
+	case strings.TrimSpace(body.NewOrgName) != "":
+		if !authzOf(c).IsSuperadmin() {
+			if err := orgCreateLimitErr(ctx, uid); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+		}
+		org, err := tenant.CreateOrganizationWithOwner(ctx, strings.TrimSpace(body.NewOrgName), uid)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		targetID = org.ID
+	case strings.TrimSpace(body.TargetOrgID) != "":
+		id, err := uuid.FromString(strings.TrimSpace(body.TargetOrgID))
+		if err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid targetOrgId", service.ErrValidation))
+			return
+		}
+		if !requireOrgAdmin(c, id) { // you must administer the destination too
+			return
+		}
+		targetID = id
+	default:
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: targetOrgId or newOrgName is required", service.ErrValidation))
+		return
+	}
+
+	counts, err := tenant.MoveContent(ctx, sourceID, targetID)
+	respond(c, http.StatusOK, gin.H{"targetOrgId": targetID, "moved": counts}, err)
+}
+
+func setOrgExpectedCountry(c *gin.Context, orgID uuid.UUID) {
+	var body struct {
+		ExpectedCountry string `json:"expectedCountry"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: expectedCountry is required", service.ErrValidation))
+		return
+	}
+	code := strings.ToUpper(strings.TrimSpace(body.ExpectedCountry))
+	err := organization.SetExpectedCountry(c.Request.Context(), orgID, code)
+	respond(c, http.StatusOK, gin.H{"expectedCountry": code}, err)
 }
 
 // myEntitlements returns the caller's EFFECTIVE entitlements: within the selected org if one is
@@ -2633,7 +2811,7 @@ func redirect(c *gin.Context) {
 		}
 	}
 
-	if err := sendStatistics(c, key); err != nil {
+	if err := sendStatistics(c, key, url); err != nil {
 		slog.Warn("Failed to send stats", "error", err)
 	}
 
@@ -2654,15 +2832,27 @@ func redirect(c *gin.Context) {
 	c.Redirect(http.StatusFound, dest)
 }
 
-func sendStatistics(c *gin.Context, key string) error {
+func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
 	header := c.Request.Header
+	ip := c.ClientIP()
+	ctx := c.Request.Context()
 	event := stats.Event{
 		Key:       key,
-		IP:        c.ClientIP(),
+		IP:        ip,
 		UserAgent: header.Get("user-agent"),
 		Referer:   header.Get("referer"),
 		Timestamp: time.Now().UTC(),
 		Language:  header.Get("accept-language"),
+		OrgID:     url.OrganizationID,
+		Country:   stats.ResolveCountry(ctx, header.Get(edgeCountryHeader()), ip, url.OrganizationID),
 	}
-	return stats.Process(c.Request.Context(), event)
+	return stats.Process(ctx, event)
+}
+
+// edgeCountryHeader is the request header an upstream CDN uses to pass a resolved country code
+// (e.g. "CloudFront-Viewer-Country", "CF-IPCountry"), configured per deployment via GEO_COUNTRY_HEADER.
+// Empty (the default) means no edge geo — stats falls back to MaxMind on the IP. Header.Get is
+// case-insensitive, so no normalization is needed here.
+func edgeCountryHeader() string {
+	return os.Getenv("GEO_COUNTRY_HEADER")
 }
