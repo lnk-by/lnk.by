@@ -186,6 +186,7 @@ export const api = {
   listCustomers: () => request<Customer[]>("/customers"),
 
   // --- account / org moderation (superadmin) ---
+  fraudTrend: (days = 30) => request<{ date: string; count: number }[]>(`/admin/fraud-trend?days=${days}`),
   listUsers: (status?: string) => request<AdminUser[]>(`/admin/users${status ? `?status=${encodeURIComponent(status)}` : ""}`),
   listAdminOrgs: (status?: string) => request<AdminOrg[]>(`/admin/organizations${status ? `?status=${encodeURIComponent(status)}` : ""}`),
   setCustomerStatus: (cid: string, status: string, note: string) =>

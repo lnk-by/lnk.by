@@ -193,6 +193,7 @@ export default function AdminSafety() {
                     {orgOptions(blocked).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 </th>
+                <th>Submitter</th>
                 <th>Tries</th>
                 <th>
                   <select
@@ -218,6 +219,7 @@ export default function AdminSafety() {
                   </td>
                   <td><span className="muted" style={{ fontSize: 12.5 }}>{b.reason}</span></td>
                   <td><span className="muted">{b.organizationName || "—"}</span></td>
+                  <td><span className="muted" style={{ fontSize: 12.5 }} title={b.submitterEmail || "anonymous"}>{b.submitterEmail || "—"}</span></td>
                   <td><span className="clicks">{b.attempts}</span></td>
                   <td><StatusPill status={b.status} /></td>
                   <td>
