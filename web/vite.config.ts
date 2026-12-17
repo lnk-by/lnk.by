@@ -21,6 +21,14 @@ export default defineConfig({
         target: "http://localhost:8080",
         changeOrigin: true,
       },
+      // Social-login (OAuth) start + callback are backend routes, but the provider redirects the
+      // browser back to this (Vite) origin so the final hop lands on the SPA's /auth/callback. Proxy
+      // only /auth/oauth to the Go server; /auth/callback stays a frontend route. Requires
+      // APP_BASE_URL=http://localhost:5173 on the server so its redirect_uri uses this origin.
+      "/auth/oauth": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+      },
     },
   },
 });
