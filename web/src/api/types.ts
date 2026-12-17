@@ -59,6 +59,7 @@ export interface AdminOrg {
   status: AccountStatus;
   statusNote: string;
   blockedAttempts: number;
+  expectedCountry: string;
   plan: number;
   createdAt: string;
 }

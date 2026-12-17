@@ -184,6 +184,8 @@ export const api = {
     request<{ status: string; note: string }>(`/customers/${cid}/status`, { method: "PUT", body: { status, note } }),
   setOrgStatus: (orgId: string, status: string, note: string) =>
     request<{ status: string; note: string }>(`/organizations/${orgId}/status`, { method: "PUT", body: { status, note } }),
+  setOrgExpectedCountry: (orgId: string, expectedCountry: string) =>
+    request<{ expectedCountry: string }>(`/organizations/${orgId}/expected-country`, { method: "PUT", body: { expectedCountry } }),
 
   // personal (org-less) user entitlements — superadmin comps an individual account
   customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),

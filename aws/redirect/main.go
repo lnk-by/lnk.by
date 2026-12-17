@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -94,7 +96,7 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		}
 	}
 
-	if err := sendStatistics(ctx, key, req); err != nil {
+	if err := sendStatistics(ctx, key, req, url); err != nil {
 		slog.Warn("Failed to send stats", "error", err)
 	}
 
@@ -127,7 +129,14 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest) error {
+func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL) error {
+	// MaxMind + the DB live in the stats-record lambda, not here, so we only pass through an edge
+	// geo header (if the deployment sets GEO_COUNTRY_HEADER) and the org id; the stats lambda
+	// finishes the country resolution (IP geo, org hint) when Country is still empty.
+	var edgeCountry string
+	if h := os.Getenv("GEO_COUNTRY_HEADER"); h != "" {
+		edgeCountry = strings.ToUpper(strings.TrimSpace(req.Headers[strings.ToLower(h)]))
+	}
 	event := stats.Event{
 		Key:       key,
 		IP:        req.RequestContext.HTTP.SourceIP,
@@ -135,6 +144,8 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 		Referer:   req.Headers["referer"],
 		Timestamp: time.Now().UTC(),
 		Language:  req.Headers["accept-language"],
+		OrgID:     url.OrganizationID,
+		Country:   edgeCountry,
 	}
 
 	payload, err := json.Marshal(event)

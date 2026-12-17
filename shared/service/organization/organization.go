@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -21,6 +22,7 @@ type AdminOrg struct {
 	Status          utils.Status `json:"status"`
 	StatusNote      string       `json:"statusNote"`
 	BlockedAttempts int          `json:"blockedAttempts"`
+	ExpectedCountry string       `json:"expectedCountry"`
 	Plan            int          `json:"plan"`
 	CreatedAt       time.Time    `json:"createdAt"`
 }
@@ -34,7 +36,7 @@ func ListForAdmin(ctx context.Context, status string) ([]AdminOrg, error) {
 	}
 	defer conn.Release()
 	rows, err := conn.Query(ctx,
-		"SELECT id, name, status, status_note, blocked_attempts, plan, created_at FROM organization WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
+		"SELECT id, name, status, status_note, blocked_attempts, expected_country, plan, created_at FROM organization WHERE ($1 = '' OR status = $1) ORDER BY created_at DESC LIMIT 1000",
 		status)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list organizations: %w", err)
@@ -43,7 +45,7 @@ func ListForAdmin(ctx context.Context, status string) ([]AdminOrg, error) {
 	out := []AdminOrg{}
 	for rows.Next() {
 		var o AdminOrg
-		if err := rows.Scan(&o.ID, &o.Name, &o.Status, &o.StatusNote, &o.BlockedAttempts, &o.Plan, &o.CreatedAt); err != nil {
+		if err := rows.Scan(&o.ID, &o.Name, &o.Status, &o.StatusNote, &o.BlockedAttempts, &o.ExpectedCountry, &o.Plan, &o.CreatedAt); err != nil {
 			return nil, fmt.Errorf("failed to scan organization: %w", err)
 		}
 		out = append(out, o)
@@ -149,6 +151,53 @@ func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note stri
 		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
 	}
 	return nil
+}
+
+// ExpectedCountry returns an org's configured ISO-3166 alpha-2 geo hint ("" if none or no such row).
+// The stats geo step uses it only as a last-resort fallback when a click's country can't otherwise be
+// resolved, so this is read on the rare UNKNOWN click, not on every redirect.
+func ExpectedCountry(ctx context.Context, id uuid.UUID) string {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return ""
+	}
+	defer conn.Release()
+	var code string
+	if err := conn.QueryRow(ctx, "SELECT expected_country FROM organization WHERE id = $1", id).Scan(&code); err != nil {
+		return ""
+	}
+	return code
+}
+
+// SetExpectedCountry sets (or clears, with "") an org's ISO-3166 alpha-2 geo hint. The code is
+// normalized to upper-case; an empty string clears the hint. Any other non-2-letter value is rejected.
+func SetExpectedCountry(ctx context.Context, id uuid.UUID, code string) error {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code != "" && (len(code) != 2 || !isAlpha(code)) {
+		return fmt.Errorf("%w: expected_country must be a 2-letter ISO country code or empty", service.ErrValidation)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE organization SET expected_country = $2 WHERE id = $1", id, code)
+	if err != nil {
+		return fmt.Errorf("failed to set expected country: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
+	}
+	return nil
+}
+
+func isAlpha(s string) bool {
+	for _, r := range s {
+		if (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') {
+			return false
+		}
+	}
+	return true
 }
 
 // BumpBlocked increments an org's running count of flagged URL-creation attempts by its members.

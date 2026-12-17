@@ -10,6 +10,26 @@ function StatusTag({ s }: { s: AccountStatus }) {
   return <span className="plan-tag" style={{ position: "static", background: color + "22", color }}>{s}</span>;
 }
 
+// Inline editor for an org's geo hint (ISO-3166 alpha-2). Uncontrolled + save-on-blur so typing is
+// smooth; only writes when the (upper-cased) value actually changed. Empty clears the hint.
+function GeoHint({ value, onSave }: { value: string; onSave: (code: string) => Promise<void> }) {
+  return (
+    <input
+      className="fld-input"
+      defaultValue={value}
+      maxLength={2}
+      placeholder="—"
+      title="Fallback country (ISO-2) when a click's geo is unknown; blank to clear"
+      style={{ width: 52, textAlign: "center", textTransform: "uppercase", padding: "2px 6px" }}
+      onBlur={(e) => {
+        const code = e.target.value.trim().toUpperCase();
+        e.target.value = code;
+        if (code !== (value || "")) void onSave(code);
+      }}
+    />
+  );
+}
+
 function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
   return (
     <div className="card pad" style={{ flex: "1 1 120px", textAlign: "center" }}>
@@ -75,6 +95,15 @@ export default function AdminUsers() {
   const reactivateOrg = async (o: AdminOrg) => {
     if (await confirm({ title: "Reactivate organization?", body: `“${o.name}” will be usable again.`, confirmLabel: "Reactivate" }))
       await act(() => api.setOrgStatus(o.id, "active", ""));
+  };
+  const saveExpectedCountry = async (o: AdminOrg, code: string) => {
+    setError(null);
+    try {
+      await api.setOrgExpectedCountry(o.id, code);
+      setOrgs((prev) => (prev ?? []).map((x) => (x.id === o.id ? { ...x, expectedCountry: code } : x)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't set geo hint.");
+    }
   };
 
   if (forbidden) {
@@ -151,13 +180,14 @@ export default function AdminUsers() {
         ) : (
           <div className="table-wrap">
             <table className="links">
-              <thead><tr><th>Organization</th><th>Status</th><th>Flagged URLs</th><th>Note</th><th /></tr></thead>
+              <thead><tr><th>Organization</th><th>Status</th><th>Flagged URLs</th><th>Geo hint</th><th>Note</th><th /></tr></thead>
               <tbody>
                 {visibleOrgs.map((x) => (
                   <tr key={x.id}>
                     <td><strong>{x.name}</strong><div className="muted" style={{ fontSize: 12.5 }}>plan {x.plan}</div></td>
                     <td><StatusTag s={x.status} /></td>
                     <td style={{ textAlign: "right", color: x.blockedAttempts ? "#c0392b" : undefined }}>{x.blockedAttempts || ""}</td>
+                    <td><GeoHint value={x.expectedCountry} onSave={(code) => saveExpectedCountry(x, code)} /></td>
                     <td><span className="muted" style={{ fontSize: 12.5 }}>{x.statusNote}</span></td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       {x.status === "active"
@@ -166,7 +196,7 @@ export default function AdminUsers() {
                     </td>
                   </tr>
                 ))}
-                {visibleOrgs.length === 0 && <tr><td colSpan={5}><div className="empty">No organizations.</div></td></tr>}
+                {visibleOrgs.length === 0 && <tr><td colSpan={6}><div className="empty">No organizations.</div></td></tr>}
               </tbody>
             </table>
           </div>

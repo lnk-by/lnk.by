@@ -204,6 +204,20 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /organizations/{id}/expected-country:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    put:
+      tags: [organizations]
+      summary: Set an organization's ISO-3166 alpha-2 geo hint (empty to clear). A last-resort fallback for click geo when IP geo is unreliable (org admin, or superadmin).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [expectedCountry], properties: { expectedCountry: { type: string, description: "ISO-3166 alpha-2 country code, or empty to clear", maxLength: 2 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { expectedCountry: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /me/entitlements:
     get:

@@ -92,6 +92,50 @@ const swaggerUIHTML = `<!doctype html>
 </body>
 </html>`
 
+// configureTrustedProxies tells gin how to derive the real client IP, a deployment-topology concern
+// set once at startup via env (not a tenant setting):
+//
+//	TRUSTED_PROXIES  — unset or "none" (default): trust no proxy, so ClientIP() is the real socket
+//	                   peer and a client-supplied X-Forwarded-For can't spoof it. Correct for a bare
+//	                   instance (e.g. Lightsail) with nothing in front. "all"/"*": trust every proxy
+//	                   (only behind a load balancer/CDN that overwrites XFF). Otherwise a comma list
+//	                   of proxy CIDRs/IPs to trust (the LB's subnet, "127.0.0.1" for a local nginx).
+//	TRUSTED_PLATFORM — optional shortcut when a known CDN puts the real client IP in its own header:
+//	                   "cloudflare" (CF-Connecting-IP), "google"/"gae", "flyio", or a raw header name.
+//	                   When set, gin reads that header directly and TRUSTED_PROXIES no longer matters.
+func configureTrustedProxies(router *gin.Engine) {
+	switch tp := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); strings.ToLower(tp) {
+	case "", "none":
+		_ = router.SetTrustedProxies(nil)
+	case "all", "*":
+		_ = router.SetTrustedProxies([]string{"0.0.0.0/0", "::/0"})
+	default:
+		var list []string
+		for _, p := range strings.Split(tp, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				list = append(list, p)
+			}
+		}
+		if err := router.SetTrustedProxies(list); err != nil {
+			slog.Warn("invalid TRUSTED_PROXIES; trusting none", "value", tp, "error", err)
+			_ = router.SetTrustedProxies(nil)
+		}
+	}
+
+	switch plat := strings.TrimSpace(os.Getenv("TRUSTED_PLATFORM")); strings.ToLower(plat) {
+	case "":
+		// leave gin's default (walk X-Forwarded-For within the trusted-proxy set above)
+	case "cloudflare", "cf":
+		router.TrustedPlatform = gin.PlatformCloudflare
+	case "google", "gae", "appengine":
+		router.TrustedPlatform = gin.PlatformGoogleAppEngine
+	case "flyio", "fly":
+		router.TrustedPlatform = gin.PlatformFlyIO
+	default:
+		router.TrustedPlatform = plat // treat an unrecognized value as a raw header name
+	}
+}
+
 // BuildRouter constructs the full API router with the given authenticator. It does not
 // init the DB, serve static assets, or listen — those are the transport's job (the
 // server adds static routes and listens; the lambda wraps the router).
@@ -99,6 +143,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	authenticator = a
 
 	router := gin.New()
+	configureTrustedProxies(router)
 	router.Use(gin.Logger(), gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware)
 	router.RemoveExtraSlash = true
 
@@ -202,6 +247,15 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.PUT("/organizations/:id/status", func(c *gin.Context) {
 		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
 			setOrgStatus(c, orgID)
+		}
+	})
+	// A per-org geo hint (ISO-3166 alpha-2) used as a last-resort fallback when a click's country
+	// can't be resolved from an edge header or IP geo. A benign analytics preference, so an org
+	// admin may set it for their own org (superadmin for any).
+	router.PUT("/organizations/:id/expected-country", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgAdmin(c, orgID) {
+			setOrgExpectedCountry(c, orgID)
 		}
 	})
 	// Caller's own effective entitlements (org context if an org is selected, else personal).
@@ -1864,6 +1918,19 @@ func setOrgStatus(c *gin.Context, orgID uuid.UUID) {
 	respond(c, http.StatusOK, gin.H{"status": body.Status, "note": note}, err)
 }
 
+func setOrgExpectedCountry(c *gin.Context, orgID uuid.UUID) {
+	var body struct {
+		ExpectedCountry string `json:"expectedCountry"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: expectedCountry is required", service.ErrValidation))
+		return
+	}
+	code := strings.ToUpper(strings.TrimSpace(body.ExpectedCountry))
+	err := organization.SetExpectedCountry(c.Request.Context(), orgID, code)
+	respond(c, http.StatusOK, gin.H{"expectedCountry": code}, err)
+}
+
 // myEntitlements returns the caller's EFFECTIVE entitlements: within the selected org if one is
 // active (member override -> org -> plan), else their personal (org-less) resolution.
 func myEntitlements(c *gin.Context) {
@@ -2633,7 +2700,7 @@ func redirect(c *gin.Context) {
 		}
 	}
 
-	if err := sendStatistics(c, key); err != nil {
+	if err := sendStatistics(c, key, url); err != nil {
 		slog.Warn("Failed to send stats", "error", err)
 	}
 
@@ -2654,15 +2721,27 @@ func redirect(c *gin.Context) {
 	c.Redirect(http.StatusFound, dest)
 }
 
-func sendStatistics(c *gin.Context, key string) error {
+func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
 	header := c.Request.Header
+	ip := c.ClientIP()
+	ctx := c.Request.Context()
 	event := stats.Event{
 		Key:       key,
-		IP:        c.ClientIP(),
+		IP:        ip,
 		UserAgent: header.Get("user-agent"),
 		Referer:   header.Get("referer"),
 		Timestamp: time.Now().UTC(),
 		Language:  header.Get("accept-language"),
+		OrgID:     url.OrganizationID,
+		Country:   stats.ResolveCountry(ctx, header.Get(edgeCountryHeader()), ip, url.OrganizationID),
 	}
-	return stats.Process(c.Request.Context(), event)
+	return stats.Process(ctx, event)
+}
+
+// edgeCountryHeader is the request header an upstream CDN uses to pass a resolved country code
+// (e.g. "CloudFront-Viewer-Country", "CF-IPCountry"), configured per deployment via GEO_COUNTRY_HEADER.
+// Empty (the default) means no edge geo — stats falls back to MaxMind on the IP. Header.Get is
+// case-insensitive, so no normalization is needed here.
+func edgeCountryHeader() string {
+	return os.Getenv("GEO_COUNTRY_HEADER")
 }
