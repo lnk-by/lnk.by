@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useConfirm, usePrompt } from "../components/Confirm";
+import { TrendChart } from "../components/TrendChart";
 import type { AccountStatus, AdminOrg, AdminUser } from "../api/types";
 
 const STATUSES: AccountStatus[] = ["active", "blocked", "cancelled", "deleted"];
@@ -16,28 +17,6 @@ function Stat({ label, value, warn }: { label: string; value: number; warn?: boo
     <div className="card pad" style={{ flex: "1 1 120px", textAlign: "center" }}>
       <div style={{ fontSize: 26, fontWeight: 700, color: warn && value > 0 ? "#c0392b" : "var(--ink)" }}>{value}</div>
       <div className="muted" style={{ fontSize: 12.5 }}>{label}</div>
-    </div>
-  );
-}
-
-// A compact bar chart of daily flagged-URL attempts — enough to read the trend at a glance.
-function TrendChart({ data }: { data: { date: string; count: number }[] }) {
-  const max = Math.max(1, ...data.map((d) => d.count));
-  const total = data.reduce((s, d) => s + d.count, 0);
-  const recent = data.slice(-7).reduce((s, d) => s + d.count, 0);
-  return (
-    <div className="card pad">
-      <div className="chart-head">
-        <h2 style={{ fontSize: 15 }}>Flagged URL attempts</h2>
-        <span className="muted" style={{ fontSize: 12.5 }}>{total} in {data.length}d · {recent} this week</span>
-      </div>
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 56, marginTop: 10 }}>
-        {data.map((d) => (
-          <div key={d.date} title={`${d.date}: ${d.count}`} style={{ flex: 1, display: "flex", alignItems: "flex-end", height: "100%" }}>
-            <div style={{ width: "100%", height: `${(d.count / max) * 100}%`, minHeight: 1, background: d.count ? "#c0392b" : "var(--line)", borderRadius: 1 }} />
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -185,7 +164,7 @@ export default function AdminUsers() {
         <Stat label="Total flagged attempts" value={totalFlagged} warn />
       </div>
 
-      {trend.length > 0 && <div style={{ marginBottom: 16 }}><TrendChart data={trend} /></div>}
+      <div style={{ marginBottom: 16 }}><TrendChart data={trend} /></div>
 
       <div className="card">
         <div className="list-toolbar" style={{ gap: 10 }}>
