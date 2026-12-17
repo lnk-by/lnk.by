@@ -52,6 +52,7 @@ func registerLocalAuthRoutes(r *gin.Engine) {
 	g.POST("/resend-verification", authResendVerification)
 	g.POST("/request-reset", authRequestReset)
 	g.POST("/reset", authReset)
+	registerOAuthRoutes(r) // social login (/auth/oauth/:provider/start|callback)
 }
 
 // issueSession mints a session token for the account and returns it.

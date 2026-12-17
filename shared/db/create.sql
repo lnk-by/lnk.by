@@ -118,6 +118,17 @@ CREATE TABLE IF NOT EXISTS customer (
 -- Case-insensitive email uniqueness for live accounts (cancelled/deleted rows may repeat an email).
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_email_live ON customer (lower(email)) WHERE status NOT IN ('cancelled', 'deleted');
 
+-- External social logins (Google/Facebook/GitHub/…) linked to a customer; one person, many providers.
+CREATE TABLE IF NOT EXISTS auth_identity (
+	customer_id UUID         NOT NULL REFERENCES customer(id) ON DELETE CASCADE,
+	provider    VARCHAR(32)  NOT NULL,
+	subject     VARCHAR(255) NOT NULL,
+	email       VARCHAR(255) NOT NULL DEFAULT '',
+	created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_auth_identity_customer ON auth_identity (customer_id);
+
 -- Platform-scoped roles (superadmin; later support/billing). Not tied to any org:
 -- a superadmin has power over orgs that do not exist yet, so it cannot be a membership.
 CREATE TABLE IF NOT EXISTS platform_role (
