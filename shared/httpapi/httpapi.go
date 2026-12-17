@@ -26,6 +26,7 @@ import (
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/authz"
 	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/mailer"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/campaign"
@@ -734,6 +735,17 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		listInvitations(c)
 	})
 	router.GET("/invitations/:token", describeInvitation)
+	// Server-side delivery of an org invite email (shown in the UI only when a mail transport is set).
+	router.POST("/invitations/:token/send", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		sendOrgInvite(c, c.Param("token"))
+	})
 	router.DELETE("/invitations/:token", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
@@ -815,6 +827,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 	router.GET("/superadmin-invites/:token", describeSuperadminInvite) // public (accept page)
+	router.POST("/superadmin-invites/:token/send", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			sendSuperadminInvite(c, c.Param("token"))
+		}
+	})
 	router.DELETE("/superadmin-invites/:token", func(c *gin.Context) {
 		if requireSuperadmin(c) {
 			cancelSuperadminInvite(c)
@@ -2306,6 +2323,7 @@ func publicConfig(c *gin.Context) {
 		"oauthProviders":       enabledOAuthProviders(),
 		"passwordMinLength":    pol.MinLen,
 		"passwordRequireMixed": pol.RequireMixed,
+		"mailEnabled":          mailer.HasRealTransport(), // server can send email → offer server-send on invites
 	}, nil)
 }
 

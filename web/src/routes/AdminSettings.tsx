@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
+import { getAuthConfig } from "../lib/config";
 import type { Customer, Entitlements, Organization, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
@@ -79,6 +80,7 @@ export default function AdminSettings() {
 
   const [addEmail, setAddEmail] = useState("");
   const [inviteLink, setInviteLink] = useState<Link | null>(null);
+  const [mailEnabled, setMailEnabled] = useState(false);
 
   // Comp-a-user: pick an org-less account by email and edit their personal override.
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -103,6 +105,8 @@ export default function AdminSettings() {
     setAdmins(a);
     setInvites(i);
   }, []);
+
+  useEffect(() => { getAuthConfig().then((c) => setMailEnabled(c.mailEnabled)).catch(() => {}); }, []);
 
   useEffect(() => {
     (async () => {
@@ -284,6 +288,7 @@ export default function AdminSettings() {
               <ShareButtons
                 social={false}
                 content={{ url: inviteLink.url, subject: INVITE_SUBJECT, body: inviteBody(inviteLink), email: inviteLink.email }}
+                serverSend={mailEnabled ? () => api.sendSuperadminInvite(inviteLink.url.split("/").pop() ?? "").then(() => {}) : undefined}
               />
             </div>
           </div>

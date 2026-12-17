@@ -5,6 +5,7 @@ import { SignInPrompt } from "../components/SignInPrompt";
 import { useConfirm, usePrompt } from "../components/Confirm";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
+import { getAuthConfig } from "../lib/config";
 import { useSession } from "../lib/useSession";
 import { inviteMessage, inviteUrl } from "../lib/share";
 import { ShareButtons } from "../components/ShareButtons";
@@ -50,6 +51,7 @@ export default function Organizations() {
   const [inviteRole, setInviteRole] = useState<OrgRole>("member");
   const [invite, setInvite] = useState<{ token: string; email: string } | null>(null);
   const [invites, setInvites] = useState<PendingInvitation[]>([]);
+  const [mailEnabled, setMailEnabled] = useState(false);
 
   const activeId = session.orgId;
   const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
@@ -98,6 +100,8 @@ export default function Organizations() {
     if (isLoggedIn) void load();
     else setLoading(false);
   }, [isLoggedIn, load]);
+
+  useEffect(() => { getAuthConfig().then((c) => setMailEnabled(c.mailEnabled)).catch(() => {}); }, []);
 
   async function createOrg(e: FormEvent) {
     e.preventDefault();
@@ -393,6 +397,7 @@ export default function Organizations() {
                     <ShareButtons
                       social={false}
                       content={{ url, subject: `Join ${orgName} on lnk.by`, body: inviteMessage(orgName, url), email: invite.email }}
+                      serverSend={mailEnabled ? () => api.sendInvitation(invite.token).then(() => {}) : undefined}
                     />
                   </div>
                   <div className="sched-hint">Invite created for {invite.email}. Send it however you like — they accept by opening the link and signing in.</div>

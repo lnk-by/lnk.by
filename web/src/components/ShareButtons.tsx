@@ -35,11 +35,31 @@ const ShareArrow = (
     <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" /><path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
   </svg>
 );
+// Server-send: an envelope being dispatched (distinct from the outline mail-client icons).
+const SendServer = (
+  <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+    <path d="M2 4h20v2.2l-10 6-10-6V4zm0 4.5 10 6 10-6V20H2V8.5z" />
+  </svg>
+);
 
 // social=false hides public-broadcast channels (X) — right for a private workspace invite.
-export function ShareButtons({ content, social = true }: { content: ShareContent; social?: boolean }) {
+// serverSend, when passed, adds a "send via the server" button (shown only when the server can email);
+// it's the one channel that delivers without the admin's own mail client.
+export function ShareButtons({ content, social = true, serverSend }: { content: ShareContent; social?: boolean; serverSend?: () => Promise<void> }) {
   const [copied, setCopied] = useState(false);
+  const [sendState, setSendState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const open = (href: string) => window.open(href, "_blank", "noopener,noreferrer");
+  const doServerSend = async () => {
+    setSendState("sending");
+    try {
+      await serverSend!();
+      setSendState("sent");
+      setTimeout(() => setSendState("idle"), 2500);
+    } catch {
+      setSendState("error");
+      setTimeout(() => setSendState("idle"), 2500);
+    }
+  };
   const copy = async () => {
     try {
       await navigator.clipboard?.writeText(content.url);
@@ -52,6 +72,18 @@ export function ShareButtons({ content, social = true }: { content: ShareContent
 
   return (
     <div className="share-row">
+      {serverSend && (
+        <button
+          type="button"
+          className="share-btn server"
+          title={sendState === "error" ? "Couldn't send — try again" : "Send email from the server"}
+          aria-label="Send email from the server"
+          disabled={sendState === "sending"}
+          onClick={() => void doServerSend()}
+        >
+          {sendState === "sending" ? <span className="spinner" /> : sendState === "sent" ? <span className="share-check">✓</span> : sendState === "error" ? "!" : SendServer}
+        </button>
+      )}
       <button type="button" className="share-btn copy" title="Copy link" aria-label="Copy link" onClick={() => void copy()}>
         {copied ? <span className="share-check">✓</span> : Link}
       </button>

@@ -1155,6 +1155,16 @@ paths:
                   token: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /invitations/{token}/send:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    post:
+      tags: [invitations]
+      summary: Email the invitation to its recipient via the server (admin only; requires a configured mail transport)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { sent: { type: boolean }, to: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /invitations/{token}:
     parameters: [ { $ref: "#/components/parameters/Token" } ]
     get:
@@ -1231,6 +1241,16 @@ paths:
                 properties:
                   status: { type: string, enum: [granted, already, invited] }
                   token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /superadmin-invites/{token}/send:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    post:
+      tags: [superadmins]
+      summary: Email a superadmin invitation to its recipient via the server (superadmin; requires a configured mail transport)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { sent: { type: boolean }, to: { type: string } } } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }

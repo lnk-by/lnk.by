@@ -648,6 +648,7 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .share-btn.whatsapp { background: #25D366; }
 .share-btn.telegram { background: #229ED9; }
 .share-btn.x { background: #000; }
+.share-btn.server { background: #1a7f37; } /* send-from-server — a distinct action colour */
 .share-check { font-size: 16px; font-weight: 700; color: var(--primary); }
 .share-body { padding: 18px 20px 22px; }
 .share-modal .sub { font-family: var(--font-mono); font-size: 13px; }

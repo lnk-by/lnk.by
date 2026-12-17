@@ -15,7 +15,9 @@ import (
 	"github.com/lnk.by/shared/mailer"
 	"github.com/lnk.by/shared/ratelimit"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/localauth"
+	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -250,6 +252,51 @@ func authReset(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Password updated. You can sign in now."})
+}
+
+// sendOrgInvite emails an org invitation link to its recipient (server-side delivery). The caller
+// must be an admin of the invite's org (enforced at the route).
+func sendOrgInvite(c *gin.Context, token string) {
+	d, err := invitation.Describe(c.Request.Context(), token)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if d.Email == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: this invitation has no email to send to", service.ErrValidation))
+		return
+	}
+	link := appBaseURL(c) + "/invite/" + token
+	sendInviteMail(c, d.Email, "Join "+d.OrganizationName+" on lnk.by",
+		"You've been invited to the \""+d.OrganizationName+"\" workspace on lnk.by.", link)
+}
+
+// sendSuperadminInvite emails a platform-admin invitation link (superadmin only).
+func sendSuperadminInvite(c *gin.Context, token string) {
+	email, _, err := platformrole.DescribeInvite(c.Request.Context(), token)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if email == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: this invitation has no email to send to", service.ErrValidation))
+		return
+	}
+	link := appBaseURL(c) + "/superadmin-invite/" + token
+	sendInviteMail(c, email, "You're invited to administer lnk.by",
+		"You've been invited to become a platform administrator on lnk.by.", link)
+}
+
+// sendInviteMail delivers an invitation email via the configured transport (requires a real one).
+func sendInviteMail(c *gin.Context, to, subject, intro, link string) {
+	if !mailer.HasRealTransport() {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email is not configured on this server", service.ErrValidation))
+		return
+	}
+	text := intro + "\n\nAccept your invitation:\n" + link + "\n\nIf you weren't expecting this, you can ignore it."
+	html := "<p>" + intro + "</p><p><a href=\"" + link + "\">Accept your invitation</a></p><p>" + link + "</p>"
+	err := appMailer().Send(c.Request.Context(), to, subject, text, html)
+	respond(c, http.StatusOK, gin.H{"sent": err == nil, "to": to}, err)
 }
 
 // sendVerification emails a verification link (best-effort).

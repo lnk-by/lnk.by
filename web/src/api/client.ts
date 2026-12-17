@@ -103,7 +103,7 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
-  config: () => request<{ shortUrlBase: string; authMode: string; oauthProviders: string[]; passwordMinLength: number; passwordRequireMixed: boolean }>("/config", { anonymous: true }),
+  config: () => request<{ shortUrlBase: string; authMode: string; oauthProviders: string[]; passwordMinLength: number; passwordRequireMixed: boolean; mailEnabled: boolean }>("/config", { anonymous: true }),
 
   // --- local auth (AUTH_MODE=local): the server is the identity provider ---
   signup: (email: string, name: string, password: string) =>
@@ -175,6 +175,11 @@ export const api = {
 
   cancelInvitation: (token: string) =>
     request<unknown>(`/invitations/${token}`, { method: "DELETE", orgScoped: true }),
+  // server-side email delivery of an invite (available when the server has a mail transport)
+  sendInvitation: (token: string) =>
+    request<{ sent: boolean; to: string }>(`/invitations/${token}/send`, { method: "POST", orgScoped: true }),
+  sendSuperadminInvite: (token: string) =>
+    request<{ sent: boolean; to: string }>(`/superadmin-invites/${token}/send`, { method: "POST" }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
 
