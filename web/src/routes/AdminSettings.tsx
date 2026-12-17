@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
-import type { Customer, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
+import type { Customer, Entitlements, Organization, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
@@ -86,6 +86,18 @@ export default function AdminSettings() {
   const [compOpen, setCompOpen] = useState(false);
   const compUser = customers.find((c) => c.email.toLowerCase() === compEmail.trim().toLowerCase()) ?? null;
 
+  // Override any organization's limits (superadmin can comp any org, not just the active one).
+  const [orgs, setOrgs] = useState<Organization[]>([]);
+  const [orgPick, setOrgPick] = useState("");
+  const [orgLimitsOpen, setOrgLimitsOpen] = useState(false);
+  const [orgEff, setOrgEff] = useState<Entitlements | null>(null);
+  const pickedOrg = orgs.find((o) => o.id === orgPick) ?? null;
+  const openOrgLimits = async () => {
+    setOrgLimitsOpen(true);
+    setOrgEff(null);
+    if (orgPick) setOrgEff(await api.entitlements(orgPick).catch(() => null));
+  };
+
   const loadAdmins = useCallback(async () => {
     const [a, i] = await Promise.all([api.listSuperadmins(), api.listSuperadminInvites()]);
     setAdmins(a);
@@ -115,6 +127,7 @@ export default function AdminSettings() {
         setError(msg(e, "Failed to load settings — is the platform_setting migration applied?"));
       }
       setCustomers(await api.listCustomers().catch(() => []));
+      setOrgs(await api.listOrganizations().catch(() => []));
     })();
   }, [loadAdmins]);
 
@@ -173,11 +186,28 @@ export default function AdminSettings() {
       {error && <div className="err">{error}</div>}
       {notice && <div className="banner" style={{ background: "var(--primary-wash)" }}><div>{notice}</div></div>}
 
-      {/* --- Comp an individual user --- */}
+      {/* --- Organization limits (any org) --- */}
       <div className="card" style={{ marginBottom: 16 }}>
-        <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Comp an individual user</h2></div>
+        <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Organization limits</h2></div>
         <div className="sub" style={{ padding: "0 4px 10px" }}>
-          Grant an org-less user capabilities above their personal plan (beta testers, friends, the CEO’s kid). Org members are comped from the organization’s Members screen.
+          Grant any organization capabilities above its plan — for any organization, not just the one you are currently viewing.
+        </div>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "0 4px" }}>
+          <select className="fld-input" value={orgPick} onChange={(e) => setOrgPick(e.target.value)} style={{ minWidth: 260 }}>
+            <option value="">Select an organization…</option>
+            {orgs.map((o) => (
+              <option key={o.id} value={o.id}>{o.name}</option>
+            ))}
+          </select>
+          <button className="btn btn-ghost btn-sm" disabled={!pickedOrg} onClick={() => void openOrgLimits()}>Edit limits</button>
+        </div>
+      </div>
+
+      {/* --- Individual user limits --- */}
+      <div className="card" style={{ marginBottom: 16 }}>
+        <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Individual user limits</h2></div>
+        <div className="sub" style={{ padding: "0 4px 10px" }}>
+          Grant an individual user capabilities above their personal plan (beta testers, friends, the CEO’s kid). Members are also adjustable from the organization’s Members screen.
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", padding: "0 4px" }}>
           <input
@@ -325,9 +355,20 @@ export default function AdminSettings() {
         </div>
       </div>
 
+      {orgLimitsOpen && pickedOrg && (
+        <BundleEditor
+          title={`Organization limits · ${pickedOrg.name}`}
+          subtitle="Override this organization's capabilities, above its plan. Unchecked = inherit from the plan."
+          effective={orgEff}
+          load={() => api.orgOverride(pickedOrg.id)}
+          save={(b) => api.setOrgOverride(pickedOrg.id, b)}
+          onClose={() => setOrgLimitsOpen(false)}
+        />
+      )}
+
       {compOpen && compUser && (
         <BundleEditor
-          title={`Personal limits · ${compUser.email}`}
+          title={`Individual user limits · ${compUser.email}`}
           subtitle="Override this user's personal capabilities, above their plan. Unchecked = inherit from their plan."
           load={() => api.customerOverride(compUser.id)}
           save={(b) => api.setCustomerOverride(compUser.id, b)}

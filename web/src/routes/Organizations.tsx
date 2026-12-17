@@ -298,8 +298,8 @@ export default function Organizations() {
           <div className="page-head">
             <div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div>
             {superadmin && (
-              <button className="btn btn-ghost btn-sm" onClick={() => void openOrgLimits()} title="Grant this org capabilities above its plan">
-                ⚡ Org limits
+              <button className="btn btn-ghost btn-sm" onClick={() => void openOrgLimits()} title="Grant this organization capabilities above its plan">
+                ⚡ Organization limits
               </button>
             )}
           </div>
@@ -427,7 +427,7 @@ export default function Organizations() {
       )}
       {limitOrg && activeId && (
         <BundleEditor
-          title={`Org limits · ${activeOrg?.name ?? ""}`}
+          title={`Organization limits · ${activeOrg?.name ?? ""}`}
           subtitle="Grant this organization capabilities above its plan (superadmin comp). Unchecked = inherit from the plan."
           effective={eff}
           load={() => api.orgOverride(activeId)}

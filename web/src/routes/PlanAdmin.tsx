@@ -28,16 +28,16 @@ const EMPTY: Plan = {
 
 const NUMS: { key: keyof Plan; label: string }[] = [
   { key: "priceCents", label: "Price (cents)" },
-  { key: "maxShortURLs", label: "Max URLs  (-1 = ∞)" },
-  { key: "maxCampaigns", label: "Max campaigns  (-1 = ∞)" },
-  { key: "maxUrlsPerCampaign", label: "URLs / campaign  (-1 = ∞)" },
-  { key: "maxTtlSeconds", label: "Max TTL sec  (0 = ∞)" },
+  { key: "maxShortURLs", label: "Max short URLs  (-1 = unlimited)" },
+  { key: "maxCampaigns", label: "Max campaigns  (-1 = unlimited)" },
+  { key: "maxUrlsPerCampaign", label: "Max URLs per campaign  (-1 = unlimited)" },
+  { key: "maxTtlSeconds", label: "Max link lifetime, seconds  (0 = unlimited)" },
   { key: "statsLevel", label: "Stats level  (0–3)" },
-  { key: "maxSeats", label: "Max seats  (-1 = ∞)" },
-  { key: "maxOwnedOrganizations", label: "Max owned orgs / user  (-1 = ∞)" },
-  { key: "maxLandingPages", label: "Max landing pages  (-1 = ∞)" },
-  { key: "maxRouters", label: "Max routers  (-1 = ∞)" },
-  { key: "maxBrandProtections", label: "Max brand protections  (-1 = ∞)" },
+  { key: "maxSeats", label: "Max members per organization  (-1 = unlimited)" },
+  { key: "maxOwnedOrganizations", label: "Max organizations per user  (-1 = unlimited)" },
+  { key: "maxLandingPages", label: "Max landing pages  (-1 = unlimited)" },
+  { key: "maxRouters", label: "Max routers  (-1 = unlimited)" },
+  { key: "maxBrandProtections", label: "Max brand protections  (-1 = unlimited)" },
 ];
 
 const FLAGS: { key: keyof Plan; label: string }[] = [

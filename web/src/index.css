@@ -827,7 +827,7 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 }
 
 /* Capability override editor (BundleEditor): a tri-state grid of inherit-vs-override rows */
-.bundle-grid { display: flex; flex-direction: column; padding: 2px 0 6px; }
+.bundle-grid { display: flex; flex-direction: column; padding: 8px 20px 10px; }
 .bundle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 4px; border-bottom: 1px solid var(--line); }
 .bundle-row:last-child { border-bottom: none; }
 .bundle-name { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
@@ -836,7 +836,7 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .bundle-inherit { font-size: 12px; color: var(--slate-2); font-style: italic; }
 .bundle-int { display: flex; align-items: center; gap: 8px; }
 .bundle-unl { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--slate-2); cursor: pointer; }
-.form-error { color: #c0392b; font-size: 13px; padding: 6px 4px 0; }
+.form-error { color: #c0392b; font-size: 13px; padding: 0 20px 6px; }
 
 /* Visit-card contact channels editor */
 .ch-type { flex: 0 0 150px; }
