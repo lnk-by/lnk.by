@@ -252,6 +252,10 @@ export const api = {
   claimShortURLs: (keys: string[]) =>
     request<{ claimed: number }>("/shorturls/claim", { method: "POST", body: { keys }, orgScoped: true }),
 
+  // move links to a campaign within the org (campaignId null/"" detaches). Owner-or-admin.
+  moveToCampaign: (keys: string[], campaignId: string | null) =>
+    request<{ moved: number }>("/shorturls/campaign", { method: "POST", body: { keys, campaignId }, orgScoped: true }),
+
   listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 
   getCampaign: (id: string) => request<Campaign>(`/campaigns/${id}`, { orgScoped: true }),

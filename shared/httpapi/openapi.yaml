@@ -580,6 +580,20 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /shorturls/campaign:
+    post:
+      tags: [shorturls]
+      summary: Move links to a campaign within the org (bulk; omit/empty campaignId to detach). Owner-or-admin.
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: string } }, campaignId: { type: string, format: uuid, nullable: true } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { moved: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /shorturls/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:

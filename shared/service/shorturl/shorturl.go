@@ -517,3 +517,23 @@ func ClaimOwnerless(ctx context.Context, keys []string, orgID, customerID uuid.U
 	}
 	return int(tag.RowsAffected()), nil
 }
+
+// MoveToCampaign reassigns the given links to campaignID (nil = remove from any campaign), scoped to
+// the org and to owner-or-admin (ownerScope nil = admin may move any). Returns how many were moved.
+func MoveToCampaign(ctx context.Context, keys []string, campaignID, orgScope, ownerScope *uuid.UUID) (int, error) {
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx,
+		"UPDATE shorturl SET campaign_id = $1 WHERE key = ANY($2) AND status = 'active' AND ($3::uuid IS NULL OR organization_id = $3) AND ($4::uuid IS NULL OR customer_id = $4)",
+		campaignID, keys, orgScope, ownerScope)
+	if err != nil {
+		return 0, fmt.Errorf("failed to move short URLs to campaign: %w", err)
+	}
+	return int(tag.RowsAffected()), nil
+}

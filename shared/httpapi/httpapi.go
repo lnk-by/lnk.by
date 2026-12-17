@@ -391,6 +391,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			claimShortURLs(c)
 		}
 	})
+	// Move links between campaigns within the org (bulk). Owner-or-admin, like editing a link.
+	router.POST("/shorturls/campaign", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			moveShortURLsCampaign(c)
+		}
+	})
 	// Public: an interstitial landing page resolves its CTA's onward target by the entry key.
 	router.GET("/shorturls/:id/target", resolveShortURLTarget)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {
@@ -1225,6 +1231,38 @@ func claimShortURLs(c *gin.Context) {
 	}
 	n, err := shorturl.ClaimOwnerless(c.Request.Context(), body.Keys, *org, uid)
 	respond(c, http.StatusOK, gin.H{"claimed": n}, err)
+}
+
+// moveShortURLsCampaign reassigns links to a campaign (or detaches them, campaignId omitted/empty)
+// within the caller's org. The target campaign must belong to the org; a regular member may only
+// move their own links, an admin any. Returns how many were moved.
+func moveShortURLsCampaign(c *gin.Context) {
+	var body struct {
+		Keys       []string `json:"keys"`
+		CampaignID *string  `json:"campaignId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: keys are required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	var campID *uuid.UUID
+	if body.CampaignID != nil && strings.TrimSpace(*body.CampaignID) != "" {
+		cid, err := uuid.FromString(strings.TrimSpace(*body.CampaignID))
+		if err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid campaignId", service.ErrValidation))
+			return
+		}
+		// The target campaign must belong to the caller's org (can't move links into another org's).
+		if _, err := service.Retrieve(ctx, campaign.RetrieveSQL, cid.String(), authzOf(c).OrgScope(),
+			func(x *campaign.Campaign) (*campaign.Campaign, error) { return x, nil }); err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		campID = &cid
+	}
+	n, err := shorturl.MoveToCampaign(ctx, body.Keys, campID, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope())
+	respond(c, http.StatusOK, gin.H{"moved": n}, err)
 }
 
 // shortURLStats returns click statistics for a short URL owned by the active org, as JSON

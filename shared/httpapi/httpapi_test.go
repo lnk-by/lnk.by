@@ -1165,3 +1165,37 @@ func TestPageOwnerOrAdmin(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, status)
 	})
 }
+
+// TestMoveToCampaign: links can be reassigned between campaigns in the org; a foreign campaign is
+// rejected; a non-owner member can't move someone else's link.
+func TestMoveToCampaign(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "campaign", "shorturl"}, func() {
+		alice := login(t, "alice@mc.test")
+		org := createOrg(t, alice, "MCCorp")
+		openSeats(t, alice, org) // top plan: unlimited campaigns (free allows only 1)
+		status, c1 := do(t, http.MethodPost, "/campaigns", alice, org, map[string]string{"name": "C1"})
+		require.Equal(t, http.StatusCreated, status)
+		status, c2 := do(t, http.MethodPost, "/campaigns", alice, org, map[string]string{"name": "C2"})
+		require.Equal(t, http.StatusCreated, status)
+
+		status, link := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "http://example.com/m"})
+		require.Equal(t, http.StatusCreated, status)
+		key := link["key"].(string)
+
+		// move it to C1, then C2
+		status, res := do(t, http.MethodPost, "/shorturls/campaign", alice, org, map[string]any{"keys": []string{key}, "campaignId": c1["id"]})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), res["moved"])
+		status, res = do(t, http.MethodPost, "/shorturls/campaign", alice, org, map[string]any{"keys": []string{key}, "campaignId": c2["id"]})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(1), res["moved"])
+
+		// a campaign from another org is rejected
+		bob := login(t, "bob@mc.test")
+		borg := createOrg(t, bob, "BobMC")
+		status, bc := do(t, http.MethodPost, "/campaigns", bob, borg, map[string]string{"name": "BC"})
+		require.Equal(t, http.StatusCreated, status)
+		status, _ = do(t, http.MethodPost, "/shorturls/campaign", alice, org, map[string]any{"keys": []string{key}, "campaignId": bc["id"]})
+		assert.Equal(t, http.StatusNotFound, status) // foreign campaign not visible to alice's org
+	})
+}

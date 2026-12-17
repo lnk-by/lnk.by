@@ -197,6 +197,8 @@ export default function Links() {
     }
   }); // bulk-op selection, by key — restored on return
   const [copiedN, setCopiedN] = useState(0); // transient "copied N" confirmation
+  const [moving, setMoving] = useState(false); // bulk "move to campaign" modal open
+  const [moveTarget, setMoveTarget] = useState(""); // chosen campaign id ("" = no campaign)
   const [pageSize, setPageSize] = useState(() => {
     const n = Number(lsGet(LS_PAGESIZE));
     return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_SIZE;
@@ -661,6 +663,18 @@ export default function Links() {
     navigate("/analytics", { state: { selectKeys: selectedVisible.map((r) => r.key) } });
   }
 
+  // Reassign the selected links to a campaign (or detach, campaignId null) within the org.
+  async function bulkMove(campaignId: string | null) {
+    const keys = selectedVisible.map((r) => r.key);
+    try {
+      await api.moveToCampaign(keys, campaignId);
+      setRows((prev) => prev.map((r) => (selected.has(r.key) ? { ...r, campaignId } : r)));
+      setMoving(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't move the links.");
+    }
+  }
+
   // The per-link action buttons, shared by the row ⋯ menu and the edit popup. inEdit closes the popup
   // before opening another modal (so they don't stack); navigation closes the list anyway.
   function linkActions(a: { key: string; full: string; landingPageId: string | null; routerId: string | null; target: string; inEdit?: boolean }) {
@@ -854,6 +868,7 @@ export default function Links() {
                 {bulkBtn(copiedN ? <span className="bulk-check">✓</span> : "⧉", copiedN ? `Copied ${copiedN}` : "Copy links to clipboard", () => void bulkCopy())}
                 {bulkBtn(ShareIcon, "Share links", bulkShare)}
                 {isLoggedIn && bulkBtn("🔄", "Refresh preview thumbnails", () => void bulkRefresh())}
+                {isLoggedIn && bulkBtn("🗂", "Move to campaign", () => { setMoveTarget(""); setMoving(true); })}
                 {isLoggedIn && bulkBtn("📊", "Combined analytics", bulkAnalytics)}
                 {bulkBtn("🗑", "Delete links", () => void bulkDelete(), "danger")}
               </div>
@@ -1088,6 +1103,32 @@ export default function Links() {
           </div>
         </div>
       )}
+      {moving && (
+        <div className="modal-overlay" onClick={() => setMoving(false)}>
+          <div className="modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h2>Move {selectedVisible.length} link{selectedVisible.length > 1 ? "s" : ""}</h2>
+                <div className="sub">Reassign the selected links to a campaign in this organization.</div>
+              </div>
+              <button className="iconbtn" onClick={() => setMoving(false)} aria-label="Close">✕</button>
+            </div>
+            <div style={{ padding: "4px 2px 10px" }}>
+              <select className="filter-select" value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)} style={{ width: "100%" }}>
+                <option value="">No campaign</option>
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="links-foot">
+              <button className="btn btn-ghost" onClick={() => setMoving(false)}>Cancel</button>
+              <button className="btn btn-primary" onClick={() => void bulkMove(moveTarget || null)}>Move</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {sharing && (
         <div className="modal-overlay" {...shareOverlay}>
           <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
