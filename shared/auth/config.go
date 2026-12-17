@@ -37,6 +37,13 @@ func FromEnv(ctx context.Context) (Authenticator, error) {
 	case "dev":
 		return NewDevAuthenticator(DevSecret()), nil
 
+	case "local":
+		secret := SessionSecret()
+		if secret == "" {
+			return nil, fmt.Errorf("AUTH_MODE=local requires SESSION_SECRET")
+		}
+		return NewLocalAuthenticator(secret), nil
+
 	case "apikey":
 		key := os.Getenv("API_KEY")
 		if key == "" {
@@ -58,6 +65,6 @@ func FromEnv(ctx context.Context) (Authenticator, error) {
 		return NewJWTAuthenticator(keyFunc, os.Getenv("JWT_ISSUER"), os.Getenv("JWT_AUDIENCE")), nil
 
 	default:
-		return nil, fmt.Errorf("unknown AUTH_MODE %q (want anonymous|apikey|jwt)", mode)
+		return nil, fmt.Errorf("unknown AUTH_MODE %q (want anonymous|dev|local|apikey|jwt)", mode)
 	}
 }

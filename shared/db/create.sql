@@ -103,6 +103,11 @@ CREATE TABLE IF NOT EXISTS customer (
 	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
 	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
 	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of this user's flagged URL-creation attempts
+	-- Local auth (AUTH_MODE=local): bcrypt hash (NULL = external IdP / dev user), verified flag, and the
+	-- password-changed anchor that makes reset tokens single-use. See docs/AUTH.md.
+	password_hash TEXT,
+	email_verified BOOLEAN NOT NULL DEFAULT false,
+	pw_changed_at TIMESTAMPTZ,
 	-- Personal billing tier for an org-less (independent) user — mirrors organization.plan.
 	plan INT NOT NULL DEFAULT 0,
 	-- The user's personal capability override bundle; its parent is def:usr:<plan>.
@@ -110,6 +115,8 @@ CREATE TABLE IF NOT EXISTS customer (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Case-insensitive email uniqueness for live accounts (cancelled/deleted rows may repeat an email).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_email_live ON customer (lower(email)) WHERE status NOT IN ('cancelled', 'deleted');
 
 -- Platform-scoped roles (superadmin; later support/billing). Not tied to any org:
 -- a superadmin has power over orgs that do not exist yet, so it cannot be a membership.
