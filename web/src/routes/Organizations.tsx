@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
-import { useConfirm } from "../components/Confirm";
+import { useConfirm, usePrompt } from "../components/Confirm";
 import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
@@ -20,6 +20,7 @@ export default function Organizations() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const prompt = usePrompt();
 
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [myId, setMyId] = useState<string | null>(null);
@@ -180,7 +181,7 @@ export default function Organizations() {
   async function setOrgBlocked(o: Organization, block: boolean) {
     let note = "";
     if (block) {
-      const r = window.prompt(`Block organization "${o.name}"? Reason:`, "");
+      const r = await prompt({ title: `Block organization "${o.name}"`, body: "Blocking disables the organization for all its members.", label: "Reason", placeholder: "e.g. spam", confirmLabel: "Block", danger: true });
       if (r === null) return;
       note = r;
     }

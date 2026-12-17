@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
-import { useConfirm } from "../components/Confirm";
+import { useConfirm, usePrompt } from "../components/Confirm";
 import type { AccountStatus, AdminOrg, AdminUser } from "../api/types";
 
 const STATUSES: AccountStatus[] = ["active", "blocked", "cancelled", "deleted"];
@@ -23,6 +23,7 @@ function Stat({ label, value, warn }: { label: string; value: number; warn?: boo
 // who's accumulating flagged-URL attempts (the signal that drives auto-block).
 export default function AdminUsers() {
   const confirm = useConfirm();
+  const prompt = usePrompt();
   const [tab, setTab] = useState<"users" | "orgs">("users");
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [orgs, setOrgs] = useState<AdminOrg[] | null>(null);
@@ -60,7 +61,7 @@ export default function AdminUsers() {
     }
   }
   const blockUser = async (u: AdminUser) => {
-    const note = window.prompt(`Block ${u.email}? Reason (shown to the user):`, "");
+    const note = await prompt({ title: `Block ${u.email}`, body: "The reason is shown to the user on the blocked screen.", label: "Reason", placeholder: "e.g. phishing", confirmLabel: "Block", danger: true });
     if (note !== null) await act(() => api.setCustomerStatus(u.id, "blocked", note));
   };
   const reactivateUser = async (u: AdminUser) => {
@@ -68,7 +69,7 @@ export default function AdminUsers() {
       await act(() => api.setCustomerStatus(u.id, "active", ""));
   };
   const blockOrg = async (o: AdminOrg) => {
-    const note = window.prompt(`Block organization "${o.name}"? Reason:`, "");
+    const note = await prompt({ title: `Block organization "${o.name}"`, body: "Blocking disables the organization for all its members.", label: "Reason", placeholder: "e.g. spam", confirmLabel: "Block", danger: true });
     if (note !== null) await act(() => api.setOrgStatus(o.id, "blocked", note));
   };
   const reactivateOrg = async (o: AdminOrg) => {
