@@ -271,6 +271,9 @@ export default function Organizations() {
               <tbody>
                 {visibleOrgs.map((o) => {
                   const active = o.id === activeId;
+                  // The UI only knows your role in the ACTIVE org, so for others only a superadmin
+                  // (admin-equivalent everywhere, which the backend enforces) may rename/delete.
+                  const canManage = superadmin || (active && isAdmin);
                   return (
                     <tr key={o.id}>
                       <td>
@@ -291,13 +294,13 @@ export default function Organizations() {
                         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
                           {superadmin && <button className="iconbtn" title="Override this organization's limits" onClick={() => void openOrgLimits(o.id)}>⚡ Limits</button>}
                           {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
-                          {active && isAdmin && editingId === o.id && (
+                          {canManage && editingId === o.id && (
                             <>
                               <button className="iconbtn" onClick={() => void saveRename(o)}>Save</button>
                               <button className="iconbtn" onClick={() => setEditingId(null)}>Cancel</button>
                             </>
                           )}
-                          {active && isAdmin && editingId !== o.id && (
+                          {canManage && editingId !== o.id && (
                             <>
                               <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>Rename</button>
                               <button className="iconbtn danger" onClick={() => void deleteOrg(o)}>Delete</button>
