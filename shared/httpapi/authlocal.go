@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -42,8 +43,9 @@ func throttle(c *gin.Context, lim *ratelimit.Limiter, key string) bool {
 	return true
 }
 
-// appMailer is the configured transactional mailer (log transport by default).
-var appMailer = mailer.FromEnv()
+// appMailer resolves the configured transactional mailer lazily (on first send) — NOT at package
+// init, which would run before the server loads .env and so always pick the default log transport.
+var appMailer = sync.OnceValue(mailer.FromEnv)
 
 // requireVerification reports whether email must be verified before login. REQUIRE_EMAIL_VERIFICATION
 // overrides; otherwise it's on iff a real mail transport is configured (so a self-host without email
@@ -205,7 +207,7 @@ func authRequestReset(c *gin.Context) {
 		tok, e := auth.GeneratePurposeToken(auth.SessionSecret(), acc.PasswordAnchor, acc.ID, auth.PurposeReset, resetTTL)
 		if e == nil {
 			link := appBaseURL(c) + "/reset?token=" + tok
-			_ = appMailer.Send(c.Request.Context(), acc.Email, "Reset your lnk.by password",
+			_ = appMailer().Send(c.Request.Context(), acc.Email, "Reset your lnk.by password",
 				"Reset your password:\n\n"+link+"\n\nThis link expires in 1 hour. If you didn't ask, ignore this.",
 				`<p>Reset your password:</p><p><a href="`+link+`">`+link+`</a></p><p>This link expires in 1 hour.</p>`)
 		}
@@ -257,7 +259,7 @@ func sendVerification(c *gin.Context, acc *localauth.Account) {
 		return
 	}
 	link := appBaseURL(c) + "/verify?token=" + tok
-	_ = appMailer.Send(c.Request.Context(), acc.Email, "Verify your lnk.by email",
+	_ = appMailer().Send(c.Request.Context(), acc.Email, "Verify your lnk.by email",
 		"Welcome! Verify your email:\n\n"+link+"\n\nThis link expires in 24 hours.",
 		`<p>Welcome! Verify your email:</p><p><a href="`+link+`">`+link+`</a></p><p>This link expires in 24 hours.</p>`)
 }

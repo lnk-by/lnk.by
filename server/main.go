@@ -20,14 +20,20 @@ import (
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
-func initDbConnection() error {
+// loadEnv loads server/.env into the process environment. It MUST run before anything reads config
+// (auth mode, session secret, mailer, …) — godotenv.Load does not override vars already set in the
+// real environment, so OS env still wins.
+func loadEnv() error {
 	if err := godotenv.Load(); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("failed to load .env: %w", err)
 		}
 		slog.Info(".env file not found, continuing...")
 	}
+	return nil
+}
 
+func initDbConnection() error {
 	ctx := context.Background()
 
 	if err := db.InitFromEnvironment(ctx); err != nil {
@@ -45,6 +51,11 @@ func initDbConnection() error {
 }
 
 func run() error {
+	// Load .env FIRST so AUTH_MODE/SESSION_SECRET/MAIL_* etc. are visible to everything below.
+	if err := loadEnv(); err != nil {
+		return err
+	}
+
 	authenticator, err := auth.FromEnv(context.Background())
 	if err != nil {
 		return fmt.Errorf("failed to configure authenticator: %w", err)
