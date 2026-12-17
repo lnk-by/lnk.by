@@ -328,6 +328,9 @@ textarea.fld-input { resize: vertical; }
 .vbar-fill[data-last] { background: var(--primary); }
 .vbar:hover .vbar-fill { background: var(--primary); }
 .vbar-tick { font-style: normal; font-family: var(--font-mono); font-size: 9.5px; color: var(--slate-2); white-space: nowrap; }
+/* danger tone — e.g. the flagged-URL (fraud) attempts chart */
+.vbars-danger .vbar-fill { background: color-mix(in srgb, #c0392b 32%, var(--line)); }
+.vbars-danger .vbar-fill[data-last], .vbars-danger .vbar:hover .vbar-fill { background: #c0392b; }
 
 .hbars { display: flex; flex-direction: column; gap: 10px; }
 .hbar { display: grid; grid-template-columns: 110px 1fr 56px; align-items: center; gap: 12px; font-size: 13.5px; }

@@ -50,7 +50,7 @@ export default function AdminUsers() {
       const [u, o, tr, anon] = await Promise.all([
         api.listUsers(),
         api.listAdminOrgs(),
-        api.fraudTrend(90).catch(() => []),
+        api.fraudTrend(365).catch(() => []),
         api.anonymousFlagged().then((r) => r.count).catch(() => 0),
       ]);
       setUsers(u);
