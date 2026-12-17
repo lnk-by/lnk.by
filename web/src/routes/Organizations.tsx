@@ -30,7 +30,7 @@ export default function Organizations() {
   // Capability-override editor: a member's limits, or the whole org's (superadmin comp). `eff` holds
   // the current effective entitlements so inherited rows can show the live value.
   const [limitMember, setLimitMember] = useState<Member | null>(null);
-  const [limitOrg, setLimitOrg] = useState(false);
+  const [limitOrgId, setLimitOrgId] = useState<string | null>(null); // org whose limits are open (any org, superadmin)
   const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -56,10 +56,10 @@ export default function Organizations() {
     setEff(null);
     if (activeId) setEff(await api.memberEntitlements(activeId, m.customerId).catch(() => null));
   };
-  const openOrgLimits = async () => {
-    setLimitOrg(true);
+  const openOrgLimits = async (orgId: string) => {
+    setLimitOrgId(orgId);
     setEff(null);
-    if (activeId) setEff(await api.entitlements(activeId).catch(() => null));
+    setEff(await api.entitlements(orgId).catch(() => null));
   };
 
   const load = useCallback(async () => {
@@ -289,6 +289,7 @@ export default function Organizations() {
                       </td>
                       <td style={{ textAlign: "right" }}>
                         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                          {superadmin && <button className="iconbtn" title="Override this organization's limits" onClick={() => void openOrgLimits(o.id)}>⚡ Limits</button>}
                           {!active && <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>}
                           {active && isAdmin && editingId === o.id && (
                             <>
@@ -319,7 +320,7 @@ export default function Organizations() {
           <div className="page-head">
             <div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div>
             {superadmin && (
-              <button className="btn btn-ghost btn-sm" onClick={() => void openOrgLimits()} title="Grant this organization capabilities above its plan">
+              <button className="btn btn-ghost btn-sm" onClick={() => activeId && void openOrgLimits(activeId)} title="Grant this organization capabilities above its plan">
                 ⚡ Organization limits
               </button>
             )}
@@ -447,14 +448,14 @@ export default function Organizations() {
           onClose={() => { setLimitMember(null); setEff(null); }}
         />
       )}
-      {limitOrg && activeId && (
+      {limitOrgId && (
         <BundleEditor
-          title={`Organization limits · ${activeOrg?.name ?? ""}`}
+          title={`Organization limits · ${orgs.find((o) => o.id === limitOrgId)?.name ?? ""}`}
           subtitle="Grant this organization capabilities above its plan (superadmin comp). Unchecked = inherit from the plan."
           effective={eff}
-          load={() => api.orgOverride(activeId)}
-          save={(b) => api.setOrgOverride(activeId, b)}
-          onClose={() => { setLimitOrg(false); setEff(null); }}
+          load={() => api.orgOverride(limitOrgId)}
+          save={(b) => api.setOrgOverride(limitOrgId, b)}
+          onClose={() => { setLimitOrgId(null); setEff(null); }}
         />
       )}
     </>
