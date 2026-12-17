@@ -85,7 +85,9 @@ var (
 	// The editor's PUT carries no status, so keep the existing one when $7 is empty (an empty
 	// status would violate the status CHECK constraint).
 	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = COALESCE(NULLIF($7, ''), status), config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)"
-	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2)"
+	// $2 = org scope; $3 = owner scope (customer_id) — nil for an org admin, so only the creator or
+	// an admin can delete (matches short URLs).
+	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
 	ListSQL     service.ListSQL[*LandingPage]     = `
 		SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, created_at, updated_at
 		FROM landingpage

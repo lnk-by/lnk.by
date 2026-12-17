@@ -513,7 +513,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		// config travels with the row; re-publish the baked HTML after the update, then refresh the
 		// cached preview card of every short link pointing at this page (its content may have changed).
 		orgScope := authzOf(c).OrgScope()
-		updateOwnedAndFinalize(c, landingpage.RetrieveSQL, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
+		updateOwnedScopedAndFinalize(c, landingpage.RetrieveSQL, landingpage.UpdateSQL, func(id uuid.UUID, p *landingpage.LandingPage) error {
 			if err := landingpage.Publish(c.Request.Context(), p); err != nil {
 				return err
 			}
@@ -537,7 +537,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		deleteEntityAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
+		deleteEntityScopedAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
 	})
 	// Attach/detach the router a page sources its buttons from (owner-or-admin).
 	router.PUT("/landingpages/:id/router", func(c *gin.Context) {
@@ -995,6 +995,13 @@ func deleteEntityScoped[K any, T service.Retrievable[K]](c *gin.Context, sql ser
 
 func deleteEntityAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope *uuid.UUID, finalizer func(id K) error) {
 	err := service.Delete(c.Request.Context(), sql, c.Param("id"), scope, finalizer)
+	respond(c, http.StatusNoContent, nil, err)
+}
+
+// deleteEntityScopedAndFinalize deletes with an org scope AND an owner scope ($3, owner-or-admin),
+// plus a finalizer — for resources (e.g. landing pages) where only the creator or an admin may delete.
+func deleteEntityScopedAndFinalize[K any, T service.Retrievable[K]](c *gin.Context, sql service.DeleteSQL[T], scope, ownerScope *uuid.UUID, finalizer func(id K) error) {
+	err := service.DeleteScoped(c.Request.Context(), sql, c.Param("id"), scope, ownerScope, finalizer)
 	respond(c, http.StatusNoContent, nil, err)
 }
 

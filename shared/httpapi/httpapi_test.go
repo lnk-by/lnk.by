@@ -1133,3 +1133,35 @@ func TestClaimGuestLinks(t *testing.T) {
 		assert.Equal(t, float64(0), res["claimed"])
 	})
 }
+
+// TestPageOwnerOrAdmin: landing pages are creator-or-admin for edit/delete (matching short URLs) —
+// a regular member cannot change another member's page.
+func TestPageOwnerOrAdmin(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "landingpage"}, func() {
+		alice := login(t, "alice@po.test")
+		org := createOrg(t, alice, "POCorp")
+		openSeats(t, alice, org)
+		bob := joinOrg(t, alice, org, "bob@po.test", "member")
+		dave := joinOrg(t, alice, org, "dave@po.test", "member")
+
+		status, page := do(t, http.MethodPost, "/landingpages", bob, org, map[string]any{"name": "BobPage", "template": "landing", "configuration": map[string]any{"headline": "Hi"}})
+		require.Equal(t, http.StatusCreated, status)
+		id := page["id"].(string)
+
+		// dave (member, not the owner) can neither edit nor delete it
+		status, _ = do(t, http.MethodPut, "/landingpages/"+id, dave, org, map[string]any{"name": "Hijacked", "template": "landing", "configuration": map[string]any{"headline": "X"}})
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodDelete, "/landingpages/"+id, dave, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// bob (owner) can edit his own
+		status, _ = do(t, http.MethodPut, "/landingpages/"+id, bob, org, map[string]any{"name": "BobPage2", "template": "landing", "configuration": map[string]any{"headline": "Hi2"}})
+		assert.Equal(t, http.StatusOK, status)
+
+		// alice (admin) can delete another member's page
+		status, _ = do(t, http.MethodDelete, "/landingpages/"+id, alice, org, nil)
+		assert.Equal(t, http.StatusNoContent, status)
+	})
+}
