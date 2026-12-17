@@ -71,6 +71,7 @@ func PeekSubject(raw string) (uuid.UUID, error) {
 const (
 	PurposeVerify = "verify"
 	PurposeReset  = "reset"
+	PurposeLink   = "link" // authenticated user attaching a social provider to their account
 )
 
 // GeneratePurposeToken mints a short-lived token for a one-off action (verify/reset). extra is mixed

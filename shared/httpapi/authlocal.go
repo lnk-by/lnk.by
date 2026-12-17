@@ -12,6 +12,7 @@ import (
 
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/mailer"
+	"github.com/lnk.by/shared/ratelimit"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/localauth"
 	"github.com/lnk.by/shared/utils"
@@ -22,6 +23,24 @@ const (
 	verifyTTL  = 24 * time.Hour
 	resetTTL   = time.Hour
 )
+
+// Abuse limiters (per-process). credsLimiter guards credential guessing (login/reset) by ip+email;
+// mailLimiter guards email floods (signup/reset-request/resend) by ip.
+var (
+	credsLimiter = ratelimit.New(10, 15*time.Minute)
+	mailLimiter  = ratelimit.New(15, time.Hour)
+)
+
+// throttle enforces a limiter for key; on exceed it writes 429 + Retry-After and returns false.
+func throttle(c *gin.Context, lim *ratelimit.Limiter, key string) bool {
+	ok, retry := lim.Allow(key)
+	if !ok {
+		c.Header("Retry-After", fmt.Sprintf("%.0f", retry.Seconds()))
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "too many attempts — try again later"})
+		return false
+	}
+	return true
+}
 
 // appMailer is the configured transactional mailer (log transport by default).
 var appMailer = mailer.FromEnv()
@@ -52,6 +71,24 @@ func registerLocalAuthRoutes(r *gin.Engine) {
 	g.POST("/resend-verification", authResendVerification)
 	g.POST("/request-reset", authRequestReset)
 	g.POST("/reset", authReset)
+	// Linked social accounts (authenticated): list, mint a link-token, unlink.
+	g.GET("/identities", func(c *gin.Context) {
+		if requireUser(c) {
+			list, err := localauth.ListIdentities(c.Request.Context(), principalOf(c).ID)
+			respond(c, http.StatusOK, list, err)
+		}
+	})
+	g.POST("/link-token", func(c *gin.Context) {
+		if requireUser(c) {
+			tok, err := auth.GeneratePurposeToken(auth.SessionSecret(), "", principalOf(c).ID, auth.PurposeLink, 10*time.Minute)
+			respond(c, http.StatusOK, gin.H{"linkToken": tok}, err)
+		}
+	})
+	g.DELETE("/identities/:provider", func(c *gin.Context) {
+		if requireUser(c) {
+			respond(c, http.StatusOK, gin.H{"ok": true}, localauth.Unlink(c.Request.Context(), principalOf(c).ID, c.Param("provider")))
+		}
+	})
 	registerOAuthRoutes(r) // social login (/auth/oauth/:provider/start|callback)
 }
 
@@ -69,6 +106,9 @@ func authSignup(c *gin.Context) {
 	var body struct{ Email, Name, Password string }
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email, name and password are required", service.ErrValidation))
+		return
+	}
+	if !throttle(c, mailLimiter, c.ClientIP()) {
 		return
 	}
 	ctx := c.Request.Context()
@@ -97,6 +137,9 @@ func authLogin(c *gin.Context) {
 	var body struct{ Email, Password string }
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email and password are required", service.ErrValidation))
+		return
+	}
+	if !throttle(c, credsLimiter, c.ClientIP()+"|"+strings.ToLower(strings.TrimSpace(body.Email))) {
 		return
 	}
 	acc, err := localauth.Login(c.Request.Context(), body.Email, body.Password)
@@ -143,6 +186,9 @@ func authVerifyEmail(c *gin.Context) {
 func authResendVerification(c *gin.Context) {
 	var body struct{ Email string }
 	_ = c.ShouldBindJSON(&body)
+	if !throttle(c, mailLimiter, c.ClientIP()) {
+		return
+	}
 	if acc, err := localauth.ByEmail(c.Request.Context(), body.Email); err == nil && acc != nil && !acc.EmailVerified {
 		sendVerification(c, acc)
 	}
@@ -152,6 +198,9 @@ func authResendVerification(c *gin.Context) {
 func authRequestReset(c *gin.Context) {
 	var body struct{ Email string }
 	_ = c.ShouldBindJSON(&body)
+	if !throttle(c, mailLimiter, c.ClientIP()) {
+		return
+	}
 	if acc, err := localauth.ByEmail(c.Request.Context(), body.Email); err == nil && acc != nil {
 		tok, e := auth.GeneratePurposeToken(auth.SessionSecret(), acc.PasswordAnchor, acc.ID, auth.PurposeReset, resetTTL)
 		if e == nil {
@@ -168,6 +217,9 @@ func authReset(c *gin.Context) {
 	var body struct{ Token, Password string }
 	if err := c.ShouldBindJSON(&body); err != nil || body.Token == "" {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: token and password are required", service.ErrValidation))
+		return
+	}
+	if !throttle(c, credsLimiter, "reset|"+c.ClientIP()) {
 		return
 	}
 	ctx := c.Request.Context()

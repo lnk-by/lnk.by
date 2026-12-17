@@ -119,6 +119,10 @@ export const api = {
     request<{ message: string }>("/auth/request-reset", { method: "POST", body: { email }, anonymous: true }),
   resetPassword: (token: string, password: string) =>
     request<{ message: string }>("/auth/reset", { method: "POST", body: { token, password }, anonymous: true }),
+  // linked social accounts (authenticated)
+  listIdentities: () => request<{ provider: string; email: string }[]>("/auth/identities"),
+  linkToken: () => request<{ linkToken: string }>("/auth/link-token", { method: "POST" }),
+  unlinkIdentity: (provider: string) => request<unknown>(`/auth/identities/${provider}`, { method: "DELETE" }),
 
   me: () => request<Me>("/me"),
 

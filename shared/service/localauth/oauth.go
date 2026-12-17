@@ -88,6 +88,57 @@ func LinkToAccount(ctx context.Context, customerID uuid.UUID, ext ExternalIdenti
 	return linkIdentity(ctx, customerID, ext)
 }
 
+// LinkedIdentity is a social provider attached to an account.
+type LinkedIdentity struct {
+	Provider string `json:"provider"`
+	Email    string `json:"email"`
+}
+
+// ListIdentities returns the providers linked to a customer.
+func ListIdentities(ctx context.Context, customerID uuid.UUID) ([]LinkedIdentity, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Release()
+	rows, err := conn.Query(ctx, "SELECT provider, email FROM auth_identity WHERE customer_id = $1 ORDER BY provider", customerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []LinkedIdentity{}
+	for rows.Next() {
+		var li LinkedIdentity
+		if err := rows.Scan(&li.Provider, &li.Email); err != nil {
+			return nil, err
+		}
+		out = append(out, li)
+	}
+	return out, rows.Err()
+}
+
+// Unlink detaches a provider from a customer. Refuses to remove the user's only sign-in method (no
+// password and this is their last identity), so they can't lock themselves out.
+func Unlink(ctx context.Context, customerID uuid.UUID, provider string) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	var hasPassword bool
+	var identityCount int
+	if err := conn.QueryRow(ctx,
+		"SELECT password_hash IS NOT NULL, (SELECT count(*) FROM auth_identity WHERE customer_id = $1) FROM customer WHERE id = $1",
+		customerID).Scan(&hasPassword, &identityCount); err != nil {
+		return err
+	}
+	if !hasPassword && identityCount <= 1 {
+		return fmt.Errorf("%w: can't remove your only sign-in method — set a password first", auth.ErrWeakPassword)
+	}
+	_, err = conn.Exec(ctx, "DELETE FROM auth_identity WHERE customer_id = $1 AND provider = $2", customerID, provider)
+	return err
+}
+
 func byIdentity(ctx context.Context, provider, subject string) (*Account, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {

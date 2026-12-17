@@ -32,7 +32,9 @@ func registerOAuthRoutes(r *gin.Engine) {
 	r.GET("/auth/oauth/:provider/callback", oauthCallback)
 }
 
-// oauthStart redirects to the provider's consent screen with PKCE + a signed state.
+// oauthStart redirects to the provider's consent screen with PKCE + a signed state. A `link` query
+// param (an authenticated link-token from /auth/link-token) switches the callback into "attach this
+// provider to my account" mode.
 func oauthStart(c *gin.Context) {
 	p, ok := lookupProvider(c.Param("provider"))
 	if !ok {
@@ -40,7 +42,7 @@ func oauthStart(c *gin.Context) {
 		return
 	}
 	verifier := randString(48)
-	state, err := signOAuthState(safeNext(c.Query("next")), verifier)
+	state, err := signOAuthState(safeNext(c.Query("next")), verifier, c.Query("link"))
 	if err != nil {
 		c.String(http.StatusInternalServerError, "oauth init failed")
 		return
@@ -67,7 +69,7 @@ func oauthCallback(c *gin.Context) {
 		oauthFail(c, "denied")
 		return
 	}
-	next, verifier, err := parseOAuthState(c.Query("state"))
+	next, verifier, link, err := parseOAuthState(c.Query("state"))
 	if err != nil || c.Query("code") == "" {
 		oauthFail(c, "state")
 		return
@@ -83,6 +85,22 @@ func oauthCallback(c *gin.Context) {
 		oauthFail(c, "userinfo")
 		return
 	}
+
+	// Link mode: an authenticated user attaching this provider to their existing account.
+	if link != "" {
+		uid, perr := auth.ParsePurposeToken(link, auth.SessionSecret(), "", auth.PurposeLink)
+		if perr != nil {
+			oauthFail(c, "link_expired")
+			return
+		}
+		if lerr := localauth.LinkToAccount(ctx, uid, ext); lerr != nil {
+			c.Redirect(http.StatusFound, appBaseURL(c)+"/settings?linkError="+p.name)
+			return
+		}
+		c.Redirect(http.StatusFound, appBaseURL(c)+"/settings?linked="+p.name)
+		return
+	}
+
 	acc, err := localauth.ResolveOAuth(ctx, ext)
 	switch {
 	case errors.Is(err, localauth.ErrLinkRequired):
@@ -213,26 +231,27 @@ func getJSON(ctx context.Context, endpoint, token string) (map[string]any, error
 
 // --- state (signed CSRF + PKCE verifier) ---
 
-func signOAuthState(next, verifier string) (string, error) {
-	claims := jwt.MapClaims{"next": next, "cv": verifier, "purpose": "oauth", "exp": time.Now().Add(10 * time.Minute).Unix()}
+func signOAuthState(next, verifier, link string) (string, error) {
+	claims := jwt.MapClaims{"next": next, "cv": verifier, "link": link, "purpose": "oauth", "exp": time.Now().Add(10 * time.Minute).Unix()}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(auth.SessionSecret()))
 }
 
-func parseOAuthState(raw string) (next, verifier string, err error) {
+func parseOAuthState(raw string) (next, verifier, link string, err error) {
 	token, err := jwt.Parse(raw, func(*jwt.Token) (any, error) { return []byte(auth.SessionSecret()), nil }, jwt.WithValidMethods([]string{"HS256"}))
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok || !token.Valid {
-		return "", "", fmt.Errorf("bad state")
+		return "", "", "", fmt.Errorf("bad state")
 	}
 	if p, _ := claims["purpose"].(string); p != "oauth" {
-		return "", "", fmt.Errorf("bad state purpose")
+		return "", "", "", fmt.Errorf("bad state purpose")
 	}
 	next, _ = claims["next"].(string)
 	verifier, _ = claims["cv"].(string)
-	return safeNext(next), verifier, nil
+	link, _ = claims["link"].(string)
+	return safeNext(next), verifier, link, nil
 }
 
 // --- small helpers ---
