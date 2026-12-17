@@ -67,7 +67,7 @@ func TestDeleteCascadeRehomesStranded(t *testing.T) {
 		member, err := RegisterCustomer(ctx, "member@example.com", "Member", false)
 		require.NoError(t, err)
 
-		ownerOrg := orgsOf(t, owner.ID)[0]  // the org we'll delete — owner's only one
+		ownerOrg := orgsOf(t, owner.ID)[0]    // the org we'll delete — owner's only one
 		memberHome := orgsOf(t, member.ID)[0] // member keeps this one
 
 		// Member joins the org too (so they have two), then add content to it.

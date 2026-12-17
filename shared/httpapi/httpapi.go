@@ -7,8 +7,8 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -33,11 +33,10 @@ import (
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
-	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
-	"github.com/lnk.by/shared/utils"
 	"github.com/lnk.by/shared/service/platformrole"
+	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/protection"
 	routersvc "github.com/lnk.by/shared/service/router"
 	"github.com/lnk.by/shared/service/routing"
@@ -46,6 +45,7 @@ import (
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
 	"github.com/lnk.by/shared/transport"
+	"github.com/lnk.by/shared/utils"
 )
 
 const (
