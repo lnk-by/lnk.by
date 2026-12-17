@@ -151,6 +151,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		slog.Warn("AUTH_MODE=dev enabled — INSECURE local login at POST /dev/login")
 		router.POST("/dev/login", devLogin)
 	}
+	if os.Getenv("AUTH_MODE") == "local" {
+		registerLocalAuthRoutes(router)
+	}
 
 	// Customers (users) are scoped to self; creating/listing arbitrary customers is
 	// platform-admin tooling (real signup is Cognito / dev login).
@@ -2294,7 +2297,13 @@ func shortURLBase(c *gin.Context) string {
 }
 
 func publicConfig(c *gin.Context) {
-	respond(c, http.StatusOK, gin.H{"shortUrlBase": shortURLBase(c)}, nil)
+	// authMode tells the web app which sign-in UI to render (local password forms, dev email-only, or
+	// an external IdP). oauthProviders lists enabled social logins for the "Continue with X" buttons.
+	respond(c, http.StatusOK, gin.H{
+		"shortUrlBase":   shortURLBase(c),
+		"authMode":       os.Getenv("AUTH_MODE"),
+		"oauthProviders": enabledOAuthProviders(),
+	}, nil)
 }
 
 // whoami returns the authenticated caller's identity and whether they are a platform

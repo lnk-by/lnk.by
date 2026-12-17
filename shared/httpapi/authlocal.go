@@ -1,0 +1,222 @@
+package httpapi
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/lnk.by/shared/auth"
+	"github.com/lnk.by/shared/mailer"
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/localauth"
+	"github.com/lnk.by/shared/utils"
+)
+
+const (
+	sessionTTL = 24 * time.Hour
+	verifyTTL  = 24 * time.Hour
+	resetTTL   = time.Hour
+)
+
+// appMailer is the configured transactional mailer (log transport by default).
+var appMailer = mailer.FromEnv()
+
+// requireVerification reports whether email must be verified before login. REQUIRE_EMAIL_VERIFICATION
+// overrides; otherwise it's on iff a real mail transport is configured (so a self-host without email
+// isn't locked out — signup auto-verifies there).
+func requireVerification() bool {
+	switch strings.ToLower(os.Getenv("REQUIRE_EMAIL_VERIFICATION")) {
+	case "true", "1", "on", "yes":
+		return true
+	case "false", "0", "off", "no":
+		return false
+	}
+	return mailer.HasRealTransport()
+}
+
+// enabledOAuthProviders lists configured social-login providers (filled in by the OAuth layer, PR-F).
+func enabledOAuthProviders() []string { return oauthProviderNames() }
+
+// registerLocalAuthRoutes mounts /auth/* — only when AUTH_MODE=local.
+func registerLocalAuthRoutes(r *gin.Engine) {
+	g := r.Group("/auth")
+	g.POST("/signup", authSignup)
+	g.POST("/login", authLogin)
+	g.POST("/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) }) // stateless; client drops the token
+	g.POST("/verify-email", authVerifyEmail)
+	g.POST("/resend-verification", authResendVerification)
+	g.POST("/request-reset", authRequestReset)
+	g.POST("/reset", authReset)
+}
+
+// issueSession mints a session token for the account and returns it.
+func issueSession(c *gin.Context, acc *localauth.Account) {
+	tok, err := auth.GenerateSessionToken(auth.SessionSecret(), acc.ID, acc.Email, nil, sessionTTL)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"accessToken": tok, "sub": acc.ID.String(), "email": acc.Email})
+}
+
+func authSignup(c *gin.Context) {
+	var body struct{ Email, Name, Password string }
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email, name and password are required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	verified := !requireVerification()
+	acc, err := localauth.SignUp(ctx, body.Email, body.Name, body.Password, verified)
+	switch {
+	case errors.Is(err, localauth.ErrEmailTaken):
+		respond(c, http.StatusConflict, nil, fmt.Errorf("%w: %v", service.ErrConflict, err))
+		return
+	case errors.Is(err, auth.ErrWeakPassword):
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: password %v", service.ErrValidation, strings.TrimPrefix(err.Error(), "weak password: ")))
+		return
+	case err != nil:
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if verified {
+		issueSession(c, acc)
+		return
+	}
+	sendVerification(c, acc)
+	c.JSON(http.StatusAccepted, gin.H{"message": "Check your email to verify your account."})
+}
+
+func authLogin(c *gin.Context) {
+	var body struct{ Email, Password string }
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email and password are required", service.ErrValidation))
+		return
+	}
+	acc, err := localauth.Login(c.Request.Context(), body.Email, body.Password)
+	if err != nil {
+		respond(c, http.StatusUnauthorized, nil, fmt.Errorf("%w: %v", service.ErrForbidden, localauth.ErrInvalidLogin))
+		return
+	}
+	if acc.Status != utils.StatusActive {
+		// "account ..." prefix lets the web app surface the blocked screen.
+		c.JSON(http.StatusForbidden, gin.H{"error": "account is " + string(acc.Status)})
+		return
+	}
+	if requireVerification() && !acc.EmailVerified {
+		c.JSON(http.StatusForbidden, gin.H{"error": "email not verified", "needsVerification": true})
+		return
+	}
+	issueSession(c, acc)
+}
+
+func authVerifyEmail(c *gin.Context) {
+	var body struct{ Token string }
+	if err := c.ShouldBindJSON(&body); err != nil || body.Token == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: token is required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	id, err := auth.ParsePurposeToken(body.Token, auth.SessionSecret(), "", auth.PurposeVerify)
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid or expired verification link", service.ErrValidation))
+		return
+	}
+	if err := localauth.MarkVerified(ctx, id); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	acc, err := localauth.ByID(ctx, id)
+	if err != nil || acc == nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: account not found", service.ErrValidation))
+		return
+	}
+	issueSession(c, acc) // verifying also logs them in
+}
+
+func authResendVerification(c *gin.Context) {
+	var body struct{ Email string }
+	_ = c.ShouldBindJSON(&body)
+	if acc, err := localauth.ByEmail(c.Request.Context(), body.Email); err == nil && acc != nil && !acc.EmailVerified {
+		sendVerification(c, acc)
+	}
+	c.JSON(http.StatusAccepted, gin.H{"message": "If that account needs verification, we've sent a new link."})
+}
+
+func authRequestReset(c *gin.Context) {
+	var body struct{ Email string }
+	_ = c.ShouldBindJSON(&body)
+	if acc, err := localauth.ByEmail(c.Request.Context(), body.Email); err == nil && acc != nil {
+		tok, e := auth.GeneratePurposeToken(auth.SessionSecret(), acc.PasswordAnchor, acc.ID, auth.PurposeReset, resetTTL)
+		if e == nil {
+			link := appBaseURL(c) + "/reset?token=" + tok
+			_ = appMailer.Send(c.Request.Context(), acc.Email, "Reset your lnk.by password",
+				"Reset your password:\n\n"+link+"\n\nThis link expires in 1 hour. If you didn't ask, ignore this.",
+				`<p>Reset your password:</p><p><a href="`+link+`">`+link+`</a></p><p>This link expires in 1 hour.</p>`)
+		}
+	}
+	c.JSON(http.StatusAccepted, gin.H{"message": "If that email has an account, we've sent a reset link."})
+}
+
+func authReset(c *gin.Context) {
+	var body struct{ Token, Password string }
+	if err := c.ShouldBindJSON(&body); err != nil || body.Token == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: token and password are required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	// Find the account via the token's (unverified) subject, then verify the signature against its
+	// CURRENT password anchor — a token issued before the last password change won't verify.
+	id, err := auth.PeekSubject(body.Token)
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid reset link", service.ErrValidation))
+		return
+	}
+	acc, err := localauth.ByID(ctx, id)
+	if err != nil || acc == nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid reset link", service.ErrValidation))
+		return
+	}
+	if _, err := auth.ParsePurposeToken(body.Token, auth.SessionSecret(), acc.PasswordAnchor, auth.PurposeReset); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: this reset link is invalid or already used", service.ErrValidation))
+		return
+	}
+	if err := localauth.SetPassword(ctx, id, body.Password); err != nil {
+		if errors.Is(err, auth.ErrWeakPassword) {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: password %v", service.ErrValidation, strings.TrimPrefix(err.Error(), "weak password: ")))
+			return
+		}
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Password updated. You can sign in now."})
+}
+
+// sendVerification emails a verification link (best-effort).
+func sendVerification(c *gin.Context, acc *localauth.Account) {
+	tok, err := auth.GeneratePurposeToken(auth.SessionSecret(), "", acc.ID, auth.PurposeVerify, verifyTTL)
+	if err != nil {
+		return
+	}
+	link := appBaseURL(c) + "/verify?token=" + tok
+	_ = appMailer.Send(c.Request.Context(), acc.Email, "Verify your lnk.by email",
+		"Welcome! Verify your email:\n\n"+link+"\n\nThis link expires in 24 hours.",
+		`<p>Welcome! Verify your email:</p><p><a href="`+link+`">`+link+`</a></p><p>This link expires in 24 hours.</p>`)
+}
+
+// appBaseURL is the frontend origin for email links: APP_BASE_URL, else the request's own origin.
+func appBaseURL(c *gin.Context) string {
+	if b := strings.TrimRight(os.Getenv("APP_BASE_URL"), "/"); b != "" {
+		return b
+	}
+	scheme := "https"
+	if c.Request.TLS == nil && c.GetHeader("X-Forwarded-Proto") == "" {
+		scheme = "http"
+	}
+	return scheme + "://" + c.Request.Host
+}

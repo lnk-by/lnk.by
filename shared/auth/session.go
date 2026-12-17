@@ -48,6 +48,22 @@ func GenerateSessionToken(secret string, sub uuid.UUID, email string, roles []st
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
 }
 
+// PeekSubject reads the `sub` from a token WITHOUT verifying its signature. Used by the reset flow to
+// find the account (and thus its current signing anchor) before verifying — never trust its output for
+// anything but a lookup; the real verification happens in ParsePurposeToken.
+func PeekSubject(raw string) (uuid.UUID, error) {
+	var claims jwt.MapClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {
+		return uuid.Nil, fmt.Errorf("%w: %v", ErrInvalidCredentials, err)
+	}
+	sub, _ := claims["sub"].(string)
+	id, err := uuid.FromString(sub)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: bad subject", ErrInvalidCredentials)
+	}
+	return id, nil
+}
+
 // Purpose-scoped tokens back the email-verify and password-reset links. They are stateless: a reset
 // token is signed with secret+extra, where extra is the account's pw_changed_at — so once the password
 // changes, every outstanding reset token for that user is invalid (single-use without a table).
