@@ -206,6 +206,13 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
   /organizations/{id}/expected-country:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Read an organization's ISO-3166 alpha-2 geo hint (any member).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { expectedCountry: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
     put:
       tags: [organizations]
       summary: Set an organization's ISO-3166 alpha-2 geo hint (empty to clear). A last-resort fallback for click geo when IP geo is unreliable (org admin, or superadmin).

@@ -48,6 +48,15 @@ func TestResolveCountryEdgeHeader(t *testing.T) {
 	// An edge-provided country short-circuits ahead of IP geo / org hint, normalized to upper-case,
 	// so this path needs neither MaxMind nor the DB.
 	assert.Equal(t, "GB", ResolveCountry(context.Background(), " gb ", "1.2.3.4", nil))
+	assert.Equal(t, "US", ResolveCountry(context.Background(), "us", "", nil))
+}
+
+func TestResolveCountryFallsThroughToEmpty(t *testing.T) {
+	// No edge header, MaxMind is uninitialized in unit tests (IPToCountry returns ""), and no org, so
+	// the chain exhausts to "" — which the receiver records as UNKNOWN. A blank/whitespace edge header
+	// must not count as a resolved country.
+	assert.Equal(t, "", ResolveCountry(context.Background(), "", "8.8.8.8", nil))
+	assert.Equal(t, "", ResolveCountry(context.Background(), "   ", "8.8.8.8", nil))
 }
 
 func TestUpdateUserAgentBasedStatistics(t *testing.T) {

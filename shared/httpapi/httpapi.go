@@ -252,6 +252,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// A per-org geo hint (ISO-3166 alpha-2) used as a last-resort fallback when a click's country
 	// can't be resolved from an edge header or IP geo. A benign analytics preference, so an org
 	// admin may set it for their own org (superadmin for any).
+	router.GET("/organizations/:id/expected-country", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			respond(c, http.StatusOK, gin.H{"expectedCountry": organization.ExpectedCountry(c.Request.Context(), orgID)}, nil)
+		}
+	})
 	router.PUT("/organizations/:id/expected-country", func(c *gin.Context) {
 		orgID, ok := parseUUIDParam(c, "id")
 		if ok && requireOrgAdmin(c, orgID) {
