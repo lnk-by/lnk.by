@@ -19,11 +19,28 @@ export function shortUrl(base: string, key: string): string {
 }
 
 // The server's auth mode + enabled social providers, so the sign-in UI renders the right controls.
-let cachedAuth: Promise<{ authMode: string; oauthProviders: string[]; passwordMinLength: number }> | null = null;
-export function getAuthConfig(): Promise<{ authMode: string; oauthProviders: string[]; passwordMinLength: number }> {
+interface AuthConfig {
+  authMode: string;
+  oauthProviders: string[];
+  passwordMinLength: number;
+  passwordRequireMixed: boolean;
+  passwordHint: string; // human-readable rule for the signup/reset hints, built from the policy
+}
+let cachedAuth: Promise<AuthConfig> | null = null;
+export function getAuthConfig(): Promise<AuthConfig> {
   cachedAuth ??= api
     .config()
-    .then((c) => ({ authMode: c.authMode ?? "", oauthProviders: c.oauthProviders ?? [], passwordMinLength: c.passwordMinLength ?? 10 }))
-    .catch(() => ({ authMode: "", oauthProviders: [], passwordMinLength: 10 }));
+    .then((c) => build(c.authMode ?? "", c.oauthProviders ?? [], c.passwordMinLength ?? 10, c.passwordRequireMixed ?? true))
+    .catch(() => build("", [], 10, true));
   return cachedAuth;
+}
+
+function build(authMode: string, oauthProviders: string[], min: number, mixed: boolean): AuthConfig {
+  return {
+    authMode,
+    oauthProviders,
+    passwordMinLength: min,
+    passwordRequireMixed: mixed,
+    passwordHint: `At least ${min} characters${mixed ? ", with a digit or symbol" : ""}`,
+  };
 }

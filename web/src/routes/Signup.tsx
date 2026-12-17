@@ -14,12 +14,12 @@ export default function Signup() {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [minLen, setMinLen] = useState(10);
+  const [pwHint, setPwHint] = useState("At least 10 characters");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
-  useEffect(() => { getAuthConfig().then((c) => { setProviders(c.oauthProviders); setMinLen(c.passwordMinLength); }).catch(() => {}); }, []);
+  useEffect(() => { getAuthConfig().then((c) => { setProviders(c.oauthProviders); setPwHint(c.passwordHint); }).catch(() => {}); }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -67,7 +67,7 @@ export default function Signup() {
         <label htmlFor="email">Email</label>
         <input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
         <label htmlFor="password">Password</label>
-        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={`At least ${minLen} characters, with a digit or symbol`} />
+        <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder={pwHint} />
         <label htmlFor="confirm">Confirm password</label>
         <input id="confirm" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Re-enter your password" />
         <button className="btn btn-primary" style={{ width: "100%", marginTop: 4 }} disabled={busy}>

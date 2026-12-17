@@ -2299,11 +2299,13 @@ func shortURLBase(c *gin.Context) string {
 func publicConfig(c *gin.Context) {
 	// authMode tells the web app which sign-in UI to render (local password forms, dev email-only, or
 	// an external IdP). oauthProviders lists enabled social logins for the "Continue with X" buttons.
+	pol := auth.Policy()
 	respond(c, http.StatusOK, gin.H{
-		"shortUrlBase":      shortURLBase(c),
-		"authMode":          os.Getenv("AUTH_MODE"),
-		"oauthProviders":    enabledOAuthProviders(),
-		"passwordMinLength": auth.PasswordMinLength(),
+		"shortUrlBase":         shortURLBase(c),
+		"authMode":             os.Getenv("AUTH_MODE"),
+		"oauthProviders":       enabledOAuthProviders(),
+		"passwordMinLength":    pol.MinLen,
+		"passwordRequireMixed": pol.RequireMixed,
 	}, nil)
 }
 
