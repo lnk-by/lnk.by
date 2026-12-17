@@ -21,7 +21,7 @@ ON CONFLICT (plan) DO NOTHING;
 -- Capability tree. One row = one bundle of (nullable) capabilities + a parent to inherit from;
 -- NULL column = "ask my parent". Resolution walks parent_id to the root, first non-null wins.
 -- Seed rows have readable PKs (the only code<->DB coupling): 'root' (absolute floor, every
--- column non-null so resolution always terminates), 'anon' (logged-out floor), and def:org:N /
+-- column non-null so resolution always terminates), 'anonymous' (logged-out floor), and def:org:N /
 -- def:usr:N (the default an org / independent user on plan N receives). Override rows (per org,
 -- member or customer) get short random PKs and point their parent at the relevant default.
 CREATE TABLE IF NOT EXISTS entitlement (
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- solo user on the same tier can diverge later without a schema change.
 INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts) VALUES
 	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
-	('anon',      'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1),
 	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
 	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
 	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),

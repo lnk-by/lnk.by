@@ -119,7 +119,7 @@ Code constants (one file, mirrored by the seed SQL):
 ```go
 const (
     EntRoot = "root"
-    EntAnon = "anon"
+    EntAnon = "anonymous"
 )
 func OrgDefault(plan int) string      { return fmt.Sprintf("def:org:%d", plan) }
 func PersonalDefault(plan int) string { return fmt.Sprintf("def:usr:%d", plan) }

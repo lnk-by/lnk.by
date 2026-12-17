@@ -24,11 +24,11 @@ import (
 )
 
 // Seed-row IDs — the only coupling between code and DB. Mirrored by the INSERTs in create.sql
-// and migration 0020. 'root' is the absolute floor (every column non-null); 'anon' is the
+// and migration 0020. 'root' is the absolute floor (every column non-null); 'anonymous' is the
 // logged-out floor; def:org:N / def:usr:N are the defaults a tier hands an org / solo user.
 const (
 	EntRoot = "root"
-	EntAnon = "anon"
+	EntAnon = "anonymous"
 )
 
 // OrgDefault / PersonalDefault name the default bundle a plan tier grants, per context. The

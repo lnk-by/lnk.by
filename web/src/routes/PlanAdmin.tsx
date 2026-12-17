@@ -273,7 +273,7 @@ export default function PlanAdmin() {
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
               <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: "root", title: "Floor · root" })}>Floor (root)</button>
-              <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: "anon", title: "Anonymous floor" })}>Anonymous</button>
+              <button className="btn btn-ghost btn-sm" onClick={() => setEditBundle({ id: "anonymous", title: "Anonymous floor" })}>Anonymous</button>
             </div>
             <div style={{ marginTop: 10, display: "flex", flexDirection: "column", gap: 6 }}>
               {(plans ?? []).map((p) => (
