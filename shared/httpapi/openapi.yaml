@@ -915,7 +915,6 @@ paths:
                 type: object
                 properties:
                   token: { type: string }
-                  acceptPath: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /invitations/{token}:
@@ -994,7 +993,6 @@ paths:
                 properties:
                   status: { type: string, enum: [granted, already, invited] }
                   token: { type: string }
-                  acceptPath: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }

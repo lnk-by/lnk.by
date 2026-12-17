@@ -2184,7 +2184,7 @@ func createInvitation(c *gin.Context) {
 		respond(c, http.StatusCreated, nil, err)
 		return
 	}
-	respond(c, http.StatusCreated, gin.H{"token": token, "acceptPath": "/ui/invite.html?token=" + token}, nil)
+	respond(c, http.StatusCreated, gin.H{"token": token}, nil)
 }
 
 // listInvitations returns the active org's outstanding invitations (org admin only).
@@ -2281,7 +2281,6 @@ func inviteSuperadmin(c *gin.Context) {
 	out := gin.H{"status": res.Status}
 	if res.Token != "" {
 		out["token"] = res.Token
-		out["acceptPath"] = "/ui/superadmin-invite.html?token=" + res.Token
 	}
 	respond(c, http.StatusOK, out, nil)
 }

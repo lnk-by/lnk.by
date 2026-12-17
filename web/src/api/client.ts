@@ -124,7 +124,7 @@ export const api = {
   // --- invitations ---
   // creates an invite into the ACTIVE org; returns the token (link is built client-side)
   createInvitation: (email: string, role: OrgRole) =>
-    request<{ token: string; acceptPath: string }>("/invitations", {
+    request<{ token: string }>("/invitations", {
       method: "POST",
       body: { email, role },
       orgScoped: true,
@@ -194,7 +194,7 @@ export const api = {
   // Add a superadmin by email: grants now if the account exists ("granted"/"already"), else
   // mints an invitation ("invited", with a token).
   addSuperadmin: (email: string) =>
-    request<{ status: "granted" | "already" | "invited"; token?: string; acceptPath?: string }>("/superadmin-invites", {
+    request<{ status: "granted" | "already" | "invited"; token?: string }>("/superadmin-invites", {
       method: "POST",
       body: { email },
     }),
