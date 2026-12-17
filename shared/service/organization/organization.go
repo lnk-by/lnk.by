@@ -74,6 +74,44 @@ var (
 	SetPlanSQL = "UPDATE organization SET plan = $2 WHERE id = $1 AND status = 'active'"
 )
 
+// StatusOf returns an organization's status + moderation note (empty if no such row).
+func StatusOf(ctx context.Context, id uuid.UUID) (utils.Status, string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var status utils.Status
+	var note string
+	switch err := conn.QueryRow(ctx, "SELECT status, status_note FROM organization WHERE id = $1", id).Scan(&status, &note); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", "", nil
+	case err != nil:
+		return "", "", fmt.Errorf("failed to read organization status: %w", err)
+	}
+	return status, note, nil
+}
+
+// SetStatus sets an organization's status + moderation note (superadmin or auto-moderation).
+func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note string) error {
+	if !utils.ValidStatus(status) {
+		return fmt.Errorf("%w: invalid status %q", service.ErrValidation, status)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE organization SET status = $2, status_note = $3 WHERE id = $1", id, status, note)
+	if err != nil {
+		return fmt.Errorf("failed to set organization status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
+	}
+	return nil
+}
+
 // PlanOf returns the numeric plan level of an active organization. A missing or
 // cancelled org is ErrNotFound.
 func PlanOf(ctx context.Context, orgID uuid.UUID) (int, error) {

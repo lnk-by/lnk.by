@@ -1,13 +1,57 @@
 package customer
 
 import (
+	"context"
 	"errors"
+	"fmt"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/utils"
 )
+
+// StatusOf returns a customer's status + moderation note. An empty status means no such row (the
+// caller treats that as not-blocked — e.g. a Cognito user before /me self-heals the row).
+func StatusOf(ctx context.Context, id uuid.UUID) (utils.Status, string, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var status utils.Status
+	var note string
+	switch err := conn.QueryRow(ctx, "SELECT status, status_note FROM customer WHERE id = $1", id).Scan(&status, &note); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return "", "", nil
+	case err != nil:
+		return "", "", fmt.Errorf("failed to read customer status: %w", err)
+	}
+	return status, note, nil
+}
+
+// SetStatus sets a customer's status + moderation note (superadmin or auto-moderation). Soft — no
+// rows are deleted, so a blocked user's short links keep working.
+func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note string) error {
+	if !utils.ValidStatus(status) {
+		return fmt.Errorf("%w: invalid status %q", service.ErrValidation, status)
+	}
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE customer SET status = $2, status_note = $3 WHERE id = $1", id, status, note)
+	if err != nil {
+		return fmt.Errorf("failed to set customer status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: customer %v", service.ErrNotFound, id)
+	}
+	return nil
+}
 
 type Customer struct {
 	ID     uuid.UUID    `json:"id"`

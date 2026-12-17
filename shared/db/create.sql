@@ -67,7 +67,8 @@ CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
 CREATE TABLE IF NOT EXISTS organization (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,
-	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
+	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
+	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -96,7 +97,8 @@ CREATE TABLE IF NOT EXISTS customer (
 	id UUID PRIMARY KEY,
 	email VARCHAR(255) NOT NULL,
 	name VARCHAR(255) NOT NULL,
-	status VARCHAR(16) CHECK (status IN ('active', 'cancelled', 'deleted')),
+	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
+	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
 	-- Personal billing tier for an org-less (independent) user — mirrors organization.plan.
 	plan INT NOT NULL DEFAULT 0,
 	-- The user's personal capability override bundle; its parent is def:usr:<plan>.

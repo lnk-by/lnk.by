@@ -108,6 +108,20 @@ paths:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /customers/{id}/status:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    put:
+      tags: [customers]
+      summary: Block / unblock / reactivate a user account with a moderation note (superadmin). Soft — nothing is deleted.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, blocked, cancelled, deleted] }, note: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string }, note: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /organizations:
     get:
@@ -173,6 +187,20 @@ paths:
         content: { application/json: { schema: { type: object, required: [plan], properties: { plan: { type: integer, minimum: 0 } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Entitlements" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /organizations/{id}/status:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    put:
+      tags: [organizations]
+      summary: Block / unblock / reactivate an organization with a moderation note (superadmin).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, blocked, cancelled, deleted] }, note: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string }, note: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }

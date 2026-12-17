@@ -1199,3 +1199,33 @@ func TestMoveToCampaign(t *testing.T) {
 		assert.Equal(t, http.StatusNotFound, status) // foreign campaign not visible to alice's org
 	})
 }
+
+// TestAccountBlocking: a superadmin can block a user (with a note); a blocked user is rejected
+// everywhere; unblocking restores access. Non-superadmins can't change status.
+func TestAccountBlocking(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
+		root := login(t, "root@test.io") // genesis superadmin
+		bob := login(t, "bob@blk.test")
+		bobID := selfID(t, bob)
+		carol := login(t, "carol@blk.test") // active, not a superadmin
+
+		// a non-superadmin cannot change status
+		status, _ := do(t, http.MethodPut, "/customers/"+bobID+"/status", carol, "", map[string]string{"status": "blocked"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// superadmin blocks bob with a note
+		status, _ = do(t, http.MethodPut, "/customers/"+bobID+"/status", root, "", map[string]string{"status": "blocked", "note": "phishing"})
+		require.Equal(t, http.StatusOK, status)
+
+		// bob is now rejected everywhere
+		status, body := do(t, http.MethodGet, "/me", bob, "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
+		assert.Equal(t, "phishing", body["note"])
+
+		// superadmin reactivates bob
+		status, _ = do(t, http.MethodPut, "/customers/"+bobID+"/status", root, "", map[string]string{"status": "active", "note": ""})
+		require.Equal(t, http.StatusOK, status)
+		status, _ = do(t, http.MethodGet, "/me", bob, "", nil)
+		assert.Equal(t, http.StatusOK, status)
+	})
+}

@@ -36,6 +36,7 @@ import (
 	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
+	"github.com/lnk.by/shared/utils"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/protection"
 	routersvc "github.com/lnk.by/shared/service/router"
@@ -133,6 +134,13 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			deleteEntity(c, customer.DeleteSQL, authzOf(c).SelfScope())
 		}
 	})
+	// Block / unblock / reactivate a user account (superadmin moderation). Soft — nothing is
+	// deleted, so a blocked user's short links keep working.
+	router.PUT("/customers/:id/status", func(c *gin.Context) {
+		if cid, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			setCustomerStatus(c, cid)
+		}
+	})
 
 	// Organizations are scoped by membership. Creating one makes the caller its admin;
 	// read/list need any membership; update/delete need admin (enforced in the SQL).
@@ -176,6 +184,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		orgID, ok := parseUUIDParam(c, "id")
 		if ok && requireOrgAdmin(c, orgID) {
 			setOrgPlan(c, orgID)
+		}
+	})
+	// Block / unblock / reactivate an organization (superadmin moderation).
+	router.PUT("/organizations/:id/status", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			setOrgStatus(c, orgID)
 		}
 	})
 	// Caller's own effective entitlements (org context if an org is selected, else personal).
@@ -783,6 +797,11 @@ func authzMiddleware(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "authorization error"})
 		return
 	}
+	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it.
+	if ac.AccountBlocked() {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "account " + string(ac.CustomerStatus), "note": ac.StatusNote})
+		return
+	}
 	c.Set(authzContextKey, ac)
 	c.Next()
 }
@@ -823,6 +842,10 @@ func requireActiveOrg(c *gin.Context) bool {
 		return false
 	}
 	ac := authzOf(c)
+	if ac.OrgBlocked() {
+		abort(c, http.StatusForbidden, "this organization is "+string(ac.OrgStatus))
+		return false
+	}
 	if ac.IsSuperadmin() || ac.HasActiveOrg() {
 		return true
 	}
@@ -1787,6 +1810,36 @@ func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 	respond(c, http.StatusOK, ent, err)
 }
 
+// setCustomerStatus / setOrgStatus block, unblock (→ active) or cancel an account/org and record a
+// moderation note. Superadmin only (gated at the route).
+func setCustomerStatus(c *gin.Context, cid uuid.UUID) {
+	var body struct {
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: status is required", service.ErrValidation))
+		return
+	}
+	note := strings.TrimSpace(body.Note)
+	err := customer.SetStatus(c.Request.Context(), cid, utils.Status(body.Status), note)
+	respond(c, http.StatusOK, gin.H{"status": body.Status, "note": note}, err)
+}
+
+func setOrgStatus(c *gin.Context, orgID uuid.UUID) {
+	var body struct {
+		Status string `json:"status"`
+		Note   string `json:"note"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: status is required", service.ErrValidation))
+		return
+	}
+	note := strings.TrimSpace(body.Note)
+	err := organization.SetStatus(c.Request.Context(), orgID, utils.Status(body.Status), note)
+	respond(c, http.StatusOK, gin.H{"status": body.Status, "note": note}, err)
+}
+
 // myEntitlements returns the caller's EFFECTIVE entitlements: within the selected org if one is
 // active (member override -> org -> plan), else their personal (org-less) resolution.
 func myEntitlements(c *gin.Context) {
@@ -2471,9 +2524,15 @@ func findOrCreateCustomer(ctx context.Context, email, name string) (uuid.UUID, e
 	defer conn.Release()
 
 	var id uuid.UUID
-	err = conn.QueryRow(ctx, "SELECT id FROM customer WHERE email=$1 AND status='active'", email).Scan(&id)
+	var status string
+	// Match any existing account for this email (not only active) so a blocked/cancelled account
+	// isn't silently recreated as a fresh one; prefer the active row if there are several.
+	err = conn.QueryRow(ctx, "SELECT id, status FROM customer WHERE email=$1 ORDER BY (status='active') DESC LIMIT 1", email).Scan(&id, &status)
 	switch {
 	case err == nil:
+		if status != string(utils.StatusActive) {
+			return uuid.Nil, fmt.Errorf("%w: this account is %s", service.ErrForbidden, status)
+		}
 		return id, nil
 	case !errors.Is(err, pgx.ErrNoRows):
 		return uuid.Nil, fmt.Errorf("lookup customer by email: %w", err)
