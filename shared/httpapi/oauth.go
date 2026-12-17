@@ -2,10 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -30,6 +33,7 @@ var oauthHTTP = &http.Client{Timeout: 10 * time.Second}
 func registerOAuthRoutes(r *gin.Engine) {
 	r.GET("/auth/oauth/:provider/start", oauthStart)
 	r.GET("/auth/oauth/:provider/callback", oauthCallback)
+	r.POST("/auth/oauth/:provider/callback", oauthCallback) // Apple posts the callback (form_post)
 }
 
 // oauthStart redirects to the provider's consent screen with PKCE + a signed state. A `link` query
@@ -55,6 +59,9 @@ func oauthStart(c *gin.Context) {
 	q.Set("state", state)
 	q.Set("code_challenge", pkceChallenge(verifier))
 	q.Set("code_challenge_method", "S256")
+	if p.formPost {
+		q.Set("response_mode", "form_post") // Apple requires this with the name/email scopes
+	}
 	c.Redirect(http.StatusFound, p.authURL+"?"+q.Encode())
 }
 
@@ -65,22 +72,29 @@ func oauthCallback(c *gin.Context) {
 		c.String(http.StatusNotFound, "unknown or unconfigured provider")
 		return
 	}
-	if c.Query("error") != "" {
+	// Params arrive as query (GET redirect) or form body (Apple's form_post); FormValue covers both.
+	if c.Request.FormValue("error") != "" {
 		oauthFail(c, "denied")
 		return
 	}
-	next, verifier, link, err := parseOAuthState(c.Query("state"))
-	if err != nil || c.Query("code") == "" {
+	code := c.Request.FormValue("code")
+	next, verifier, link, err := parseOAuthState(c.Request.FormValue("state"))
+	if err != nil || code == "" {
 		oauthFail(c, "state")
 		return
 	}
 	ctx := c.Request.Context()
-	token, err := exchangeCode(ctx, p, c.Query("code"), verifier, oauthRedirectURI(c, p.name))
+	access, idToken, err := exchangeCode(ctx, p, code, verifier, oauthRedirectURI(c, p.name))
 	if err != nil {
 		oauthFail(c, "exchange")
 		return
 	}
-	ext, err := fetchIdentity(ctx, p, token)
+	var ext localauth.ExternalIdentity
+	if p.idToken {
+		ext, err = identityFromIDToken(p, idToken)
+	} else {
+		ext, err = fetchIdentity(ctx, p, access)
+	}
 	if err != nil {
 		oauthFail(c, "userinfo")
 		return
@@ -130,34 +144,94 @@ func oauthRedirectURI(c *gin.Context, provider string) string {
 	return appBaseURL(c) + "/auth/oauth/" + provider + "/callback"
 }
 
-// exchangeCode swaps the authorization code for an access token.
-func exchangeCode(ctx context.Context, p oauthProvider, code, verifier, redirectURI string) (string, error) {
+// exchangeCode swaps the authorization code for tokens. Returns the access token and the id_token
+// (empty unless the provider returns one, e.g. Apple).
+func exchangeCode(ctx context.Context, p oauthProvider, code, verifier, redirectURI string) (access, idToken string, err error) {
+	secret := p.clientSecret
+	if p.name == "apple" {
+		secret, err = appleClientSecret()
+		if err != nil {
+			return "", "", err
+		}
+	}
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
 	form.Set("code", code)
 	form.Set("redirect_uri", redirectURI)
 	form.Set("client_id", p.clientID)
-	form.Set("client_secret", p.clientSecret)
+	form.Set("client_secret", secret)
 	form.Set("code_verifier", verifier)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.tokenURL, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json") // GitHub returns form-encoded otherwise
 	resp, err := oauthHTTP.Do(req)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("token exchange: %s", resp.Status)
+		return "", "", fmt.Errorf("token exchange: %s", resp.Status)
 	}
 	var out struct {
 		AccessToken string `json:"access_token"`
+		IDToken     string `json:"id_token"`
 	}
-	if err := json.Unmarshal(body, &out); err != nil || out.AccessToken == "" {
-		return "", fmt.Errorf("token exchange: no access_token")
+	if err := json.Unmarshal(body, &out); err != nil {
+		return "", "", fmt.Errorf("token exchange: bad response")
 	}
-	return out.AccessToken, nil
+	if out.AccessToken == "" && out.IDToken == "" {
+		return "", "", fmt.Errorf("token exchange: no token")
+	}
+	return out.AccessToken, out.IDToken, nil
+}
+
+// identityFromIDToken reads sub/email from an id_token JWT (Apple). The token came directly from the
+// provider's token endpoint over TLS in response to our authenticated exchange, so — as with the
+// userinfo path — we read its claims without re-verifying the signature.
+func identityFromIDToken(p oauthProvider, idToken string) (localauth.ExternalIdentity, error) {
+	var claims jwt.MapClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(idToken, &claims); err != nil {
+		return localauth.ExternalIdentity{}, err
+	}
+	ext := localauth.ExternalIdentity{
+		Provider:      p.name,
+		Subject:       jsonStr(claims[p.subField]),
+		Email:         jsonStr(claims[p.emailField]),
+		EmailVerified: jsonBool(claims[p.verifiedField]),
+	}
+	if ext.Subject == "" || ext.Email == "" {
+		return ext, fmt.Errorf("id_token missing subject/email")
+	}
+	return ext, nil
+}
+
+// appleClientSecret builds Apple's client secret: an ES256 JWT signed with the .p8 private key,
+// identifying the Service ID. Config: OAUTH_APPLE_CLIENT_ID (service id), OAUTH_APPLE_TEAM_ID,
+// OAUTH_APPLE_KEY_ID, OAUTH_APPLE_PRIVATE_KEY (the .p8 PEM contents).
+func appleClientSecret() (string, error) {
+	block, _ := pem.Decode([]byte(os.Getenv("OAUTH_APPLE_PRIVATE_KEY")))
+	if block == nil {
+		return "", fmt.Errorf("apple: OAUTH_APPLE_PRIVATE_KEY is not valid PEM")
+	}
+	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return "", fmt.Errorf("apple: private key: %w", err)
+	}
+	ecKey, ok := key.(*ecdsa.PrivateKey)
+	if !ok {
+		return "", fmt.Errorf("apple: private key is not ECDSA")
+	}
+	now := time.Now()
+	tok := jwt.NewWithClaims(jwt.SigningMethodES256, jwt.MapClaims{
+		"iss": os.Getenv("OAUTH_APPLE_TEAM_ID"),
+		"iat": now.Unix(),
+		"exp": now.Add(time.Hour).Unix(),
+		"aud": "https://appleid.apple.com",
+		"sub": os.Getenv("OAUTH_APPLE_CLIENT_ID"),
+	})
+	tok.Header["kid"] = os.Getenv("OAUTH_APPLE_KEY_ID")
+	return tok.SignedString(ecKey)
 }
 
 // fetchIdentity reads the user's identity from the provider's userinfo endpoint.
@@ -315,6 +389,10 @@ type oauthProvider struct {
 	subField, emailField, nameField, verifiedField string
 	// emailsURL is a secondary endpoint for providers (GitHub) whose userinfo may omit the email.
 	emailsURL string
+	// idToken: identity comes from the token response's id_token JWT, not a userinfo endpoint (Apple).
+	idToken bool
+	// formPost: the provider POSTs the callback (response_mode=form_post) instead of a GET redirect (Apple).
+	formPost bool
 }
 
 // providerDefs are the known providers; one is active only when its client id/secret env vars are set
@@ -346,6 +424,23 @@ func providerDefs() map[string]oauthProvider {
 			scopes:      "email",
 			subField:    "id", emailField: "email", nameField: "name",
 		},
+		"linkedin": {
+			name:        "linkedin",
+			authURL:     "https://www.linkedin.com/oauth/v2/authorization",
+			tokenURL:    "https://www.linkedin.com/oauth/v2/accessToken",
+			userinfoURL: "https://api.linkedin.com/v2/userinfo", // OpenID Connect userinfo
+			scopes:      "openid profile email",
+			subField:    "sub", emailField: "email", nameField: "name", verifiedField: "email_verified",
+		},
+		"apple": {
+			name:     "apple",
+			authURL:  "https://appleid.apple.com/auth/authorize",
+			tokenURL: "https://appleid.apple.com/auth/token",
+			scopes:   "name email",
+			subField: "sub", emailField: "email", verifiedField: "email_verified",
+			idToken:  true, // identity from id_token
+			formPost: true, // Apple POSTs the callback when email scope is requested
+		},
 	}
 }
 
@@ -357,6 +452,14 @@ func lookupProvider(name string) (oauthProvider, bool) {
 	}
 	env := "OAUTH_" + strings.ToUpper(name)
 	p.clientID = os.Getenv(env + "_CLIENT_ID")
+	// Apple has no static secret — it's a signed ES256 JWT generated per-exchange from a .p8 key.
+	// It's enabled when the client (Service) id + team + key id + private key are all present.
+	if name == "apple" {
+		if p.clientID == "" || os.Getenv("OAUTH_APPLE_TEAM_ID") == "" || os.Getenv("OAUTH_APPLE_KEY_ID") == "" || os.Getenv("OAUTH_APPLE_PRIVATE_KEY") == "" {
+			return oauthProvider{}, false
+		}
+		return p, true
+	}
 	p.clientSecret = os.Getenv(env + "_CLIENT_SECRET")
 	if p.clientID == "" || p.clientSecret == "" {
 		return oauthProvider{}, false

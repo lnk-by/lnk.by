@@ -218,9 +218,12 @@ type OAuthProvider interface {
 }
 ```
 
-Back it with `golang.org/x/oauth2` (+ the provider's endpoints) and `coreos/go-oidc` for `id_token`
-verification. OIDC providers share one generic implementation parameterized by issuer URL; Facebook/
-GitHub each get a tiny userinfo adapter. Per-provider config via env, e.g.
+Implemented with stdlib (no `x/oauth2`/`go-oidc`). **Google, GitHub, Facebook, LinkedIn** read identity
+from the provider's **userinfo** endpoint after the code exchange (GitHub falls back to `/user/emails`).
+**Apple** is the exception and needs special handling: no userinfo endpoint (identity comes from the
+token response's **`id_token`** JWT), the client secret is a **signed ES256 JWT** generated per request
+from a `.p8` key (config: `OAUTH_APPLE_CLIENT_ID` service id, `_TEAM_ID`, `_KEY_ID`, `_PRIVATE_KEY`),
+and it **POSTs** the callback (`response_mode=form_post`), so the callback route accepts POST too. Per-provider config via env, e.g.
 `OAUTH_GOOGLE_CLIENT_ID` / `OAUTH_GOOGLE_CLIENT_SECRET` (+ `_ISSUER`/`_SCOPES` for custom OIDC); a
 provider is "enabled" iff its client id/secret are set, and `/auth/config` lists the enabled ones so the
 frontend renders the right "Continue with X" buttons.
