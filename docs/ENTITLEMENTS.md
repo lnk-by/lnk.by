@@ -256,7 +256,7 @@ the set was frozen (migration 0021):
 | Field | Kind | Scope | Enforced at |
 |-------|------|-------|-------------|
 | `max_seats` | int | org | invite create (members + pending ≤ cap) |
-| `max_organizations` | int | **per-user** | org create (`ForCustomer`) |
+| `max_owned_organizations` | int | **per-user** | org create (`ForCustomer`) |
 | `max_landing_pages` | int | org | page create |
 | `max_routers` | int | org | router create |
 | `max_brand_protections` | int | org | protection request |

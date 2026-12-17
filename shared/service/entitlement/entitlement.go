@@ -55,7 +55,7 @@ type Entitlements struct {
 	SmartRouting       bool `json:"smartRouting"`
 
 	MaxSeats            int  `json:"maxSeats"`         // members per org; -1 = unlimited
-	MaxOrganizations    int  `json:"maxOrganizations"` // orgs a user may create (per-user); -1 = unlimited
+	MaxOwnedOrganizations    int  `json:"maxOwnedOrganizations"` // orgs a user may create (per-user); -1 = unlimited
 	MaxLandingPages     int  `json:"maxLandingPages"`  // -1 = unlimited
 	MaxRouters          int  `json:"maxRouters"`       // -1 = unlimited
 	MaxBrandProtections int  `json:"maxBrandProtections"`
@@ -71,12 +71,12 @@ const resolveCapsSQL = `
 WITH RECURSIVE chain AS (
     SELECT id, parent_id, 0 AS depth,
            max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-           max_seats, max_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection
+           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection
       FROM entitlement WHERE id = $1
   UNION ALL
     SELECT e.id, e.parent_id, c.depth + 1,
            e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing,
-           e.max_seats, e.max_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection
+           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection
       FROM entitlement e JOIN chain c ON e.id = c.parent_id
      WHERE c.depth < 16
 )
@@ -89,7 +89,7 @@ SELECT
     COALESCE((SELECT stats_level           FROM chain WHERE stats_level           IS NOT NULL ORDER BY depth LIMIT 1), 1),
     COALESCE((SELECT smart_routing         FROM chain WHERE smart_routing         IS NOT NULL ORDER BY depth LIMIT 1), false),
     COALESCE((SELECT max_seats             FROM chain WHERE max_seats             IS NOT NULL ORDER BY depth LIMIT 1), 2),
-    COALESCE((SELECT max_organizations     FROM chain WHERE max_organizations     IS NOT NULL ORDER BY depth LIMIT 1), 1),
+    COALESCE((SELECT max_owned_organizations     FROM chain WHERE max_owned_organizations     IS NOT NULL ORDER BY depth LIMIT 1), 1),
     COALESCE((SELECT max_landing_pages     FROM chain WHERE max_landing_pages     IS NOT NULL ORDER BY depth LIMIT 1), 3),
     COALESCE((SELECT max_routers           FROM chain WHERE max_routers           IS NOT NULL ORDER BY depth LIMIT 1), 1),
     COALESCE((SELECT max_brand_protections FROM chain WHERE max_brand_protections IS NOT NULL ORDER BY depth LIMIT 1), 0),
@@ -108,7 +108,7 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 	return q.QueryRow(ctx, resolveCapsSQL, startID).Scan(
 		&e.MaxShortURLs, &e.CustomKeys, &e.MaxCampaigns, &e.MaxURLsPerCampaign,
 		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
-		&e.MaxSeats, &e.MaxOrganizations, &e.MaxLandingPages, &e.MaxRouters,
+		&e.MaxSeats, &e.MaxOwnedOrganizations, &e.MaxLandingPages, &e.MaxRouters,
 		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection)
 }
 

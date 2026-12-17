@@ -1705,14 +1705,14 @@ func createOrganization(c *gin.Context) {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
-		if !entitlement.Unlimited(ent.MaxOrganizations) {
+		if !entitlement.Unlimited(ent.MaxOwnedOrganizations) {
 			n, err := membership.CountAdminFor(ctx, uid)
 			if err != nil {
 				respond(c, http.StatusOK, nil, err)
 				return
 			}
-			if n >= ent.MaxOrganizations {
-				respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOrganizations))
+			if n >= ent.MaxOwnedOrganizations {
+				respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOwnedOrganizations))
 				return
 			}
 		}
@@ -1932,7 +1932,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxUrlsPerCampaign", b.MaxURLsPerCampaign, org.MaxURLsPerCampaign),
 		over("statsLevel", b.StatsLevel, org.StatsLevel),
 		over("maxSeats", b.MaxSeats, org.MaxSeats),
-		over("maxOrganizations", b.MaxOrganizations, org.MaxOrganizations),
+		over("maxOwnedOrganizations", b.MaxOwnedOrganizations, org.MaxOwnedOrganizations),
 		over("maxLandingPages", b.MaxLandingPages, org.MaxLandingPages),
 		over("maxRouters", b.MaxRouters, org.MaxRouters),
 		over("maxBrandProtections", b.MaxBrandProtections, org.MaxBrandProtections),

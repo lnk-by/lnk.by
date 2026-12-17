@@ -81,11 +81,17 @@ func login(t *testing.T, email string) string {
 	return body["accessToken"].(string)
 }
 
+// createOrg returns the caller's org id under the given name. Every user now has a default org from
+// registration (and a free user can't create a second), so this renames that default org rather
+// than creating a new one — tests just need "an org this user admins", and name assertions hold.
 func createOrg(t *testing.T, token, name string) string {
 	t.Helper()
-	status, body := do(t, http.MethodPost, "/organizations", token, "", map[string]string{"name": name})
-	require.Equal(t, http.StatusCreated, status)
-	return body["id"].(string)
+	_, list := doList(t, http.MethodGet, "/organizations", token)
+	require.NotEmpty(t, list)
+	id := list[0]["id"].(string)
+	status, _ := do(t, http.MethodPut, "/organizations/"+id, token, "", map[string]string{"name": name, "status": "active"})
+	require.Equal(t, http.StatusOK, status)
+	return id
 }
 
 // joinOrg invites email into org with the given role (using the admin token) and accepts it,
@@ -1072,14 +1078,16 @@ func TestPageRouterButtons(t *testing.T) {
 	})
 }
 
-// TestOrgCreationLimit: a free user may create maxOrganizations (1) orgs; the next is forbidden.
+// TestOrgCreationLimit: registration already gives a free user their one org (maxOwnedOrganizations
+// = 1), so creating another is forbidden.
 func TestOrgCreationLimit(t *testing.T) {
 	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
-		u := login(t, "solo@lim.test")
-		status, _ := do(t, http.MethodPost, "/organizations", u, "", map[string]string{"name": "One"})
-		require.Equal(t, http.StatusCreated, status)
-		status, _ = do(t, http.MethodPost, "/organizations", u, "", map[string]string{"name": "Two"})
-		require.Equal(t, http.StatusForbidden, status) // free plan: maxOrganizations = 1
+		u := login(t, "solo@lim.test") // registration created their 1 default org
+		status, list := doList(t, http.MethodGet, "/organizations", u)
+		require.Equal(t, http.StatusOK, status)
+		require.Len(t, list, 1) // the default org
+		status, _ = do(t, http.MethodPost, "/organizations", u, "", map[string]string{"name": "Second"})
+		require.Equal(t, http.StatusForbidden, status) // free plan: maxOwnedOrganizations = 1
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/customer"
@@ -61,10 +62,16 @@ func RegisterCustomerWithID(ctx context.Context, id uuid.UUID, email, name strin
 		return nil, fmt.Errorf("failed to insert customer: %w", err)
 	}
 	if tag.RowsAffected() > 0 {
-		// Brand-new user: give them an (empty) personal override bundle on the free tier so a
-		// superadmin can grant an org-less user extra capabilities later without a schema dance.
+		// Brand-new user: give them an (empty) personal override bundle on the free tier. This
+		// bundle backs user-level entitlements (e.g. maxOwnedOrganizations) that aren't scoped to
+		// any single org.
 		if _, err := entitlement.ProvisionCustomerTx(ctx, tx, c.ID, 0); err != nil {
 			return nil, fmt.Errorf("failed to provision customer entitlements: %w", err)
+		}
+		// Every user is the admin of their own default organization — there is no org-less state,
+		// so a new account is immediately usable and all entities always have an organization owner.
+		if _, err := createOrgTx(ctx, tx, "My organization", c.ID); err != nil {
+			return nil, fmt.Errorf("failed to create default organization: %w", err)
 		}
 	}
 	if superadmin {
@@ -81,12 +88,6 @@ func RegisterCustomerWithID(ctx context.Context, id uuid.UUID, email, name strin
 // CreateOrganizationWithOwner creates an organization and makes ownerID its admin —
 // atomically. This is the "0 memberships → create mine" path.
 func CreateOrganizationWithOwner(ctx context.Context, name string, ownerID uuid.UUID) (*organization.Organization, error) {
-	o := &organization.Organization{Name: name}
-	if err := o.Validate(); err != nil {
-		return nil, err
-	}
-	o.Generate()
-
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get DB connection: %w", err)
@@ -99,19 +100,33 @@ func CreateOrganizationWithOwner(ctx context.Context, name string, ownerID uuid.
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 
+	o, err := createOrgTx(ctx, tx, name, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit organization: %w", err)
+	}
+	return o, nil
+}
+
+// createOrgTx creates an organization, provisions its entitlement override bundle, and makes
+// ownerID its admin — all within the caller's transaction. Shared by org creation and the
+// register-a-user path (which gives every new user their own default org).
+func createOrgTx(ctx context.Context, tx pgx.Tx, name string, ownerID uuid.UUID) (*organization.Organization, error) {
+	o := &organization.Organization{Name: name}
+	if err := o.Validate(); err != nil {
+		return nil, err
+	}
+	o.Generate()
 	if _, err := tx.Exec(ctx, string(organization.CreateSQL), o.FieldsVals()...); err != nil {
 		return nil, fmt.Errorf("failed to insert organization: %w", err)
 	}
-	// Give the new org an (empty) override bundle parented at the free tier default, so it can
-	// be granted capabilities above its plan later (superadmin comps) without re-provisioning.
 	if _, err := entitlement.ProvisionOrgTx(ctx, tx, o.ID, 0); err != nil {
 		return nil, fmt.Errorf("failed to provision organization entitlements: %w", err)
 	}
 	if _, err := tx.Exec(ctx, membership.InsertSQL, ownerID, o.ID, membership.RoleAdmin); err != nil {
 		return nil, fmt.Errorf("failed to insert owner membership: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("failed to commit organization: %w", err)
 	}
 	return o, nil
 }

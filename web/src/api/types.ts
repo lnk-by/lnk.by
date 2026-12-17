@@ -154,7 +154,7 @@ export interface Entitlements {
   smartRouting: boolean; // conditional / transparent routing (routers with conditions or auto mode)
 
   maxSeats: number; // members per org; -1 = unlimited
-  maxOrganizations: number; // orgs a user may create (per-user); -1 = unlimited
+  maxOwnedOrganizations: number; // orgs a user may create (per-user); -1 = unlimited
   maxLandingPages: number; // -1 = unlimited
   maxRouters: number; // -1 = unlimited
   maxBrandProtections: number; // brand/short-code protections per org; -1 = unlimited
@@ -181,7 +181,7 @@ export interface EntitlementBundle {
   smartRouting: boolean | null;
 
   maxSeats: number | null;
-  maxOrganizations: number | null;
+  maxOwnedOrganizations: number | null;
   maxLandingPages: number | null;
   maxRouters: number | null;
   maxBrandProtections: number | null;
