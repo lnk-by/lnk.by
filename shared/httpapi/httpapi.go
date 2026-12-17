@@ -2505,15 +2505,6 @@ func setSetting(c *gin.Context) {
 	respond(c, http.StatusOK, gin.H{"key": c.Param("key"), "value": body.Value}, nil)
 }
 
-func uuidOrErr(c *gin.Context, s string) (uuid.UUID, bool) {
-	id, err := uuid.FromString(s)
-	if err != nil {
-		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: %q is not a valid id", service.ErrValidation, s))
-		return uuid.Nil, false
-	}
-	return id, true
-}
-
 // devLogin is mounted only in AUTH_MODE=dev. It finds-or-creates a local customer by
 // email and returns a locally-signed token the DevAuthenticator accepts, so the full
 // authenticated flow works offline. INSECURE — local development only.
