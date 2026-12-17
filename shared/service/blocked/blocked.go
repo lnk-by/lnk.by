@@ -34,6 +34,7 @@ type Attempt struct {
 	Detector         string     `json:"detector,omitempty"`
 	OrganizationID   *uuid.UUID `json:"organizationId,omitempty"`
 	OrganizationName string     `json:"organizationName,omitempty"` // resolved for display/filtering
+	SubmitterEmail   string     `json:"submitterEmail,omitempty"`   // the account that submitted it ("" = anonymous)
 	Attempts         int        `json:"attempts"`
 	Status           string     `json:"status"`
 	ReviewNote       string     `json:"reviewNote,omitempty"` // superadmin's note when overriding
@@ -54,17 +55,19 @@ func norm(kind, value string) string {
 // listSQL joins the owning org (name) and the reviewer (email) for display + filtering.
 const listSQL = `
 	SELECT b.id, b.kind, b.value, b.reason, b.detector, b.organization_id, COALESCE(o.name, ''),
-	       b.attempts, b.status, b.review_note, COALESCE(c.email, ''), b.created_at, b.updated_at
+	       COALESCE(sub.email, ''), b.attempts, b.status, b.review_note, COALESCE(rev.email, ''),
+	       b.created_at, b.updated_at
 	FROM blocked_attempt b
 	LEFT JOIN organization o ON o.id = b.organization_id
-	LEFT JOIN customer c ON c.id = b.reviewed_by
+	LEFT JOIN customer sub ON sub.id = b.customer_id
+	LEFT JOIN customer rev ON rev.id = b.reviewed_by
 	WHERE ($1 = '' OR b.status = $1)
 	ORDER BY b.updated_at DESC`
 
 func scan(row pgx.Row) (*Attempt, error) {
 	var a Attempt
 	err := row.Scan(&a.ID, &a.Kind, &a.Value, &a.Reason, &a.Detector, &a.OrganizationID, &a.OrganizationName,
-		&a.Attempts, &a.Status, &a.ReviewNote, &a.ReviewedBy, &a.CreatedAt, &a.UpdatedAt)
+		&a.SubmitterEmail, &a.Attempts, &a.Status, &a.ReviewNote, &a.ReviewedBy, &a.CreatedAt, &a.UpdatedAt)
 	return &a, err
 }
 
@@ -85,20 +88,23 @@ func IsAllowed(ctx context.Context, kind, value string) bool {
 // Record logs a block (upsert per kind+norm, bumping the attempt count). It never flips an
 // existing 'allowed' override back to blocked. Best-effort: errors are returned but callers
 // typically ignore them (the block itself already happened).
-func Record(ctx context.Context, kind, value, reason, detector string, orgID *uuid.UUID) error {
+func Record(ctx context.Context, kind, value, reason, detector string, orgID, userID *uuid.UUID) error {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Release()
 
+	// On a repeat of the same URL we also refresh customer_id to the latest submitter, so the log
+	// reflects who most recently tried it.
 	_, err = conn.Exec(ctx,
-		`INSERT INTO blocked_attempt (id, kind, value, norm, reason, detector, organization_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO blocked_attempt (id, kind, value, norm, reason, detector, organization_id, customer_id)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		 ON CONFLICT (kind, norm) DO UPDATE
-		 SET attempts = blocked_attempt.attempts + 1, reason = $5, detector = $6, updated_at = now()
+		 SET attempts = blocked_attempt.attempts + 1, reason = $5, detector = $6,
+		     organization_id = $7, customer_id = $8, updated_at = now()
 		 WHERE blocked_attempt.status = 'blocked'`,
-		service.UUID(), kind, value, norm(kind, value), reason, detector, orgID)
+		service.UUID(), kind, value, norm(kind, value), reason, detector, orgID, userID)
 	return err
 }
 

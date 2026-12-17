@@ -185,6 +185,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			listAdminUsers(c)
 		}
 	})
+	// Platform-wide daily flagged-attempt trend (?days=N, default 30) for the superadmin abuse chart.
+	router.GET("/admin/fraud-trend", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			days, _ := strconv.Atoi(c.Query("days"))
+			series, err := blocked.Trend(c.Request.Context(), days)
+			respond(c, http.StatusOK, series, err)
+		}
+	})
 	// Superadmin moderation: list all organizations with status + flagged-attempt count.
 	router.GET("/admin/organizations", func(c *gin.Context) {
 		if requireSuperadmin(c) {

@@ -578,6 +578,15 @@ paths:
                     createdAt: { type: string, format: date-time }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/fraud-trend:
+    get:
+      tags: [admin]
+      summary: Platform-wide daily count of flagged (phishing/abuse) URL submissions for the superadmin trend chart (superadmin)
+      parameters: [ { name: days, in: query, required: false, schema: { type: integer, default: 30 } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { date: { type: string }, count: { type: integer } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /admin/protections:
     get:
       tags: [protections]
