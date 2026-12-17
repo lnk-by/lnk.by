@@ -26,6 +26,21 @@ func TestValidatePassword(t *testing.T) {
 	}
 }
 
+func TestPasswordPolicyFromEnv(t *testing.T) {
+	// Env can tighten the policy.
+	t.Setenv("PASSWORD_MIN_LENGTH", "16")
+	assert.Equal(t, 16, PasswordMinLength())
+	assert.ErrorIs(t, ValidatePassword("sunflower7!"), ErrWeakPassword) // 11 chars < 16
+	assert.NoError(t, ValidatePassword("sunflower-garden-7"))
+
+	// It can relax 'mixed', but not drop below the hard length floor.
+	t.Setenv("PASSWORD_MIN_LENGTH", "4")
+	t.Setenv("PASSWORD_REQUIRE_MIXED", "false")
+	assert.Equal(t, pwFloorMinLen, PasswordMinLength()) // clamped up to the floor
+	assert.NoError(t, ValidatePassword("allletters"))   // mixed no longer required
+	assert.ErrorIs(t, ValidatePassword("short"), ErrWeakPassword)
+}
+
 func TestLocalAuthenticatorRoundTrip(t *testing.T) {
 	const secret = "test-session-secret"
 	id := uuid.Must(uuid.NewV4())

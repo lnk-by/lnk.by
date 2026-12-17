@@ -97,8 +97,20 @@ bad-password.
 
 `bcrypt` (`golang.org/x/crypto/bcrypt`, promote to a direct dep), cost **12**. `CompareHashAndPassword`
 is constant-time. New `auth` helpers: `HashPassword(string) (string, error)`, `CheckPassword(hash,
-pw string) bool`. Enforce a minimum length (≥10) and a cheap breach heuristic (reject trivially common
-passwords) at the service layer.
+pw string) bool`.
+
+**Password policy — instance-level, configurable.** `auth.Policy()` resolves hardcoded defaults
+overridable by env; an always-on deny-list rejects the most common passwords. `/config` exposes the
+min length so the signup UI hint stays accurate. Per-org/per-user policy is deliberately NOT done —
+password is a user-global property validated at signup *before* any org exists, so it doesn't map to
+the org/entitlement model (revisit only with enterprise/org-owned identity, keyed off the customer
+entitlement with `root` as the floor).
+
+| Env | Default | Notes |
+|---|---|---|
+| `PASSWORD_MIN_LENGTH` | 10 | clamped up to a hard floor of 8 — can tighten, not weaken |
+| `PASSWORD_MAX_LENGTH` | 200 | guards against huge-input bcrypt DoS |
+| `PASSWORD_REQUIRE_MIXED` | true | require letters + a digit/symbol |
 
 ## Verify & reset tokens (stateless, no table)
 
