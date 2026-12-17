@@ -10,6 +10,7 @@ import { inviteMessage, inviteUrl } from "../lib/share";
 import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
 import { CountrySelect } from "../components/CountrySelect";
+import { DeleteOrgDialog } from "../components/DeleteOrgDialog";
 import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 
 function switchOrg(id: string) {
@@ -35,6 +36,7 @@ export default function Organizations() {
   // the current effective entitlements so inherited rows can show the live value.
   const [limitMember, setLimitMember] = useState<Member | null>(null);
   const [limitOrgId, setLimitOrgId] = useState<string | null>(null); // org whose limits are open (any org, superadmin)
+  const [delTarget, setDelTarget] = useState<Organization | null>(null); // org whose delete dialog is open
   const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -127,26 +129,17 @@ export default function Organizations() {
     }
   }
 
-  async function deleteOrg(o: Organization) {
-    const ok = await confirm({
-      title: "Delete organization?",
-      body: `“${o.name}” and its membership will be permanently removed.`,
-      confirmLabel: "Delete",
-      danger: true,
-    });
-    if (!ok) return;
-    setError(null);
-    try {
-      await api.deleteOrganization(o.id);
-      if (o.id === activeId) {
-        session.setActiveOrg(null);
-        window.location.reload();
-        return;
-      }
-      setOrgs((prev) => prev.filter((x) => x.id !== o.id));
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Delete failed.");
+  // Org deletion opens the full "delete workspace" dialog (impact + move-content escape hatch +
+  // explicit confirm). onDone handles the aftermath: if we deleted the active org, switch to the
+  // caller's re-homed org (or clear it) and reload so every view re-scopes.
+  function onDeleted(deletedId: string, newOrgId: string | null) {
+    setDelTarget(null);
+    if (deletedId === activeId) {
+      session.setActiveOrg(newOrgId);
+      window.location.reload();
+      return;
     }
+    setOrgs((prev) => prev.filter((x) => x.id !== deletedId));
   }
 
   async function sendInvite(e: FormEvent) {
@@ -354,7 +347,7 @@ export default function Organizations() {
                           {canManage && editingId !== o.id && (
                             <>
                               <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>Rename</button>
-                              <button className="iconbtn danger" onClick={() => void deleteOrg(o)}>Delete</button>
+                              <button className="iconbtn danger" onClick={() => setDelTarget(o)}>Delete</button>
                             </>
                           )}
                         </div>
@@ -510,6 +503,14 @@ export default function Organizations() {
           load={() => api.orgOverride(limitOrgId)}
           save={(b) => api.setOrgOverride(limitOrgId, b)}
           onClose={() => { setLimitOrgId(null); setEff(null); }}
+        />
+      )}
+      {delTarget && (
+        <DeleteOrgDialog
+          org={{ id: delTarget.id, name: delTarget.name }}
+          otherOrgs={orgs.filter((o) => o.id !== delTarget.id).map((o) => ({ id: o.id, name: o.name }))}
+          onClose={() => setDelTarget(null)}
+          onDone={({ newOrgId }) => onDeleted(delTarget.id, newOrgId)}
         />
       )}
     </>

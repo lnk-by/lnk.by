@@ -15,6 +15,8 @@ import type {
   Me,
   Member,
   Organization,
+  OrgContentCounts,
+  OrgDeleteImpact,
   OrgRole,
   ProtectedEntry,
   ProtectionKind,
@@ -116,7 +118,13 @@ export const api = {
   updateOrganization: (id: string, body: { name: string; status: Status }) =>
     request<Organization>(`/organizations/${id}`, { method: "PUT", body }),
 
-  deleteOrganization: (id: string) => request<unknown>(`/organizations/${id}`, { method: "DELETE" }),
+  // Cascade-deletes the org + content; returns the caller's fresh personal org if they were re-homed.
+  deleteOrganization: (id: string) =>
+    request<{ rehomed: number; newOrgId: string | null }>(`/organizations/${id}`, { method: "DELETE", orgScoped: true }),
+  orgDeleteImpact: (id: string) =>
+    request<OrgDeleteImpact>(`/organizations/${id}/delete-impact`, { orgScoped: true }),
+  moveOrgContent: (id: string, body: { targetOrgId?: string; newOrgName?: string }) =>
+    request<{ targetOrgId: string; moved: OrgContentCounts }>(`/organizations/${id}/move-content`, { method: "POST", body, orgScoped: true }),
 
   // --- members (scoped to the given org) ---
   listMembers: (orgId: string) =>
