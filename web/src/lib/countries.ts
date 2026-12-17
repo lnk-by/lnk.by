@@ -16,7 +16,18 @@ export function countryName(code: string): string {
   }
 }
 
-/** { code, name } options sorted by name, for a country <select>. */
-export const COUNTRY_OPTIONS: { code: string; name: string }[] = COUNTRY_CODES
-  .map((code) => ({ code, name: countryName(code) }))
+/**
+ * Flag emoji for an ISO-3166 alpha-2 code, built from the two regional-indicator symbols (A→🇦 …).
+ * Platforms without flag glyphs (e.g. Windows) render the two letters instead — a graceful fallback.
+ */
+export function flagEmoji(code: string): string {
+  if (code.length !== 2) return "";
+  const base = 0x1f1e6; // 🇦
+  const cc = code.toUpperCase();
+  return String.fromCodePoint(base + (cc.charCodeAt(0) - 65), base + (cc.charCodeAt(1) - 65));
+}
+
+/** { code, name, flag } options sorted by name, for a country <select>. */
+export const COUNTRY_OPTIONS: { code: string; name: string; flag: string }[] = COUNTRY_CODES
+  .map((code) => ({ code, name: countryName(code), flag: flagEmoji(code) }))
   .sort((a, b) => a.name.localeCompare(b.name));
