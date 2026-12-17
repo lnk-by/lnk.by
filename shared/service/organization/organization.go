@@ -106,8 +106,9 @@ var (
 	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)"
 	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2))"
 	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status = $3 WHERE id = $1 AND ($4::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $4 AND role = 'admin'))"
-	DeleteSQL   service.DeleteSQL[*Organization]   = "DELETE FROM organization WHERE id = $1 AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2 AND role = 'admin'))"
 	ListSQL     service.ListSQL[*Organization]     = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $1)) OFFSET $2 LIMIT $3"
+	// NOTE: deleting an organization is NOT a generic delete — it cascade-deletes content and re-homes
+	// stranded members (see tenant.DeleteCascade), so there is no DeleteSQL here on purpose.
 
 	// SetPlanSQL changes only the plan level. It is unscoped: plan changes are a
 	// billing/superadmin action (gated at the transport), never self-service.

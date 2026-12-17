@@ -221,9 +221,25 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			retrieve(c, organization.RetrieveSQL, authzOf(c).SelfScope())
 		}
 	})
+	// Deleting an org cascade-deletes its content and re-homes any member it would strand; the
+	// confirmation/"move content first" flow lives in the UI. Admin (or superadmin) only.
 	router.DELETE("/organizations/:id", func(c *gin.Context) {
-		if requireUser(c) {
-			deleteEntity(c, organization.DeleteSQL, authzOf(c).SelfScope())
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			deleteOrganization(c, orgID)
+		}
+	})
+	// Blast radius of deleting an org (members + content counts), for the confirmation dialog.
+	router.GET("/organizations/:id/delete-impact", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			impact, err := tenant.DeleteImpact(c.Request.Context(), orgID)
+			respond(c, http.StatusOK, impact, err)
+		}
+	})
+	// Move all of an org's content into another org (existing one you admin, or a new one created
+	// inline) — the "preserve it instead of deleting" escape hatch.
+	router.POST("/organizations/:id/move-content", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			moveOrgContent(c, orgID)
 		}
 	})
 	// Entitlements: any member may read what their org's plan allows; setting the plan
@@ -1835,30 +1851,37 @@ func createOrganization(c *gin.Context) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: name is required", service.ErrValidation))
 		return
 	}
-	// How many orgs a user may create is a PER-USER entitlement (resolved from their personal
-	// bundle), not an org one. Superadmins are unlimited.
 	ctx := c.Request.Context()
 	uid := principalOf(c).ID
 	if !authzOf(c).IsSuperadmin() {
-		ent, err := entitlement.ForCustomer(ctx, uid)
-		if err != nil {
+		if err := orgCreateLimitErr(ctx, uid); err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
-		}
-		if !entitlement.Unlimited(ent.MaxOwnedOrganizations) {
-			n, err := membership.CountAdminFor(ctx, uid)
-			if err != nil {
-				respond(c, http.StatusOK, nil, err)
-				return
-			}
-			if n >= ent.MaxOwnedOrganizations {
-				respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOwnedOrganizations))
-				return
-			}
 		}
 	}
 	org, err := tenant.CreateOrganizationWithOwner(ctx, body.Name, uid)
 	respond(c, http.StatusCreated, org, err)
+}
+
+// orgCreateLimitErr returns ErrForbidden if uid is at their per-user organization-creation limit
+// (maxOwnedOrganizations, resolved from their personal bundle). How many orgs a user may create is a
+// PER-USER entitlement, not an org one. Returns nil when under the limit or unlimited.
+func orgCreateLimitErr(ctx context.Context, uid uuid.UUID) error {
+	ent, err := entitlement.ForCustomer(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if entitlement.Unlimited(ent.MaxOwnedOrganizations) {
+		return nil
+	}
+	n, err := membership.CountAdminFor(ctx, uid)
+	if err != nil {
+		return err
+	}
+	if n >= ent.MaxOwnedOrganizations {
+		return fmt.Errorf("%w: you can create at most %d organizations on your plan", service.ErrForbidden, ent.MaxOwnedOrganizations)
+	}
+	return nil
 }
 
 // orgEntitlements returns the capabilities unlocked by the organization's current plan.
@@ -1922,6 +1945,88 @@ func setOrgStatus(c *gin.Context, orgID uuid.UUID) {
 	note := strings.TrimSpace(body.Note)
 	err := organization.SetStatus(c.Request.Context(), orgID, utils.Status(body.Status), note)
 	respond(c, http.StatusOK, gin.H{"status": body.Status, "note": note}, err)
+}
+
+// deleteOrganization cascade-deletes an org (content + the org) and re-homes any stranded member.
+// Guard: a non-superadmin may not delete an org under moderation (blocked/cancelled) — that would
+// erase the moderation record and let an abuser escape a manual org block.
+func deleteOrganization(c *gin.Context, orgID uuid.UUID) {
+	ctx := c.Request.Context()
+	if !authzOf(c).IsSuperadmin() {
+		status, _, err := organization.StatusOf(ctx, orgID)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if status != utils.StatusActive {
+			respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: an organization under moderation can only be removed by a platform admin", service.ErrForbidden))
+			return
+		}
+	}
+	healed, err := tenant.DeleteCascade(ctx, orgID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	// If the acting user was re-homed, hand back their new org so the UI can switch to it.
+	var newOrgID *uuid.UUID
+	uid := principalOf(c).ID
+	for _, h := range healed {
+		if h.CustomerID == uid {
+			id := h.NewOrgID
+			newOrgID = &id
+		}
+	}
+	respond(c, http.StatusOK, gin.H{"rehomed": len(healed), "newOrgId": newOrgID}, nil)
+}
+
+// moveOrgContent re-parents sourceID's content into a target org — either an existing one the caller
+// administers (targetOrgId) or a new one created inline (newOrgName, which counts against the
+// caller's org-creation limit).
+func moveOrgContent(c *gin.Context, sourceID uuid.UUID) {
+	var body struct {
+		TargetOrgID string `json:"targetOrgId"`
+		NewOrgName  string `json:"newOrgName"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: targetOrgId or newOrgName is required", service.ErrValidation))
+		return
+	}
+	ctx := c.Request.Context()
+	uid := principalOf(c).ID
+
+	var targetID uuid.UUID
+	switch {
+	case strings.TrimSpace(body.NewOrgName) != "":
+		if !authzOf(c).IsSuperadmin() {
+			if err := orgCreateLimitErr(ctx, uid); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+		}
+		org, err := tenant.CreateOrganizationWithOwner(ctx, strings.TrimSpace(body.NewOrgName), uid)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		targetID = org.ID
+	case strings.TrimSpace(body.TargetOrgID) != "":
+		id, err := uuid.FromString(strings.TrimSpace(body.TargetOrgID))
+		if err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid targetOrgId", service.ErrValidation))
+			return
+		}
+		if !requireOrgAdmin(c, id) { // you must administer the destination too
+			return
+		}
+		targetID = id
+	default:
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: targetOrgId or newOrgName is required", service.ErrValidation))
+		return
+	}
+
+	counts, err := tenant.MoveContent(ctx, sourceID, targetID)
+	respond(c, http.StatusOK, gin.H{"targetOrgId": targetID, "moved": counts}, err)
 }
 
 func setOrgExpectedCountry(c *gin.Context, orgID uuid.UUID) {

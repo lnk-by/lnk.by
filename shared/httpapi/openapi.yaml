@@ -161,11 +161,37 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     delete:
       tags: [organizations]
-      summary: Delete an organization (admin only)
+      summary: Delete an organization (admin only). Cascade-deletes its content and re-homes any member it would strand into a fresh personal org. A non-superadmin cannot delete an org under moderation.
       responses:
-        "204": { description: Deleted }
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { rehomed: { type: integer }, newOrgId: { type: string, nullable: true, description: "the caller's new personal org, if they were re-homed" } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/delete-impact:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: The blast radius of deleting an org — members (with a stranded flag) and content counts — for the confirmation dialog (admin only).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { status: { type: string }, members: { type: array, items: { type: object } }, content: { type: object } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/move-content:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [organizations]
+      summary: Move all of an org's content (links, campaigns, pages, routers) into another org — an existing one you admin (targetOrgId) or a new one created inline (newOrgName). Admin only.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { targetOrgId: { type: string }, newOrgName: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { targetOrgId: { type: string }, moved: { type: object } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /organizations/{id}/entitlements:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
