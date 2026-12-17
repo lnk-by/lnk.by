@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { CountrySelect } from "../components/CountrySelect";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
@@ -130,22 +131,11 @@ export default function Settings() {
               A fallback country for <strong style={{ color: "var(--ink)" }}>{orgGeo.name}</strong>’s click analytics, used only when a visitor’s country can’t be determined from their network (e.g. mobile carriers). Leave blank to keep those clicks “Unknown”.
             </div>
             <label className="field-row">
-              <span>Country code</span>
-              <input
-                className="fld-input"
-                defaultValue={orgGeo.code}
-                maxLength={2}
-                placeholder="— e.g. IL"
-                style={{ width: 90, textTransform: "uppercase" }}
-                onBlur={(e) => {
-                  const code = e.target.value.trim().toUpperCase();
-                  e.target.value = code;
-                  void saveOrgGeo(code);
-                }}
-              />
+              <span>Country</span>
+              <CountrySelect value={orgGeo.code} onChange={(code) => void saveOrgGeo(code)} emptyLabel="— No hint —" />
             </label>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 8, minHeight: 16 }}>
-              {geoSaved ? "Saved." : "ISO-3166 alpha-2 (two letters)."}
+              {geoSaved ? "Saved." : "Pick a country, or “No hint” to leave those clicks Unknown."}
             </div>
           </div>
         )}

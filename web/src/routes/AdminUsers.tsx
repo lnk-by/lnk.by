@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useConfirm, usePrompt } from "../components/Confirm";
+import { CountrySelect } from "../components/CountrySelect";
 import type { AccountStatus, AdminOrg, AdminUser } from "../api/types";
 
 const STATUSES: AccountStatus[] = ["active", "blocked", "cancelled", "deleted"];
@@ -8,26 +9,6 @@ const STATUSES: AccountStatus[] = ["active", "blocked", "cancelled", "deleted"];
 function StatusTag({ s }: { s: AccountStatus }) {
   const color = s === "active" ? "#1a7f37" : s === "blocked" ? "#c0392b" : "#8a6d3b";
   return <span className="plan-tag" style={{ position: "static", background: color + "22", color }}>{s}</span>;
-}
-
-// Inline editor for an org's geo hint (ISO-3166 alpha-2). Uncontrolled + save-on-blur so typing is
-// smooth; only writes when the (upper-cased) value actually changed. Empty clears the hint.
-function GeoHint({ value, onSave }: { value: string; onSave: (code: string) => Promise<void> }) {
-  return (
-    <input
-      className="fld-input"
-      defaultValue={value}
-      maxLength={2}
-      placeholder="—"
-      title="Fallback country (ISO-2) when a click's geo is unknown; blank to clear"
-      style={{ width: 52, textAlign: "center", textTransform: "uppercase", padding: "2px 6px" }}
-      onBlur={(e) => {
-        const code = e.target.value.trim().toUpperCase();
-        e.target.value = code;
-        if (code !== (value || "")) void onSave(code);
-      }}
-    />
-  );
 }
 
 function Stat({ label, value, warn }: { label: string; value: number; warn?: boolean }) {
@@ -187,7 +168,7 @@ export default function AdminUsers() {
                     <td><strong>{x.name}</strong><div className="muted" style={{ fontSize: 12.5 }}>plan {x.plan}</div></td>
                     <td><StatusTag s={x.status} /></td>
                     <td style={{ textAlign: "right", color: x.blockedAttempts ? "#c0392b" : undefined }}>{x.blockedAttempts || ""}</td>
-                    <td><GeoHint value={x.expectedCountry} onSave={(code) => saveExpectedCountry(x, code)} /></td>
+                    <td><CountrySelect value={x.expectedCountry} onChange={(code) => void saveExpectedCountry(x, code)} style={{ maxWidth: 190 }} /></td>
                     <td><span className="muted" style={{ fontSize: 12.5 }}>{x.statusNote}</span></td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       {x.status === "active"
