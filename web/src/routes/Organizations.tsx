@@ -47,7 +47,9 @@ export default function Organizations() {
 
   const activeId = session.orgId;
   const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
-  const isAdmin = myRole === "admin";
+  // A superadmin may manage any org they're viewing (the backend already allows it), so they get the
+  // admin UI even without being a member.
+  const isAdmin = myRole === "admin" || superadmin;
 
   const openMemberLimits = async (m: Member) => {
     setLimitMember(m);
@@ -152,6 +154,25 @@ export default function Organizations() {
       setInvites(await api.listInvitations().catch(() => []));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't create the invitation.");
+    }
+  }
+
+  // Resend re-surfaces the invite link (+ share buttons) so you can send it again. The app doesn't
+  // send email itself, so "resend" = share the link again. An expired invite is re-minted (fresh
+  // token + expiry) and the stale one dropped.
+  async function resendInvite(i: PendingInvitation) {
+    setError(null);
+    if (new Date(i.validUntil).getTime() > Date.now()) {
+      setInvite({ token: i.token, email: i.email });
+      return;
+    }
+    try {
+      const res = await api.createInvitation(i.email, i.role);
+      await api.cancelInvitation(i.token).catch(() => {});
+      setInvite({ token: res.token, email: i.email });
+      setInvites(await api.listInvitations().catch(() => []));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't resend the invitation.");
     }
   }
 
@@ -349,7 +370,8 @@ export default function Organizations() {
                         </td>
                         <td><span className="muted">{i.role}</span></td>
                         <td><span className="muted" title={new Date(i.validUntil).toLocaleString()}>{new Date(i.validUntil).toLocaleDateString()}</span></td>
-                        <td style={{ textAlign: "right" }}>
+                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                          <button className="iconbtn" onClick={() => void resendInvite(i)} title="Show the invite link again to resend it">Resend</button>
                           <button className="iconbtn danger" onClick={() => void cancelInvite(i.token)}>Cancel</button>
                         </td>
                       </tr>
