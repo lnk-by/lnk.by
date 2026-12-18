@@ -923,3 +923,15 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .seg button { font: inherit; font-size: 12.5px; padding: 5px 10px; border: 0; background: var(--surface); color: var(--slate); cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--primary-wash); color: var(--primary); font-weight: 600; }
+
+/* QR panel: several QR codes per link */
+.qr-codes { border-bottom: 1px solid var(--line); padding: 12px 18px; display: flex; flex-direction: column; gap: 8px; }
+.qr-codes-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13.5px; }
+.qr-codes-head .muted { font-size: 12.5px; }
+.qr-code-list { display: flex; flex-direction: column; gap: 4px; max-height: 150px; overflow: auto; }
+.qr-code-item { display: grid; grid-template-columns: minmax(100px, 1fr) auto auto auto auto; gap: 10px; align-items: center;
+  padding: 5px 8px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); cursor: pointer; font-size: 13px; }
+.qr-code-item.on { border-color: var(--primary); background: var(--primary-wash); }
+.qr-code-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qr-code-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.qr-code-add .fld-input { max-width: 240px; }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import QRCodeStyling from "qr-code-styling";
 import { api } from "../api/client";
+import type { QRCode } from "../api/types";
 import { useEscape } from "../lib/useEscape";
 
 type DotType = "square" | "rounded" | "dots" | "classy" | "extra-rounded";
@@ -124,29 +125,62 @@ function saveBlob(blob: Blob | null, filename: string) {
 const DOT_STYLES: DotType[] = ["square", "rounded", "dots", "classy", "extra-rounded"];
 const CORNER_STYLES: CornerType[] = ["square", "extra-rounded", "dot"];
 
-export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; shortKey: string; canBrand: boolean; onClose: () => void }) {
+export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
+  url: string;
+  shortKey: string;
+  canBrand: boolean;
+  /** the plan's QR codes per link (-1 = unlimited) */
+  maxCodes?: number;
+  onClose: () => void;
+}) {
   useEscape(onClose);
   const [design, setDesign] = useState<QRDesign>(DEFAULT);
+  const [codes, setCodes] = useState<QRCode[] | null>(null);
+  const [active, setActive] = useState<string | null>(null); // ref of the code being edited
+  const [scans, setScans] = useState<Record<string, number>>({});
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [newName, setNewName] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const qrRef = useRef<QRCodeStyling | null>(null);
+
+  // Each code encodes <short url>?qr=<ref>, so its scans are counted separately. A link without codes
+  // yet shows its plain URL until the first design is saved (which creates code "qr").
+  const code = codes?.find((c) => c.ref === active) ?? null;
+  const encoded = code ? `${url}${url.includes("?") ? "&" : "?"}qr=${encodeURIComponent(code.ref)}` : url;
+  const unlimited = maxCodes < 0;
+  const atLimit = !unlimited && (codes?.length ?? 0) >= maxCodes;
+  const fileBase = `qr-${shortKey}${code ? `-${code.ref}` : ""}`;
 
   useEffect(() => {
     let alive = true;
     api
-      .getQR(shortKey)
-      .then((cfg) => {
-        if (alive && cfg && Object.keys(cfg).length) setDesign({ ...DEFAULT, ...(cfg as Partial<QRDesign>) });
+      .listQRCodes(shortKey)
+      .then((list) => {
+        if (!alive) return;
+        setCodes(list);
+        setActive(list[0]?.ref ?? null);
       })
+      .catch(() => alive && setCodes([]));
+    // scans per code over the last year (needs the plan's breakdowns; otherwise just not shown)
+    const to = new Date().toISOString().slice(0, 10);
+    const from = new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
+    api
+      .statsSummary({ keys: [shortKey], from, to, tz: "UTC", top: 1 })
+      .then((s) => alive && setScans(s.dims?.qr ?? {}))
       .catch(() => {});
     return () => { alive = false; };
   }, [shortKey]);
 
+  // switching codes loads that code's design
   useEffect(() => {
-    qrRef.current = new QRCodeStyling(qrOptions(url, DEFAULT));
-  }, [url]);
+    setDesign({ ...DEFAULT, ...((code?.config ?? {}) as Partial<QRDesign>) });
+  }, [code?.id]); // only when the selected code changes, not on every list refresh
+
+  useEffect(() => {
+    qrRef.current = new QRCodeStyling(qrOptions(encoded, DEFAULT));
+  }, [encoded]);
 
   // re-render the QR and composite it (with frame/caption) into the preview canvas
   useEffect(() => {
@@ -154,7 +188,7 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
     setSaved(false);
     const qr = qrRef.current;
     if (!qr) return;
-    qr.update(qrOptions(url, design));
+    qr.update(qrOptions(encoded, design));
     (async () => {
       try {
         const blob = await qr.getRawData("png");
@@ -167,7 +201,45 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
       }
     })();
     return () => { cancelled = true; };
-  }, [url, design]);
+  }, [encoded, design]);
+
+  async function addCode() {
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await api.createQRCode(shortKey, { name: newName.trim() || `QR code ${(codes?.length ?? 0) + 1}`, config: design });
+      setCodes((cs) => [...(cs ?? []), c]);
+      setActive(c.ref);
+      setNewName("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't add the QR code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function renameCode(c: QRCode) {
+    const name = window.prompt("Name of this QR code (where it's printed, e.g. \"Spring flyer\")", c.name);
+    if (name === null || name.trim() === c.name) return;
+    try {
+      const u = await api.updateQRCode(shortKey, c.ref, { name: name.trim() });
+      setCodes((cs) => cs?.map((x) => (x.ref === u.ref ? u : x)) ?? null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't rename the QR code.");
+    }
+  }
+
+  async function deleteCode(c: QRCode) {
+    if (!window.confirm(`Delete QR code "${c.name || c.ref}"? Printed copies will still open the link, but their scans will count as an unregistered code.`)) return;
+    try {
+      await api.deleteQRCode(shortKey, c.ref);
+      const rest = (codes ?? []).filter((x) => x.ref !== c.ref);
+      setCodes(rest);
+      if (active === c.ref) setActive(rest[0]?.ref ?? null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't delete the QR code.");
+    }
+  }
 
   function set<K extends keyof QRDesign>(k: K, v: QRDesign[K]) {
     setDesign((d) => ({ ...d, [k]: v }));
@@ -196,23 +268,23 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
         tc.fillRect(0, 0, t.width, t.height);
         tc.drawImage(canvas, 0, 0);
       }
-      t.toBlob((b) => saveBlob(b, `qr-${shortKey}.jpg`), "image/jpeg", 0.92);
+      t.toBlob((b) => saveBlob(b, `${fileBase}.jpg`), "image/jpeg", 0.92);
     } else {
-      canvas.toBlob((b) => saveBlob(b, `qr-${shortKey}.png`), "image/png");
+      canvas.toBlob((b) => saveBlob(b, `${fileBase}.png`), "image/png");
     }
   }
 
   function downloadSVG() {
     // unframed → native vector SVG; framed → the composite embedded in an SVG
     if (!design.frame) {
-      void qrRef.current?.download({ name: `qr-${shortKey}`, extension: "svg" });
+      void qrRef.current?.download({ name: fileBase, extension: "svg" });
       return;
     }
     const canvas = canvasRef.current;
     if (!canvas) return;
     const data = canvas.toDataURL("image/png");
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="0 0 ${canvas.width} ${canvas.height}"><image href="${data}" width="${canvas.width}" height="${canvas.height}"/></svg>`;
-    saveBlob(new Blob([svg], { type: "image/svg+xml" }), `qr-${shortKey}.svg`);
+    saveBlob(new Blob([svg], { type: "image/svg+xml" }), `${fileBase}.svg`);
   }
 
   function printQR() {
@@ -223,7 +295,7 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
     if (!w) return;
     w.document.write(
       `<!doctype html><title>QR</title><style>body{margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:system-ui,sans-serif}img{width:340px;max-width:70vw}p{margin-top:18px;color:#555;font-size:14px}</style>` +
-        `<img src="${data}"><p>${url}</p><script>onload=function(){print()}<\/script>`,
+        `<img src="${data}"><p>${encoded}</p><script>onload=function(){print()}<\/script>`,
     );
     w.document.close();
   }
@@ -232,7 +304,15 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
     setBusy(true);
     setError(null);
     try {
-      await api.saveQR(shortKey, design);
+      if (code) {
+        const u = await api.updateQRCode(shortKey, code.ref, { config: design });
+        setCodes((cs) => cs?.map((x) => (x.ref === u.ref ? u : x)) ?? null);
+      } else {
+        // the link's first code
+        const c = await api.createQRCode(shortKey, { name: "QR code", ref: "qr", config: design });
+        setCodes([c]);
+        setActive(c.ref);
+      }
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save the design.");
@@ -251,6 +331,41 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
           <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
         </div>
 
+        <div className="qr-codes">
+          <div className="qr-codes-head">
+            <strong>QR codes of this link</strong>
+            <span className="muted">
+              {codes ? `${codes.length}${unlimited ? "" : ` of ${maxCodes}`}` : "…"} · each one is counted separately in Analytics
+            </span>
+          </div>
+          {codes && codes.length > 0 && (
+            <div className="qr-code-list" role="listbox" aria-label="QR codes">
+              {codes.map((c) => (
+                <div key={c.ref} role="option" aria-selected={c.ref === active} className={`qr-code-item${c.ref === active ? " on" : ""}`} onClick={() => setActive(c.ref)}>
+                  <span className="qr-code-name">{c.name || c.ref}</span>
+                  <span className="mono muted">?qr={c.ref}</span>
+                  {scans[c.ref] !== undefined && <span className="muted">{scans[c.ref].toLocaleString()} scan{scans[c.ref] === 1 ? "" : "s"}</span>}
+                  <button className="iconbtn" title="Rename" onClick={(e) => { e.stopPropagation(); void renameCode(c); }}>✎</button>
+                  <button className="iconbtn" title="Delete" onClick={(e) => { e.stopPropagation(); void deleteCode(c); }}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {codes && codes.length > 0 && (
+            <div className="qr-code-add">
+              <input className="fld-input" placeholder="New code's name, e.g. Poster" value={newName} disabled={atLimit} onChange={(e) => setNewName(e.target.value)} />
+              <button className="btn btn-ghost btn-sm" disabled={busy || atLimit} onClick={() => void addCode()}
+                title={atLimit ? `Your plan allows ${maxCodes} QR code${maxCodes === 1 ? "" : "s"} per link` : "Adds a code with the current design"}>
+                + Add QR code
+              </button>
+              {atLimit && <span className="muted" style={{ fontSize: 12 }}>Plan limit reached — upgrade for more codes per link.</span>}
+            </div>
+          )}
+          {codes && codes.length === 0 && (
+            <div className="muted" style={{ fontSize: 12.5 }}>Save the design to create this link's first QR code; its scans are then tracked separately from clicks.</div>
+          )}
+        </div>
+
         <div className="qr-body">
           <div className="qr-preview">
             <div className="qr-canvas"><canvas ref={canvasRef} className="qr-canvas-el" /></div>
@@ -261,6 +376,7 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
               <button className="btn btn-ghost btn-sm" onClick={printQR}>🖨 Print</button>
             </div>
             {lowContrast && <div className="qr-warn">⚠ Low contrast — this may not scan. Use a dark foreground on a light background.</div>}
+            <div className="qr-tip muted mono" style={{ wordBreak: "break-all" }}>{encoded}</div>
             <div className="qr-tip muted">Tip: always test-scan before printing.</div>
           </div>
 
@@ -335,7 +451,7 @@ export function QRPanel({ url, shortKey, canBrand, onClose }: { url: string; sho
 
             {error && <div className="err" style={{ marginTop: 4 }}>{error}</div>}
             <button className="btn btn-primary" style={{ marginTop: 6 }} disabled={busy || saved} onClick={() => void save()}>
-              {busy ? <span className="spinner" /> : saved ? "Saved ✓" : "Save design"}
+              {busy ? <span className="spinner" /> : saved ? "Saved ✓" : code ? `Save design of “${code.name || code.ref}”` : "Save design"}
             </button>
           </div>
         </div>
