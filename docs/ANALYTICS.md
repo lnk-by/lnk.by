@@ -200,7 +200,7 @@ older history only if it has not been purged yet (the grace period covers prompt
 - [x] P4 Read path: `GET /stats/summary` (scope, range, tz, history clamp, stats_level gate); tests
 - [x] P5 QR codes API (CRUD + limit); tests
 - [x] P6 Retention purge + server ticker; tests
-- [ ] P7 Web: SVG charts with comparison/multi-series
+- [x] P7 Web: SVG charts with comparison/multi-series
 - [ ] P8 Web: Analytics page rework (range, compare, tiles, breakdowns, superadmin scope, tz), link + campaign pages
 - [ ] P9 Web: QR panel with several QR codes per link
 - [ ] P10 OpenAPI + docs (ENTITLEMENTS.md, STATS_COUNTERS.md), `make ci`, manual check in the browser

@@ -248,6 +248,45 @@ export interface Me {
   superadmin: boolean;
 }
 
+// GET /stats/summary: humans only (bots counted separately); day/hour series in the viewer's zone.
+export interface StatsSummary {
+  from: string;
+  to: string;
+  tz: string;
+  historyFrom?: string; // set when `from` was clamped by the plan's history limit
+  dimsSince?: string; // first day breakdowns were recorded
+  total: number;
+  bots: number;
+  byDay?: Record<string, number>;
+  byHour?: Record<string, number>;
+  byHourDate?: Record<string, number[]>;
+  dims?: Record<string, Record<string, number>>;
+  links: { key: string; clicks: number }[];
+  linkCount: number;
+  campaigns: { id: string | null; clicks: number }[];
+}
+
+// The scope and range of a summary request. Omit org fields for the active org.
+export interface SummaryParams {
+  from: string;
+  to: string;
+  tz: string;
+  platform?: boolean; // superadmin: every org
+  campaign?: string; // a campaign id, or "none"
+  keys?: string[];
+  top?: number;
+}
+
+// One of a short link's QR codes; it encodes <short url>?qr=<ref>.
+export interface QRCode {
+  id: string;
+  ref: string;
+  name: string;
+  config: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Stats {
   key: string;
   total: number;

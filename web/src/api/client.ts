@@ -33,6 +33,9 @@ import type {
   ShortURL,
   LinkPreview,
   Stats,
+  StatsSummary,
+  SummaryParams,
+  QRCode,
   Status,
   Superadmin,
 } from "./types";
@@ -351,6 +354,25 @@ export const api = {
     request<ShortURL>(`/shorturls/${encodeURIComponent(key)}`, { method: "PUT", body, orgScoped: true }),
 
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
+
+  // aggregate stats of the active org / a campaign / some links, or the whole platform (superadmin)
+  statsSummary: (p: SummaryParams) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    if (p.platform) q.set("platform", "1");
+    if (p.campaign) q.set("campaign", p.campaign);
+    if (p.keys?.length) q.set("keys", p.keys.join(","));
+    if (p.top) q.set("top", String(p.top));
+    return request<StatsSummary>(`/stats/summary?${q}`, { orgScoped: !p.platform });
+  },
+
+  // a link's QR codes (each encodes <short url>?qr=<ref>); changes: owner or org admin
+  listQRCodes: (key: string) => request<QRCode[]>(`/shorturls/${encodeURIComponent(key)}/qrcodes`, { orgScoped: true }),
+  createQRCode: (key: string, body: { name?: string; ref?: string; config?: unknown }) =>
+    request<QRCode>(`/shorturls/${encodeURIComponent(key)}/qrcodes`, { method: "POST", body, orgScoped: true }),
+  updateQRCode: (key: string, ref: string, body: { name?: string; config?: unknown }) =>
+    request<QRCode>(`/shorturls/${encodeURIComponent(key)}/qrcodes/${encodeURIComponent(ref)}`, { method: "PUT", body, orgScoped: true }),
+  deleteQRCode: (key: string, ref: string) =>
+    request<unknown>(`/shorturls/${encodeURIComponent(key)}/qrcodes/${encodeURIComponent(ref)}`, { method: "DELETE", orgScoped: true }),
 
   // target preview (Open Graph) — batch-read for the list, refresh one link on demand
   linkPreviews: (keys: string[]) =>
