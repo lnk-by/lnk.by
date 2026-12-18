@@ -6,7 +6,7 @@
 # Usage:
 #   ./build.sh            # auto: detect which half changed (git) and build just that
 #   ./build.sh all        # both halves
-#   ./build.sh backend    # Go only (build + vet + test) — same as `make all`
+#   ./build.sh backend    # Go only (build + vet + test) — same as `make backend`
 #   ./build.sh web        # web only (install if needed + type-check + bundle)
 #
 # Auto compares the working tree (staged/unstaged/untracked) plus this branch's commits
@@ -21,8 +21,8 @@ target="${1:-auto}"
 BASE_REF="${BASE_REF:-main}"
 
 build_backend() {
-  echo "==> backend: make all"
-  make all
+  echo "==> backend: make backend"
+  make backend
 }
 
 build_web() {

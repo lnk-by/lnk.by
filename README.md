@@ -16,12 +16,14 @@ the same logic). Build and test commands operate across all of them.
 
 ## Build and test
 
-A `makefile` wraps the common tasks. The default target runs the full check and
-**stops at the first build, vet, or test failure**:
+A `makefile` wraps the common tasks. The default target builds and checks
+everything and **stops at the first failure**:
 
 ```sh
-make            # build -> vet -> test (like `mvn clean install`)
-make clean all  # same, but clean bin/ and coverage.out first
+make            # = make all: backend, then web (like `mvn clean install`)
+make backend    # Go only: build -> vet -> test
+make web        # web UI only: npm install if needed, type-check, bundle into web/dist
+make clean all  # same as make, but clean bin/ and coverage.out first
 ```
 
 Individual targets:
@@ -63,9 +65,8 @@ cd server && go run .
 Shortcuts (dev only, Ctrl+C stops everything):
 
 ```sh
-make dev           # = ./dev.sh split    API :8080 + vite :5173 (hot reload), open :5173
-make dev-unified   # = ./dev.sh unified  build UI, one process on :8080, open :8080
-make full          # build + vet + test Go, then build the web UI
+make dev           # 2 processes: Go API :8080 + vite :5173 (hot reload), open :5173
+make dev-unified   # 1 process: build UI, Go server serves API + UI on :8080, open :8080
 ```
 
 The script sets `APP_BASE_URL` for each mode, so you don't need to edit `.env` to switch. What it
