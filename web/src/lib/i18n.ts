@@ -100,7 +100,11 @@ function fill(s: string, vars?: Vars): string {
   return s.replace(/\{(\w+)\}/g, (m, k: string) => {
     const v = vars[k];
     if (v === undefined) return m;
-    return typeof v === "number" ? fmtNum(v) : v;
+    if (typeof v === "number") return fmtNum(v);
+    // In a right-to-left language, isolate each inserted value (FSI…PDI, as Fluent does) so a
+    // left-to-right value — a date range, e-mail, URL, Latin name — keeps its own order and doesn't
+    // reorder the sentence around it. The marks are invisible.
+    return languageInfo().dir === "rtl" ? `\u2068${v}\u2069` : v;
   });
 }
 

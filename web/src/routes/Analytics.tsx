@@ -252,7 +252,7 @@ export default function Analytics() {
                       <thead>
                         <tr>
                           <th className="col-check"><TriCheck checked={allState.checked} indeterminate={allState.indeterminate} onChange={() => toggleGroup(links.map((l) => l.key))} label={t("Select all campaigns")} /></th>
-                          <th>{t("Campaign")}</th><th className="col-bar">{t("Share")}</th><th>{t("Clicks")}</th><th />
+                          <th>{t("Campaign")}</th><th className="col-bar">{t("Share of clicks")}</th><th>{t("Clicks")}</th><th />
                         </tr>
                       </thead>
                       <tbody>

@@ -184,7 +184,7 @@ export default function AppShell() {
             <SideLink to="/settings" icon="⚙️" label={t("Settings")} />
             {isAdmin && (
               <>
-                <span className="navlabel">{t("Admin")}</span>
+                <span className="navlabel">{t("Administration")}</span>
                 <SideLink to="/admin/plans" icon="🛠️" label={t("Plan catalog")} />
                 <SideLink to="/admin/users" icon="🛡️" label={t("Moderation")} />
                 <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
