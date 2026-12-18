@@ -168,7 +168,7 @@ func exchangeCode(ctx context.Context, p oauthProvider, code, verifier, redirect
 	if err != nil {
 		return "", "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		return "", "", fmt.Errorf("token exchange: %s", resp.Status)
@@ -269,7 +269,7 @@ func githubPrimaryEmail(ctx context.Context, emailsURL, token string) (string, b
 	if err != nil {
 		return "", false
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	var emails []struct {
 		Email    string `json:"email"`
 		Primary  bool   `json:"primary"`
@@ -292,7 +292,7 @@ func getJSON(ctx context.Context, endpoint, token string) (map[string]any, error
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("userinfo: %s", resp.Status)
 	}
