@@ -23,38 +23,55 @@ import (
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
-// serveSPA makes this one server ALSO serve the built React app (unified deployment). Static files
-// under dir are served directly; any other non-API path falls back to index.html so the SPA's
-// client-side routes (/login, /auth/callback, …) resolve. Short-URL redirects live under /go, and the
-// API under its own prefixes, so the fallback never shadows them. Set SERVE_UI=<dist dir> to enable;
-// leave it unset for a split deployment (UI served elsewhere, this process is API-only).
-func serveSPA(router *gin.Engine, dir string) {
-	// Paths this server owns (API + redirect + docs + landing assets) must 404 as themselves, not the
-	// SPA shell. Everything else is a static asset or an SPA route.
-	owned := []string{
-		"/config", "/me", "/auth", "/dev", "/customers", "/organizations", "/shorturls", "/campaigns",
-		"/routers", "/admin", "/entitlements", "/plans", "/settings", "/protections", "/invitations",
-		"/superadmins", "/superadmin-invites", "/link-previews", "/page-preview", "/page-templates",
-		"/go", "/docs", "/openapi", "/ui", "/images", "/landingpages",
-	}
+// spaHandler makes this one server ALSO serve the built React app (unified deployment); set
+// SERVE_UI=<dist dir> to enable, leave it unset for a split deployment (this process API-only).
+//
+// SPA routes and API routes share paths (/organizations is both a page and GET /organizations), so
+// a path list can't tell them apart; the request's intent can. In front of the API router:
+//  1. a file that exists under dir (hashed JS/CSS, env-config.js, favicon) is served as is;
+//  2. a browser page load (GET/HEAD with Accept: text/html) gets index.html, so client routes
+//     (/login, /auth/callback, a refresh on /organizations) resolve, except for the backend pages
+//     the browser does navigate to (spaBypass);
+//  3. everything else (API fetches, POSTs, redirects) goes to the API router unchanged.
+func spaHandler(api http.Handler, dir string) http.Handler {
 	index := filepath.Join(dir, "index.html")
-	router.NoRoute(func(c *gin.Context) {
-		p := c.Request.URL.Path
-		for _, pre := range owned {
-			if p == pre || strings.HasPrefix(p, pre+"/") {
-				c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			api.ServeHTTP(w, r)
+			return
+		}
+		p := r.URL.Path
+		if p != "/" {
+			if f := filepath.Join(dir, filepath.Clean("/"+p)); fileExists(f) {
+				http.ServeFile(w, r, f)
 				return
 			}
 		}
-		if p != "/" { // a real static asset (hashed JS/CSS, favicon, env-config.js)?
-			if f := filepath.Join(dir, filepath.Clean("/"+strings.TrimPrefix(p, "/"))); fileExists(f) {
-				c.File(f)
-				return
-			}
+		if acceptsHTML(r) && !bypassesSPA(p) {
+			w.Header().Set("Cache-Control", "no-cache") // the shell must pick up new builds
+			http.ServeFile(w, r, index)
+			return
 		}
-		c.File(index) // SPA client route
+		api.ServeHTTP(w, r)
 	})
-	slog.Info("serving UI (unified mode)", "dir", dir)
+}
+
+// spaBypass: backend paths a browser navigates to directly (Accept: text/html), which must reach the
+// API router rather than the SPA shell: short-link redirects, the OAuth hops, landing pages, the old
+// static UI, and the API docs.
+var spaBypass = []string{"/go", "/auth/oauth", "/landingpages", "/ui", "/docs", "/openapi.yaml"}
+
+func bypassesSPA(p string) bool {
+	for _, pre := range spaBypass {
+		if p == pre || strings.HasPrefix(p, pre+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func acceptsHTML(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
 func fileExists(p string) bool {
@@ -117,11 +134,6 @@ func run() error {
 	_ = os.MkdirAll("../landingpages/pages", 0o755)
 	router.Static("/landingpages/pages", "../landingpages/pages")
 
-	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
-	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
-		serveSPA(router, uiDir)
-	}
-
 	if err := initDbConnection(); err != nil {
 		return fmt.Errorf("failed to init DB connnection: %w", err)
 	}
@@ -136,7 +148,13 @@ func run() error {
 		slog.Error("Failed to intialize mixmind", "error", err)
 	}
 
-	if err := router.Run(":8080"); err != nil {
+	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
+	var handler http.Handler = router
+	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
+		handler = spaHandler(router, uiDir)
+		slog.Info("serving UI (unified mode)", "dir", uiDir)
+	}
+	if err := http.ListenAndServe(":8080", handler); err != nil {
 		return fmt.Errorf("failed to start server: %w", err)
 	}
 
