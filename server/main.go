@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -19,6 +22,45 @@ import (
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
+
+// serveSPA makes this one server ALSO serve the built React app (unified deployment). Static files
+// under dir are served directly; any other non-API path falls back to index.html so the SPA's
+// client-side routes (/login, /auth/callback, …) resolve. Short-URL redirects live under /go, and the
+// API under its own prefixes, so the fallback never shadows them. Set SERVE_UI=<dist dir> to enable;
+// leave it unset for a split deployment (UI served elsewhere, this process is API-only).
+func serveSPA(router *gin.Engine, dir string) {
+	// Paths this server owns (API + redirect + docs + landing assets) must 404 as themselves, not the
+	// SPA shell. Everything else is a static asset or an SPA route.
+	owned := []string{
+		"/config", "/me", "/auth", "/dev", "/customers", "/organizations", "/shorturls", "/campaigns",
+		"/routers", "/admin", "/entitlements", "/plans", "/settings", "/protections", "/invitations",
+		"/superadmins", "/superadmin-invites", "/link-previews", "/page-preview", "/page-templates",
+		"/go", "/docs", "/openapi", "/ui", "/images", "/landingpages",
+	}
+	index := filepath.Join(dir, "index.html")
+	router.NoRoute(func(c *gin.Context) {
+		p := c.Request.URL.Path
+		for _, pre := range owned {
+			if p == pre || strings.HasPrefix(p, pre+"/") {
+				c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+				return
+			}
+		}
+		if p != "/" { // a real static asset (hashed JS/CSS, favicon, env-config.js)?
+			if f := filepath.Join(dir, filepath.Clean("/"+strings.TrimPrefix(p, "/"))); fileExists(f) {
+				c.File(f)
+				return
+			}
+		}
+		c.File(index) // SPA client route
+	})
+	slog.Info("serving UI (unified mode)", "dir", dir)
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
 
 // loadEnv loads server/.env into the process environment. It MUST run before anything reads config
 // (auth mode, session secret, mailer, …) — godotenv.Load does not override vars already set in the
@@ -74,6 +116,11 @@ func run() error {
 	router.Static("/landingpages/images", "../landingpages/images")
 	_ = os.MkdirAll("../landingpages/pages", 0o755)
 	router.Static("/landingpages/pages", "../landingpages/pages")
+
+	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
+	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
+		serveSPA(router, uiDir)
+	}
 
 	if err := initDbConnection(); err != nil {
 		return fmt.Errorf("failed to init DB connnection: %w", err)
