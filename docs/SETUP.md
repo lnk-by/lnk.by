@@ -41,6 +41,8 @@ An interactive wizard (`lnkby setup` / `./setup.sh`) that writes `server/.env`:
   / facebook / linkedin; Apple needs `OAUTH_APPLE_CLIENT_ID` + `_TEAM_ID` + `_KEY_ID` + `_PRIVATE_KEY`.
   Register each provider's redirect URI as `${APP_BASE_URL}/auth/oauth/<provider>/callback`.
 - **Deployment/proxy (optional):** `TRUSTED_PROXIES`, `TRUSTED_PLATFORM`, `GEO_COUNTRY_HEADER`.
+- **Stats retention (optional):** `STATS_PURGE_INTERVAL` (default `24h`, `off` to disable): deletes click stats
+  older than each org's plan allows.
 
 ## Two tiers (same script, different hardening)
 

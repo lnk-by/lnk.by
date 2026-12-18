@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -20,6 +21,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
@@ -161,6 +163,14 @@ func run() error {
 		slog.Error("Failed to intialize mixmind", "error", err)
 	}
 
+	// Delete click stats older than each org's plan allows (statsHistoryDays + grace), daily.
+	// STATS_PURGE_INTERVAL: a Go duration (default 24h); "0" or "off" disables it.
+	if every, err := purgeInterval(os.Getenv("STATS_PURGE_INTERVAL")); err != nil {
+		return err
+	} else if every > 0 {
+		go stats.RunPurgeLoop(context.Background(), every)
+	}
+
 	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
 	var handler http.Handler = router
 	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
@@ -172,6 +182,21 @@ func run() error {
 	}
 
 	return nil
+}
+
+// purgeInterval parses STATS_PURGE_INTERVAL: empty means 24h, "0"/"off" means disabled.
+func purgeInterval(v string) (time.Duration, error) {
+	switch v {
+	case "":
+		return 24 * time.Hour, nil
+	case "0", "off":
+		return 0, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Minute {
+		return 0, fmt.Errorf("STATS_PURGE_INTERVAL must be a duration of at least 1m (e.g. 24h), or off: %q", v)
+	}
+	return d, nil
 }
 
 func main() {
