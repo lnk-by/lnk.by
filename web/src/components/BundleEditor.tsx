@@ -8,7 +8,8 @@ import type { EntitlementBundle, Entitlements } from "../api/types";
 type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
-    | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts";
+    | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
+    | "maxQRCodesPerLink" | "statsHistoryDays";
   label: string;
   kind: "int" | "bool";
   unlimited?: number;
@@ -29,6 +30,8 @@ const FIELDS: Field[] = [
   { key: "maxRouters", label: "Max routers", kind: "int", unlimited: -1 },
   { key: "maxBrandProtections", label: "Max brand protections", kind: "int", unlimited: -1 },
   { key: "maxBlockedAttempts", label: "Max flagged URL attempts before auto-block", kind: "int", unlimited: -1 },
+  { key: "maxQRCodesPerLink", label: "Max QR codes per short link", kind: "int", unlimited: -1 },
+  { key: "statsHistoryDays", label: "Stats history, days", kind: "int", unlimited: -1 },
   { key: "customQR", label: "Branded QR (logo)", kind: "bool" },
   { key: "formRelay", label: "Form relay", kind: "bool" },
   { key: "brandProtection", label: "Brand protection", kind: "bool" },

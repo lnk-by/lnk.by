@@ -1,0 +1,304 @@
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+
+// Dependency-free SVG charts for analytics: a time series (line or bars) that can carry a faint
+// comparison series (previous period) or several categorical series (comparing links/campaigns),
+// with a hover crosshair + tooltip, a legend for 2+ series and a table view. Colours come from the
+// --series-N CSS variables (validated for colour-blind separation per theme, see index.css).
+
+export interface Series {
+  id: string;
+  label: string;
+  values: number[];
+  /** per-point label for the tooltip (e.g. the comparison period's own dates); defaults to the x label */
+  pointLabels?: string[];
+  /** categorical colour slot 1..5 (default 1) */
+  slot?: number;
+  /** comparison style: same hue as its slot, dashed and faint */
+  compare?: boolean;
+}
+
+const color = (s: Series) => `var(--series-${s.slot ?? 1})`;
+
+/** "+12%", "−5%", "new" or "" (no comparison). */
+export function delta(cur: number, prev: number | undefined): { text: string; dir: "up" | "down" | "flat" } | null {
+  if (prev === undefined) return null;
+  if (prev === 0) return cur === 0 ? { text: "0%", dir: "flat" } : { text: "new", dir: "up" };
+  const pct = Math.round(((cur - prev) / prev) * 100);
+  if (pct === 0) return { text: "0%", dir: "flat" };
+  return { text: `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`, dir: pct > 0 ? "up" : "down" };
+}
+
+export function DeltaChip({ cur, prev, title }: { cur: number; prev?: number; title?: string }) {
+  const d = delta(cur, prev);
+  if (!d) return null;
+  const arrow = d.dir === "up" ? "▲" : d.dir === "down" ? "▼" : "";
+  return (
+    <span className={`delta delta-${d.dir}`} title={title ?? `previous: ${prev?.toLocaleString()}`}>
+      {arrow && <span aria-hidden="true">{arrow} </span>}
+      {d.text}
+    </span>
+  );
+}
+
+// A "nice" axis maximum and step (1/2/5 × 10^n) for about four gridlines.
+function niceScale(max: number): { top: number; step: number } {
+  if (max <= 0) return { top: 4, step: 1 };
+  const raw = max / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag;
+  return { top: Math.max(step, Math.ceil(max / step) * step), step: Math.max(1, step) };
+}
+
+const fmt = (n: number) => n.toLocaleString();
+const short = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n));
+
+// The rendered width of an element, tracked with a ResizeObserver. A callback ref, so it also attaches
+// when the element first appears after an empty or table view.
+function useWidth(): [(el: HTMLDivElement | null) => void, number] {
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [w, setW] = useState(600);
+  useLayoutEffect(() => {
+    if (!el) return;
+    setW(el.clientWidth || 600);
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 600));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [setEl, w];
+}
+
+/**
+ * A time series: x positions share `labels` (index-aligned across series), `ticks` are the axis labels
+ * to show (undefined = no tick). `kind` "bar" groups the series side by side per x.
+ */
+export function SeriesChart({
+  labels,
+  ticks,
+  series,
+  kind = "line",
+  height = 190,
+  unit = "clicks",
+  emptyText = "No clicks in this period",
+  actions,
+}: {
+  labels: string[];
+  ticks?: (string | undefined)[];
+  series: Series[];
+  kind?: "line" | "bar";
+  height?: number;
+  unit?: string;
+  emptyText?: string;
+  actions?: ReactNode;
+}) {
+  const [wrapRef, width] = useWidth();
+  const [hover, setHover] = useState<number | null>(null);
+  const [table, setTable] = useState(false);
+  useEffect(() => setHover(null), [labels.length]);
+
+  const n = labels.length;
+  const max = Math.max(0, ...series.flatMap((s) => s.values));
+  const { top, step } = niceScale(max);
+  const padL = 40, padR = 10, padT = 10, padB = 24;
+  const plotW = Math.max(10, width - padL - padR);
+  const plotH = height - padT - padB;
+  const band = n > 0 ? plotW / n : plotW;
+  const xLine = (i: number) => padL + (n <= 1 ? plotW / 2 : (i * plotW) / (n - 1));
+  const xBand = (i: number) => padL + i * band + band / 2;
+  const x = kind === "bar" ? xBand : xLine;
+  const y = (v: number) => padT + plotH - (v / top) * plotH;
+
+  const legend = series.length >= 2 && (
+    <div className="chart-legend" role="list">
+      {series.map((s) => (
+        <span key={s.id} className="chart-legend-item" role="listitem">
+          <svg width="18" height="10" aria-hidden="true">
+            {kind === "bar" && !s.compare ? (
+              <rect x="2" y="1" width="14" height="8" rx="2" fill={color(s)} />
+            ) : (
+              <line x1="1" y1="5" x2="17" y2="5" stroke={color(s)} strokeWidth="2" strokeDasharray={s.compare ? "4 3" : undefined} opacity={s.compare ? 0.6 : 1} />
+            )}
+          </svg>
+          {s.label}
+        </span>
+      ))}
+    </div>
+  );
+
+  const head = (
+    <div className="chart-tools">
+      {legend}
+      <span style={{ flex: 1 }} />
+      {actions}
+      <button className="iconbtn" aria-pressed={table} onClick={() => setTable((t) => !t)}>{table ? "Chart" : "Table"}</button>
+    </div>
+  );
+
+  if (n === 0 || max === 0) {
+    return (
+      <div>
+        {head}
+        <div className="chart-empty">{emptyText}</div>
+      </div>
+    );
+  }
+
+  if (table) {
+    return (
+      <div>
+        {head}
+        <div className="table-wrap chart-table">
+          <table className="links">
+            <thead>
+              <tr><th>{series.some((s) => s.compare) ? "Period" : ""}</th>{series.map((s) => <th key={s.id}>{s.label}</th>)}</tr>
+            </thead>
+            <tbody>
+              {labels.map((l, i) => (
+                <tr key={l}>
+                  <td className="mono">{l}</td>
+                  {series.map((s) => (
+                    <td key={s.id} className="tnum" title={s.pointLabels?.[i]}>{fmt(s.values[i] ?? 0)}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  const grid = [];
+  for (let v = 0; v <= top; v += step) grid.push(v);
+
+  // bars: the group fills 80% of the band, 2px gaps between bars of a group
+  const k = series.length;
+  const groupW = Math.max(2, band * 0.8);
+  const barW = Math.max(1, (groupW - (k - 1) * 2) / k);
+  const barPath = (cx: number, v: number) => {
+    const h = Math.max(0, padT + plotH - y(v));
+    if (h <= 0) return "";
+    const r = Math.min(4, barW / 2, h);
+    const x0 = cx - barW / 2, x1 = cx + barW / 2, yb = padT + plotH, yt = yb - h;
+    return `M${x0},${yb}V${yt + r}Q${x0},${yt} ${x0 + r},${yt}H${x1 - r}Q${x1},${yt} ${x1},${yt + r}V${yb}Z`;
+  };
+  const linePath = (vals: number[]) => vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const main = series.find((s) => !s.compare);
+
+  function onMove(e: React.PointerEvent<SVGRectElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const px = e.clientX - box.left;
+    const i = kind === "bar" ? Math.floor(px / band) : Math.round(n <= 1 ? 0 : (px / plotW) * (n - 1));
+    setHover(Math.max(0, Math.min(n - 1, i)));
+  }
+
+  const hx = hover !== null ? x(hover) : 0;
+  const tipLeft = hover !== null && hx > width * 0.6;
+
+  return (
+    <div>
+      {head}
+      <div className="svgchart" ref={wrapRef} style={{ height }}>
+        <svg width={width} height={height} role="img" aria-label={`${series.map((s) => s.label).join(", ")}: ${unit} over ${n} points; use the Table button for values`}>
+          {grid.map((v) => (
+            <g key={v}>
+              <line x1={padL} x2={width - padR} y1={y(v)} y2={y(v)} className="grid" />
+              <text x={padL - 6} y={y(v)} className="axis" textAnchor="end" dominantBaseline="middle">{short(v)}</text>
+            </g>
+          ))}
+          {ticks?.map((t, i) => t !== undefined && (
+            <text key={i} x={x(i)} y={height - 6} className="axis" textAnchor="middle">{t}</text>
+          ))}
+
+          {kind === "line" && main && series.length === 1 && (
+            <path d={`${linePath(main.values)}L${x(n - 1)},${padT + plotH}L${x(0)},${padT + plotH}Z`} fill={color(main)} opacity={0.1} />
+          )}
+          {kind === "line"
+            ? series.map((s) => (
+                <path key={s.id} d={linePath(s.values)} fill="none" stroke={color(s)} strokeWidth={2} strokeLinejoin="round"
+                  strokeLinecap="round" strokeDasharray={s.compare ? "5 4" : undefined} opacity={s.compare ? 0.6 : 1} />
+              ))
+            : labels.map((_, i) =>
+                series.map((s, j) => (
+                  <path key={`${i}-${s.id}`} d={barPath(xBand(i) - groupW / 2 + barW / 2 + j * (barW + 2), s.values[i] ?? 0)}
+                    fill={color(s)} opacity={s.compare ? 0.35 : hover === null || hover === i ? 1 : 0.75} />
+                )),
+              )}
+          <line x1={padL} x2={width - padR} y1={padT + plotH} y2={padT + plotH} className="baseline" />
+
+          {hover !== null && kind === "line" && (
+            <g pointerEvents="none">
+              <line x1={hx} x2={hx} y1={padT} y2={padT + plotH} className="crosshair" />
+              {series.map((s) => (
+                <circle key={s.id} cx={hx} cy={y(s.values[hover] ?? 0)} r={4} fill={color(s)} stroke="var(--surface)" strokeWidth={2} />
+              ))}
+            </g>
+          )}
+          <rect x={padL} y={padT} width={plotW} height={plotH} fill="transparent"
+            onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
+        </svg>
+        {hover !== null && (
+          <div className="chart-tip" style={{ left: tipLeft ? undefined : hx + 12, right: tipLeft ? width - hx + 12 : undefined }}>
+            <div className="chart-tip-head">{labels[hover]}</div>
+            {series.map((s) => (
+              <div key={s.id} className="chart-tip-row">
+                <span className="chart-tip-swatch" style={{ background: color(s), opacity: s.compare ? 0.6 : 1 }} />
+                <span className="chart-tip-label">{s.compare && s.pointLabels ? `${s.label} · ${s.pointLabels[hover]}` : s.label}</span>
+                <span className="tnum">{fmt(s.values[hover] ?? 0)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export interface RankedRow {
+  key: string;
+  label: ReactNode;
+  value: number;
+  prev?: number;
+  title?: string;
+}
+
+/**
+ * Ranked horizontal bars with an optional comparison: a thin marker where the previous value was and
+ * a change chip. `total` turns values into shares.
+ */
+export function RankedCompare({ rows, top = 10, emptyText = "No data in this period", total }: {
+  rows: RankedRow[];
+  top?: number;
+  emptyText?: string;
+  total?: number;
+}) {
+  const [all, setAll] = useState(false);
+  if (rows.length === 0) return <div className="chart-empty">{emptyText}</div>;
+  const sorted = [...rows].sort((a, b) => b.value - a.value);
+  const shown = all ? sorted : sorted.slice(0, top);
+  const max = Math.max(1, ...shown.map((r) => Math.max(r.value, r.prev ?? 0)));
+  return (
+    <div className="hbars">
+      {shown.map((r) => (
+        <div className="hbar hbar-cmp" key={r.key} title={r.title}>
+          <span className="hbar-label">{r.label}</span>
+          <span className="hbar-track">
+            <span className="hbar-fill" style={{ width: `${(r.value / max) * 100}%` }} />
+            {r.prev !== undefined && r.prev > 0 && (
+              <span className="hbar-prev" style={{ left: `calc(${(r.prev / max) * 100}% - 1px)` }} title={`previous: ${r.prev.toLocaleString()}`} />
+            )}
+          </span>
+          <span className="hbar-value tnum">
+            {r.value.toLocaleString()}
+            {total ? <span className="muted"> · {Math.round((r.value / total) * 100)}%</span> : null}
+          </span>
+          <DeltaChip cur={r.value} prev={r.prev} />
+        </div>
+      ))}
+      {sorted.length > top && (
+        <button className="linkbtn" onClick={() => setAll((a) => !a)}>
+          {all ? "Show fewer" : `Show all ${sorted.length}`}
+        </button>
+      )}
+    </div>
+  );
+}

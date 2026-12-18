@@ -1,0 +1,253 @@
+# Analytics v2: referrers, platform-wide stats, comparison, QR refs, history limits
+
+Branch: `feature/analytics-referrers-compare` (from `main` @ d0ed99e). Status: **implemented** (phases below); not yet
+merged. The checklist at the end tracks what is done, so the work can be resumed from this file alone.
+
+## Goals (from the product owner)
+
+1. Click stats by **referrer host**.
+2. **Superadmin** sees stats per organization *and* for the whole platform.
+3. Every chart can **compare**: several time periods, and several links/campaigns side by side.
+
+Agreed extras (inspired by bit.ly, Dub, Short.io, Rebrandly):
+
+4. **QR scans vs clicks**, with **several QR codes per short link, each with its own ref** (e.g. "flyer",
+   "poster"), so you can tell which printed code was scanned. Plan limit: **max QR codes per link**.
+5. **`?ref=` and UTM breakdown** (`utm_source`, `utm_medium`, `utm_campaign` on the short link).
+6. **Bots out of totals** (still shown separately).
+7. Days and hours in the **viewer's timezone** (now all UTC).
+8. **History limit per plan**: how far back stats are kept and shown.
+
+Decisions taken: one general per-day breakdown table (not one table per dimension, not a raw click log); our own
+SVG charts (no chart library).
+
+## Facts about the current system (before this branch)
+
+- Counters (see `docs/STATS_COUNTERS.md`): `total_count(key)`, `daily_count(key, yr, mon, d01..d31)`,
+  `hourly_count(key, bucket_date, hour00..23)`; all UTC. `useragent_count` and `country_count` are **lifetime**
+  wide rows per key (no dates), so the UI's date pickers don't apply to them.
+- `stats.Event` already carries `Referer`, `Language`, `UserAgent`, `Country`, but **referrer is never stored**.
+  Both transports build the event: `shared/httpapi/httpapi.go` `sendStatistics` (synchronous) and
+  `aws/redirect/main.go` (async invoke of the `aws_stats_record` lambda).
+- Writes: `stats.Process` -> `db.BulkUpdateWithID`: one pgx batch, one round trip, atomic; each receiver returns
+  SQL with `$1` = key.
+- Limits (`shorturl.RetrieveValidSQL`) read `total_count`/`daily_count`/`hourly_count`. **Bots must keep counting
+  toward limits**: the bot flag is a self-declared user agent, so excluding bots from limits would let anyone
+  bypass a limit.
+- Reads: only `GET /shorturls/:id/stats` (one key, full history, no range). The Analytics and Campaign pages call it
+  **once per link** and sum in the browser. For a superadmin `OrgScope()` is nil, so the Analytics page silently
+  fans out over **every link on the platform**, ignoring the selected org.
+- QR: one design per link in `shorturl_qr(key, config)`; the QR encodes the plain short URL.
+- Charts: hand-made CSS bars in `web/src/components/charts.tsx`; `StatsView.tsx` keeps a local range per chart.
+
+## Design
+
+### Storage
+
+Migration `0032_analytics_v2.sql`.
+
+**`click_dim_daily`**: one narrow row per link, UTC day, dimension and value.
+
+```sql
+CREATE TABLE click_dim_daily (
+    key    VARCHAR(32) NOT NULL,
+    day    DATE        NOT NULL,
+    dim    VARCHAR(16) NOT NULL,
+    value  VARCHAR(128) NOT NULL,
+    clicks INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (key, day, dim, value)
+);
+CREATE INDEX click_dim_daily_day ON click_dim_daily (day);   -- platform-wide reads + retention purge
+```
+
+Dimensions (`dim`), written for **human** clicks only:
+
+| dim | value |
+|---|---|
+| `referrer` | normalized host, or `(direct)` when there is no referrer |
+| `country` | ISO alpha-2 or `UNKNOWN` |
+| `device` | desktop / tablet / mobile / other |
+| `os` | windows / linux / macos / ios / android / other |
+| `browser` | chrome / opera / ie / edge / firefox / safari / other |
+| `source` | `qr` or `link` |
+| `qr` | the QR code's ref (only for a ref registered on that link) |
+| `ref` | `?ref=` (or `?via=`) on the short link |
+| `utm_source`, `utm_medium`, `utm_campaign` | from the short link's query |
+
+Why narrow rows: referrer/ref/UTM values are unbounded, so they cannot be columns. Cost: about 6-10 small upserts
+per human click, in the same single batch round trip.
+
+**Cardinality cap (abuse guard).** Referrer, ref and UTM are attacker-controlled. A new value is inserted only while
+the link has fewer than **200 distinct values for that dim on that day**; beyond that it is counted as `(other)`.
+The check runs only on the insert branch (first click of a value), so the normal update path is unchanged. Values
+are lowercased, trimmed, restricted to a safe charset and cut to 64 chars.
+
+**Referrer normalization.** Host only (scheme, path, query dropped); lowercase; strip `www.` and `m.`; aliases
+merged: `l.facebook.com`/`lm.facebook.com` -> `facebook.com`, `t.co` -> `x.com`, `twitter.com` -> `x.com`,
+`lnkd.in` -> `linkedin.com`, `google.<cc>`/`google.co.<cc>` -> `google.com`, `out.reddit.com` -> `reddit.com`.
+A referrer equal to our own host is `(direct)`.
+
+**Bots.** New `bot_hourly_count(key, bucket_date, hour00..hour23)`, same shape as `hourly_count`, written only for
+bot clicks (rare, so few rows). `daily_count`/`hourly_count`/`total_count` keep counting everything (limits).
+Human series = hourly - bot_hourly; human day = sum of human hours. The `device=bot` column of the lifetime table
+stays as is.
+
+**Lifetime tables.** `useragent_count`/`country_count` keep being written (cheap, and they are the only source for
+clicks before this migration). Range-based breakdowns come from `click_dim_daily`, so they start at migration day;
+the UI says so for ranges that begin earlier. They can be dropped once history in the new table is long enough.
+
+**QR codes.** New `qr_code` table; the old `shorturl_qr` row becomes the link's first QR code (ref `qr`).
+
+```sql
+CREATE TABLE qr_code (
+    id         UUID PRIMARY KEY,
+    key        VARCHAR(32) NOT NULL REFERENCES shorturl(key) ON DELETE CASCADE,
+    ref        VARCHAR(32) NOT NULL,          -- [a-z0-9-], unique per link; encoded as <short>?qr=<ref>
+    name       VARCHAR(128) NOT NULL DEFAULT '',
+    config     JSONB NOT NULL DEFAULT '{}',   -- design, as shorturl_qr.config
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (key, ref)
+);
+```
+
+A scan of `<short>?qr=<ref>` records `source=qr` and `qr=<ref>` (unknown refs: `source=qr`, `qr=(unknown)`).
+Printed codes made before this change encode the plain URL and stay counted as `link`.
+
+**Entitlements** (new columns, NULL = inherit; numbers are placeholders to be reviewed with pricing):
+
+| capability | root / Free | anon | Starter | Pro | Enterprise |
+|---|---|---|---|---|---|
+| `max_qr_codes_per_link` | 1 | 1 | 5 | 25 | -1 (unlimited) |
+| `stats_history_days` | 30 | 0 | 365 | 730 | -1 (unlimited) |
+
+### Redirect
+
+Both transports add to the event: `QR` (from `?qr=`), `Ref` (`?ref=` or `?via=`), `UTMSource`, `UTMMedium`,
+`UTMCampaign`. These query params are consumed by the shortener, not forwarded (the target is unchanged, as today).
+The receivers classify bot vs human with the user-agent parser already in use.
+
+### Read API
+
+`GET /stats/summary` replaces the per-link fan-out.
+
+- Scope: active org from `X-Org-Id` (members); `?platform=1` for **all organizations** (superadmin only); a
+  superadmin with an `X-Org-Id` gets **that** org only (fixes the implicit cross-org fan-out). Narrowing:
+  `?campaign=<id|none>`, `?keys=a,b,c`.
+- Range: `?from=YYYY-MM-DD&to=YYYY-MM-DD` (inclusive, the viewer's local dates) and `?tz=<IANA name>` (default UTC).
+- History limit: `from` is clamped to `today - stats_history_days` (per the owning org's plan; superadmin unlimited);
+  the response says `historyFrom` so the UI can explain it.
+- Plan depth: the existing `stats_level` gate applies (0 none, 1 total, 2 +daily, 3 +hourly/geo/breakdowns).
+- Response:
+
+```json
+{
+  "from": "2026-11-18", "to": "2026-12-18", "tz": "Asia/Jerusalem", "historyFrom": "2026-11-18",
+  "total": 1234, "humans": 1200, "bots": 34,
+  "byDay":  {"2026-12-01": 40},            // humans, in tz
+  "byHour": {"00": 3, "...": 0},           // hour of day in tz, humans
+  "byHourDate": {"2026-12-01": [0, 1, "..."]},
+  "dims": {"referrer": {"x.com": 40}, "country": {}, "device": {}, "os": {}, "browser": {},
+           "source": {"qr": 10, "link": 1190}, "qr": {"flyer": 7}, "ref": {}, "utm_source": {}},
+  "links": [{"key": "abc", "clicks": 600}], "campaigns": [{"id": "...", "clicks": 900}],
+  "dimsSince": "2026-12-19"                // first day the breakdown table has data
+}
+```
+
+Timezone: day/hour series are rebuilt from hourly rows shifted to `tz`, so they are exact. Breakdowns are stored per
+UTC day, so with a non-UTC `tz` their range edges can be off by the offset (under a day); acceptable and documented.
+
+Comparison needs no extra endpoint: the UI requests the summary once per series (current + previous period, or up
+to 5 links/campaigns).
+
+`GET /shorturls/:id/stats` stays (CSV export, compatibility).
+
+QR endpoints: `GET /shorturls/:id/qrcodes`, `POST` (create, enforces `max_qr_codes_per_link` and the existing
+branded-QR gate), `PUT /shorturls/:id/qrcodes/:ref` (rename/design), `DELETE`. The old single-QR endpoints keep
+working against the link's first QR code.
+
+### History retention (purge)
+
+`stats.Purge(ctx)`: for each org, delete `click_dim_daily` and `hourly_count`/`bot_hourly_count` rows older than the
+org's `stats_history_days` + 30 days grace, and `daily_count` month rows that end before that cutoff. Unlimited plans
+are skipped. Runs daily from a goroutine in `server`; on AWS a scheduled lambda is backlog. A plan upgrade shows
+older history only if it has not been purged yet (the grace period covers prompt upgrades).
+
+### Web UI
+
+- **SVG charts** (`web/src/components/svgcharts.tsx`): time-series line/area and grouped bars with an optional
+  comparison series (drawn faint), multi-series with a legend, hover tooltip, accessible labels.
+- **Analytics page**: one range picker for the whole page (presets 7d/30d/90d/12m + custom); **Compare to**:
+  none / previous period / same period last year / custom; tiles with deltas ("+18% vs previous 30 days");
+  clicks-over-time; hour of day; breakdown panels (Referrers, Sources incl. QR by ref, Ref/UTM, Countries with the
+  map, Devices/OS/Browsers), all range-aware; top links / campaigns. **Compare items**: pick 2-5 links or campaigns
+  to see them as separate series.
+- Superadmin: scope selector **All organizations** / a specific org.
+- Timezone: browser zone by default, toggle to UTC.
+- Bots: totals exclude them; a small "bots filtered: N" note.
+- Link detail and campaign pages use the same summary-based view.
+- **QR panel**: list the link's QR codes (name, ref, scans), add one within the plan limit, edit design, download
+  (encodes `?qr=<ref>`), delete.
+
+## Phases and progress
+
+- [x] P0 Design doc (this file)
+- [x] P1 Migration 0032 (click_dim_daily, bot_hourly_count, qr_code + copy from shorturl_qr, entitlement columns
+      + seeds), create.sql/drop.sql updated
+- [x] P2 Write path: event fields, referrer normalization, dim receivers with cardinality cap, bot hourly, both
+      transports; tests
+- [x] P3 Entitlements: `MaxQRCodesPerLink`, `StatsHistoryDays` through entitlement.go/bundle.go/plan.go/httpapi
+      checks + web types
+- [x] P4 Read path: `GET /stats/summary` (scope, range, tz, history clamp, stats_level gate); tests
+- [x] P5 QR codes API (CRUD + limit); tests
+- [x] P6 Retention purge + server ticker; tests
+- [x] P7 Web: SVG charts with comparison/multi-series
+- [x] P8 Web: Analytics page rework (range, compare, tiles, breakdowns, superadmin scope, tz), link + campaign pages
+- [x] P9 Web: QR panel with several QR codes per link
+- [x] P10 OpenAPI + docs (ENTITLEMENTS.md, STATS_COUNTERS.md), `make ci`, manual check in the browser
+
+## Notes from the implementation
+
+- Plan depth: breakdowns and hour charts need `stats_level` 3 (as geo/agent did before); level 2 gets the
+  daily series, level 1 totals. To be revisited with pricing (referrers on Starter, say).
+- The superadmin's Analytics page has a "This organization / All organizations" switch; link and
+  campaign detail pages read platform-wide for a superadmin, so they work for any org's link.
+- The server listens on `PORT` (default 8080); `STATS_PURGE_INTERVAL` (default 24h, `off`) runs the purge.
+- Purge covers active orgs only; personal (org-less) links are not purged yet.
+- The old single-design QR endpoints (`/shorturls/:id/qr`) act on the link's first QR code; the
+  `shorturl_qr` table is no longer read or written and can be dropped later.
+- Apply `shared/db/migrations/0032_analytics_v2.sql` before running this branch on an existing DB.
+
+## Scaling `click_dim_daily` (backlog, by size)
+
+Writes stay narrow: one ~100-byte row per (key, day, dim, value), so a click rewrites only small rows. A wide
+"one row per year" layout (as in the old `daily_count` idea) was rejected for this table. Postgres writes a
+new copy of the whole row on every update, so a 366-column row (~3 KB) would be copied on every click. The table
+is also sparse: most rows are long-tail values (referrers, UTM tags, countries) seen on a few days, so a
+year-wide row would be mostly empty and save few rows. Small dims (device, OS, browser, source) produce few rows
+either way.
+
+Rough size: ~100–150 bytes per row with its index entry; e.g. 10k active links × ~20 values/day × 365 ≈ 70M
+rows ≈ 10 GB/year, bounded by the per-plan history purge. Postgres handles this fine for (key, day) lookups.
+
+Steps, in order, when the size calls for them (none changes the `/stats/summary` API):
+
+1. **Pack closed months**: at about **10–20 GB** of `click_dim_daily`, or when queries over long ranges slow
+   down. Closed data never changes, so it can be stored wide. A monthly job folds each (key, dim, value) of a
+   finished month into one row, e.g. `click_dim_monthly(key, month, dim, value, days int[31])`, and deletes
+   the daily rows. The summary reads daily rows for the open month and unpacks the packed rows for older ones.
+   Up to ~30× fewer rows for old data. The purge then works on whole months for packed data.
+2. **Partition by month** (`PARTITION BY RANGE (day)`): at about **50 GB**, or when the purge's DELETE
+   causes bloat or vacuum load. Purge becomes `DROP`/`DETACH PARTITION` (instant, no dead rows), and each
+   month's index stays small. The redirect write path is unchanged. A job creates the coming months'
+   partitions ahead of time.
+3. **Smaller columns**: `dim` as `smallint` (enum in code) instead of text, ~20–30% per row. Only worth it
+   together with 1 or 2, since it needs a data rewrite anyway.
+4. **Dedicated analytics store**: well beyond the above (hundreds of GB, or many millions of clicks a day).
+   TimescaleDB compression (does step 1 automatically) or ClickHouse, fed from the same events.
+   Ties into the backlog item to move stats writes off the redirect hot path.
+
+## Backlog (not in this branch)
+
+Unique visitors (daily hash of IP + UA), city/region (MaxMind city DB), shareable public stats page, scheduled email
+reports, conversions (ties into the smart-routing funnel), AWS scheduled purge lambda, dropping the lifetime
+useragent/country tables and `shorturl_qr`, purging personal links, per-plan choice of which breakdowns a level gets.

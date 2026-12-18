@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BarChart } from "./charts";
-import { RangePicker, todayUTC, daysAgoUTC, type Preset } from "./StatsView";
+import { RangePicker, todayUTC, daysAgoUTC, type Preset } from "./RangePicker";
 import { dailyRange } from "../lib/statsview";
 
 // Daily flagged-URL attempts, rendered with the same BarChart + RangePicker as "Clicks per day" (so

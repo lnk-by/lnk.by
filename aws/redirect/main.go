@@ -146,7 +146,9 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 		Language:  req.Headers["accept-language"],
 		OrgID:     url.OrganizationID,
 		Country:   edgeCountry,
+		Host:      req.RequestContext.DomainName,
 	}
+	event.SetQuery(req.QueryStringParameters)
 
 	payload, err := json.Marshal(event)
 	if err != nil {

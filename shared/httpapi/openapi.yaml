@@ -884,6 +884,30 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /stats/summary:
+    get:
+      tags: [shorturls]
+      summary: Click statistics of the active org, a campaign or links in it, or the whole platform
+      description: |
+        Humans only (bot clicks are counted in `bots`). Day/hour series are in the viewer's time zone;
+        breakdowns (`dims`) are stored per UTC day. The org's plan sets the depth (statsLevel: 1 totals,
+        2 +days, 3 +hours and breakdowns) and how far back it may look (statsHistoryDays; `historyFrom` is set
+        when the range was clamped). A superadmin must send X-Org-Id or platform=1.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: First local date (default 29 days before `to`) }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
+        - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone, e.g. Europe/Berlin }
+        - { name: top, in: query, required: false, schema: { type: integer, default: 100 }, description: How many of the busiest links to list (max 1000) }
+      responses:
+        "200": { description: Statistics, content: { application/json: { schema: { $ref: "#/components/schemas/StatsSummary" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /shorturls/{id}/preview:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     post:
@@ -911,7 +935,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:
       tags: [shorturls]
-      summary: The saved QR-code design for a short URL (any org member)
+      summary: The design of the link's first QR code (any org member; see /qrcodes for all)
       responses:
         "200": { description: OK — an arbitrary JSON design object (empty object if none saved), content: { application/json: { schema: { type: object } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -926,6 +950,52 @@ paths:
       responses:
         "200": { description: Saved }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /shorturls/{id}/qrcodes:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [shorturls]
+      summary: The link's QR codes, oldest first (any org member)
+      responses:
+        "200": { description: QR codes, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/QRCode" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [shorturls]
+      summary: Add a QR code (creator or org admin; within the plan's maxQRCodesPerLink)
+      description: Each QR code encodes `<short url>?qr=<ref>`, so its scans are counted separately. Without a ref, one is derived from the name.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/QRCodeInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/QRCode" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /shorturls/{id}/qrcodes/{ref}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { $ref: "#/components/parameters/OrgId" }
+      - { name: ref, in: path, required: true, schema: { type: string } }
+    put:
+      tags: [shorturls]
+      summary: Rename a QR code and/or replace its design (the ref never changes)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/QRCodeInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/QRCode" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [shorturls]
+      summary: Delete a QR code (its counted scans stay in the stats)
+      responses:
+        "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -1641,6 +1711,41 @@ components:
         invitedBy: { type: string, description: "Email of the admin who created it." }
         createdAt: { type: string, format: date-time }
         validUntil: { type: string, format: date-time }
+    QRCode:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ref: { type: string, description: "Encoded as ?qr=<ref>" }
+        name: { type: string }
+        config: { type: object, description: The visual design }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    QRCodeInput:
+      type: object
+      properties:
+        ref: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: Create only; derived from the name when omitted }
+        name: { type: string, maxLength: 128 }
+        config: { type: object }
+    StatsSummary:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        tz: { type: string }
+        historyFrom: { type: string, format: date, description: Set when `from` was clamped by the plan's history limit }
+        dimsSince: { type: string, format: date, description: First day breakdowns were recorded }
+        total: { type: integer, description: Human clicks in range }
+        bots: { type: integer }
+        byDay: { type: object, additionalProperties: { type: integer }, description: Local date -> clicks }
+        byHour: { type: object, additionalProperties: { type: integer }, description: Local hour of day "00".."23" -> clicks }
+        byHourDate: { type: object, additionalProperties: { type: array, items: { type: integer } }, description: Local date -> 24 clicks per hour }
+        dims:
+          type: object
+          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other)"
+          additionalProperties: { type: object, additionalProperties: { type: integer } }
+        links: { type: array, items: { type: object, properties: { key: { type: string }, clicks: { type: integer } } } }
+        linkCount: { type: integer, description: Links with clicks in range }
+        campaigns: { type: array, items: { type: object, properties: { id: { type: string, format: uuid, nullable: true, description: null for links without a campaign }, clicks: { type: integer } } } }
     Stats:
       type: object
       description: Click statistics for a short URL; each "by*" map is bucket -> clicks.

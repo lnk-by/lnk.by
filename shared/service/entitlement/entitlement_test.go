@@ -37,6 +37,8 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	assert.Equal(t, 1, free.MaxCampaigns)
 	assert.Equal(t, 5, free.MaxURLsPerCampaign)
 	assert.Equal(t, 1, free.StatsLevel)
+	assert.Equal(t, 1, free.MaxQRCodesPerLink)
+	assert.Equal(t, 30, free.StatsHistoryDays)
 
 	// the top seeded tier unlocks everything
 	ent, err := For(ctx, 3)
@@ -49,11 +51,15 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	starter, err := For(ctx, 1)
 	require.NoError(t, err)
 	assert.True(t, starter.CustomKeys)
+	assert.Equal(t, 5, starter.MaxQRCodesPerLink)
+	assert.Equal(t, 365, starter.StatsHistoryDays)
 
 	// the top seeded tier is unlimited
 	top, err := For(ctx, 3)
 	require.NoError(t, err)
 	assert.True(t, Unlimited(top.MaxShortURLs))
+	assert.True(t, Unlimited(top.MaxQRCodesPerLink))
+	assert.True(t, Unlimited(top.StatsHistoryDays))
 
 	// a level above the catalog clamps to the top tier but echoes the requested level
 	high, err := For(ctx, 99)

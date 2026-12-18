@@ -5,7 +5,7 @@
 // Two tables back this:
 //   - plan        : the billing SKU (plan, name, price, currency) — no capabilities.
 //   - entitlement : a self-referential capability tree. Each row is a bundle of NULLABLE
-//                   capabilities plus a parent_id to inherit from. NULL = "ask my parent".
+//     capabilities plus a parent_id to inherit from. NULL = "ask my parent".
 //
 // A subject (org / member / customer) points at its own override bundle, whose chain of
 // parents ends at a seed default (def:org:N / def:usr:N) and ultimately 'root' (fully
@@ -54,15 +54,17 @@ type Entitlements struct {
 	StatsLevel         int  `json:"statsLevel"`
 	SmartRouting       bool `json:"smartRouting"`
 
-	MaxSeats            int  `json:"maxSeats"`         // members per org; -1 = unlimited
-	MaxOwnedOrganizations    int  `json:"maxOwnedOrganizations"` // orgs a user may create (per-user); -1 = unlimited
-	MaxLandingPages     int  `json:"maxLandingPages"`  // -1 = unlimited
-	MaxRouters          int  `json:"maxRouters"`       // -1 = unlimited
-	MaxBrandProtections int  `json:"maxBrandProtections"`
-	CustomQR            bool `json:"customQR"`        // branded QR (logo/colours)
-	FormRelay           bool `json:"formRelay"`       // server-side form forwarding
-	BrandProtection     bool `json:"brandProtection"` // may request brand/short-code protection
-	MaxBlockedAttempts  int  `json:"maxBlockedAttempts"` // flagged URL-creation attempts tolerated before auto-block; -1 = never
+	MaxSeats              int  `json:"maxSeats"`              // members per org; -1 = unlimited
+	MaxOwnedOrganizations int  `json:"maxOwnedOrganizations"` // orgs a user may create (per-user); -1 = unlimited
+	MaxLandingPages       int  `json:"maxLandingPages"`       // -1 = unlimited
+	MaxRouters            int  `json:"maxRouters"`            // -1 = unlimited
+	MaxBrandProtections   int  `json:"maxBrandProtections"`
+	CustomQR              bool `json:"customQR"`           // branded QR (logo/colours)
+	FormRelay             bool `json:"formRelay"`          // server-side form forwarding
+	BrandProtection       bool `json:"brandProtection"`    // may request brand/short-code protection
+	MaxBlockedAttempts    int  `json:"maxBlockedAttempts"` // flagged URL-creation attempts tolerated before auto-block; -1 = never
+	MaxQRCodesPerLink     int  `json:"maxQRCodesPerLink"`  // QR codes (each with its own ref) per short link; -1 = unlimited
+	StatsHistoryDays      int  `json:"statsHistoryDays"`   // days of click stats kept and shown; -1 = unlimited
 }
 
 // resolveCapsSQL walks the parent chain from a start bundle and takes the nearest (lowest depth)
@@ -72,12 +74,12 @@ const resolveCapsSQL = `
 WITH RECURSIVE chain AS (
     SELECT id, parent_id, 0 AS depth,
            max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts
+           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days
       FROM entitlement WHERE id = $1
   UNION ALL
     SELECT e.id, e.parent_id, c.depth + 1,
            e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing,
-           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts
+           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days
       FROM entitlement e JOIN chain c ON e.id = c.parent_id
      WHERE c.depth < 16
 )
@@ -97,7 +99,9 @@ SELECT
     COALESCE((SELECT custom_qr             FROM chain WHERE custom_qr             IS NOT NULL ORDER BY depth LIMIT 1), false),
     COALESCE((SELECT form_relay            FROM chain WHERE form_relay            IS NOT NULL ORDER BY depth LIMIT 1), false),
     COALESCE((SELECT brand_protection      FROM chain WHERE brand_protection      IS NOT NULL ORDER BY depth LIMIT 1), false),
-    COALESCE((SELECT max_blocked_attempts  FROM chain WHERE max_blocked_attempts  IS NOT NULL ORDER BY depth LIMIT 1), 3)
+    COALESCE((SELECT max_blocked_attempts  FROM chain WHERE max_blocked_attempts  IS NOT NULL ORDER BY depth LIMIT 1), 3),
+    COALESCE((SELECT max_qr_codes_per_link FROM chain WHERE max_qr_codes_per_link IS NOT NULL ORDER BY depth LIMIT 1), 1),
+    COALESCE((SELECT stats_history_days    FROM chain WHERE stats_history_days    IS NOT NULL ORDER BY depth LIMIT 1), 30)
 `
 
 // capQuerier is satisfied by both *pgxpool.Conn and pgx.Tx, so resolution works inside a tx.
@@ -111,7 +115,8 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 		&e.MaxShortURLs, &e.CustomKeys, &e.MaxCampaigns, &e.MaxURLsPerCampaign,
 		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
 		&e.MaxSeats, &e.MaxOwnedOrganizations, &e.MaxLandingPages, &e.MaxRouters,
-		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection, &e.MaxBlockedAttempts)
+		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection, &e.MaxBlockedAttempts,
+		&e.MaxQRCodesPerLink, &e.StatsHistoryDays)
 }
 
 // planIdentity fills Name/PriceCents/Currency from the billing catalog, clamping to the highest

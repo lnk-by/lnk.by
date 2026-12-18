@@ -207,6 +207,8 @@ export interface Entitlements {
   formRelay: boolean; // server-side form forwarding to an external URL
   brandProtection: boolean; // may request brand/short-code protection
   maxBlockedAttempts: number; // flagged URL-creation attempts tolerated before auto-block; -1 = never
+  maxQRCodesPerLink: number; // QR codes (each with its own ref) per short link; -1 = unlimited
+  statsHistoryDays: number; // days of click stats kept and shown; -1 = unlimited
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -235,6 +237,8 @@ export interface EntitlementBundle {
   formRelay: boolean | null;
   brandProtection: boolean | null;
   maxBlockedAttempts: number | null;
+  maxQRCodesPerLink: number | null;
+  statsHistoryDays: number | null;
 }
 
 export interface Me {
@@ -242,6 +246,45 @@ export interface Me {
   email: string;
   name: string;
   superadmin: boolean;
+}
+
+// GET /stats/summary: humans only (bots counted separately); day/hour series in the viewer's zone.
+export interface StatsSummary {
+  from: string;
+  to: string;
+  tz: string;
+  historyFrom?: string; // set when `from` was clamped by the plan's history limit
+  dimsSince?: string; // first day breakdowns were recorded
+  total: number;
+  bots: number;
+  byDay?: Record<string, number>;
+  byHour?: Record<string, number>;
+  byHourDate?: Record<string, number[]>;
+  dims?: Record<string, Record<string, number>>;
+  links: { key: string; clicks: number }[];
+  linkCount: number;
+  campaigns: { id: string | null; clicks: number }[];
+}
+
+// The scope and range of a summary request. Omit org fields for the active org.
+export interface SummaryParams {
+  from: string;
+  to: string;
+  tz: string;
+  platform?: boolean; // superadmin: every org
+  campaign?: string; // a campaign id, or "none"
+  keys?: string[];
+  top?: number;
+}
+
+// One of a short link's QR codes; it encodes <short url>?qr=<ref>.
+export interface QRCode {
+  id: string;
+  ref: string;
+  name: string;
+  config: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Stats {

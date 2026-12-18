@@ -591,6 +591,25 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			shortURLStats(c)
 		}
 	})
+	// Click statistics of the active org (or a campaign / set of links in it), or of the whole platform
+	// (?platform=1, superadmin), over a date range in the viewer's time zone. See docs/ANALYTICS.md.
+	router.GET("/stats/summary", func(c *gin.Context) {
+		if c.Query("platform") == "1" {
+			if requireSuperadmin(c) {
+				statsSummary(c, nil)
+			}
+			return
+		}
+		if !requireActiveOrg(c) {
+			return
+		}
+		org := authzOf(c).OrgID
+		if org == nil { // a superadmin without a selected org must say which
+			abort(c, http.StatusBadRequest, "select an organization ("+orgIDHeader+") or ask for platform=1")
+			return
+		}
+		statsSummary(c, org)
+	})
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
 	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -612,6 +631,27 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.PUT("/shorturls/:id/qr", func(c *gin.Context) {
 		if requireActiveOrg(c) {
 			setShortURLQR(c)
+		}
+	})
+	// Several QR codes per link, each encoding <short url>?qr=<ref> (scans are counted per ref).
+	router.GET("/shorturls/:id/qrcodes", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			listShortURLQRCodes(c)
+		}
+	})
+	router.POST("/shorturls/:id/qrcodes", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			createShortURLQRCode(c)
+		}
+	})
+	router.PUT("/shorturls/:id/qrcodes/:ref", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			updateShortURLQRCode(c)
+		}
+	})
+	router.DELETE("/shorturls/:id/qrcodes/:ref", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deleteShortURLQRCode(c)
 		}
 	})
 	// Attach/detach the landing page a link resolves to: owner-or-admin, like the QR design.
@@ -1449,6 +1489,54 @@ func shortURLStats(c *gin.Context) {
 	respond(c, http.StatusOK, st, nil)
 }
 
+// maxSummaryKeys bounds ?keys= on /stats/summary.
+const maxSummaryKeys = 200
+
+// statsSummary serves GET /stats/summary for org (nil = the whole platform, superadmin only). The org's
+// plan sets the depth (statsLevel) and how far back it may look (statsHistoryDays); a superadmin sees all.
+func statsSummary(c *gin.Context, org *uuid.UUID) {
+	ctx := c.Request.Context()
+	from, to, loc, err := stats.ParseRange(c.Query("from"), c.Query("to"), c.Query("tz"))
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	q := stats.SummaryQuery{Scope: stats.Scope{OrgID: org}, From: from, To: to, Loc: loc, HistoryDays: -1}
+	switch camp := c.Query("campaign"); camp {
+	case "":
+	case "none":
+		q.NoCampaign = true
+	default:
+		id, err := uuid.FromString(camp)
+		if err != nil {
+			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
+			return
+		}
+		q.CampaignID = &id
+	}
+	if keys := strings.TrimSpace(c.Query("keys")); keys != "" {
+		q.Keys = strings.Split(keys, ",")
+		if len(q.Keys) > maxSummaryKeys {
+			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
+			return
+		}
+	}
+	if top, err := strconv.Atoi(c.Query("top")); err == nil && top > 0 {
+		q.TopLinks = min(top, 1000)
+	}
+	level := 3
+	if org != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(ctx, *org)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		level, q.HistoryDays = ent.StatsLevel, ent.StatsHistoryDays
+	}
+	out, err := stats.Summarize(ctx, q, level)
+	respond(c, http.StatusOK, out, err)
+}
+
 // gateStats strips detail above a plan's stats depth: 0 none, 1 total, 2 +daily, 3 +hourly/geo.
 func gateStats(st *stats.Stats, level int) {
 	if level < 3 {
@@ -1530,35 +1618,142 @@ func getShortURLQR(c *gin.Context) {
 
 // setShortURLQR saves the QR design for a link (owner or org admin only).
 func setShortURLQR(c *gin.Context) {
-	su, ok := retrieveShortURLInOrg(c)
+	su, ok := editableShortURLQR(c)
 	if !ok {
 		return
-	}
-	if !authzOf(c).IsOrgAdmin() {
-		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
-			abort(c, http.StatusForbidden, "only the creator or an organization admin can change the QR design")
-			return
-		}
 	}
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	// A plain QR is free; a BRANDED QR (center logo) is a plan feature. Gate org-owned links on
-	// customQR (personal links and superadmins are not gated here).
-	if qrHasLogo(body) && !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
-		ent, err := entitlement.ForOrg(c.Request.Context(), *su.OrganizationID)
+	if err := checkBrandedQR(c, su, body); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
+}
+
+// editableShortURLQR loads a link of the active org whose QR codes the caller may change: its creator or
+// an org admin. It has already responded when it returns false.
+func editableShortURLQR(c *gin.Context) (*shorturl.ShortURL, bool) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return nil, false
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change the QR codes")
+			return nil, false
+		}
+	}
+	return su, true
+}
+
+// checkBrandedQR: a plain QR is free; a BRANDED QR (center logo) is a plan feature. Gates org-owned links
+// on customQR (personal links and superadmins are not gated).
+func checkBrandedQR(c *gin.Context, su *shorturl.ShortURL, config []byte) error {
+	if !qrHasLogo(config) || authzOf(c).IsSuperadmin() || su.OrganizationID == nil {
+		return nil
+	}
+	ent, err := entitlement.ForOrg(c.Request.Context(), *su.OrganizationID)
+	if err != nil {
+		return err
+	}
+	if !ent.CustomQR {
+		return fmt.Errorf("%w: a branded QR (logo) is not available on plan %d", service.ErrForbidden, ent.Plan)
+	}
+	return nil
+}
+
+// qrCodeBody is the body of POST/PUT /shorturls/:id/qrcodes. Config is the design (JSON object).
+type qrCodeBody struct {
+	Ref    string          `json:"ref"`
+	Name   *string         `json:"name"`
+	Config json.RawMessage `json:"config"`
+}
+
+func listShortURLQRCodes(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	list, err := shorturl.ListQRCodes(c.Request.Context(), su.Key)
+	respond(c, http.StatusOK, list, err)
+}
+
+// createShortURLQRCode adds a QR code to a link, within the plan's maxQRCodesPerLink (superadmins and
+// personal links are not limited).
+func createShortURLQRCode(c *gin.Context) {
+	su, ok := editableShortURLQR(c)
+	if !ok {
+		return
+	}
+	var body qrCodeBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		abort(c, http.StatusBadRequest, "invalid QR code: "+err.Error())
+		return
+	}
+	ctx := c.Request.Context()
+	if err := checkBrandedQR(c, su, body.Config); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if su.OrganizationID != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(ctx, *su.OrganizationID)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
-		if !ent.CustomQR {
-			respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: a branded QR (logo) is not available on plan %d", service.ErrForbidden, ent.Plan))
-			return
+		if !entitlement.Unlimited(ent.MaxQRCodesPerLink) {
+			n, err := shorturl.CountQRCodes(ctx, su.Key)
+			if err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+			if n >= ent.MaxQRCodesPerLink {
+				respond(c, http.StatusOK, nil, fmt.Errorf("%w: QR codes per link quota of %d reached for plan %d",
+					service.ErrForbidden, ent.MaxQRCodesPerLink, ent.Plan))
+				return
+			}
 		}
 	}
-	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
+	name := ""
+	if body.Name != nil {
+		name = *body.Name
+	}
+	q, err := shorturl.CreateQRCode(ctx, su.Key, body.Ref, name, body.Config)
+	respond(c, http.StatusCreated, q, err)
+}
+
+func updateShortURLQRCode(c *gin.Context) {
+	su, ok := editableShortURLQR(c)
+	if !ok {
+		return
+	}
+	var body qrCodeBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		abort(c, http.StatusBadRequest, "invalid QR code: "+err.Error())
+		return
+	}
+	if err := checkBrandedQR(c, su, body.Config); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	var cfg []byte
+	if len(body.Config) > 0 {
+		cfg = body.Config
+	}
+	q, err := shorturl.UpdateQRCode(c.Request.Context(), su.Key, c.Param("ref"), body.Name, cfg)
+	respond(c, http.StatusOK, q, err)
+}
+
+func deleteShortURLQRCode(c *gin.Context) {
+	su, ok := editableShortURLQR(c)
+	if !ok {
+		return
+	}
+	respond(c, http.StatusNoContent, nil, shorturl.DeleteQRCode(c.Request.Context(), su.Key, c.Param("ref")))
 }
 
 // qrHasLogo reports whether a QR design embeds a center logo/image — the "branded" signal.
@@ -2272,6 +2467,8 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxRouters", b.MaxRouters, org.MaxRouters),
 		over("maxBrandProtections", b.MaxBrandProtections, org.MaxBrandProtections),
 		over("maxBlockedAttempts", b.MaxBlockedAttempts, org.MaxBlockedAttempts),
+		over("maxQRCodesPerLink", b.MaxQRCodesPerLink, org.MaxQRCodesPerLink),
+		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),
@@ -2890,7 +3087,13 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
 		Language:  header.Get("accept-language"),
 		OrgID:     url.OrganizationID,
 		Country:   stats.ResolveCountry(ctx, header.Get(edgeCountryHeader()), ip, url.OrganizationID),
+		Host:      c.Request.Host,
 	}
+	q := map[string]string{}
+	for k, v := range c.Request.URL.Query() {
+		q[k] = v[0]
+	}
+	event.SetQuery(q)
 	return stats.Process(ctx, event)
 }
 

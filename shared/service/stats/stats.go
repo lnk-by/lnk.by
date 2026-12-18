@@ -28,6 +28,28 @@ type Event struct {
 	// can be consulted when Country can't be resolved. On AWS the mmdb + DB live in the stats-record
 	// lambda, not redirect, so redirect leaves Country empty and this lets that lambda finish the job.
 	OrgID *uuid.UUID `json:"orgId,omitempty"`
+	// Host is the host the short link was requested on, so a referrer from our own host counts as direct.
+	Host string `json:"host,omitempty"`
+	// QR is the ?qr= ref of a QR-code scan (nil: not a QR scan; "" when ?qr has no value).
+	QR *string `json:"qr,omitempty"`
+	// Ref is ?ref= (or ?via=) on the short link; UTM* are its utm_* parameters. Raw; sanitized on write.
+	Ref         string `json:"ref,omitempty"`
+	UTMSource   string `json:"utmSource,omitempty"`
+	UTMMedium   string `json:"utmMedium,omitempty"`
+	UTMCampaign string `json:"utmCampaign,omitempty"`
+}
+
+// SetQuery fills the tracking fields (QR, Ref, UTM*) from the short link's query string. The
+// shortener consumes these; they are not forwarded to the target.
+func (e *Event) SetQuery(q map[string]string) {
+	if v, ok := q["qr"]; ok {
+		e.QR = &v
+	}
+	e.Ref = q["ref"]
+	if e.Ref == "" {
+		e.Ref = q["via"]
+	}
+	e.UTMSource, e.UTMMedium, e.UTMCampaign = q["utm_source"], q["utm_medium"], q["utm_campaign"]
 }
 
 // The daily/hourly tables carry the period in their key, so these receivers must create the
@@ -67,9 +89,21 @@ var receivers []func(context.Context, Event) string = []func(context.Context, Ev
 	geoReceiver,
 }
 
+// Process records one click: the counters every click feeds (total/daily/hourly, which the redirect's
+// limits read, and the lifetime useragent/country rows), then either the per-day breakdowns (a human)
+// or the bot-only hourly counter (a bot). One atomic round trip.
 func Process(ctx context.Context, event Event) error {
 	slog.Info("Processing stats", "key", event.Key, "ts", event.Timestamp)
-	return db.BulkUpdateWithID(ctx, receivers, event, event.Key)
+	stmts := make([]db.Stmt, 0, len(receivers)+1)
+	for _, r := range receivers {
+		stmts = append(stmts, db.Stmt{SQL: r(ctx, event), Args: []any{event.Key}})
+	}
+	if IsBot(event.UserAgent) {
+		stmts = append(stmts, botHourlyStmt(event))
+	} else {
+		stmts = append(stmts, dimStmt(event))
+	}
+	return db.BulkExec(ctx, stmts)
 }
 
 func (e *Event) FieldsPtrs() []any {
