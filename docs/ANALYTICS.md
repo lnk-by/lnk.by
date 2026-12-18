@@ -217,6 +217,35 @@ older history only if it has not been purged yet (the grace period covers prompt
   `shorturl_qr` table is no longer read or written and can be dropped later.
 - Apply `shared/db/migrations/0032_analytics_v2.sql` before running this branch on an existing DB.
 
+## Scaling `click_dim_daily` (backlog, by size)
+
+Writes stay narrow: one ~100-byte row per (key, day, dim, value), so a click rewrites only small rows. A wide
+"one row per year" layout (as in the old `daily_count` idea) was rejected for this table. Postgres writes a
+new copy of the whole row on every update, so a 366-column row (~3 KB) would be copied on every click. The table
+is also sparse: most rows are long-tail values (referrers, UTM tags, countries) seen on a few days, so a
+year-wide row would be mostly empty and save few rows. Small dims (device, OS, browser, source) produce few rows
+either way.
+
+Rough size: ~100–150 bytes per row with its index entry; e.g. 10k active links × ~20 values/day × 365 ≈ 70M
+rows ≈ 10 GB/year, bounded by the per-plan history purge. Postgres handles this fine for (key, day) lookups.
+
+Steps, in order, when the size calls for them (none changes the `/stats/summary` API):
+
+1. **Pack closed months**: at about **10–20 GB** of `click_dim_daily`, or when queries over long ranges slow
+   down. Closed data never changes, so it can be stored wide. A monthly job folds each (key, dim, value) of a
+   finished month into one row, e.g. `click_dim_monthly(key, month, dim, value, days int[31])`, and deletes
+   the daily rows. The summary reads daily rows for the open month and unpacks the packed rows for older ones.
+   Up to ~30× fewer rows for old data. The purge then works on whole months for packed data.
+2. **Partition by month** (`PARTITION BY RANGE (day)`): at about **50 GB**, or when the purge's DELETE
+   causes bloat or vacuum load. Purge becomes `DROP`/`DETACH PARTITION` (instant, no dead rows), and each
+   month's index stays small. The redirect write path is unchanged. A job creates the coming months'
+   partitions ahead of time.
+3. **Smaller columns**: `dim` as `smallint` (enum in code) instead of text, ~20–30% per row. Only worth it
+   together with 1 or 2, since it needs a data rewrite anyway.
+4. **Dedicated analytics store**: well beyond the above (hundreds of GB, or many millions of clicks a day).
+   TimescaleDB compression (does step 1 automatically) or ClickHouse, fed from the same events.
+   Ties into the backlog item to move stats writes off the redirect hot path.
+
 ## Backlog (not in this branch)
 
 Unique visitors (daily hash of IP + UA), city/region (MaxMind city DB), shareable public stats page, scheduled email
