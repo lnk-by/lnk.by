@@ -935,3 +935,6 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .qr-code-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qr-code-add { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .qr-code-add .fld-input { max-width: 240px; }
+
+/* i18n: language switch on the pages outside the app shell */
+.auth-lang { position: fixed; top: 14px; inset-inline-end: 16px; z-index: 5; }

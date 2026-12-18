@@ -6,6 +6,7 @@ import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
 import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
 import { UserMenu } from "./UserMenu";
+import { LanguageSelect } from "./LanguageSelect";
 import type { Me, Organization } from "../api/types";
 
 function switchActiveOrg(id: string) {
@@ -135,6 +136,7 @@ export default function AppShell() {
               )}
             </svg>
           </button>
+          <LanguageSelect />
           <ThemeSelect />
           {isLoggedIn ? (
             <>

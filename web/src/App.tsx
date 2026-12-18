@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import Login from "./routes/Login";
 import Signup from "./routes/Signup";
@@ -24,11 +24,17 @@ import AdminSettings from "./routes/AdminSettings";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
 import { BlockedOverlay } from "./components/BlockedOverlay";
+import { LanguageSelect } from "./components/LanguageSelect";
+
+// Pages outside the app shell that still need a language switch (sign-in and invitation pages).
+const STANDALONE = /^\/(login|signup|forgot|reset|verify|auth\/|invite\/|superadmin-invite\/)/;
 
 export default function App() {
+  const { pathname } = useLocation();
   return (
     <>
       <BlockedOverlay />
+      {STANDALONE.test(pathname) && <div className="auth-lang"><LanguageSelect /></div>}
       <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
