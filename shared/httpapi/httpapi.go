@@ -633,6 +633,27 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			setShortURLQR(c)
 		}
 	})
+	// Several QR codes per link, each encoding <short url>?qr=<ref> (scans are counted per ref).
+	router.GET("/shorturls/:id/qrcodes", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			listShortURLQRCodes(c)
+		}
+	})
+	router.POST("/shorturls/:id/qrcodes", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			createShortURLQRCode(c)
+		}
+	})
+	router.PUT("/shorturls/:id/qrcodes/:ref", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			updateShortURLQRCode(c)
+		}
+	})
+	router.DELETE("/shorturls/:id/qrcodes/:ref", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deleteShortURLQRCode(c)
+		}
+	})
 	// Attach/detach the landing page a link resolves to: owner-or-admin, like the QR design.
 	router.PUT("/shorturls/:id/landingpage", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -1597,35 +1618,142 @@ func getShortURLQR(c *gin.Context) {
 
 // setShortURLQR saves the QR design for a link (owner or org admin only).
 func setShortURLQR(c *gin.Context) {
-	su, ok := retrieveShortURLInOrg(c)
+	su, ok := editableShortURLQR(c)
 	if !ok {
 		return
-	}
-	if !authzOf(c).IsOrgAdmin() {
-		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
-			abort(c, http.StatusForbidden, "only the creator or an organization admin can change the QR design")
-			return
-		}
 	}
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read request body: %w", err))
 		return
 	}
-	// A plain QR is free; a BRANDED QR (center logo) is a plan feature. Gate org-owned links on
-	// customQR (personal links and superadmins are not gated here).
-	if qrHasLogo(body) && !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
-		ent, err := entitlement.ForOrg(c.Request.Context(), *su.OrganizationID)
+	if err := checkBrandedQR(c, su, body); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
+}
+
+// editableShortURLQR loads a link of the active org whose QR codes the caller may change: its creator or
+// an org admin. It has already responded when it returns false.
+func editableShortURLQR(c *gin.Context) (*shorturl.ShortURL, bool) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return nil, false
+	}
+	if !authzOf(c).IsOrgAdmin() {
+		if _, ownerID := su.Owner(); ownerID == nil || *ownerID != principalOf(c).ID {
+			abort(c, http.StatusForbidden, "only the creator or an organization admin can change the QR codes")
+			return nil, false
+		}
+	}
+	return su, true
+}
+
+// checkBrandedQR: a plain QR is free; a BRANDED QR (center logo) is a plan feature. Gates org-owned links
+// on customQR (personal links and superadmins are not gated).
+func checkBrandedQR(c *gin.Context, su *shorturl.ShortURL, config []byte) error {
+	if !qrHasLogo(config) || authzOf(c).IsSuperadmin() || su.OrganizationID == nil {
+		return nil
+	}
+	ent, err := entitlement.ForOrg(c.Request.Context(), *su.OrganizationID)
+	if err != nil {
+		return err
+	}
+	if !ent.CustomQR {
+		return fmt.Errorf("%w: a branded QR (logo) is not available on plan %d", service.ErrForbidden, ent.Plan)
+	}
+	return nil
+}
+
+// qrCodeBody is the body of POST/PUT /shorturls/:id/qrcodes. Config is the design (JSON object).
+type qrCodeBody struct {
+	Ref    string          `json:"ref"`
+	Name   *string         `json:"name"`
+	Config json.RawMessage `json:"config"`
+}
+
+func listShortURLQRCodes(c *gin.Context) {
+	su, ok := retrieveShortURLInOrg(c)
+	if !ok {
+		return
+	}
+	list, err := shorturl.ListQRCodes(c.Request.Context(), su.Key)
+	respond(c, http.StatusOK, list, err)
+}
+
+// createShortURLQRCode adds a QR code to a link, within the plan's maxQRCodesPerLink (superadmins and
+// personal links are not limited).
+func createShortURLQRCode(c *gin.Context) {
+	su, ok := editableShortURLQR(c)
+	if !ok {
+		return
+	}
+	var body qrCodeBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		abort(c, http.StatusBadRequest, "invalid QR code: "+err.Error())
+		return
+	}
+	ctx := c.Request.Context()
+	if err := checkBrandedQR(c, su, body.Config); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if su.OrganizationID != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(ctx, *su.OrganizationID)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
-		if !ent.CustomQR {
-			respond(c, http.StatusForbidden, nil, fmt.Errorf("%w: a branded QR (logo) is not available on plan %d", service.ErrForbidden, ent.Plan))
-			return
+		if !entitlement.Unlimited(ent.MaxQRCodesPerLink) {
+			n, err := shorturl.CountQRCodes(ctx, su.Key)
+			if err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+			if n >= ent.MaxQRCodesPerLink {
+				respond(c, http.StatusOK, nil, fmt.Errorf("%w: QR codes per link quota of %d reached for plan %d",
+					service.ErrForbidden, ent.MaxQRCodesPerLink, ent.Plan))
+				return
+			}
 		}
 	}
-	respond(c, http.StatusOK, nil, shorturl.SetQR(c.Request.Context(), su.Key, body))
+	name := ""
+	if body.Name != nil {
+		name = *body.Name
+	}
+	q, err := shorturl.CreateQRCode(ctx, su.Key, body.Ref, name, body.Config)
+	respond(c, http.StatusCreated, q, err)
+}
+
+func updateShortURLQRCode(c *gin.Context) {
+	su, ok := editableShortURLQR(c)
+	if !ok {
+		return
+	}
+	var body qrCodeBody
+	if err := c.ShouldBindJSON(&body); err != nil {
+		abort(c, http.StatusBadRequest, "invalid QR code: "+err.Error())
+		return
+	}
+	if err := checkBrandedQR(c, su, body.Config); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	var cfg []byte
+	if len(body.Config) > 0 {
+		cfg = body.Config
+	}
+	q, err := shorturl.UpdateQRCode(c.Request.Context(), su.Key, c.Param("ref"), body.Name, cfg)
+	respond(c, http.StatusOK, q, err)
+}
+
+func deleteShortURLQRCode(c *gin.Context) {
+	su, ok := editableShortURLQR(c)
+	if !ok {
+		return
+	}
+	respond(c, http.StatusNoContent, nil, shorturl.DeleteQRCode(c.Request.Context(), su.Key, c.Param("ref")))
 }
 
 // qrHasLogo reports whether a QR design embeds a center logo/image — the "branded" signal.

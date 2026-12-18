@@ -622,6 +622,67 @@ func TestStatsSummary(t *testing.T) {
 	})
 }
 
+func TestShortURLQRCodes(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "total_count",
+		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@qr.test")
+		org := createOrg(t, alice, "QRCorp")
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com"})
+		require.Equal(t, http.StatusCreated, status)
+		base := "/shorturls/" + su["key"].(string)
+
+		// the old single-design API creates the first QR code (ref "qr")
+		status, _ = do(t, http.MethodPut, base+"/qr", alice, org, map[string]string{"fg": "#000000"})
+		require.Equal(t, http.StatusOK, status)
+		status, list := doListOrg(t, http.MethodGet, base+"/qrcodes", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		require.Len(t, list, 1)
+		assert.Equal(t, "qr", list[0]["ref"])
+
+		// the free plan allows one QR code per link
+		status, _ = do(t, http.MethodPost, base+"/qrcodes", alice, org, map[string]any{"name": "Flyer"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// a superadmin isn't limited; the ref comes from the name, and an explicit ref must be unused
+		root := login(t, "root@test.io")
+		status, q := do(t, http.MethodPost, base+"/qrcodes", root, org, map[string]any{"name": "Spring flyer"})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, "spring-flyer", q["ref"])
+		status, _ = do(t, http.MethodPost, base+"/qrcodes", root, org, map[string]any{"ref": "spring-flyer"})
+		assert.Equal(t, http.StatusConflict, status)
+		status, _ = do(t, http.MethodPost, base+"/qrcodes", root, org, map[string]any{"ref": "Bad Ref"})
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// rename (the ref stays), and a branded design needs customQR, which the free plan lacks
+		status, q = do(t, http.MethodPut, base+"/qrcodes/spring-flyer", alice, org, map[string]any{"name": "Poster"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "Poster", q["name"])
+		assert.Equal(t, "spring-flyer", q["ref"])
+		status, _ = do(t, http.MethodPut, base+"/qrcodes/spring-flyer", alice, org, map[string]any{"config": map[string]string{"logo": "data:x"}})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// another member who didn't create the link can read but not change
+		bob := login(t, "bob@qr.test")
+		status, _ = do(t, http.MethodGet, base+"/qrcodes", bob, org, nil)
+		assert.Equal(t, http.StatusForbidden, status, "bob isn't a member")
+
+		// a scan of the code is counted under its ref
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := noFollow.Get(srv.URL + "/go/" + su["key"].(string) + "?qr=spring-flyer")
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		status, sum := do(t, http.MethodGet, "/stats/summary?platform=1", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, map[string]any{"spring-flyer": float64(1)}, sum["dims"].(map[string]any)["qr"])
+
+		status, _ = do(t, http.MethodDelete, base+"/qrcodes/spring-flyer", alice, org, nil)
+		assert.Equal(t, http.StatusNoContent, status)
+		status, _ = do(t, http.MethodDelete, base+"/qrcodes/spring-flyer", alice, org, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+	})
+}
+
 // TestRedirectHourlyLimitUsesUTC guards against the day/hour timezone bug: the redirect's
 // limit check must select the same hour/day counter column that stats.Process increments
 // (UTC). We force a non-UTC local zone so that a handler using local time would read a
