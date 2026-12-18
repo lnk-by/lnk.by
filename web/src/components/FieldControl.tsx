@@ -43,17 +43,18 @@ const LTR_TYPES = new Set(["url", "email", "tel", "number"]);
 // panel and the list/repeater editor (so an item's sub-fields get the same controls, incl. uploads).
 // selectDefault: the value is still the template's example text, so select it on focus → the first
 // keystroke replaces it (no manual delete). The rAF defers past the click's mouseup so it sticks.
+// placeholder: shown in an empty text field (a translation shows the default language's text).
 // idPrefix: makes the input id unique when the SAME field schema is repeated (list/repeater items),
 // so a <label htmlFor> / file <input id> pair can't collide across items (which would route an upload
 // to the wrong item).
-export function FieldControl({ field, value, onChange, selectDefault, idPrefix }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string }) {
+export function FieldControl({ field, value, onChange, selectDefault, idPrefix, placeholder }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string; placeholder?: string }) {
   const id = `fld-${idPrefix ? idPrefix + "-" : ""}${field.key}`;
   const onFocus = selectDefault
     ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const el = e.currentTarget; requestAnimationFrame(() => el.select()); }
     : undefined;
   switch (field.type) {
     case "textarea":
-      return <textarea id={id} className="fld-input" dir={field.key === "headers" ? "ltr" : undefined} value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
+      return <textarea id={id} className="fld-input" dir={field.key === "headers" ? "ltr" : "auto"} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
     case "color":
       return (
         <div className="color-row">
@@ -75,7 +76,7 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix }
     case "number":
       return <input id={id} type="number" min={0} className="fld-input" dir="ltr" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:
-      return <input id={id} type={field.type} className="fld-input" dir={LTR_TYPES.has(field.type) ? "ltr" : undefined} value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
+      return <input id={id} type={field.type} className="fld-input" dir={LTR_TYPES.has(field.type) ? "ltr" : "auto"} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
   }
 }
 

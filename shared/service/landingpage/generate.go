@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"slices"
 	"strings"
 
 	"github.com/gofrs/uuid"
@@ -27,6 +28,9 @@ var layoutsFS embed.FS
 // lines splits a textarea value into trimmed, non-empty lines — used by the form template to turn a
 // question's options (one per line) into radio/checkbox choices.
 var layoutFuncs = template.FuncMap{
+	// t translates a built-in text of the layout into the page language being rendered; bound per render
+	// (see render), this placeholder only lets the layouts parse.
+	"t": func(s string) string { return s },
 	"lines": func(s string) []string {
 		var out []string
 		for _, ln := range strings.Split(s, "\n") {
@@ -116,31 +120,76 @@ var layouts = template.Must(
 	template.New("layouts").Option("missingkey=zero").Funcs(layoutFuncs).ParseFS(layoutsFS, "layouts/*.gohtml"),
 )
 
-// Generate renders a page's config into a self-contained static HTML string, using the
-// template for the page's type (p.Template).
+// Generate renders a page's default language into a self-contained static HTML string.
 func Generate(p *LandingPage) (string, error) {
-	tmpl := layouts.Lookup(p.Template + ".gohtml")
-	if tmpl == nil {
+	return GenerateLang(p, "")
+}
+
+// GenerateLang renders one language of a page (its default when lang is "" or not one of the page's
+// languages), using the template for the page's type (p.Template). The page's values for that language
+// replace the default ones (see Localize); a page with several languages gets a language bar.
+func GenerateLang(p *LandingPage, lang string) (string, error) {
+	langs := Languages(p.Configuration)
+	if !slices.Contains(langs, lang) {
+		lang = langs[0]
+	}
+	if layouts.Lookup(p.Template+".gohtml") == nil {
 		return "", fmt.Errorf("%w: unknown page template %q", service.ErrValidation, p.Template)
 	}
+	// Each render works on a clone with t bound to this language; the parsed set itself is never
+	// executed (html/template can't clone a set after executing it).
+	set, err := layouts.Clone()
+	if err != nil {
+		return "", fmt.Errorf("cloning page templates: %w", err)
+	}
+	set.Funcs(template.FuncMap{"t": func(s string) string { return translate(lang, s) }})
+
 	// Hand the template the config plus pageId, so a page can resolve its router-backed buttons
 	// live by id (GET /landingpages/:id/buttons) without baking the branch list into the HTML.
-	data := make(map[string]any, len(p.Configuration)+1)
-	for k, v := range p.Configuration {
-		data[k] = v
-	}
+	data := Localize(p.Configuration, lang)
 	data["pageId"] = p.ID.String()
+	data["lang"] = lang
+	data["dir"] = Dir(lang)
+	if len(langs) > 1 {
+		type choice struct {
+			Code, Name, Href string
+			Current          bool
+		}
+		bar := make([]choice, len(langs))
+		for i, l := range langs {
+			bar[i] = choice{Code: l, Name: NativeName(l), Href: variantFile(p.ID, l, i == 0), Current: l == lang}
+		}
+		data["langBar"] = bar
+		data["langData"] = map[string]any{"id": p.ID.String(), "langs": langs, "files": variantFiles(p.ID, langs), "current": lang}
+	}
 
 	var b bytes.Buffer
-	if err := tmpl.Execute(&b, data); err != nil {
+	if err := set.ExecuteTemplate(&b, p.Template+".gohtml", data); err != nil {
 		return "", fmt.Errorf("rendering page %v with template %q: %w", p.ID, p.Template, err)
 	}
 	return b.String(), nil
 }
 
+// variantFile is the file name of one language of a page: the default language keeps "<id>.html",
+// others are "<id>.<lang>.html", side by side, so the language bar links relatively.
+func variantFile(id uuid.UUID, lang string, isDefault bool) string {
+	if isDefault {
+		return id.String() + ".html"
+	}
+	return id.String() + "." + lang + ".html"
+}
+
+func variantFiles(id uuid.UUID, langs []string) map[string]string {
+	m := make(map[string]string, len(langs))
+	for i, l := range langs {
+		m[l] = variantFile(id, l, i == 0)
+	}
+	return m
+}
+
 // BakedPath is the object-store key / static path of a page's baked HTML.
 func BakedPath(id uuid.UUID) string {
-	return fmt.Sprintf("landingpages/pages/%s.html", id)
+	return pagesDir + id.String() + ".html"
 }
 
 // BakedURL is the public, root-relative URL of a page's baked HTML.
@@ -148,21 +197,60 @@ func BakedURL(id uuid.UUID) string {
 	return "/" + BakedPath(id)
 }
 
-// Publish bakes the page to static HTML and writes it to the store (filesystem or S3), then
-// sets the page's public URL. Served statically thereafter — no server in the view path.
+// Publish bakes every language of the page to static HTML and writes it to the store (filesystem or
+// S3), removes the files of languages the page no longer has, then sets the page's public URL (its
+// default language). Served statically thereafter — no server in the view path.
 func Publish(ctx context.Context, p *LandingPage) error {
-	html, err := Generate(p)
+	langs := Languages(p.Configuration)
+	written := make(map[string]bool, len(langs))
+	for i, lang := range langs {
+		html, err := GenerateLang(p, lang)
+		if err != nil {
+			return err
+		}
+		key := pagesDir + variantFile(p.ID, lang, i == 0)
+		if err := store.PutBytes(ctx, key, []byte(html), "text/html; charset=utf-8"); err != nil {
+			return fmt.Errorf("publishing page %v (%s): %w", p.ID, lang, err)
+		}
+		written[key] = true
+	}
+	stale, err := variantKeys(ctx, p.ID)
 	if err != nil {
 		return err
 	}
-	if err := store.PutBytes(ctx, BakedPath(p.ID), []byte(html), "text/html; charset=utf-8"); err != nil {
-		return fmt.Errorf("publishing page %v: %w", p.ID, err)
+	for _, key := range stale {
+		if !written[key] {
+			if err := store.Delete(ctx, key); err != nil {
+				return fmt.Errorf("removing a dropped language of page %v: %w", p.ID, err)
+			}
+		}
 	}
 	p.URL = BakedURL(p.ID)
 	return nil
 }
 
-// DeleteBaked removes a page's baked HTML from the store.
+// DeleteBaked removes a page's baked HTML, every language, from the store.
 func DeleteBaked(ctx context.Context, id uuid.UUID) error {
-	return store.Delete(ctx, BakedPath(id))
+	keys, err := variantKeys(ctx, id)
+	if err != nil {
+		return err
+	}
+	keys = append(keys, BakedPath(id))
+	for _, key := range keys {
+		if err := store.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const pagesDir = "landingpages/pages/"
+
+// variantKeys lists the stored files of a page: "<id>.html" and "<id>.<lang>.html".
+func variantKeys(ctx context.Context, id uuid.UUID) ([]string, error) {
+	keys, err := store.List(ctx, pagesDir+id.String()+".", "html")
+	if err != nil {
+		return nil, fmt.Errorf("listing the files of page %v: %w", id, err)
+	}
+	return keys, nil
 }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,5 +35,6 @@
       {{if .link5Url}}<a class="lnk" href="{{.link5Url}}">{{if .link5Label}}{{.link5Label}}{{else}}{{.link5Url}}{{end}}</a>{{end}}
     </div>
   </main>
+  {{template "langbar" .}}
 </body>
 </html>

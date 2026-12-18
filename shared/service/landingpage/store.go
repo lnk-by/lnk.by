@@ -108,9 +108,15 @@ func (f fileStore) Delete(_ context.Context, path string) error {
 	return nil
 }
 
+// List returns the keys under prefix that end in "."+extension. Like S3, prefix need not end at a
+// directory: "pages/abc." lists "pages/abc.html" and "pages/abc.he.html".
 func (f fileStore) List(_ context.Context, prefix string, extension string) ([]string, error) {
 	var keys []string
-	err := filepath.WalkDir(f.resolve(prefix), func(p string, d fs.DirEntry, err error) error {
+	root := f.resolve(prefix)
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
+		root = filepath.Dir(root)
+	}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil && os.IsNotExist(err):
 			return nil // an absent prefix directory just means "no objects"
@@ -123,7 +129,9 @@ func (f fileStore) List(_ context.Context, prefix string, extension string) ([]s
 		if err != nil {
 			return err
 		}
-		keys = append(keys, filepath.ToSlash(rel))
+		if key := filepath.ToSlash(rel); strings.HasPrefix(key, strings.TrimPrefix(prefix, "/")) {
+			keys = append(keys, key)
+		}
 		return nil
 	})
 	if err != nil {

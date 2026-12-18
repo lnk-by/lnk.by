@@ -1301,12 +1301,13 @@ func previewPage(c *gin.Context) {
 	var body struct {
 		Template      string             `json:"template"`
 		Configuration landingpage.Config `json:"configuration"`
+		Lang          string             `json:"lang"` // which of the page's languages; "" = its default
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid preview request", service.ErrValidation))
 		return
 	}
-	html, err := landingpage.Generate(&landingpage.LandingPage{Template: body.Template, Configuration: body.Configuration})
+	html, err := landingpage.GenerateLang(&landingpage.LandingPage{Template: body.Template, Configuration: body.Configuration}, body.Lang)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err) // maps ErrValidation -> 400
 		return

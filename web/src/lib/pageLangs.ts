@@ -1,0 +1,100 @@
+// Polyglot landing pages, editor side. A page lists its languages in config.languages (default first);
+// a text value for language L is stored next to the default one as "<key>@L", inside list items too.
+// An empty translation shows the default text. The server bakes one file per language
+// (shared/service/landingpage/languages.go).
+import type { PageConfig, TemplateField } from "../api/types";
+
+// Languages offered for pages: those the server has a native name for (keep in sync with nativeNames there).
+export const PAGE_LANGS = [
+  "am", "ar", "az", "be", "bg", "bn", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi", "fr", "ga", "he", "hi", "hr", "hu",
+  "hy", "id", "it", "ja", "ka", "kk", "ko", "lt", "lv", "ms", "nl", "no", "pl", "pt", "ro", "ru", "sk", "sl", "sr", "sv", "th", "tr",
+  "uk", "ur", "uz", "vi", "yi", "zh",
+];
+
+type Item = Record<string, unknown>;
+
+export function pageLanguages(config: PageConfig): string[] {
+  const list = Array.isArray(config.languages) ? (config.languages as unknown[]).filter((l): l is string => typeof l === "string" && l !== "") : [];
+  if (list.length) return list;
+  return [typeof config.language === "string" && config.language ? config.language : "en"];
+}
+
+// Text a visitor reads: translated per language. Request headers are technical, not shown.
+export const translatable = (f: TemplateField) => (f.type === "text" || f.type === "textarea") && f.key !== "headers";
+
+export const langKey = (key: string, lang: string, def: string) => (lang === def ? key : `${key}@${lang}`);
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+// The translatable keys of a page: top-level fields, and per list field its items' fields.
+function textKeys(fields: TemplateField[]) {
+  const top = fields.filter(translatable).map((f) => f.key);
+  const lists = fields.filter((f) => f.type === "list").map((f) => ({ key: f.key, item: (f.item ?? []).filter(translatable).map((x) => x.key) }));
+  return { top, lists };
+}
+
+function eachText(config: PageConfig, fields: TemplateField[], fn: (obj: Item, key: string) => void) {
+  const { top, lists } = textKeys(fields);
+  for (const k of top) fn(config, k);
+  for (const l of lists) for (const it of (config[l.key] as Item[] | undefined) ?? []) for (const k of l.item) fn(it, k);
+}
+
+// How many texts lang still lacks: the default has words, the translation is empty. A value without
+// letters (a price, a number) reads the same in every language.
+export function missingCount(config: PageConfig, fields: TemplateField[], lang: string): number {
+  let n = 0;
+  eachText(config, fields, (obj, k) => {
+    if (/\p{L}/u.test(str(obj[k])) && !str(obj[`${k}@${lang}`]).trim()) n++;
+  });
+  return n;
+}
+
+function clone(config: PageConfig, fields: TemplateField[]): PageConfig {
+  const next: PageConfig = { ...config };
+  for (const f of fields) if (f.type === "list" && Array.isArray(next[f.key])) next[f.key] = (next[f.key] as Item[]).map((it) => ({ ...it }));
+  return next;
+}
+
+export function addLanguage(config: PageConfig, lang: string): PageConfig {
+  const langs = pageLanguages(config);
+  return langs.includes(lang) ? config : { ...config, languages: [...langs, lang] };
+}
+
+// Drops a language and its translations.
+export function removeLanguage(config: PageConfig, fields: TemplateField[], lang: string): PageConfig {
+  const next = clone(config, fields);
+  next.languages = pageLanguages(config).filter((l) => l !== lang);
+  const strip = (obj: Item) => {
+    for (const k of Object.keys(obj)) if (k.endsWith(`@${lang}`)) delete obj[k];
+  };
+  strip(next);
+  for (const f of fields) if (f.type === "list") for (const it of (next[f.key] as Item[] | undefined) ?? []) strip(it);
+  return next;
+}
+
+// Makes lang the default: its texts move to the plain keys and the old default's texts to "@old".
+// Where lang had no translation, the old text simply stays the default (still untranslated in lang).
+export function makeDefault(config: PageConfig, fields: TemplateField[], lang: string): PageConfig {
+  const langs = pageLanguages(config);
+  const old = langs[0];
+  if (lang === old || !langs.includes(lang)) return config;
+  const next = clone(config, fields);
+  next.languages = [lang, ...langs.filter((l) => l !== lang)];
+  eachText(next, fields, (obj, k) => {
+    const mine = str(obj[`${k}@${lang}`]);
+    const theirs = str(obj[k]);
+    if (mine.trim()) {
+      if (theirs.trim()) obj[`${k}@${old}`] = theirs;
+      obj[k] = mine;
+    }
+    delete obj[`${k}@${lang}`];
+  });
+  return next;
+}
+
+// Changes the language of a one-language page (its texts stay; only the label and direction change).
+export function setOnlyLanguage(config: PageConfig, lang: string): PageConfig {
+  const next: PageConfig = { ...config, languages: [lang] };
+  delete next.language;
+  return next;
+}

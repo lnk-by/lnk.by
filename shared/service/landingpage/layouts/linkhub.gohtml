@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,7 +33,7 @@
     var inIframe = window.top !== window.self;
     var API = window.__API_BASE__ || "";
     if (!pageId) {
-      if (inIframe && box) { box.innerHTML = '<span class="links-empty">Your links appear here once the page is published.</span>'; }
+      if (inIframe && box) { box.innerHTML = '<span class="links-empty"></span>'; box.firstChild.textContent = "{{t "Your links appear here once the page is published."}}"; }
       return;
     }
     fetch(API + "/landingpages/" + encodeURIComponent(pageId) + "/buttons")
@@ -41,7 +41,7 @@
       .then(function (d) {
         var buttons = (d && d.buttons) || [];
         if (!buttons.length) {
-          if (inIframe) { box.innerHTML = '<span class="links-empty">No links yet — attach a router with some links.</span>'; }
+          if (inIframe) { box.innerHTML = '<span class="links-empty"></span>'; box.firstChild.textContent = "{{t "No links yet — attach a router with some links."}}"; }
           return;
         }
         box.innerHTML = "";
@@ -56,5 +56,6 @@
       .catch(function () {});
   })();
   </script>
+  {{template "langbar" .}}
 </body>
 </html>

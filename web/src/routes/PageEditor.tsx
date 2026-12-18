@@ -9,7 +9,8 @@ import { FieldControl, serverLabel } from "../components/FieldControl";
 import { ListEditor } from "../components/ListEditor";
 import type { Channel } from "../api/types";
 import { ensureActiveOrg } from "../lib/org";
-import { fmtNum, t } from "../lib/i18n";
+import { displayName, fmtNum, t } from "../lib/i18n";
+import { PAGE_LANGS, addLanguage, makeDefault, missingCount, pageLanguages, removeLanguage, setOnlyLanguage, translatable } from "../lib/pageLangs";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 import { rich } from "../lib/rich";
 
@@ -82,6 +83,10 @@ const editorScript = () => `<script>
 // A count next to a "Manage … →" button, or "none".
 const fmtCount = (n: number) => (n ? fmtNum(n) : t("none"));
 
+// A language's name in the UI language ("Hebrew" / "Иврит" / "עברית").
+const langName = (code: string) => displayName("language", code) ?? code;
+const sortedLangs = (codes: string[]) => [...codes].sort((a, b) => langName(a).localeCompare(langName(b)));
+
 function toHex(v: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#1b35e0";
 }
@@ -105,6 +110,7 @@ export default function PageEditor() {
   const [linksOpen, setLinksOpen] = useState(false);
   const [channelsOpen, setChannelsOpen] = useState<string | null>(null); // the key of the channels field being edited
   const [listOpen, setListOpen] = useState<TemplateField | null>(null); // the list/repeater field being edited
+  const [editLang, setEditLang] = useState(""); // the page language being edited ("" = the default)
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -115,6 +121,17 @@ export default function PageEditor() {
   const imgInput = useRef<HTMLInputElement>(null);
   const pendingImgField = useRef<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+
+  // Page languages: the default (first) edits every value; another language edits only the texts,
+  // stored as "<key>@<lang>" (see lib/pageLangs).
+  const langs = pageLanguages(config);
+  const defLang = langs[0];
+  const lang = langs.includes(editLang) ? editLang : defLang;
+  const translating = lang !== defLang;
+  const textFields = new Set((schema?.fields ?? []).filter(translatable).map((f) => f.key));
+  const keyOf = (key: string) => (translating && textFields.has(key) ? `${key}@${lang}` : key);
+  const keyOfRef = useRef(keyOf);
+  keyOfRef.current = keyOf;
 
   // ---- load ----
   useEffect(() => {
@@ -149,7 +166,7 @@ export default function PageEditor() {
     }
     const handle = setTimeout(async () => {
       try {
-        const html = await api.previewPage(page.template, config);
+        const html = await api.previewPage(page.template, config, lang);
         const injected = html.includes("</body>") ? html.replace("</body>", editorScript() + "</body>") : html + editorScript();
         setPreviewHtml(injected);
         setPreviewErr(null);
@@ -158,7 +175,7 @@ export default function PageEditor() {
       }
     }, 300);
     return () => clearTimeout(handle);
-  }, [page, config]);
+  }, [page, config, lang]);
 
   // ---- edits coming from the preview (inline text, image click, field focus) ----
   useEffect(() => {
@@ -186,7 +203,8 @@ export default function PageEditor() {
       }
       if (typeof d.lnkbyValue === "string") {
         skipPreview.current = true; // the iframe already shows the typed text; don't reload it
-        setConfig((c) => ({ ...c, [key]: d.lnkbyValue! }));
+        const k = keyOfRef.current(key); // a translation when editing another language
+        setConfig((c) => ({ ...c, [k]: d.lnkbyValue! }));
         setDirty(true);
         return;
       }
@@ -218,6 +236,24 @@ export default function PageEditor() {
     setConfig((c) => ({ ...c, [key]: value }));
     setDirty(true);
   }, []);
+
+  const updateConfig = (next: PageConfig) => {
+    setConfig(next);
+    setDirty(true);
+  };
+
+  async function dropLanguage(l: string) {
+    if (!schema) return;
+    const ok = await confirm({
+      title: t("Remove {language}?", { language: langName(l) }),
+      body: t("Its translations on this page are deleted."),
+      confirmLabel: t("Remove"),
+      danger: true,
+    });
+    if (!ok) return;
+    updateConfig(removeLanguage(config, schema.fields, l));
+    setEditLang("");
+  }
 
   // link-in-bio buttons <-> the link1..5 Label/Url config keys, edited via the Links modal.
   function currentLinks(): LinkRow[] {
@@ -346,7 +382,52 @@ export default function PageEditor() {
         </div>
 
         <aside className="editor-panel">
-          {(page.template === "linkhub" || page.template === "links") && (
+          {schema && (
+            <div className="fld page-langs">
+              <label>{t("Languages")}</label>
+              <div className="seg lang-tabs" role="tablist">
+                {langs.map((l, i) => {
+                  const miss = i ? missingCount(config, schema.fields, l) : 0;
+                  return (
+                    <button key={l} role="tab" aria-pressed={l === lang} onClick={() => setEditLang(l)}>
+                      {langName(l)}
+                      {i === 0 && langs.length > 1 && <span className="muted"> · {t("default")}</span>}
+                      {miss > 0 && <span className="lang-miss" title={t("{count} texts to translate", { count: miss })}>{fmtNum(miss)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="lang-actions">
+                {langs.length === 1 && (
+                  <select className="fld-input" aria-label={t("Page language")} value={defLang} onChange={(e) => updateConfig(setOnlyLanguage(config, e.target.value))}>
+                    {sortedLangs(PAGE_LANGS.includes(defLang) ? PAGE_LANGS : [defLang, ...PAGE_LANGS]).map((l) => (
+                      <option key={l} value={l}>{langName(l)}</option>
+                    ))}
+                  </select>
+                )}
+                <select className="fld-input" aria-label={t("+ Add a language…")} value="" onChange={(e) => { if (e.target.value) { updateConfig(addLanguage(config, e.target.value)); setEditLang(e.target.value); } }}>
+                  <option value="">{t("+ Add a language…")}</option>
+                  {sortedLangs(PAGE_LANGS.filter((l) => !langs.includes(l))).map((l) => (
+                    <option key={l} value={l}>{langName(l)}</option>
+                  ))}
+                </select>
+                {translating && (
+                  <>
+                    <button className="btn btn-ghost btn-sm" onClick={() => updateConfig(makeDefault(config, schema.fields, lang))}>{t("Make default")}</button>
+                    <button className="btn btn-ghost btn-sm danger" onClick={() => void dropLanguage(lang)}>{t("Remove")}</button>
+                  </>
+                )}
+              </div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+                {translating
+                  ? t("Translating to {language}. Empty fields show the {default} text; colors, pictures and links are shared.", { language: langName(lang), default: langName(defLang) })
+                  : langs.length > 1
+                    ? t("Visitors get the language of their browser and can switch at the top of the page.")
+                    : t("Add a language to publish this page in several languages.")}
+              </div>
+            </div>
+          )}
+          {!translating && (page.template === "linkhub" || page.template === "links") && (
             <div className="fld">
               <label>{t("Links")} <span className="cls mono" dir="ltr">buttons</span></label>
               <button className="btn btn-ghost btn-sm" onClick={() => setLinksOpen(true)}>
@@ -358,9 +439,15 @@ export default function PageEditor() {
             <div className="empty">{t("No field schema for template “{template}”.", { template: page.template })}</div>
           ) : (
             // For the link-in-bio template the link* fields are edited in the Links modal (grouped
-            // text+URL rows), so hide them from the flat field list.
+            // text+URL rows), so hide them from the flat field list. In another language only the texts
+            // show (a link's label only if it has one), and lists open in translation mode.
             schema.fields
-              .filter((f) => page.template !== "links" || !/^link\d/.test(f.key))
+              .filter((f) =>
+                translating
+                  ? (translatable(f) && (page.template !== "links" || !/^link\d/.test(f.key) || !!(config[f.key] as string)?.trim())) ||
+                    (f.type === "list" && (f.item ?? []).some(translatable) && ((config[f.key] as unknown[]) ?? []).length > 0)
+                  : page.template !== "links" || !/^link\d/.test(f.key),
+              )
               .map((f) =>
                 f.type === "channels" ? (
                   <div className="fld" key={f.key}>
@@ -381,9 +468,10 @@ export default function PageEditor() {
                     <label htmlFor={`fld-${f.key}`}>{serverLabel(f.label)} <span className="cls mono" dir="ltr">{f.key}</span></label>
                     <FieldControl
                       field={f}
-                      value={(config[f.key] as string) ?? ""}
-                      onChange={(v) => setField(f.key, v)}
-                      selectDefault={typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
+                      value={(config[keyOf(f.key)] as string) ?? ""}
+                      placeholder={translating ? ((config[f.key] as string) ?? "") : undefined}
+                      onChange={(v) => setField(keyOf(f.key), v)}
+                      selectDefault={!translating && typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
                     />
                   </div>
                 ),
@@ -422,6 +510,7 @@ export default function PageEditor() {
           initial={(config[listOpen.key] as Record<string, string>[]) ?? []}
           onApply={(items) => { setConfig((c) => ({ ...c, [listOpen.key]: items })); setDirty(true); }}
           onClose={() => setListOpen(null)}
+          lang={translating ? lang : undefined}
         />
       )}
     </div>

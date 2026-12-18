@@ -155,6 +155,10 @@
     "one": "{count} short link",
     "other": "{count} short links"
   },
+  "{count} texts to translate": {
+    "one": "{count} text to translate",
+    "other": "{count} texts to translate"
+  },
   "{series}: {unit} over {count} points; use the Table button for values": {
     "one": "{series}: {unit} over {count} point; use the Table button for values",
     "other": "{series}: {unit} over {count} points; use the Table button for values"
