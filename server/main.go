@@ -177,7 +177,12 @@ func run() error {
 		handler = spaHandler(router, uiDir)
 		slog.Info("serving UI (unified mode)", "dir", uiDir)
 	}
-	if err := http.ListenAndServe(":8080", handler); err != nil {
+	// PORT (default 8080): e.g. to run a second instance next to a dev server.
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	if err := http.ListenAndServe(":"+port, handler); err != nil {
 		return fmt.Errorf("failed to start server: %w", err)
 	}
 
