@@ -1,7 +1,7 @@
 # Analytics v2: referrers, platform-wide stats, comparison, QR refs, history limits
 
-Branch: `feature/analytics-referrers-compare` (from `main` @ d0ed99e). Status: **design agreed, implementation in
-progress**. The checklist at the end tracks what is done, so the work can be resumed from this file alone.
+Branch: `feature/analytics-referrers-compare` (from `main` @ d0ed99e). Status: **implemented** (phases below); not yet
+merged. The checklist at the end tracks what is done, so the work can be resumed from this file alone.
 
 ## Goals (from the product owner)
 
@@ -203,10 +203,22 @@ older history only if it has not been purged yet (the grace period covers prompt
 - [x] P7 Web: SVG charts with comparison/multi-series
 - [x] P8 Web: Analytics page rework (range, compare, tiles, breakdowns, superadmin scope, tz), link + campaign pages
 - [x] P9 Web: QR panel with several QR codes per link
-- [ ] P10 OpenAPI + docs (ENTITLEMENTS.md, STATS_COUNTERS.md), `make ci`, manual check in the browser
+- [x] P10 OpenAPI + docs (ENTITLEMENTS.md, STATS_COUNTERS.md), `make ci`, manual check in the browser
+
+## Notes from the implementation
+
+- Plan depth: breakdowns and hour charts need `stats_level` 3 (as geo/agent did before); level 2 gets the
+  daily series, level 1 totals. To be revisited with pricing (referrers on Starter, say).
+- The superadmin's Analytics page has a "This organization / All organizations" switch; link and
+  campaign detail pages read platform-wide for a superadmin, so they work for any org's link.
+- The server listens on `PORT` (default 8080); `STATS_PURGE_INTERVAL` (default 24h, `off`) runs the purge.
+- Purge covers active orgs only; personal (org-less) links are not purged yet.
+- The old single-design QR endpoints (`/shorturls/:id/qr`) act on the link's first QR code; the
+  `shorturl_qr` table is no longer read or written and can be dropped later.
+- Apply `shared/db/migrations/0032_analytics_v2.sql` before running this branch on an existing DB.
 
 ## Backlog (not in this branch)
 
 Unique visitors (daily hash of IP + UA), city/region (MaxMind city DB), shareable public stats page, scheduled email
 reports, conversions (ties into the smart-routing funnel), AWS scheduled purge lambda, dropping the lifetime
-useragent/country tables.
+useragent/country tables and `shorturl_qr`, purging personal links, per-plan choice of which breakdowns a level gets.

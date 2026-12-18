@@ -263,8 +263,14 @@ the set was frozen (migration 0021):
 | `custom_qr` | bool | org | QR save (only when a logo is embedded) |
 | `form_relay` | bool | org | form submit (log-only when unentitled) |
 | `brand_protection` | bool | org | protection request |
+| `max_blocked_attempts` | int | org | flagged URL creation (auto-block past it; migration 0024) |
+| `max_qr_codes_per_link` | int | org | QR code create (`POST /shorturls/:id/qrcodes`; migration 0032) |
+| `stats_history_days` | int | org | `GET /stats/summary` clamps `from`; the daily purge deletes older stats (+30 days grace; migration 0032) |
 
-`stats_level` is now enforced **server-side** (`gateStats` strips detail above the plan), closing
+The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,
+Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pricing is settled.
+
+`stats_level` is now enforced **server-side** (`gateStats` and `stats.Summarize` strip detail above the plan: 1 totals, 2 +days, 3 +hours and breakdowns), closing
 the earlier UI-only (fail-open) gate. `max_ttl_seconds` is still carried but unenforced.
 
 ## Status

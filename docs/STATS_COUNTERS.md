@@ -1,7 +1,8 @@
 # Click counters — time-bucketed redesign (design)
 
-Status: **design, not yet implemented.** Captures the decision from the Dec 2026
-discussion so it's ready to build.
+Status: **implemented** (migration 0005). Analytics v2 builds on these counters: per-day breakdowns,
+a bot-only hourly counter, the `/stats/summary` endpoint and the history purge are in
+`docs/ANALYTICS.md`.
 
 ## The problem
 
