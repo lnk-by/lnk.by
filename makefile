@@ -6,6 +6,8 @@
 #   make web           web only: npm install if needed, type-check, bundle into web/dist
 #   make run_split     run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
 #   make run_unified   run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
+#   make lint          golangci-lint per module, as the CI lint job runs it
+#   make ci            what GitHub runs: lint, tests (uncached), artifacts, web + local-state warnings
 #   make build         compile every package
 #   make vet           run go vet
 #   make test          run all tests with per-package coverage
@@ -22,7 +24,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web run_split run_unified build vet test coverage artifacts clean
+.PHONY: help all backend web lint ci run_split run_unified build vet test coverage artifacts clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -31,6 +33,36 @@ backend: build vet test
 
 web:
 	./build.sh web
+
+# golangci-lint: same version as the CI lint job (.github/workflows/build.yml), keep them in sync.
+# Found on PATH or in $(go env GOPATH)/bin; override with GOLANGCI_LINT=/path/to/golangci-lint.
+GOLANGCI_LINT_VERSION = 2.15.0
+GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $$(go env GOPATH)/bin/golangci-lint)
+LINT_MODULES = shared aws server
+
+lint:
+	@[ -x "$(GOLANGCI_LINT)" ] || { echo "golangci-lint not found. Install the CI version:"; \
+		echo "  go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$(GOLANGCI_LINT_VERSION)"; exit 1; }
+	@v=$$($(GOLANGCI_LINT) version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1); \
+		[ "$$v" = "$(GOLANGCI_LINT_VERSION)" ] || echo "WARNING: golangci-lint $$v here, CI uses $(GOLANGCI_LINT_VERSION)"
+	@for m in $(LINT_MODULES); do echo "==> lint $$m"; (cd $$m && $(GOLANGCI_LINT) run ./...) || exit 1; done
+
+# Everything the GitHub checks run (build.yml: test, artifacts, lint; web.yml: web build), so a
+# green `make ci` should mean green CI. Differences it can't remove are printed as warnings:
+# files CI won't see (uncommitted/untracked) and a Node version other than CI's.
+CI_NODE_MAJOR = 20
+
+ci:
+	@if [ -n "$$(git status --porcelain)" ]; then \
+		echo "WARNING: uncommitted/untracked files. CI builds only what is committed and pushed:"; \
+		git status --short | sed 's/^/    /'; fi
+	@n=$$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'); [ "$$n" = "$(CI_NODE_MAJOR)" ] || \
+		echo "WARNING: Node $${n:-missing} here, CI's web build uses Node $(CI_NODE_MAJOR)"
+	$(MAKE) lint
+	GOFLAGS=-count=1 $(MAKE) test
+	$(MAKE) artifacts
+	$(MAKE) web
+	@echo "==> make ci: passed"
 
 # Prints the target list from the comment block at the top of this file.
 help:
