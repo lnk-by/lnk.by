@@ -143,7 +143,12 @@ export default function AppShell() {
               {me ? (
                 <UserMenu me={me} onSignOut={() => { session.signOut(); navigate("/"); }} />
               ) : (
-                <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>{email}</span>
+                // /me not loaded (still loading, or the API is unreachable): never strand the user
+                // without a way out, so keep Sign out next to the email.
+                <>
+                  <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>{email}</span>
+                  <button className="btn btn-ghost btn-sm" onClick={() => { session.signOut(); navigate("/"); }}>Sign out</button>
+                </>
               )}
             </>
           ) : (
