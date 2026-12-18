@@ -56,7 +56,6 @@ case "$mode" in
 
   unified)
     ./build.sh web
-    cp deploy/env-config/unified.js web/dist/env-config.js
     echo "==> dev.sh unified: http://localhost:8080 (Ctrl+C to stop; rerun after UI changes)"
     cd server
     SERVE_UI="$root/web/dist" APP_BASE_URL=http://localhost:8080 exec go run .

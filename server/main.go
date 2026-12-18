@@ -28,7 +28,8 @@ import (
 //
 // SPA routes and API routes share paths (/organizations is both a page and GET /organizations), so
 // a path list can't tell them apart; the request's intent can. In front of the API router:
-//  1. a file that exists under dir (hashed JS/CSS, env-config.js, favicon) is served as is;
+//  0. /env-config.js is generated (same-origin API), whatever the dist copy says;
+//  1. a file that exists under dir (hashed JS/CSS, favicon) is served as is;
 //  2. a browser page load (GET/HEAD with Accept: text/html) gets index.html, so client routes
 //     (/login, /auth/callback, a refresh on /organizations) resolve, except for the backend pages
 //     the browser does navigate to (spaBypass);
@@ -41,6 +42,15 @@ func spaHandler(api http.Handler, dir string) http.Handler {
 			return
 		}
 		p := r.URL.Path
+		// The API is this server's own origin, so the runtime config is always the same. Generate it
+		// rather than read dist/env-config.js: every web rebuild resets that file to the default (no
+		// apiBase, falling back to the vite-only "/api"), which silently broke the running UI.
+		if p == "/env-config.js" {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			_, _ = w.Write([]byte(unifiedEnvConfig))
+			return
+		}
 		if p != "/" {
 			if f := filepath.Join(dir, filepath.Clean("/"+p)); fileExists(f) {
 				http.ServeFile(w, r, f)
@@ -55,6 +65,9 @@ func spaHandler(api http.Handler, dir string) http.Handler {
 		api.ServeHTTP(w, r)
 	})
 }
+
+// unifiedEnvConfig is the SPA's runtime config in unified mode: the API is on the same origin.
+const unifiedEnvConfig = "window.__ENV__ = { apiBase: \"\" };\n"
 
 // spaBypass: backend paths a browser navigates to directly (Accept: text/html), which must reach the
 // API router rather than the SPA shell: short-link redirects, the OAuth hops, landing pages, the old

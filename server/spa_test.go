@@ -42,7 +42,7 @@ func TestSPAHandlerRouting(t *testing.T) {
 		{"GET", "/auth/oauth/google/start", html, "API"},
 		{"GET", "/landingpages/pages/x.html", html, "API"},
 		{"GET", "/docs", html, "API"},
-		{"GET", "/env-config.js", "*/*", "ENV"},
+		{"GET", "/env-config.js", "*/*", `window.__ENV__ = { apiBase: "" };`}, // generated, not the dist file
 		{"GET", "/assets/app.js", "*/*", "JS"},
 		{"GET", "/assets/../index.html", "*/*", "invalid URL path"}, // ServeFile refuses ".."
 		{"GET", "/../../etc/passwd", "*/*", "API"},                  // no escape from dir

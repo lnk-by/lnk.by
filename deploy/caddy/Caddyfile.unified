@@ -1,7 +1,7 @@
 # Unified deployment: ONE Go process serves API + UI + redirects; Caddy only terminates TLS.
 #
 # Server env (server/.env):
-#   SERVE_UI=/srv/lnkby/web            # the built web/dist, with env-config.js from deploy/env-config/unified.js
+#   SERVE_UI=/srv/lnkby/web            # the built web/dist (the server generates env-config.js itself)
 #   APP_BASE_URL=https://app.302.ws    # OAuth redirect URIs: https://app.302.ws/auth/oauth/<provider>/callback
 #   SHORT_URL_BASE=https://302.ws      # only if you use the short-domain block below; else links are app.302.ws/go/<key>
 #   TRUSTED_PROXIES=127.0.0.1          # so client IP / geo come from Caddy's X-Forwarded-For, not the socket
