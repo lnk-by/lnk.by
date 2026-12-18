@@ -9,8 +9,8 @@ import type { Stats } from "../api/types";
 const DAY_MS = 86_400_000;
 const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
-const todayUTC = () => iso(Date.now());
-const daysAgoUTC = (n: number) => iso(Date.now() - n * DAY_MS);
+export const todayUTC = () => iso(Date.now());
+export const daysAgoUTC = (n: number) => iso(Date.now() - n * DAY_MS);
 
 // Monday (UTC) of the current week.
 function mondayUTC(): string {
@@ -18,7 +18,7 @@ function mondayUTC(): string {
   return daysAgoUTC(dow);
 }
 
-interface Preset {
+export interface Preset {
   label: string;
   title?: string;
   from: string;
@@ -27,7 +27,7 @@ interface Preset {
 }
 
 // A from/to date range with optional one-click presets. The active preset is highlighted.
-function RangePicker({
+export function RangePicker({
   from,
   to,
   setFrom,

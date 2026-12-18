@@ -206,6 +206,7 @@ CREATE TABLE IF NOT EXISTS blocked_attempt (
 	reason          TEXT NOT NULL DEFAULT '',
 	detector        VARCHAR(32) NOT NULL DEFAULT '',
 	organization_id UUID REFERENCES organization(id) ON DELETE SET NULL,
+	customer_id     UUID REFERENCES customer(id) ON DELETE SET NULL,  -- the submitter (null = anonymous quick-shorten)
 	attempts        INT NOT NULL DEFAULT 1,
 	status          VARCHAR(16) NOT NULL DEFAULT 'blocked' CHECK (status IN ('blocked', 'allowed')),
 	reviewed_by     UUID REFERENCES customer(id),
@@ -454,6 +455,26 @@ CREATE TABLE IF NOT EXISTS daily_count (
 	d30 INT NOT NULL DEFAULT 0,
 	d31 INT NOT NULL DEFAULT 0,
 	PRIMARY KEY (key, yr, mon)
+);
+
+-- Platform-wide daily count of flagged (phishing/abuse) URL submissions — a global trend for the
+-- superadmin (same shape as daily_count, but one row per year/month, counting every flagged attempt
+-- including anonymous). See shared/service/blocked/trend.go.
+CREATE TABLE IF NOT EXISTS fraud_daily (
+	yr  INT NOT NULL,
+	mon INT NOT NULL,
+	d01 INT NOT NULL DEFAULT 0, d02 INT NOT NULL DEFAULT 0, d03 INT NOT NULL DEFAULT 0,
+	d04 INT NOT NULL DEFAULT 0, d05 INT NOT NULL DEFAULT 0, d06 INT NOT NULL DEFAULT 0,
+	d07 INT NOT NULL DEFAULT 0, d08 INT NOT NULL DEFAULT 0, d09 INT NOT NULL DEFAULT 0,
+	d10 INT NOT NULL DEFAULT 0, d11 INT NOT NULL DEFAULT 0, d12 INT NOT NULL DEFAULT 0,
+	d13 INT NOT NULL DEFAULT 0, d14 INT NOT NULL DEFAULT 0, d15 INT NOT NULL DEFAULT 0,
+	d16 INT NOT NULL DEFAULT 0, d17 INT NOT NULL DEFAULT 0, d18 INT NOT NULL DEFAULT 0,
+	d19 INT NOT NULL DEFAULT 0, d20 INT NOT NULL DEFAULT 0, d21 INT NOT NULL DEFAULT 0,
+	d22 INT NOT NULL DEFAULT 0, d23 INT NOT NULL DEFAULT 0, d24 INT NOT NULL DEFAULT 0,
+	d25 INT NOT NULL DEFAULT 0, d26 INT NOT NULL DEFAULT 0, d27 INT NOT NULL DEFAULT 0,
+	d28 INT NOT NULL DEFAULT 0, d29 INT NOT NULL DEFAULT 0, d30 INT NOT NULL DEFAULT 0,
+	d31 INT NOT NULL DEFAULT 0,
+	PRIMARY KEY (yr, mon)
 );
 
 CREATE TABLE IF NOT EXISTS hourly_count (

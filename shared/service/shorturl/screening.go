@@ -92,9 +92,11 @@ func screenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) 
 	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
 		return nil
 	}
-	// Log the block for superadmin review, count it against the submitter + org, and auto-block a
-	// repeat offender; then refuse.
-	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID)
+	// Log the block for superadmin review (attributed to the submitter + org), add it to the
+	// platform-wide fraud trend, count it against the submitter + org, and auto-block a repeat
+	// offender; then refuse.
+	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID, userID)
+	_ = blocked.RecordDaily(ctx, time.Now())
 	autoModerate(ctx, orgID, userID, v.Reason)
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
@@ -121,6 +123,6 @@ func screenCustomKey(ctx context.Context, key string, orgID *uuid.UUID) error {
 	if blocked.IsAllowed(ctx, blocked.KindShortcode, key) {
 		return nil // superadmin override
 	}
-	_ = blocked.Record(ctx, blocked.KindShortcode, key, "reserved by a brand", "reservation", orgID)
+	_ = blocked.Record(ctx, blocked.KindShortcode, key, "reserved by a brand", "reservation", orgID, nil)
 	return fmt.Errorf("%w: the short code %q is reserved by its brand owner and can't be used", service.ErrForbidden, key)
 }

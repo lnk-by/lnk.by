@@ -114,6 +114,7 @@ export interface BlockedAttempt {
   detector: string;
   organizationId: string | null;
   organizationName?: string;
+  submitterEmail?: string;
   attempts: number;
   status: "blocked" | "allowed";
   reviewNote?: string;

@@ -8,6 +8,7 @@ import { getShortUrlBase, shortUrl } from "../lib/config";
 import { mergeStats } from "../lib/statsview";
 import { StatsView } from "../components/StatsView";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { TrendChart } from "../components/TrendChart";
 import type { Campaign, ShortURL, Stats } from "../api/types";
 
 // A tri-state checkbox (checked / unchecked / indeterminate) — React can't set indeterminate
@@ -35,6 +36,13 @@ export default function Analytics() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  // Superadmin-only: the platform-wide flagged-URL (fraud) trend, shown above the click analytics.
+  const [fraud, setFraud] = useState<{ date: string; count: number }[] | null>(null);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    api.me().then((me) => { if (me.superadmin) api.fraudTrend(365).then(setFraud).catch(() => {}); }).catch(() => {});
+  }, [isLoggedIn]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -199,6 +207,8 @@ export default function Analytics() {
       </div>
 
       {error && <div className="err">{error}</div>}
+
+      {fraud && <div style={{ marginBottom: 16 }}><TrendChart data={fraud} /></div>}
 
       {loading ? (
         <div className="card"><div className="empty"><span className="spinner" /> Loading…</div></div>
