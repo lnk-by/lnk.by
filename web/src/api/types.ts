@@ -207,6 +207,8 @@ export interface Entitlements {
   formRelay: boolean; // server-side form forwarding to an external URL
   brandProtection: boolean; // may request brand/short-code protection
   maxBlockedAttempts: number; // flagged URL-creation attempts tolerated before auto-block; -1 = never
+  maxQRCodesPerLink: number; // QR codes (each with its own ref) per short link; -1 = unlimited
+  statsHistoryDays: number; // days of click stats kept and shown; -1 = unlimited
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -235,6 +237,8 @@ export interface EntitlementBundle {
   formRelay: boolean | null;
   brandProtection: boolean | null;
   maxBlockedAttempts: number | null;
+  maxQRCodesPerLink: number | null;
+  statsHistoryDays: number | null;
 }
 
 export interface Me {

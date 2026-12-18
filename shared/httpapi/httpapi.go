@@ -2272,6 +2272,8 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxRouters", b.MaxRouters, org.MaxRouters),
 		over("maxBrandProtections", b.MaxBrandProtections, org.MaxBrandProtections),
 		over("maxBlockedAttempts", b.MaxBlockedAttempts, org.MaxBlockedAttempts),
+		over("maxQRCodesPerLink", b.MaxQRCodesPerLink, org.MaxQRCodesPerLink),
+		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),

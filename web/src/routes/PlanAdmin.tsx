@@ -25,6 +25,8 @@ const EMPTY: Plan = {
   formRelay: false,
   brandProtection: false,
   maxBlockedAttempts: 3,
+  maxQRCodesPerLink: 1,
+  statsHistoryDays: 30,
 };
 
 const NUMS: { key: keyof Plan; label: string }[] = [
@@ -40,6 +42,8 @@ const NUMS: { key: keyof Plan; label: string }[] = [
   { key: "maxRouters", label: "Max routers  (-1 = unlimited)" },
   { key: "maxBrandProtections", label: "Max brand protections  (-1 = unlimited)" },
   { key: "maxBlockedAttempts", label: "Max flagged URL attempts before auto-block  (-1 = never)" },
+  { key: "maxQRCodesPerLink", label: "Max QR codes per short link  (-1 = unlimited)" },
+  { key: "statsHistoryDays", label: "Stats history, days  (-1 = unlimited)" },
 ];
 
 const FLAGS: { key: keyof Plan; label: string }[] = [
