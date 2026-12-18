@@ -51,21 +51,27 @@ An interactive wizard (`lnkby setup` / `./setup.sh`) that writes `server/.env`:
   secret-logging first (`postgres.go` logs the DB password; the dev log-mailer prints email bodies, which
   now include reset links and one-time codes).
 
-## The "UI under the server" switch (needed for a single-binary install)
+## The "UI under the server" switch: DONE (commit 4a5c5f7)
 
-Today: SPA on vite `:5173` proxying `/api` → Go `:8080`. For a one-process install, serve the SPA from
-the Go server on one origin. What changes together:
-- **`APP_BASE_URL`** → the single origin (e.g. `http://localhost:8080` or the real domain). This is also
-  the switch that selects the OAuth redirect URI (register both dev + prod URIs with each provider).
-- **Drop the vite `/api` + `/auth/oauth` proxies** (same-origin now).
-- **`VITE_API_BASE`** → same-origin (empty) at build time, since the API lives at the server's own paths.
-- **SPA fallback routing** on the server: return `index.html` for non-API paths so `/login`,
-  `/auth/callback`, `/reset`, etc. resolve to the React app. (The server serves `/ui` + landing pages
-  today but not the SPA with fallback.)
+`SERVE_UI=<web/dist>` makes the Go server serve the SPA with an `index.html` fallback, so one process
+serves everything. Leave it unset for a split deployment. The API base is runtime config
+(`env-config.js` → `window.__ENV__.apiBase`), so one build runs in every layout. Copy-paste setups for
+dev, unified and split (Caddyfiles + per-layout `env-config.js`) are in **`deploy/README.md`**.
+Cross-origin split (API on its own domain) still needs server-side CORS, and it isn't built.
+
+## `/v1` API prefix: deferred to the packaging pass
+
+Do it when the real hosts are set up, not before. It moves every route under `/v1`, including
+`/auth/oauth/<p>/callback`, so every OAuth provider needs its redirect URI registered again. That
+registration happens anyway for the real domain, so do both together. Two options:
+- **A: real server-side `/v1`.** The server can serve v1 and v2 side by side later. Cost: every
+  route, every test path and `openapi.yaml` change, plus the vite proxy and the Caddyfiles.
+- **B: `/v1` at the edge.** Caddy strips `/v1` (as it strips `/api` today), and the server learns its
+  public prefix for the URLs it builds (OAuth redirect, email links). Much less code churn.
 
 ## When revisiting, build order
 
-1. "UI under the server" (#3): SPA fallback serving + config, so a single binary serves everything.
+1. ~~"UI under the server" (#3)~~ done. Decide `/v1` (above) together with the real hosts.
 2. `setup` script (interactive + non-interactive, auto-gen secret, runs migrations, 600 perms).
 3. Package: binary + web assets + migrations + setup script (+ a systemd unit / Dockerfile example).
 4. Hosted-tier hardening: SSM/Secrets-Manager loading + scrub secret-logging.

@@ -1,0 +1,53 @@
+# Split deployment: Caddy serves the static UI and proxies the API paths to the Go server, which
+# runs API-only (SERVE_UI unset), on this box or on another host. The browser sees ONE origin,
+# so the server needs no CORS. This is the same layout as the vite dev proxy (web/vite.config.ts).
+#
+# Server env (server/.env):
+#   # SERVE_UI unset                   # API-only
+#   APP_BASE_URL=https://app.302.ws    # the UI origin; OAuth callbacks reach the server through the /auth/oauth proxy below
+#   SHORT_URL_BASE=https://302.ws      # if you use the short-domain block; else leave unset
+#   TRUSTED_PROXIES=127.0.0.1          # Caddy's address as the server sees it (use its private IP if remote)
+#
+# UI files: copy web/dist to /srv/lnkby/web and overwrite its env-config.js with deploy/env-config/split.js.
+#
+# NOT supported yet: the UI on one domain calling the API on another (apiBase "https://api.302.ws").
+# The server sends no CORS headers, and the OAuth callback must reach the server on the UI's origin.
+
+app.302.ws {
+	encode zstd gzip
+
+	# API: the SPA calls /api/...; strip the prefix, since the server serves at root.
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	# Backend routes that the browser reaches directly, not through /api.
+	handle /auth/oauth/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle /landingpages/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+	handle /go/* {
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	# The SPA: real files, otherwise index.html so client routes (/login, /auth/callback, ...) resolve.
+	handle {
+		root * /srv/lnkby/web
+		header /env-config.js Cache-Control "no-cache"
+		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Optional short domain: https://302.ws/<key> -> the server's /go/<key> redirect.
+302.ws {
+	handle / {
+		redir https://app.302.ws 302
+	}
+	handle {
+		rewrite * /go{uri}
+		reverse_proxy 127.0.0.1:8080
+	}
+}
