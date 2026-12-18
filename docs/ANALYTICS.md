@@ -197,7 +197,7 @@ older history only if it has not been purged yet (the grace period covers prompt
       transports; tests
 - [x] P3 Entitlements: `MaxQRCodesPerLink`, `StatsHistoryDays` through entitlement.go/bundle.go/plan.go/httpapi
       checks + web types
-- [ ] P4 Read path: `GET /stats/summary` (scope, range, tz, history clamp, stats_level gate); tests
+- [x] P4 Read path: `GET /stats/summary` (scope, range, tz, history clamp, stats_level gate); tests
 - [ ] P5 QR codes API (CRUD + limit); tests
 - [ ] P6 Retention purge + server ticker; tests
 - [ ] P7 Web: SVG charts with comparison/multi-series

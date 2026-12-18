@@ -564,6 +564,64 @@ func TestShortURLStats(t *testing.T) {
 	})
 }
 
+func TestStatsSummary(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count",
+		"hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@summary.test")
+		org := createOrg(t, alice, "SummaryCorp")
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		for _, q := range []string{"", "?qr=flyer&ref=news"} {
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key+q, nil)
+			require.NoError(t, err)
+			req.Header.Set("Referer", "https://t.co/abc")
+			resp, err := noFollow.Do(req)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			assert.Equal(t, "https://example.com", resp.Header.Get("Location"), "tracking params are not forwarded")
+		}
+
+		// a member sees the org (the free plan's depth: totals only)
+		status, sum := do(t, http.MethodGet, "/stats/summary?tz=Europe/Berlin", alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(2), sum["total"])
+		assert.Equal(t, "Europe/Berlin", sum["tz"])
+		assert.Nil(t, sum["dims"])
+
+		// bad input
+		status, _ = do(t, http.MethodGet, "/stats/summary?tz=Nowhere/Land", alice, org, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = do(t, http.MethodGet, "/stats/summary?campaign=nope", alice, org, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// another user can't read alice's org, and nobody but a superadmin gets the platform
+		bob := login(t, "bob@summary.test")
+		status, _ = do(t, http.MethodGet, "/stats/summary", bob, org, nil)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodGet, "/stats/summary?platform=1", alice, org, nil)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// the superadmin: the whole platform at full depth, or one org; must pick one
+		root := login(t, "root@test.io")
+		status, sum = do(t, http.MethodGet, "/stats/summary?platform=1", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(2), sum["total"])
+		dims := sum["dims"].(map[string]any)
+		assert.Equal(t, map[string]any{"x.com": float64(2)}, dims["referrer"])
+		assert.Equal(t, map[string]any{"news": float64(1)}, dims["ref"])
+		assert.Equal(t, map[string]any{"(unknown)": float64(1)}, dims["qr"]) // flyer isn't a registered QR code
+		status, sum = do(t, http.MethodGet, "/stats/summary", root, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(2), sum["total"])
+		status, _ = do(t, http.MethodGet, "/stats/summary", root, "", nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+	})
+}
+
 // TestRedirectHourlyLimitUsesUTC guards against the day/hour timezone bug: the redirect's
 // limit check must select the same hour/day counter column that stats.Process increments
 // (UTC). We force a non-UTC local zone so that a handler using local time would read a

@@ -591,6 +591,25 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			shortURLStats(c)
 		}
 	})
+	// Click statistics of the active org (or a campaign / set of links in it), or of the whole platform
+	// (?platform=1, superadmin), over a date range in the viewer's time zone. See docs/ANALYTICS.md.
+	router.GET("/stats/summary", func(c *gin.Context) {
+		if c.Query("platform") == "1" {
+			if requireSuperadmin(c) {
+				statsSummary(c, nil)
+			}
+			return
+		}
+		if !requireActiveOrg(c) {
+			return
+		}
+		org := authzOf(c).OrgID
+		if org == nil { // a superadmin without a selected org must say which
+			abort(c, http.StatusBadRequest, "select an organization ("+orgIDHeader+") or ask for platform=1")
+			return
+		}
+		statsSummary(c, org)
+	})
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
 	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -1447,6 +1466,54 @@ func shortURLStats(c *gin.Context) {
 		return
 	}
 	respond(c, http.StatusOK, st, nil)
+}
+
+// maxSummaryKeys bounds ?keys= on /stats/summary.
+const maxSummaryKeys = 200
+
+// statsSummary serves GET /stats/summary for org (nil = the whole platform, superadmin only). The org's
+// plan sets the depth (statsLevel) and how far back it may look (statsHistoryDays); a superadmin sees all.
+func statsSummary(c *gin.Context, org *uuid.UUID) {
+	ctx := c.Request.Context()
+	from, to, loc, err := stats.ParseRange(c.Query("from"), c.Query("to"), c.Query("tz"))
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	q := stats.SummaryQuery{Scope: stats.Scope{OrgID: org}, From: from, To: to, Loc: loc, HistoryDays: -1}
+	switch camp := c.Query("campaign"); camp {
+	case "":
+	case "none":
+		q.NoCampaign = true
+	default:
+		id, err := uuid.FromString(camp)
+		if err != nil {
+			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
+			return
+		}
+		q.CampaignID = &id
+	}
+	if keys := strings.TrimSpace(c.Query("keys")); keys != "" {
+		q.Keys = strings.Split(keys, ",")
+		if len(q.Keys) > maxSummaryKeys {
+			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
+			return
+		}
+	}
+	if top, err := strconv.Atoi(c.Query("top")); err == nil && top > 0 {
+		q.TopLinks = min(top, 1000)
+	}
+	level := 3
+	if org != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(ctx, *org)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		level, q.HistoryDays = ent.StatsLevel, ent.StatsHistoryDays
+	}
+	out, err := stats.Summarize(ctx, q, level)
+	respond(c, http.StatusOK, out, err)
 }
 
 // gateStats strips detail above a plan's stats depth: 0 none, 1 total, 2 +daily, 3 +hourly/geo.
