@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/localauth"
+	"github.com/lnk.by/shared/service/logincode"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/utils"
 )
@@ -75,6 +77,8 @@ func registerLocalAuthRoutes(r *gin.Engine) {
 	g.POST("/resend-verification", authResendVerification)
 	g.POST("/request-reset", authRequestReset)
 	g.POST("/reset", authReset)
+	g.POST("/request-code", authRequestCode) // passwordless: email a one-time sign-in code
+	g.POST("/verify-code", authVerifyCode)
 	// Linked social accounts (authenticated): list, mint a link-token, unlink.
 	g.GET("/identities", func(c *gin.Context) {
 		if requireUser(c) {
@@ -297,6 +301,68 @@ func sendInviteMail(c *gin.Context, to, subject, intro, link string) {
 	html := "<p>" + intro + "</p><p><a href=\"" + link + "\">Accept your invitation</a></p><p>" + link + "</p>"
 	err := appMailer().Send(c.Request.Context(), to, subject, text, html)
 	respond(c, http.StatusOK, gin.H{"sent": err == nil, "to": to}, err)
+}
+
+// emailChannel delivers a one-time login code by email (the first logincode.Channel; SMS/WhatsApp
+// would be sibling channels later).
+type emailChannel struct{}
+
+func (emailChannel) Name() string { return logincode.ChannelEmail }
+func (emailChannel) Send(ctx context.Context, to, code string) error {
+	return appMailer().Send(ctx, to, "Your lnk.by sign-in code",
+		"Your sign-in code is "+code+"\n\nIt expires in 10 minutes. If you didn't request it, ignore this email.",
+		"<p>Your sign-in code is</p><p style=\"font-size:26px;font-weight:700;letter-spacing:3px\">"+code+"</p><p>It expires in 10 minutes.</p>")
+}
+
+// authRequestCode emails a one-time sign-in code (passwordless). Requires a real mail transport.
+func authRequestCode(c *gin.Context) {
+	var body struct{ Email string }
+	if err := c.ShouldBindJSON(&body); err != nil || strings.TrimSpace(body.Email) == "" {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email is required", service.ErrValidation))
+		return
+	}
+	if !mailer.HasRealTransport() {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: code sign-in is not available on this server", service.ErrValidation))
+		return
+	}
+	if !throttle(c, mailLimiter, c.ClientIP()) {
+		return
+	}
+	_ = logincode.Request(c.Request.Context(), emailChannel{}, body.Email)
+	// Always 202 — don't reveal whether the email has an account (it's created on first verify anyway).
+	c.JSON(http.StatusAccepted, gin.H{"message": "If that email is valid, we've sent a code."})
+}
+
+// authVerifyCode checks a sign-in code and logs the user in (creating the account on first use).
+func authVerifyCode(c *gin.Context) {
+	var body struct{ Email, Code string }
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: email and code are required", service.ErrValidation))
+		return
+	}
+	if !throttle(c, credsLimiter, c.ClientIP()+"|code|"+strings.ToLower(strings.TrimSpace(body.Email))) {
+		return
+	}
+	ctx := c.Request.Context()
+	ok, err := logincode.Verify(ctx, logincode.ChannelEmail, body.Email, strings.TrimSpace(body.Code))
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if !ok {
+		respond(c, http.StatusUnauthorized, nil, fmt.Errorf("%w: invalid or expired code", service.ErrForbidden))
+		return
+	}
+	acc, err := localauth.ResolveEmailLogin(ctx, body.Email)
+	if err != nil || acc == nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if acc.Status != utils.StatusActive {
+		c.JSON(http.StatusForbidden, gin.H{"error": "account is " + string(acc.Status)})
+		return
+	}
+	issueSession(c, acc)
 }
 
 // sendVerification emails a verification link (best-effort).

@@ -119,6 +119,11 @@ export const api = {
     request<{ message: string }>("/auth/request-reset", { method: "POST", body: { email }, anonymous: true }),
   resetPassword: (token: string, password: string) =>
     request<{ message: string }>("/auth/reset", { method: "POST", body: { token, password }, anonymous: true }),
+  // passwordless: email a one-time sign-in code, then verify it
+  requestCode: (email: string) =>
+    request<{ message: string }>("/auth/request-code", { method: "POST", body: { email }, anonymous: true }),
+  verifyCode: (email: string, code: string) =>
+    request<{ accessToken: string; sub: string; email: string }>("/auth/verify-code", { method: "POST", body: { email, code }, anonymous: true }),
   // linked social accounts (authenticated)
   listIdentities: () => request<{ provider: string; email: string }[]>("/auth/identities"),
   linkToken: () => request<{ linkToken: string }>("/auth/link-token", { method: "POST" }),

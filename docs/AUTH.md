@@ -140,6 +140,17 @@ type Mailer interface { Send(ctx, to, subject, textBody, htmlBody string) error 
 - Templates: plain + minimal HTML for "verify your email" and "reset your password". Deliverability
   (SPF/DKIM/DMARC) is an ops concern tracked separately.
 
+## Passwordless login (one-time code)
+
+An optional sign-in method where the user types their email and a **6-digit code** instead of a
+password. The **code is the auth tool and is channel-agnostic**: `service/logincode` generates/stores/
+verifies the code, and a `Channel` delivers it (email is the first `Channel`; SMS/WhatsApp are future
+implementations — the channel name is a code constant, not a DB enum, so adding one is a code change,
+not a migration). Codes are bcrypt-hashed in `login_code`, single-use, 10-min expiry, 5-attempt lockout,
+and rate-limited. `POST /auth/request-code` (emails a code; requires a real mail transport) →
+`POST /auth/verify-code` → `localauth.ResolveEmailLogin` find-or-creates a verified, passwordless account
+and issues a session. Shown on the login screen only when `mailEnabled`; password stays the fallback.
+
 ## Security
 
 - **Brute force**: per-email + per-IP throttle on `/auth/login` and `/auth/reset` (in-memory token

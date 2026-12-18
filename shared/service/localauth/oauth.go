@@ -78,6 +78,33 @@ func ResolveOAuth(ctx context.Context, ext ExternalIdentity) (*Account, error) {
 	return ByID(ctx, created.ID)
 }
 
+// ResolveEmailLogin find-or-creates a verified, passwordless account for an email that just proved
+// control of its inbox via a one-time code — the passwordless-login counterpart to ResolveOAuth. A new
+// account is created like a social sign-up (no password; a password can be set later via reset).
+func ResolveEmailLogin(ctx context.Context, email string) (*Account, error) {
+	email = strings.TrimSpace(email)
+	existing, err := ByEmail(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if !existing.EmailVerified {
+			_ = MarkVerified(ctx, existing.ID)
+		}
+		return ByID(ctx, existing.ID)
+	}
+	name := email
+	if i := strings.IndexByte(email, '@'); i > 0 {
+		name = email[:i]
+	}
+	created, err := tenant.RegisterCustomer(ctx, email, name, auth.IsSuperadminEmail(email))
+	if err != nil {
+		return nil, err
+	}
+	_ = MarkVerified(ctx, created.ID)
+	return ByID(ctx, created.ID)
+}
+
 // LinkToAccount attaches a provider identity to an already-authenticated account (explicit linking).
 func LinkToAccount(ctx context.Context, customerID uuid.UUID, ext ExternalIdentity) error {
 	if other, err := byIdentity(ctx, ext.Provider, ext.Subject); err != nil {

@@ -118,6 +118,18 @@ CREATE TABLE IF NOT EXISTS customer (
 -- Case-insensitive email uniqueness for live accounts (cancelled/deleted rows may repeat an email).
 CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_email_live ON customer (lower(email)) WHERE status NOT IN ('cancelled', 'deleted');
 
+-- One-time sign-in codes (passwordless login). The code is the auth tool; 'channel' is how it's
+-- delivered (email now, SMS/WhatsApp later). See shared/service/logincode.
+CREATE TABLE IF NOT EXISTS login_code (
+	channel     VARCHAR(16)  NOT NULL,
+	destination VARCHAR(255) NOT NULL,
+	code_hash   TEXT         NOT NULL,
+	expires_at  TIMESTAMPTZ  NOT NULL,
+	attempts    INT          NOT NULL DEFAULT 0,
+	created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	PRIMARY KEY (channel, destination)
+);
+
 -- External social logins (Google/Facebook/GitHub/…) linked to a customer; one person, many providers.
 CREATE TABLE IF NOT EXISTS auth_identity (
 	customer_id UUID         NOT NULL REFERENCES customer(id) ON DELETE CASCADE,

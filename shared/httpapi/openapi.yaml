@@ -92,6 +92,24 @@ paths:
       security: []
       requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token, password], properties: { token: { type: string }, password: { type: string } } } } } }
       responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/BadRequest" }, "429": { description: Too many attempts } }
+  /auth/request-code:
+    post:
+      tags: [auth]
+      summary: Passwordless login — email a one-time 6-digit sign-in code (requires a mail transport; always 202).
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string } } } } } }
+      responses: { "202": { description: Accepted }, "400": { $ref: "#/components/responses/BadRequest" }, "429": { description: Too many attempts } }
+  /auth/verify-code:
+    post:
+      tags: [auth]
+      summary: Verify a one-time sign-in code and log in (creates the account on first use). Returns a session token.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, code], properties: { email: { type: string }, code: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { accessToken: { type: string }, sub: { type: string }, email: { type: string } } } } } }
+        "401": { description: Invalid or expired code }
+        "403": { description: Account blocked }
+        "429": { description: Too many attempts }
   /auth/identities:
     get:
       tags: [auth]

@@ -19,8 +19,11 @@ export default function Login() {
   const next = params.get("next") || "/";
   const [mode, setMode] = useState("");
   const [providers, setProviders] = useState<string[]>([]);
+  const [mailEnabled, setMailEnabled] = useState(false);
   const [email, setEmail] = useState(params.get("email") ?? "");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [codeStep, setCodeStep] = useState(false); // true once a sign-in code has been emailed
   const [busy, setBusy] = useState(false);
   const authErr = params.get("authError");
   const [error, setError] = useState<string | null>(authErr ? OAUTH_ERRORS[authErr] ?? "Sign-in failed." : null);
@@ -28,10 +31,25 @@ export default function Login() {
   const [resent, setResent] = useState(false);
 
   useEffect(() => {
-    getAuthConfig().then((c) => { setMode(c.authMode); setProviders(c.oauthProviders); }).catch(() => {});
+    getAuthConfig().then((c) => { setMode(c.authMode); setProviders(c.oauthProviders); setMailEnabled(c.mailEnabled); }).catch(() => {});
   }, []);
 
   const isLocal = mode === "local";
+
+  // Switch to passwordless: email a one-time code, then show the code field.
+  async function emailCode() {
+    if (!email.trim()) { setError("Enter your email first."); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.requestCode(email.trim());
+      setCodeStep(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't send a code.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -40,7 +58,10 @@ export default function Login() {
     setError(null);
     setNeedVerify(false);
     try {
-      if (isLocal) {
+      if (codeStep) {
+        const r = await api.verifyCode(email.trim(), code.trim());
+        session.signIn(r.accessToken, r.email);
+      } else if (isLocal) {
         const r = await api.login(email.trim(), password);
         session.signIn(r.accessToken, r.email);
       } else {
@@ -82,22 +103,36 @@ export default function Login() {
         )}
 
         <label htmlFor="email">Email</label>
-        <input id="email" type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+        <input id="email" type="email" autoFocus={!codeStep} value={email} disabled={codeStep} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
 
-        {isLocal && (
+        {codeStep ? (
+          <>
+            <div className="muted" style={{ fontSize: 12.5, margin: "4px 0 2px" }}>We emailed a 6-digit code to <strong>{email}</strong>.</div>
+            <label htmlFor="code">Sign-in code</label>
+            <input id="code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="123456" style={{ letterSpacing: 4, fontSize: 18, textAlign: "center" }} />
+          </>
+        ) : isLocal ? (
           <>
             <label htmlFor="password">Password</label>
             <input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </>
-        )}
+        ) : null}
 
         <button className="btn btn-primary" style={{ width: "100%" }} disabled={busy}>
-          {busy ? <span className="spinner" /> : isLocal ? "Sign in" : "Continue"}
+          {busy ? <span className="spinner" /> : codeStep || isLocal ? "Sign in" : "Continue"}
         </button>
 
-        {isLocal && (
+        {codeStep && (
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10, fontSize: 13 }}>
+            <button type="button" className="linklike" onClick={() => void emailCode()}>Resend code</button>
+            <button type="button" className="linklike" onClick={() => { setCodeStep(false); setCode(""); setError(null); }}>Use password instead</button>
+          </div>
+        )}
+
+        {!codeStep && isLocal && (
           <>
-            <div style={{ textAlign: "right", marginTop: 8, fontSize: 13 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 8, fontSize: 13 }}>
+              {mailEnabled ? <button type="button" className="linklike" onClick={() => void emailCode()}>Email me a sign-in code</button> : <span />}
               <Link to={`/forgot${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}>Forgot password?</Link>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "14px 0 10px", color: "var(--muted)", fontSize: 12.5 }}>
