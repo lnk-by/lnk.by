@@ -1,0 +1,190 @@
+{
+  "textDir": {
+    "message": "ltr",
+    "description": "Text direction of this language: ltr or rtl. Not shown."
+  },
+  "extName": {
+    "message": "lnk.by — short links"
+  },
+  "extDescription": {
+    "message": "Shorten the page you're on, or any link on it, with your lnk.by account — and share it."
+  },
+  "actionTitle": {
+    "message": "Shorten with lnk.by"
+  },
+  "commandPick": {
+    "message": "Pick a link on the page to shorten"
+  },
+  "errExpired": {
+    "message": "Your session has expired. Connect the extension again."
+  },
+  "errFailed": {
+    "message": "Request failed ($1).",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "errNotConnected": {
+    "message": "Connect the extension to your lnk.by account first."
+  },
+  "errNotWeb": {
+    "message": "Only web pages (http or https) can be shortened."
+  },
+  "shareEmail": {
+    "message": "E-mail"
+  },
+  "menuShortenLink": {
+    "message": "Shorten this link"
+  },
+  "menuShortenPage": {
+    "message": "Shorten this page"
+  },
+  "menuInsertLast": {
+    "message": "Insert the last short link"
+  },
+  "menuInsertLastWith": {
+    "message": "Insert $1",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "toastWorking": {
+    "message": "Shortening…"
+  },
+  "toastCopied": {
+    "message": "Copied to the clipboard"
+  },
+  "toastCopy": {
+    "message": "Copy"
+  },
+  "toastClose": {
+    "message": "Close"
+  },
+  "toastShare": {
+    "message": "Share:"
+  },
+  "toastReconnect": {
+    "message": "Connect"
+  },
+  "pickBanner": {
+    "message": "Click a link to shorten it · Esc to cancel"
+  },
+  "setupTitle": {
+    "message": "Where is your lnk.by?"
+  },
+  "setupHint": {
+    "message": "The address of the lnk.by web app you sign in to, e.g. https://app.lnk.by."
+  },
+  "appUrlLabel": {
+    "message": "lnk.by address"
+  },
+  "saveConnect": {
+    "message": "Save and connect"
+  },
+  "connectTitle": {
+    "message": "Your account"
+  },
+  "connectHint": {
+    "message": "Sign in at $1 in the tab that opens. The extension gets its own key, valid for 30 days.",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "connect": {
+    "message": "Connect"
+  },
+  "connectingTab": {
+    "message": "Finish signing in in the tab that opened."
+  },
+  "connectCancelled": {
+    "message": "The sign-in tab was closed."
+  },
+  "connectTimeout": {
+    "message": "Signing in took too long. Try again."
+  },
+  "connectBad": {
+    "message": "The lnk.by page answered with something unexpected. Check the address in Options."
+  },
+  "allowApi": {
+    "message": "Allow access to $1",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "allowApiHint": {
+    "message": "The lnk.by API is at a different address; the extension needs permission to reach it."
+  },
+  "organization": {
+    "message": "Organization"
+  },
+  "url": {
+    "message": "Link to shorten"
+  },
+  "shorten": {
+    "message": "Shorten"
+  },
+  "copy": {
+    "message": "Copy"
+  },
+  "copied": {
+    "message": "Copied"
+  },
+  "share": {
+    "message": "Share"
+  },
+  "shareNote": {
+    "message": "Opens the network's own share window; nothing is posted until you confirm there."
+  },
+  "pick": {
+    "message": "Pick a link on this page"
+  },
+  "pickHint": {
+    "message": "Or press Alt+Shift+K on any page."
+  },
+  "signedInAs": {
+    "message": "Signed in as $1",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "disconnect": {
+    "message": "Disconnect"
+  },
+  "options": {
+    "message": "Options"
+  },
+  "openApp": {
+    "message": "Open lnk.by"
+  },
+  "optionsTitle": {
+    "message": "Browser extension"
+  },
+  "statusConnected": {
+    "message": "Connected to $1 as $2.",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "statusNotConnected": {
+    "message": "Not connected."
+  },
+  "statusNoApp": {
+    "message": "Set the address of your lnk.by first."
+  },
+  "save": {
+    "message": "Save"
+  },
+  "saved": {
+    "message": "Saved."
+  },
+  "permissionDenied": {
+    "message": "Chrome didn't grant access to $1.",
+    "description": "$1, $2: values filled in by the extension"
+  },
+  "badUrl": {
+    "message": "That doesn't look like a web address."
+  },
+  "shortcuts": {
+    "message": "Keyboard shortcuts"
+  },
+  "shortcutsHint": {
+    "message": "Alt+Shift+L opens the popup; Alt+Shift+K starts picking a link on the page. You can change them in Chrome."
+  },
+  "shortcutsOpen": {
+    "message": "Change shortcuts"
+  },
+  "privacyTitle": {
+    "message": "What the extension sees"
+  },
+  "privacyText": {
+    "message": "It reads a page only when you ask: the address of the page or link you shorten, and the text box you insert a link into. It talks only to your lnk.by. It never posts to social networks by itself."
+  }
+}

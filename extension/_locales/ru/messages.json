@@ -1,0 +1,182 @@
+{
+  "textDir": {
+    "message": "ltr"
+  },
+  "extName": {
+    "message": "lnk.by — короткие ссылки"
+  },
+  "extDescription": {
+    "message": "Сокращайте текущую страницу или любую ссылку на ней через свой аккаунт lnk.by — и делитесь ею."
+  },
+  "actionTitle": {
+    "message": "Сократить в lnk.by"
+  },
+  "commandPick": {
+    "message": "Выбрать ссылку на странице для сокращения"
+  },
+  "errExpired": {
+    "message": "Сеанс истёк. Подключите расширение заново."
+  },
+  "errFailed": {
+    "message": "Запрос не выполнен ($1)."
+  },
+  "errNotConnected": {
+    "message": "Сначала подключите расширение к аккаунту lnk.by."
+  },
+  "errNotWeb": {
+    "message": "Сокращать можно только веб-страницы (http или https)."
+  },
+  "shareEmail": {
+    "message": "Эл. почта"
+  },
+  "menuShortenLink": {
+    "message": "Сократить эту ссылку"
+  },
+  "menuShortenPage": {
+    "message": "Сократить эту страницу"
+  },
+  "menuInsertLast": {
+    "message": "Вставить последнюю короткую ссылку"
+  },
+  "menuInsertLastWith": {
+    "message": "Вставить $1"
+  },
+  "toastWorking": {
+    "message": "Сокращаем…"
+  },
+  "toastCopied": {
+    "message": "Скопировано в буфер обмена"
+  },
+  "toastCopy": {
+    "message": "Копировать"
+  },
+  "toastClose": {
+    "message": "Закрыть"
+  },
+  "toastShare": {
+    "message": "Поделиться:"
+  },
+  "toastReconnect": {
+    "message": "Подключить"
+  },
+  "pickBanner": {
+    "message": "Нажмите на ссылку, чтобы сократить её · Esc — отмена"
+  },
+  "setupTitle": {
+    "message": "Где ваш lnk.by?"
+  },
+  "setupHint": {
+    "message": "Адрес веб-приложения lnk.by, в которое вы входите, например https://app.lnk.by."
+  },
+  "appUrlLabel": {
+    "message": "Адрес lnk.by"
+  },
+  "saveConnect": {
+    "message": "Сохранить и подключить"
+  },
+  "connectTitle": {
+    "message": "Ваш аккаунт"
+  },
+  "connectHint": {
+    "message": "Войдите на $1 в открывшейся вкладке. Расширение получит собственный ключ на 30 дней."
+  },
+  "connect": {
+    "message": "Подключить"
+  },
+  "connectingTab": {
+    "message": "Завершите вход в открывшейся вкладке."
+  },
+  "connectCancelled": {
+    "message": "Вкладка входа была закрыта."
+  },
+  "connectTimeout": {
+    "message": "Вход занял слишком много времени. Попробуйте ещё раз."
+  },
+  "connectBad": {
+    "message": "Страница lnk.by вернула неожиданный ответ. Проверьте адрес в настройках."
+  },
+  "allowApi": {
+    "message": "Разрешить доступ к $1"
+  },
+  "allowApiHint": {
+    "message": "API lnk.by находится по другому адресу; расширению нужно разрешение на доступ к нему."
+  },
+  "organization": {
+    "message": "Организация"
+  },
+  "url": {
+    "message": "Ссылка для сокращения"
+  },
+  "shorten": {
+    "message": "Сократить"
+  },
+  "copy": {
+    "message": "Копировать"
+  },
+  "copied": {
+    "message": "Скопировано"
+  },
+  "share": {
+    "message": "Поделиться"
+  },
+  "shareNote": {
+    "message": "Открывает окно «Поделиться» самой соцсети; ничего не публикуется, пока вы не подтвердите там."
+  },
+  "pick": {
+    "message": "Выбрать ссылку на этой странице"
+  },
+  "pickHint": {
+    "message": "Или нажмите Alt+Shift+K на любой странице."
+  },
+  "signedInAs": {
+    "message": "Вы вошли как $1"
+  },
+  "disconnect": {
+    "message": "Отключить"
+  },
+  "options": {
+    "message": "Настройки"
+  },
+  "openApp": {
+    "message": "Открыть lnk.by"
+  },
+  "optionsTitle": {
+    "message": "Расширение для браузера"
+  },
+  "statusConnected": {
+    "message": "Подключено к $1 как $2."
+  },
+  "statusNotConnected": {
+    "message": "Не подключено."
+  },
+  "statusNoApp": {
+    "message": "Сначала укажите адрес вашего lnk.by."
+  },
+  "save": {
+    "message": "Сохранить"
+  },
+  "saved": {
+    "message": "Сохранено."
+  },
+  "permissionDenied": {
+    "message": "Chrome не дал доступ к $1."
+  },
+  "badUrl": {
+    "message": "Это не похоже на веб-адрес."
+  },
+  "shortcuts": {
+    "message": "Сочетания клавиш"
+  },
+  "shortcutsHint": {
+    "message": "Alt+Shift+L открывает окно расширения; Alt+Shift+K включает выбор ссылки на странице. Их можно изменить в Chrome."
+  },
+  "shortcutsOpen": {
+    "message": "Изменить сочетания"
+  },
+  "privacyTitle": {
+    "message": "Что видит расширение"
+  },
+  "privacyText": {
+    "message": "Оно обращается к странице только по вашей команде: к адресу страницы или ссылки, которую вы сокращаете, и к полю, куда вставляете ссылку. Оно общается только с вашим lnk.by и никогда ничего не публикует в соцсетях само."
+  }
+}

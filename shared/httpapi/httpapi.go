@@ -155,6 +155,16 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	if os.Getenv("AUTH_MODE") == "local" {
 		registerLocalAuthRoutes(router)
 	}
+	// A longer-lived session token for the browser extension, minted by the signed-in web app on its
+	// /extension/connect page and handed to the extension there (never through a URL). Local and dev modes
+	// (lnk.by's own session tokens); with Cognito the extension would need its own OAuth client.
+	if mode := os.Getenv("AUTH_MODE"); mode == "local" || mode == "dev" {
+		router.POST("/auth/extension-token", func(c *gin.Context) {
+			if requireUser(c) {
+				extensionToken(c, mode)
+			}
+		})
+	}
 
 	// Customers (users) are scoped to self; creating/listing arbitrary customers is
 	// platform-admin tooling (real signup is Cognito / dev login).

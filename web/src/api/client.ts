@@ -137,6 +137,8 @@ export const api = {
   // linked social accounts (authenticated)
   listIdentities: () => request<{ provider: string; email: string }[]>("/auth/identities"),
   linkToken: () => request<{ linkToken: string }>("/auth/link-token", { method: "POST" }),
+  // a 30-day token for the browser extension, handed over on /extension/connect
+  extensionToken: () => request<{ accessToken: string; email: string; expiresIn: number }>("/auth/extension-token", { method: "POST" }),
   unlinkIdentity: (provider: string) => request<unknown>(`/auth/identities/${provider}`, { method: "DELETE" }),
 
   me: () => request<Me>("/me"),

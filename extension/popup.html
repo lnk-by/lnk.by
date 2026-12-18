@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="ui.css" />
+  <style>
+    body { width: 360px; padding: 14px 16px; }
+    header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+    footer { display: flex; gap: 12px; align-items: center; margin-top: 14px; font-size: 12.5px; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand grow">lnk<b>.</b>by</span>
+    <button class="link" id="optionsBtn" data-i18n="options"></button>
+  </header>
+
+  <!-- No server set yet -->
+  <section id="setup" hidden>
+    <h1 data-i18n="setupTitle"></h1>
+    <p class="muted" data-i18n="setupHint"></p>
+    <label for="appUrl" data-i18n="appUrlLabel"></label>
+    <input id="appUrl" class="ltr" placeholder="https://app.lnk.by" autocomplete="url" />
+    <div class="row" style="margin-top: 10px"><button id="saveConnect" data-i18n="saveConnect"></button></div>
+    <p class="err" id="setupErr" hidden></p>
+  </section>
+
+  <!-- Server set, not signed in -->
+  <section id="connect" hidden>
+    <h1 data-i18n="connectTitle"></h1>
+    <p class="muted" id="connectHint"></p>
+    <div class="row"><button id="connectBtn" data-i18n="connect"></button></div>
+    <p class="err" id="connectErr" hidden></p>
+  </section>
+
+  <!-- Signed in -->
+  <section id="main" hidden>
+    <div id="apiAccess" hidden>
+      <p class="muted" data-i18n="allowApiHint"></p>
+      <button id="allowApi"></button>
+      <hr />
+    </div>
+    <label for="org" data-i18n="organization"></label>
+    <select id="org"></select>
+    <label for="target" data-i18n="url"></label>
+    <div class="row">
+      <input id="target" class="ltr grow" placeholder="https://…" />
+      <button id="shortenBtn" data-i18n="shorten"></button>
+    </div>
+    <p class="err" id="mainErr" hidden></p>
+    <div class="result" id="result" hidden>
+      <div class="row">
+        <span class="short ltr grow" id="short"></span>
+        <button class="ghost" id="copyBtn" data-i18n="copy"></button>
+      </div>
+      <div class="muted" style="margin-top: 10px" data-i18n="share"></div>
+      <div class="share" id="share"></div>
+      <div class="muted" style="margin-top: 6px" data-i18n="shareNote"></div>
+    </div>
+    <hr />
+    <button class="ghost" id="pickBtn" data-i18n="pick"></button>
+    <div class="muted" style="margin-top: 4px" data-i18n="pickHint"></div>
+    <footer>
+      <span class="muted grow" id="who"></span>
+      <button class="link" id="openApp" data-i18n="openApp"></button>
+      <button class="link" id="disconnectBtn" data-i18n="disconnect"></button>
+    </footer>
+  </section>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

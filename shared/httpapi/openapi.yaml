@@ -124,6 +124,14 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, properties: { linkToken: { type: string } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/extension-token:
+    post:
+      tags: [auth]
+      summary: Mint a 30-day session token for the browser extension (signed-in user; AUTH_MODE=local).
+      description: The web app's /extension/connect page calls this and hands the token to the extension in the page, never through a URL.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { accessToken: { type: string }, email: { type: string }, expiresIn: { type: integer, description: seconds } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
   /auth/identities/{provider}:
     delete:
       tags: [auth]

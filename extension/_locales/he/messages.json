@@ -1,0 +1,182 @@
+{
+  "textDir": {
+    "message": "rtl"
+  },
+  "extName": {
+    "message": "lnk.by — קישורים מקוצרים"
+  },
+  "extDescription": {
+    "message": "קיצור הדף הנוכחי או כל קישור בו עם חשבון lnk.by שלך — ושיתוף שלו."
+  },
+  "actionTitle": {
+    "message": "קיצור עם lnk.by"
+  },
+  "commandPick": {
+    "message": "בחירת קישור בדף לקיצור"
+  },
+  "errExpired": {
+    "message": "תוקף החיבור פג. יש לחבר את התוסף מחדש."
+  },
+  "errFailed": {
+    "message": "הבקשה נכשלה ($1)."
+  },
+  "errNotConnected": {
+    "message": "יש לחבר קודם את התוסף לחשבון lnk.by שלך."
+  },
+  "errNotWeb": {
+    "message": "אפשר לקצר רק דפי אינטרנט (http או https)."
+  },
+  "shareEmail": {
+    "message": "אימייל"
+  },
+  "menuShortenLink": {
+    "message": "קיצור הקישור הזה"
+  },
+  "menuShortenPage": {
+    "message": "קיצור הדף הזה"
+  },
+  "menuInsertLast": {
+    "message": "הוספת הקישור המקוצר האחרון"
+  },
+  "menuInsertLastWith": {
+    "message": "הוספת $1"
+  },
+  "toastWorking": {
+    "message": "מקצרים…"
+  },
+  "toastCopied": {
+    "message": "הועתק ללוח"
+  },
+  "toastCopy": {
+    "message": "העתקה"
+  },
+  "toastClose": {
+    "message": "סגירה"
+  },
+  "toastShare": {
+    "message": "שיתוף:"
+  },
+  "toastReconnect": {
+    "message": "חיבור"
+  },
+  "pickBanner": {
+    "message": "יש ללחוץ על קישור כדי לקצר אותו · Esc לביטול"
+  },
+  "setupTitle": {
+    "message": "איפה ה־lnk.by שלך?"
+  },
+  "setupHint": {
+    "message": "הכתובת של אפליקציית lnk.by שבה מתחברים, למשל https://app.lnk.by."
+  },
+  "appUrlLabel": {
+    "message": "כתובת lnk.by"
+  },
+  "saveConnect": {
+    "message": "שמירה וחיבור"
+  },
+  "connectTitle": {
+    "message": "החשבון שלך"
+  },
+  "connectHint": {
+    "message": "יש להתחבר ל־$1 בכרטיסייה שתיפתח. התוסף יקבל מפתח משלו, בתוקף ל־30 יום."
+  },
+  "connect": {
+    "message": "חיבור"
+  },
+  "connectingTab": {
+    "message": "יש להשלים את ההתחברות בכרטיסייה שנפתחה."
+  },
+  "connectCancelled": {
+    "message": "כרטיסיית ההתחברות נסגרה."
+  },
+  "connectTimeout": {
+    "message": "ההתחברות ארכה יותר מדי זמן. כדאי לנסות שוב."
+  },
+  "connectBad": {
+    "message": "דף lnk.by החזיר תשובה לא צפויה. כדאי לבדוק את הכתובת בהגדרות."
+  },
+  "allowApi": {
+    "message": "מתן גישה ל־$1"
+  },
+  "allowApiHint": {
+    "message": "ה־API של lnk.by נמצא בכתובת אחרת; התוסף צריך הרשאה כדי לגשת אליו."
+  },
+  "organization": {
+    "message": "ארגון"
+  },
+  "url": {
+    "message": "קישור לקיצור"
+  },
+  "shorten": {
+    "message": "קיצור"
+  },
+  "copy": {
+    "message": "העתקה"
+  },
+  "copied": {
+    "message": "הועתק"
+  },
+  "share": {
+    "message": "שיתוף"
+  },
+  "shareNote": {
+    "message": "פותח את חלון השיתוף של הרשת עצמה; שום דבר לא מתפרסם עד שמאשרים שם."
+  },
+  "pick": {
+    "message": "בחירת קישור בדף הזה"
+  },
+  "pickHint": {
+    "message": "או ללחוץ Alt+Shift+K בכל דף."
+  },
+  "signedInAs": {
+    "message": "מחובר/ת בתור $1"
+  },
+  "disconnect": {
+    "message": "ניתוק"
+  },
+  "options": {
+    "message": "הגדרות"
+  },
+  "openApp": {
+    "message": "פתיחת lnk.by"
+  },
+  "optionsTitle": {
+    "message": "תוסף לדפדפן"
+  },
+  "statusConnected": {
+    "message": "מחובר ל־$1 בתור $2."
+  },
+  "statusNotConnected": {
+    "message": "לא מחובר."
+  },
+  "statusNoApp": {
+    "message": "יש להגדיר קודם את הכתובת של lnk.by."
+  },
+  "save": {
+    "message": "שמירה"
+  },
+  "saved": {
+    "message": "נשמר."
+  },
+  "permissionDenied": {
+    "message": "Chrome לא העניק גישה ל־$1."
+  },
+  "badUrl": {
+    "message": "זו לא נראית כמו כתובת אינטרנט."
+  },
+  "shortcuts": {
+    "message": "קיצורי מקלדת"
+  },
+  "shortcutsHint": {
+    "message": "Alt+Shift+L פותח את חלון התוסף; Alt+Shift+K מתחיל בחירת קישור בדף. אפשר לשנות אותם ב־Chrome."
+  },
+  "shortcutsOpen": {
+    "message": "שינוי קיצורים"
+  },
+  "privacyTitle": {
+    "message": "מה התוסף רואה"
+  },
+  "privacyText": {
+    "message": "הוא ניגש לדף רק כשמבקשים ממנו: לכתובת הדף או הקישור שמקצרים, ולתיבת הטקסט שאליה מוסיפים קישור. הוא מתקשר רק עם ה־lnk.by שלך, ואף פעם לא מפרסם ברשתות חברתיות בעצמו."
+  }
+}
