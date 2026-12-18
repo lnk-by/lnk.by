@@ -135,13 +135,14 @@ export default function Login() {
               {mailEnabled ? <button type="button" className="linklike" onClick={() => void emailCode()}>Email me a sign-in code</button> : <span />}
               <Link to={`/forgot${email.trim() ? `?email=${encodeURIComponent(email.trim())}` : ""}`}>Forgot password?</Link>
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "14px 0 10px", color: "var(--muted)", fontSize: 12.5 }}>
-              <span style={{ flex: 1, height: 1, background: "var(--line)" }} /> new here? <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
-            </div>
-            <Link className="btn btn-ghost" style={{ width: "100%", textAlign: "center" }} to={`/signup?${new URLSearchParams({ ...(email.trim() && { email: email.trim() }), ...(next !== "/" && { next }) }).toString()}`}>
-              Create an account
-            </Link>
             <SocialButtons providers={providers} next={next} />
+            {/* The only signup entry point from the header (it has just "Sign in"), so keep it visible. */}
+            <div style={{ marginTop: 16, fontSize: 13.5, textAlign: "center" }}>
+              Don't have an account yet?{" "}
+              <Link style={{ fontWeight: 600 }} to={`/signup?${new URLSearchParams({ ...(email.trim() && { email: email.trim() }), ...(next !== "/" && { next }) }).toString()}`}>
+                Create one now
+              </Link>
+            </div>
           </>
         )}
 

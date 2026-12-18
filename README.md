@@ -16,12 +16,15 @@ the same logic). Build and test commands operate across all of them.
 
 ## Build and test
 
-A `makefile` wraps the common tasks. The default target runs the full check and
-**stops at the first build, vet, or test failure**:
+A `makefile` wraps the common tasks. The default target builds and checks
+everything and **stops at the first failure**:
 
 ```sh
-make            # build -> vet -> test (like `mvn clean install`)
-make clean all  # same, but clean bin/ and coverage.out first
+make            # = make all: backend, then web (like `mvn clean install`)
+make backend    # Go only: build -> vet -> test
+make web        # web UI only: npm install if needed, type-check, bundle into web/dist
+make clean all  # same as make, but clean bin/ and coverage.out first
+make help       # list all targets
 ```
 
 Individual targets:
@@ -57,6 +60,41 @@ static assets it serves via relative paths.
 ```sh
 cd server && go run .
 ```
+
+### Running with the web UI
+
+Shortcuts (dev only, Ctrl+C stops everything):
+
+```sh
+make run_split     # 2 processes: Go API :8080 + vite :5173 (hot reload), open :5173
+make run_unified   # 1 process: build UI, Go server serves API + UI on :8080, open :8080
+```
+
+The script sets `APP_BASE_URL` for each mode, so you don't need to edit `.env` to switch. What it
+runs is spelled out below.
+
+**Dev (hot reload):** two processes. Vite on `:5173` proxies the API to the server.
+
+```sh
+cd server && go run .        # API on :8080 (.env: APP_BASE_URL=http://localhost:5173)
+cd web && npm run dev        # open http://localhost:5173
+```
+
+**Unified (one process):** the server also serves the built UI.
+
+```sh
+cd web && npm run build && cp ../deploy/env-config/unified.js dist/env-config.js
+cd ../server && SERVE_UI=../web/dist APP_BASE_URL=http://localhost:8080 go run .
+# open http://localhost:8080
+```
+
+- Don't skip the `cp` step. Without it the UI calls `/api`, which only the vite proxy serves.
+- Variables on the command line override `.env`.
+- For social login in this mode, register `http://localhost:8080/auth/oauth/<provider>/callback`
+  with the provider.
+- There's no hot reload: run `npm run build` again after UI changes.
+
+For production layouts (Caddy, unified or split), see [`deploy/README.md`](deploy/README.md).
 
 ### Authentication
 

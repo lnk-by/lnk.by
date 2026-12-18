@@ -9,7 +9,10 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -19,6 +22,62 @@ import (
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
+
+// spaHandler makes this one server ALSO serve the built React app (unified deployment); set
+// SERVE_UI=<dist dir> to enable, leave it unset for a split deployment (this process API-only).
+//
+// SPA routes and API routes share paths (/organizations is both a page and GET /organizations), so
+// a path list can't tell them apart; the request's intent can. In front of the API router:
+//  1. a file that exists under dir (hashed JS/CSS, env-config.js, favicon) is served as is;
+//  2. a browser page load (GET/HEAD with Accept: text/html) gets index.html, so client routes
+//     (/login, /auth/callback, a refresh on /organizations) resolve, except for the backend pages
+//     the browser does navigate to (spaBypass);
+//  3. everything else (API fetches, POSTs, redirects) goes to the API router unchanged.
+func spaHandler(api http.Handler, dir string) http.Handler {
+	index := filepath.Join(dir, "index.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			api.ServeHTTP(w, r)
+			return
+		}
+		p := r.URL.Path
+		if p != "/" {
+			if f := filepath.Join(dir, filepath.Clean("/"+p)); fileExists(f) {
+				http.ServeFile(w, r, f)
+				return
+			}
+		}
+		if acceptsHTML(r) && !bypassesSPA(p) {
+			w.Header().Set("Cache-Control", "no-cache") // the shell must pick up new builds
+			http.ServeFile(w, r, index)
+			return
+		}
+		api.ServeHTTP(w, r)
+	})
+}
+
+// spaBypass: backend paths a browser navigates to directly (Accept: text/html), which must reach the
+// API router rather than the SPA shell: short-link redirects, the OAuth hops, landing pages, the old
+// static UI, and the API docs.
+var spaBypass = []string{"/go", "/auth/oauth", "/landingpages", "/ui", "/docs", "/openapi.yaml"}
+
+func bypassesSPA(p string) bool {
+	for _, pre := range spaBypass {
+		if p == pre || strings.HasPrefix(p, pre+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func acceptsHTML(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
 
 // loadEnv loads server/.env into the process environment. It MUST run before anything reads config
 // (auth mode, session secret, mailer, …) — godotenv.Load does not override vars already set in the
@@ -89,7 +148,13 @@ func run() error {
 		slog.Error("Failed to intialize mixmind", "error", err)
 	}
 
-	if err := router.Run(":8080"); err != nil {
+	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
+	var handler http.Handler = router
+	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
+		handler = spaHandler(router, uiDir)
+		slog.Info("serving UI (unified mode)", "dir", uiDir)
+	}
+	if err := http.ListenAndServe(":8080", handler); err != nil {
 		return fmt.Errorf("failed to start server: %w", err)
 	}
 

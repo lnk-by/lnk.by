@@ -37,7 +37,12 @@ import type {
   Superadmin,
 } from "./types";
 
-export const BASE = import.meta.env.VITE_API_BASE ?? "/api";
+// Where the SPA reaches the API. Runtime config (window.__ENV__.apiBase, injected by env-config.js)
+// wins so ONE build works in any deployment: "" = same origin (UI served by the API server), "/api"
+// = the dev vite proxy, or an absolute origin like "https://api.302.ws" when the SPA is on a CDN.
+// Falls back to the build-time VITE_API_BASE, then the dev proxy default.
+const runtimeApiBase = (window as unknown as { __ENV__?: { apiBase?: string } }).__ENV__?.apiBase;
+export const BASE = (runtimeApiBase ?? import.meta.env.VITE_API_BASE ?? "/api").replace(/\/$/, "");
 
 export class ApiError extends Error {
   status: number;
