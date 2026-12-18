@@ -191,7 +191,7 @@ older history only if it has not been purged yet (the grace period covers prompt
 ## Phases and progress
 
 - [x] P0 Design doc (this file)
-- [ ] P1 Migration 0032 (click_dim_daily, bot_hourly_count, qr_code + copy from shorturl_qr, entitlement columns
+- [x] P1 Migration 0032 (click_dim_daily, bot_hourly_count, qr_code + copy from shorturl_qr, entitlement columns
       + seeds), create.sql/drop.sql updated
 - [ ] P2 Write path: event fields, referrer normalization, dim receivers with cardinality cap, bot hourly, both
       transports; tests

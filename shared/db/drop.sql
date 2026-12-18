@@ -1,3 +1,9 @@
+DROP TABLE IF EXISTS qr_code;
+
+DROP TABLE IF EXISTS click_dim_daily;
+
+DROP TABLE IF EXISTS bot_hourly_count;
+
 DROP INDEX IF EXISTS idx_sealed_context_org;
 
 DROP INDEX IF EXISTS idx_membership_customer;

@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	form_relay            BOOLEAN,  -- server-side form forwarding to an external URL
 	brand_protection      BOOLEAN,  -- may request brand/short-code protection
 	max_blocked_attempts  INT,      -- flagged URL-creation attempts tolerated before auto-block; -1 = never
+	max_qr_codes_per_link INT,      -- QR codes (each with its own ref) per short link; -1 = unlimited
+	stats_history_days    INT,      -- days of click stats kept and shown; -1 = unlimited
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -50,17 +52,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -505,6 +507,44 @@ CREATE TABLE IF NOT EXISTS hourly_count (
 	hour22 INT NOT NULL DEFAULT 0,
 	hour23 INT NOT NULL DEFAULT 0,
 	PRIMARY KEY (key, bucket_date)
+);
+
+-- One narrow row per link, UTC day, dimension and value; written for human clicks only.
+CREATE TABLE IF NOT EXISTS click_dim_daily (
+	key    VARCHAR(32)  NOT NULL,
+	day    DATE         NOT NULL,
+	dim    VARCHAR(16)  NOT NULL,
+	value  VARCHAR(128) NOT NULL,
+	clicks INT          NOT NULL DEFAULT 0,
+	PRIMARY KEY (key, day, dim, value)
+);
+CREATE INDEX IF NOT EXISTS idx_click_dim_daily_day ON click_dim_daily (day);
+
+-- Same shape as hourly_count, but only bot clicks: human = hourly_count - bot_hourly_count.
+CREATE TABLE IF NOT EXISTS bot_hourly_count (
+	key VARCHAR(32) NOT NULL,
+	bucket_date DATE NOT NULL,
+	hour00 INT NOT NULL DEFAULT 0, hour01 INT NOT NULL DEFAULT 0, hour02 INT NOT NULL DEFAULT 0,
+	hour03 INT NOT NULL DEFAULT 0, hour04 INT NOT NULL DEFAULT 0, hour05 INT NOT NULL DEFAULT 0,
+	hour06 INT NOT NULL DEFAULT 0, hour07 INT NOT NULL DEFAULT 0, hour08 INT NOT NULL DEFAULT 0,
+	hour09 INT NOT NULL DEFAULT 0, hour10 INT NOT NULL DEFAULT 0, hour11 INT NOT NULL DEFAULT 0,
+	hour12 INT NOT NULL DEFAULT 0, hour13 INT NOT NULL DEFAULT 0, hour14 INT NOT NULL DEFAULT 0,
+	hour15 INT NOT NULL DEFAULT 0, hour16 INT NOT NULL DEFAULT 0, hour17 INT NOT NULL DEFAULT 0,
+	hour18 INT NOT NULL DEFAULT 0, hour19 INT NOT NULL DEFAULT 0, hour20 INT NOT NULL DEFAULT 0,
+	hour21 INT NOT NULL DEFAULT 0, hour22 INT NOT NULL DEFAULT 0, hour23 INT NOT NULL DEFAULT 0,
+	PRIMARY KEY (key, bucket_date)
+);
+
+-- Several QR codes per short link. Each encodes <short url>?qr=<ref>, so scans are told apart.
+CREATE TABLE IF NOT EXISTS qr_code (
+	id         UUID PRIMARY KEY,
+	key        VARCHAR(32)  NOT NULL REFERENCES shorturl(key) ON DELETE CASCADE,
+	ref        VARCHAR(32)  NOT NULL,             -- [a-z0-9-], unique per link
+	name       VARCHAR(128) NOT NULL DEFAULT '',
+	config     JSONB        NOT NULL DEFAULT '{}', -- visual design, as shorturl_qr.config
+	created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	UNIQUE (key, ref)
 );
 
 CREATE TABLE IF NOT EXISTS useragent_count (
