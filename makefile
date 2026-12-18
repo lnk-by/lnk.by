@@ -1,6 +1,10 @@
 # Root Makefile: build, vet, and test the whole Go workspace.
 #
-#   make            full check: build -> vet -> test (fails on the first error)
+#   make            full Go check: build -> vet -> test (fails on the first error)
+#   make full       everything: the Go check above, then the web build (tsc + vite)
+#   make web        web only: npm install if needed, type-check, bundle into web/dist
+#   make dev        run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
+#   make dev-unified  run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
 #   make build      compile every package
 #   make vet        run go vet
 #   make test       run all tests with per-package coverage
@@ -17,10 +21,23 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: all build vet test coverage artifacts clean
+.PHONY: all full web dev dev-unified build vet test coverage artifacts clean
 
 # Like `mvn clean install`: stops at the first build, vet, or test failure.
 all: build vet test
+
+# Backend + frontend. `all` stays Go-only: build.sh and CI use it for the backend half.
+full: all web
+
+web:
+	./build.sh web
+
+# Local dev runners (not for production; see deploy/README.md). Ctrl+C stops everything.
+dev:
+	./dev.sh split
+
+dev-unified:
+	./dev.sh unified
 
 build:
 	go build $(MODULES)

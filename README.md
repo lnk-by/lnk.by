@@ -60,6 +60,17 @@ cd server && go run .
 
 ### Running with the web UI
 
+Shortcuts (dev only, Ctrl+C stops everything):
+
+```sh
+make dev           # = ./dev.sh split    API :8080 + vite :5173 (hot reload), open :5173
+make dev-unified   # = ./dev.sh unified  build UI, one process on :8080, open :8080
+make full          # build + vet + test Go, then build the web UI
+```
+
+The script sets `APP_BASE_URL` for each mode, so you don't need to edit `.env` to switch. What it
+runs is spelled out below.
+
 **Dev (hot reload):** two processes. Vite on `:5173` proxies the API to the server.
 
 ```sh
