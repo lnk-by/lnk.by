@@ -24,6 +24,7 @@ make            # = make all: backend, then web (like `mvn clean install`)
 make backend    # Go only: build -> vet -> test
 make web        # web UI only: npm install if needed, type-check, bundle into web/dist
 make clean all  # same as make, but clean bin/ and coverage.out first
+make help       # list all targets
 ```
 
 Individual targets:

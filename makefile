@@ -1,16 +1,17 @@
 # Root Makefile: build, vet, and test the Go workspace and the web UI.
 #
-#   make / make all   everything: backend, then web (fails on the first error)
-#   make backend    Go only: build -> vet -> test
-#   make web        web only: npm install if needed, type-check, bundle into web/dist
-#   make run_split  run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
-#   make run_unified  run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
-#   make build      compile every package
-#   make vet        run go vet
-#   make test       run all tests with per-package coverage
-#   make coverage   true per-file coverage of the shared logic (merged, incl. go func total)
-#   make artifacts  cross-compile deployment binaries (all lambdas + server) into bin/
-#   make clean      remove bin/ and coverage.out
+#   make help          list these targets
+#   make / make all    everything: backend, then web (fails on the first error)
+#   make backend       Go only: build -> vet -> test
+#   make web           web only: npm install if needed, type-check, bundle into web/dist
+#   make run_split     run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
+#   make run_unified   run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
+#   make build         compile every package
+#   make vet           run go vet
+#   make test          run all tests with per-package coverage
+#   make coverage      true per-file coverage of the shared logic (merged, incl. go func total)
+#   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/
+#   make clean         remove bin/ and coverage.out
 
 MODULES = ./shared/... ./aws/... ./server/...
 
@@ -21,7 +22,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: all backend web run_split run_unified build vet test coverage artifacts clean
+.PHONY: help all backend web run_split run_unified build vet test coverage artifacts clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -30,6 +31,10 @@ backend: build vet test
 
 web:
 	./build.sh web
+
+# Prints the target list from the comment block at the top of this file.
+help:
+	@sed -n 's/^#   //p' $(firstword $(MAKEFILE_LIST))
 
 # Local dev runners (not for production; see deploy/README.md). Ctrl+C stops everything.
 run_split:
