@@ -908,6 +908,38 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /stats/export:
+    get:
+      tags: [shorturls]
+      summary: Click statistics of the same scope as /stats/summary, as granular rows (CSV, JSON or ZIP)
+      description: |
+        Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
+        statsLevel 3, QR scans), `daily` (local date × link), `hourly` (local hour × link) and `breakdowns`
+        (UTC day × link × dimension × value). The plan's statsLevel decides which tables are allowed (1 links,
+        2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
+        (`table` required; UTF-8 with a BOM); `json` returns `{from, to, tz, historyFrom?, <table>: [rows]}` with
+        every allowed table or the one named; `zip` holds a CSV per allowed table. Rows are streamed.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: format, in: query, required: false, schema: { type: string, enum: [csv, json, zip], default: csv } }
+        - { name: table, in: query, required: false, schema: { type: string, enum: [links, daily, hourly, breakdowns, all] }, description: Required for csv }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: First local date (default 29 days before `to`) }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
+        - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone }
+      responses:
+        "200":
+          description: The export, as an attachment
+          content:
+            text/csv: { schema: { type: string } }
+            application/json: { schema: { type: object, additionalProperties: true } }
+            application/zip: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /shorturls/{id}/preview:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     post:

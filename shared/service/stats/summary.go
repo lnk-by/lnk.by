@@ -150,17 +150,7 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 		q.Loc = time.UTC
 	}
 	out := &Summary{TZ: q.Loc.String(), Links: []LinkClicks{}, Campaigns: []CampaignClicks{}}
-	if q.HistoryDays >= 0 {
-		now := time.Now().In(q.Loc)
-		earliest := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, q.Loc).AddDate(0, 0, -q.HistoryDays)
-		if q.From.Before(earliest) {
-			q.From = earliest
-			out.HistoryFrom = earliest.Format(time.DateOnly)
-		}
-		if q.To.Before(q.From) {
-			q.To = q.From
-		}
-	}
+	out.HistoryFrom = ClampHistory(&q)
 	out.From, out.To = q.From.Format(time.DateOnly), q.To.Format(time.DateOnly)
 	if level < 1 {
 		return out, nil

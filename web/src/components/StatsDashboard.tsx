@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import type { StatsSummary, SummaryParams } from "../api/types";
+import { ExportMenu } from "./ExportMenu";
 import { Gated } from "./Gated";
 import { WorldMap } from "./WorldMap";
 import { countryName, flagEmoji } from "./CountryBreakdown";
@@ -277,6 +278,7 @@ export function StatsDashboard({
           />
         </div>
         {loading && <span className="spinner" aria-label={t("Loading")} />}
+        <ExportMenu params={{ ...scope, tz, ...range }} level={level} />
       </div>
 
       {error && <div className="err">{error}</div>}
