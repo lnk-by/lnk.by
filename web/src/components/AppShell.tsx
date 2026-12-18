@@ -169,7 +169,7 @@ export default function AppShell() {
       <div className={"shell" + (collapsed ? " nav-collapsed" : "")}>
         <aside className="side">
           <button className="side-toggle" onClick={toggleCollapsed} title={collapsed ? t("Expand menu") : t("Collapse menu")} aria-label={t("Toggle menu")}>
-            {collapsed ? "»" : "«"}
+            <span dir="ltr" className="flip-rtl" style={{ display: "inline-block" }}>{collapsed ? "»" : "«"}</span>
           </button>
           <nav>
             <SideLink to="/" icon="🔗" label={t("Links")} end />
