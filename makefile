@@ -6,6 +6,7 @@
 #   make web           web only: npm install if needed, type-check, bundle into web/dist
 #   make run_split     run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
 #   make run_unified   run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
+#   make stop          stop what run_split / run_unified started, e.g. from another terminal (./dev.sh stop)
 #   make lint          golangci-lint per module, as the CI lint job runs it
 #   make ci            what GitHub runs: lint, tests (uncached), artifacts, web + local-state warnings
 #   make build         compile every package
@@ -24,7 +25,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci run_split run_unified build vet test coverage artifacts clean
+.PHONY: help all backend web lint ci run_split run_unified stop build vet test coverage artifacts clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -74,6 +75,9 @@ run_split:
 
 run_unified:
 	./dev.sh unified
+
+stop:
+	./dev.sh stop
 
 build:
 	go build $(MODULES)
