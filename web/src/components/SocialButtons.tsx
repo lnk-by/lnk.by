@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BASE } from "../api/client";
+import { t } from "../lib/i18n";
 
 const LABELS: Record<string, string> = { google: "Google", github: "GitHub", facebook: "Facebook", linkedin: "LinkedIn", apple: "Apple" };
 
@@ -43,13 +44,13 @@ export function SocialButtons({ providers, next }: { providers: string[]; next: 
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "14px 0", color: "var(--muted)", fontSize: 12.5 }}>
-        <span style={{ flex: 1, height: 1, background: "var(--line)" }} /> or <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
+        <span style={{ flex: 1, height: 1, background: "var(--line)" }} /> {t("or")} <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
       </div>
       <div style={{ display: "grid", gap: 8 }}>
         {providers.map((p) => (
           <a key={p} className="btn btn-ghost" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }} href={`${BASE}/auth/oauth/${p}/start?next=${encodeURIComponent(next)}`}>
             {ICONS[p]}
-            <span>Continue with {LABELS[p] ?? p}</span>
+            <span>{t("Continue with {provider}", { provider: LABELS[p] ?? p })}</span>
           </a>
         ))}
       </div>

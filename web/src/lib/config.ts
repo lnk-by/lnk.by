@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { t } from "./i18n";
 
 // The base to prefix a short-URL key with — e.g. "http://localhost:8080/go" in local dev
 // or "https://302.ws" in production. It comes from the API (GET /config) so the UI never
@@ -24,7 +25,6 @@ interface AuthConfig {
   oauthProviders: string[];
   passwordMinLength: number;
   passwordRequireMixed: boolean;
-  passwordHint: string; // human-readable rule for the signup/reset hints, built from the policy
   mailEnabled: boolean; // server has a mail transport → offer server-side invite delivery
 }
 let cachedAuth: Promise<AuthConfig> | null = null;
@@ -42,7 +42,14 @@ function build(authMode: string, oauthProviders: string[], min: number, mixed: b
     oauthProviders,
     passwordMinLength: min,
     passwordRequireMixed: mixed,
-    passwordHint: `At least ${min} characters${mixed ? ", with a digit or symbol" : ""}`,
     mailEnabled,
   };
+}
+
+// The human-readable password rule for the signup/reset hints, built from the policy. Computed at
+// render time (translated), so it is not part of the cached config.
+export function passwordHint(c: { passwordMinLength: number; passwordRequireMixed: boolean } = { passwordMinLength: 10, passwordRequireMixed: true }): string {
+  return c.passwordRequireMixed
+    ? t("At least {count} characters, with a digit or symbol", { count: c.passwordMinLength })
+    : t("At least {count} characters", { count: c.passwordMinLength });
 }

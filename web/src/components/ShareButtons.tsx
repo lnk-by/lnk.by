@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { ShareContent } from "../lib/share";
+import { t } from "../lib/i18n";
 import { canWebShare, gmailShare, mailtoShare, outlookShare, telegramShare, webShare, whatsappShare, xShare } from "../lib/share";
 
 // A row of brand-coloured icon buttons for sharing a link (gmail, outlook, email, whatsapp, telegram,
@@ -76,27 +77,27 @@ export function ShareButtons({ content, social = true, serverSend }: { content: 
         <button
           type="button"
           className="share-btn server"
-          title={sendState === "error" ? "Couldn't send — try again" : "Send email from the server"}
-          aria-label="Send email from the server"
+          title={sendState === "error" ? t("Couldn't send — try again") : t("Send email from the server")}
+          aria-label={t("Send email from the server")}
           disabled={sendState === "sending"}
           onClick={() => void doServerSend()}
         >
           {sendState === "sending" ? <span className="spinner" /> : sendState === "sent" ? <span className="share-check">✓</span> : sendState === "error" ? "!" : SendServer}
         </button>
       )}
-      <button type="button" className="share-btn copy" title="Copy link" aria-label="Copy link" onClick={() => void copy()}>
+      <button type="button" className="share-btn copy" title={t("Copy link")} aria-label={t("Copy link")} onClick={() => void copy()}>
         {copied ? <span className="share-check">✓</span> : Link}
       </button>
-      <button type="button" className="share-btn gmail" title="Gmail" aria-label="Share via Gmail" onClick={() => open(gmailShare(content))}>{Mail}</button>
-      <button type="button" className="share-btn outlook" title="Outlook" aria-label="Share via Outlook" onClick={() => open(outlookShare(content))}>{Mail}</button>
-      <a className="share-btn email" title="Email app" aria-label="Share via email" href={mailtoShare(content)}>{Mail}</a>
-      <button type="button" className="share-btn whatsapp" title="WhatsApp" aria-label="Share via WhatsApp" onClick={() => open(whatsappShare(content))}>{Chat}</button>
-      <button type="button" className="share-btn telegram" title="Telegram" aria-label="Share via Telegram" onClick={() => open(telegramShare(content))}>{Plane}</button>
+      <button type="button" className="share-btn gmail" title="Gmail" aria-label={t("Share via Gmail")} onClick={() => open(gmailShare(content))}>{Mail}</button>
+      <button type="button" className="share-btn outlook" title="Outlook" aria-label={t("Share via Outlook")} onClick={() => open(outlookShare(content))}>{Mail}</button>
+      <a className="share-btn email" title={t("Email app")} aria-label={t("Share via email")} href={mailtoShare(content)}>{Mail}</a>
+      <button type="button" className="share-btn whatsapp" title="WhatsApp" aria-label={t("Share via WhatsApp")} onClick={() => open(whatsappShare(content))}>{Chat}</button>
+      <button type="button" className="share-btn telegram" title="Telegram" aria-label={t("Share via Telegram")} onClick={() => open(telegramShare(content))}>{Plane}</button>
       {social && (
-        <button type="button" className="share-btn x" title="X" aria-label="Share on X" onClick={() => open(xShare(content))}>{XMark}</button>
+        <button type="button" className="share-btn x" title="X" aria-label={t("Share on X")} onClick={() => open(xShare(content))}>{XMark}</button>
       )}
       {canWebShare() && (
-        <button type="button" className="share-btn more" title="More…" aria-label="More share options" onClick={() => void webShare(content)}>{ShareArrow}</button>
+        <button type="button" className="share-btn more" title={t("More…")} aria-label={t("More share options")} onClick={() => void webShare(content)}>{ShareArrow}</button>
       )}
     </div>
   );

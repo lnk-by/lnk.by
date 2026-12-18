@@ -1,1 +1,162 @@
-{}
+{
+  "At least {count} characters": {
+    "one": "At least {count} character",
+    "other": "At least {count} characters"
+  },
+  "At least {count} characters, with a digit or symbol": {
+    "one": "At least {count} character, with a digit or symbol",
+    "other": "At least {count} characters, with a digit or symbol"
+  },
+  "Block {count} accounts": {
+    "one": "Block {count} account",
+    "other": "Block {count} accounts"
+  },
+  "Block {count} organizations": {
+    "one": "Block {count} organization",
+    "other": "Block {count} organizations"
+  },
+  "Comparing {count} items side by side. Tiles and breakdowns cover all of them together.": {
+    "one": "Comparing {count} item side by side. Tiles and breakdowns cover all of them together.",
+    "other": "Comparing {count} items side by side. Tiles and breakdowns cover all of them together."
+  },
+  "Copied {count}": {
+    "one": "Copied {count}",
+    "other": "Copied {count}"
+  },
+  "Couldn't delete {failed} of {count} links.": {
+    "one": "Couldn't delete {failed} of {count} link.",
+    "other": "Couldn't delete {failed} of {count} links."
+  },
+  "Delete {count} links?": {
+    "one": "Delete {count} link?",
+    "other": "Delete {count} links?"
+  },
+  "Delete {count} pages?": {
+    "one": "Delete {count} page?",
+    "other": "Delete {count} pages?"
+  },
+  "Delete {count} selected": {
+    "one": "Delete {count} selected",
+    "other": "Delete {count} selected"
+  },
+  "I understand this permanently deletes the organization and removes {count} members.": {
+    "one": "I understand this permanently deletes the organization and removes {count} member.",
+    "other": "I understand this permanently deletes the organization and removes {count} members."
+  },
+  "I understand this permanently deletes the organization with all the content listed above and removes {count} members.": {
+    "one": "I understand this permanently deletes the organization with all the content listed above and removes {count} member.",
+    "other": "I understand this permanently deletes the organization with all the content listed above and removes {count} members."
+  },
+  "Move its {count} items to another organization — its short links keep working.": {
+    "one": "Move its {count} item to another organization — its short links keep working.",
+    "other": "Move its {count} items to another organization — its short links keep working."
+  },
+  "Move {count} links": {
+    "one": "Move {count} link",
+    "other": "Move {count} links"
+  },
+  "Reactivate {count} selected?": {
+    "one": "Reactivate {count} selected?",
+    "other": "Reactivate {count} selected?"
+  },
+  "Select at most {count} links to narrow the statistics.": {
+    "one": "Select at most {count} link to narrow the statistics.",
+    "other": "Select at most {count} links to narrow the statistics."
+  },
+  "Share {count} links": {
+    "one": "Share {count} link",
+    "other": "Share {count} links"
+  },
+  "Show all {count}": {
+    "one": "Show all {count}",
+    "other": "Show all {count}"
+  },
+  "Your current plan allows {count} campaigns. Upgrade to add more.": {
+    "one": "Your current plan allows {count} campaign. Upgrade to add more.",
+    "other": "Your current plan allows {count} campaigns. Upgrade to add more."
+  },
+  "Your plan allows {count} QR codes per link": {
+    "one": "Your plan allows {count} QR code per link",
+    "other": "Your plan allows {count} QR codes per link"
+  },
+  "Your {plan} plan allows {count} campaigns. Upgrade to add more.": {
+    "one": "Your {plan} plan allows {count} campaign. Upgrade to add more.",
+    "other": "Your {plan} plan allows {count} campaigns. Upgrade to add more."
+  },
+  "{count} active": {
+    "one": "{count} active",
+    "other": "{count} active"
+  },
+  "{count} campaigns": {
+    "one": "{count} campaign",
+    "other": "{count} campaigns"
+  },
+  "{count} days": {
+    "one": "{count} day",
+    "other": "{count} days"
+  },
+  "{count} hours": {
+    "one": "{count} hour",
+    "other": "{count} hours"
+  },
+  "{count} links": {
+    "one": "{count} link",
+    "other": "{count} links"
+  },
+  "{count} links / campaign": {
+    "one": "{count} link / campaign",
+    "other": "{count} links / campaign"
+  },
+  "{count} links clicked in this period": {
+    "one": "{count} link clicked in this period",
+    "other": "{count} links clicked in this period"
+  },
+  "{count} links selected": {
+    "one": "{count} link selected",
+    "other": "{count} links selected"
+  },
+  "{count} members will lose access:": {
+    "one": "{count} member will lose access:",
+    "other": "{count} members will lose access:"
+  },
+  "{count} minutes": {
+    "one": "{count} minute",
+    "other": "{count} minutes"
+  },
+  "{count} of them are still used by links, which will fall back to their own targets. This can't be undone.": {
+    "one": "{count} of them is still used by a link, which will fall back to its own target. This can't be undone.",
+    "other": "{count} of them are still used by links, which will fall back to their own targets. This can't be undone."
+  },
+  "{count} of them have no other organization and will each get a fresh empty one.": {
+    "one": "{count} of them has no other organization and will get a fresh empty one.",
+    "other": "{count} of them have no other organization and will each get a fresh empty one."
+  },
+  "{count} organizations": {
+    "one": "{count} organization",
+    "other": "{count} organizations"
+  },
+  "{count} pages": {
+    "one": "{count} page",
+    "other": "{count} pages"
+  },
+  "{count} pages couldn't be deleted.": {
+    "one": "{count} page couldn't be deleted.",
+    "other": "{count} pages couldn't be deleted."
+  },
+  "{count} scans": {
+    "one": "{count} scan",
+    "other": "{count} scans"
+  },
+  "{count} selected": {
+    "one": "{count} selected",
+    "other": "{count} selected"
+  },
+  "{count} short links": {
+    "one": "{count} short link",
+    "other": "{count} short links"
+  },
+  "{series}: {unit} over {count} points; use the Table button for values": {
+    "one": "{series}: {unit} over {count} point; use the Table button for values",
+    "other": "{series}: {unit} over {count} points; use the Table button for values"
+  }
+}

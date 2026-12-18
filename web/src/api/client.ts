@@ -2,6 +2,7 @@
 // active-org header, and maps non-2xx responses to a thrown ApiError carrying the status.
 
 import { session } from "../lib/session";
+import { t } from "../lib/i18n";
 import type {
   AdminOrg,
   AdminUser,
@@ -96,7 +97,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
       session.signOut();
     }
     const errObj = data as { error?: string; note?: string } | null;
-    const message = (errObj && typeof errObj === "object" && errObj.error) || res.statusText || "request failed";
+    const message = (errObj && typeof errObj === "object" && errObj.error) || res.statusText || t("Request failed.");
     // A 403 whose error names an account status means this account is blocked/cancelled — surface it
     // globally so the app shows a "you're blocked" screen instead of a pile of failed requests.
     if (res.status === 403 && token && !opts.anonymous && typeof message === "string" && message.startsWith("account ")) {
@@ -400,7 +401,7 @@ export const api = {
     if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
     if (session.orgId) headers["X-Org-Id"] = session.orgId;
     const res = await fetch(`${BASE}/shorturls/${key}/stats?format=csv`, { headers });
-    if (!res.ok) throw new ApiError(res.status, "export failed");
+    if (!res.ok) throw new ApiError(res.status, t("Export failed."));
     return res.text();
   },
 
@@ -446,7 +447,7 @@ export const api = {
       headers,
       body: JSON.stringify({ template, configuration }),
     });
-    if (!res.ok) throw new ApiError(res.status, "preview failed");
+    if (!res.ok) throw new ApiError(res.status, t("Preview failed."));
     return res.text();
   },
 
@@ -459,7 +460,7 @@ export const api = {
     if (session.orgId) headers["X-Org-Id"] = session.orgId;
     const res = await fetch(BASE + "/images", { method: "POST", headers, body: fd });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.error || "upload failed");
+    if (!res.ok) throw new ApiError(res.status, data.error || t("Upload failed."));
     return data as { path: string };
   },
 };

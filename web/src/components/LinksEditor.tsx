@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
+import { t } from "../lib/i18n";
 
 export interface LinkRow {
   text: string;
@@ -46,37 +47,38 @@ export function LinksEditor({
       <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <h2>Links</h2>
-            <div className="sub">Each button has a text (what visitors see) and a URL (where it goes).</div>
+            <h2>{t("Links")}</h2>
+            <div className="sub">{t("Each button has a text (what visitors see) and a URL (where it goes).")}</div>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
         </div>
 
         <div className="links-body">
           {rows.map((row, i) => (
             <div className="link-card" key={i}>
               <div className="link-card-head">
-                <span className="link-num">Link {i + 1}</span>
+                <span className="link-num">{t("Link {n}", { n: i + 1 })}</span>
                 <div className="link-reorder">
-                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">▲</button>
-                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Move down">▼</button>
+                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
+                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label={t("Move down")}>▼</button>
                 </div>
-                <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label="Remove link">✕</button>
+                <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label={t("Remove link")}>✕</button>
               </div>
               <div className="link-field">
-                <span className="link-field-ico" title="Button text" aria-hidden="true">🔤</span>
+                <span className="link-field-ico" title={t("Button text")} aria-hidden="true">🔤</span>
                 <input
                   className="link-field-input"
-                  placeholder="Button text (e.g. My website)"
+                  placeholder={t("Button text (e.g. My website)")}
                   value={row.text}
                   onChange={(e) => setRow(i, { text: e.target.value })}
                 />
               </div>
               <div className="link-field">
-                <span className="link-field-ico" title="Destination URL" aria-hidden="true">🔗</span>
+                <span className="link-field-ico" title={t("Destination URL")} aria-hidden="true">🔗</span>
                 <input
                   className="link-field-input"
                   type="url"
+                  dir="ltr"
                   placeholder="https://example.com"
                   value={row.url}
                   onChange={(e) => setRow(i, { url: e.target.value })}
@@ -84,12 +86,12 @@ export function LinksEditor({
               </div>
             </div>
           ))}
-          {rows.length < MAX && <button className="btn btn-ghost btn-sm" onClick={addRow}>+ Add link</button>}
+          {rows.length < MAX && <button className="btn btn-ghost btn-sm" onClick={addRow}>{t("+ Add link")}</button>}
         </div>
 
         <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={done}>Done</button>
+          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
+          <button className="btn btn-primary" onClick={done}>{t("Done")}</button>
         </div>
       </div>
     </div>

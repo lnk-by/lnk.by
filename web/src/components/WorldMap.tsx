@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import worldSvg from "../assets/world.svg?raw";
 import { countryName } from "./CountryBreakdown";
+import { fmtNum, t } from "../lib/i18n";
 
 const SVGNS = "http://www.w3.org/2000/svg";
 
@@ -26,7 +27,7 @@ export function WorldMap({ byCountry }: { byCountry: Record<string, number> }) {
         title = document.createElementNS(SVGNS, "title") as SVGTitleElement;
         p.appendChild(title);
       }
-      title.textContent = n > 0 ? `${countryName(p.id)}: ${n.toLocaleString()}` : countryName(p.id);
+      title.textContent = n > 0 ? `${countryName(p.id)}: ${fmtNum(n)}` : countryName(p.id);
     });
   }, [byCountry, max]);
 
@@ -34,7 +35,7 @@ export function WorldMap({ byCountry }: { byCountry: Record<string, number> }) {
 
   return (
     <div className="card pad">
-      <div className="chart-head"><h2>Clicks by country</h2><span className="muted">darker = more clicks</span></div>
+      <div className="chart-head"><h2>{t("Clicks by country")}</h2><span className="muted">{t("darker = more clicks")}</span></div>
       <div className="worldmap" ref={ref} dangerouslySetInnerHTML={{ __html: worldSvg }} />
     </div>
   );

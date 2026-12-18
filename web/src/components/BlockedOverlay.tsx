@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { session } from "../lib/session";
+import { t } from "../lib/i18n";
 
 // Full-screen gate shown when the API reports this account is blocked/cancelled (a 403 whose error
 // names an account status). The request wrapper emits an "account-blocked" event; we catch it here
@@ -16,10 +17,10 @@ export function BlockedOverlay() {
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(15,17,22,0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
       <div className="card pad" style={{ maxWidth: 440, textAlign: "center" }}>
-        <h2 style={{ marginTop: 0 }}>{closed ? "Account closed" : "Account blocked"}</h2>
-        <p className="muted">{info.note || (closed ? "This account is no longer active." : "This account has been blocked.")}</p>
-        {!closed && <p className="muted" style={{ fontSize: 13 }}>If you believe this is a mistake, please contact support.</p>}
-        <button className="btn btn-ghost btn-sm" onClick={() => session.signOut()}>Sign out</button>
+        <h2 style={{ marginTop: 0 }}>{closed ? t("Account closed") : t("Account blocked")}</h2>
+        <p className="muted">{info.note || (closed ? t("This account is no longer active.") : t("This account has been blocked."))}</p>
+        {!closed && <p className="muted" style={{ fontSize: 13 }}>{t("If you believe this is a mistake, please contact support.")}</p>}
+        <button className="btn btn-ghost btn-sm" onClick={() => session.signOut()}>{t("Sign out")}</button>
       </div>
     </div>
   );

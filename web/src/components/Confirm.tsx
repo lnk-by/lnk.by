@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { t } from "../lib/i18n";
 
 export interface ConfirmOptions {
   title: string;
@@ -125,13 +126,13 @@ function PromptDialog({ opts, onSettle }: { opts: PromptOptions; onSettle: (v: s
           </label>
         </div>
         <div className="confirm-actions">
-          <button className="btn btn-ghost" onClick={() => onSettle(null)}>Cancel</button>
+          <button className="btn btn-ghost" onClick={() => onSettle(null)}>{t("Cancel")}</button>
           <button
             className={"btn " + (opts.danger ? "btn-danger" : "btn-primary")}
             disabled={!canSubmit}
             onClick={() => onSettle(value.trim())}
           >
-            {opts.confirmLabel ?? "OK"}
+            {opts.confirmLabel ?? t("OK")}
           </button>
         </div>
       </div>
@@ -173,14 +174,14 @@ function ConfirmDialog({
         </div>
         <div className="confirm-actions">
           <button className="btn btn-ghost" onClick={() => onSettle(false)}>
-            {opts.cancelLabel ?? "Cancel"}
+            {opts.cancelLabel ?? t("Cancel")}
           </button>
           <button
             ref={okRef}
             className={"btn " + (opts.danger ? "btn-danger" : "btn-primary")}
             onClick={() => onSettle(true)}
           >
-            {opts.confirmLabel ?? "Confirm"}
+            {opts.confirmLabel ?? t("Confirm")}
           </button>
         </div>
       </div>

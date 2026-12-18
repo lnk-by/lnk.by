@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { dir, fmtNum, t } from "../lib/i18n";
 
 // Dependency-free SVG charts for analytics: a time series (line or bars) that can carry a faint
 // comparison series (previous period) or several categorical series (comparing links/campaigns),
@@ -22,7 +23,7 @@ const color = (s: Series) => `var(--series-${s.slot ?? 1})`;
 /** "+12%", "−5%", "new" or "" (no comparison). */
 export function delta(cur: number, prev: number | undefined): { text: string; dir: "up" | "down" | "flat" } | null {
   if (prev === undefined) return null;
-  if (prev === 0) return cur === 0 ? { text: "0%", dir: "flat" } : { text: "new", dir: "up" };
+  if (prev === 0) return cur === 0 ? { text: "0%", dir: "flat" } : { text: t("new"), dir: "up" };
   const pct = Math.round(((cur - prev) / prev) * 100);
   if (pct === 0) return { text: "0%", dir: "flat" };
   return { text: `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`, dir: pct > 0 ? "up" : "down" };
@@ -33,7 +34,7 @@ export function DeltaChip({ cur, prev, title }: { cur: number; prev?: number; ti
   if (!d) return null;
   const arrow = d.dir === "up" ? "▲" : d.dir === "down" ? "▼" : "";
   return (
-    <span className={`delta delta-${d.dir}`} title={title ?? `previous: ${prev?.toLocaleString()}`}>
+    <span className={`delta delta-${d.dir}`} title={title ?? t("previous: {value}", { value: prev ?? 0 })}>
       {arrow && <span aria-hidden="true">{arrow} </span>}
       {d.text}
     </span>
@@ -49,7 +50,7 @@ function niceScale(max: number): { top: number; step: number } {
   return { top: Math.max(step, Math.ceil(max / step) * step), step: Math.max(1, step) };
 }
 
-const fmt = (n: number) => n.toLocaleString();
+const fmt = (n: number) => fmtNum(n);
 const short = (n: number) => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n));
 
 // The rendered width of an element, tracked with a ResizeObserver. A callback ref, so it also attaches
@@ -77,8 +78,8 @@ export function SeriesChart({
   series,
   kind = "line",
   height = 190,
-  unit = "clicks",
-  emptyText = "No clicks in this period",
+  unit,
+  emptyText,
   actions,
 }: {
   labels: string[];
@@ -91,6 +92,7 @@ export function SeriesChart({
   actions?: ReactNode;
 }) {
   const [wrapRef, width] = useWidth();
+  const unitText = unit ?? t("clicks");
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
   useEffect(() => setHover(null), [labels.length]);
@@ -129,7 +131,7 @@ export function SeriesChart({
       {legend}
       <span style={{ flex: 1 }} />
       {actions}
-      <button className="iconbtn" aria-pressed={table} onClick={() => setTable((t) => !t)}>{table ? "Chart" : "Table"}</button>
+      <button className="iconbtn" aria-pressed={table} onClick={() => setTable((t) => !t)}>{table ? t("Chart") : t("Table")}</button>
     </div>
   );
 
@@ -137,7 +139,7 @@ export function SeriesChart({
     return (
       <div>
         {head}
-        <div className="chart-empty">{emptyText}</div>
+        <div className="chart-empty">{emptyText ?? t("No clicks in this period")}</div>
       </div>
     );
   }
@@ -146,10 +148,10 @@ export function SeriesChart({
     return (
       <div>
         {head}
-        <div className="table-wrap chart-table">
+        <div className="table-wrap chart-table" dir="ltr">
           <table className="links">
             <thead>
-              <tr><th>{series.some((s) => s.compare) ? "Period" : ""}</th>{series.map((s) => <th key={s.id}>{s.label}</th>)}</tr>
+              <tr><th>{series.some((s) => s.compare) ? t("Period") : ""}</th>{series.map((s) => <th key={s.id}>{s.label}</th>)}</tr>
             </thead>
             <tbody>
               {labels.map((l, i) => (
@@ -197,8 +199,9 @@ export function SeriesChart({
   return (
     <div>
       {head}
-      <div className="svgchart" ref={wrapRef} style={{ height }}>
-        <svg width={width} height={height} role="img" aria-label={`${series.map((s) => s.label).join(", ")}: ${unit} over ${n} points; use the Table button for values`}>
+      <div className="svgchart" ref={wrapRef} dir="ltr" style={{ height }}>
+        <svg width={width} height={height} role="img"
+          aria-label={t("{series}: {unit} over {count} points; use the Table button for values", { series: series.map((s) => s.label).join(", "), unit: unitText, count: n })}>
           {grid.map((v) => (
             <g key={v}>
               <line x1={padL} x2={width - padR} y1={y(v)} y2={y(v)} className="grid" />
@@ -237,7 +240,7 @@ export function SeriesChart({
             onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
         </svg>
         {hover !== null && (
-          <div className="chart-tip" style={{ left: tipLeft ? undefined : hx + 12, right: tipLeft ? width - hx + 12 : undefined }}>
+          <div className="chart-tip" dir={dir()} style={{ left: tipLeft ? undefined : hx + 12, right: tipLeft ? width - hx + 12 : undefined }}>
             <div className="chart-tip-head">{labels[hover]}</div>
             {series.map((s) => (
               <div key={s.id} className="chart-tip-row">
@@ -265,14 +268,14 @@ export interface RankedRow {
  * Ranked horizontal bars with an optional comparison: a thin marker where the previous value was and
  * a change chip. `total` turns values into shares.
  */
-export function RankedCompare({ rows, top = 10, emptyText = "No data in this period", total }: {
+export function RankedCompare({ rows, top = 10, emptyText, total }: {
   rows: RankedRow[];
   top?: number;
   emptyText?: string;
   total?: number;
 }) {
   const [all, setAll] = useState(false);
-  if (rows.length === 0) return <div className="chart-empty">{emptyText}</div>;
+  if (rows.length === 0) return <div className="chart-empty">{emptyText ?? t("No data in this period")}</div>;
   const sorted = [...rows].sort((a, b) => b.value - a.value);
   const shown = all ? sorted : sorted.slice(0, top);
   const max = Math.max(1, ...shown.map((r) => Math.max(r.value, r.prev ?? 0)));
@@ -284,19 +287,19 @@ export function RankedCompare({ rows, top = 10, emptyText = "No data in this per
           <span className="hbar-track">
             <span className="hbar-fill" style={{ width: `${(r.value / max) * 100}%` }} />
             {r.prev !== undefined && r.prev > 0 && (
-              <span className="hbar-prev" style={{ left: `calc(${(r.prev / max) * 100}% - 1px)` }} title={`previous: ${r.prev.toLocaleString()}`} />
+              <span className="hbar-prev" style={{ insetInlineStart: `calc(${(r.prev / max) * 100}% - 1px)` }} title={t("previous: {value}", { value: r.prev })} />
             )}
           </span>
           <span className="hbar-value tnum">
-            {r.value.toLocaleString()}
-            {total ? <span className="muted"> · {Math.round((r.value / total) * 100)}%</span> : null}
+            {fmtNum(r.value)}
+            {total ? <span className="muted"> · {fmtNum(Math.round((r.value / total) * 100) / 100, { style: "percent" })}</span> : null}
           </span>
           <DeltaChip cur={r.value} prev={r.prev} />
         </div>
       ))}
       {sorted.length > top && (
         <button className="linkbtn" onClick={() => setAll((a) => !a)}>
-          {all ? "Show fewer" : `Show all ${sorted.length}`}
+          {all ? t("Show fewer") : t("Show all {count}", { count: sorted.length })}
         </button>
       )}
     </div>

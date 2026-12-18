@@ -5,6 +5,7 @@ import { ScheduleEditor } from "./ScheduleEditor";
 import { emptySchedule, isBranchUI, isSchedule, scheduleSummary, scheduleToCEL, type Schedule } from "../lib/schedule";
 import { useEscape } from "../lib/useEscape";
 import type { ShortURL } from "../api/types";
+import { t } from "../lib/i18n";
 
 interface Row {
   label: string;
@@ -70,7 +71,7 @@ export function RouterEditor({
           }));
         }
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : "Couldn't load your links.");
+        if (alive) setError(e instanceof Error ? e.message : t("Couldn't load your links."));
       } finally {
         if (alive) setLoading(false);
       }
@@ -95,14 +96,14 @@ export function RouterEditor({
   async function save() {
     const clean = rows.filter((r) => r.targetKey);
     if (mode === "pick" && clean.some((r) => !r.label.trim())) {
-      setError("Give every button a label.");
+      setError(t("Give every button a label."));
       return;
     }
     setSaving(true);
     setError(null);
     try {
       const body = {
-        name: name || (mode === "auto" ? "Smart route" : "Links"),
+        name: name || (mode === "auto" ? t("Smart route") : t("Links")),
         mode,
         // No separate "otherwise": an auto route falls back to the entry link's own target.
         defaultTargetKey: null,
@@ -129,13 +130,13 @@ export function RouterEditor({
       onSaved(rid);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save.");
+      setError(e instanceof Error ? e.message : t("Couldn't save."));
       setSaving(false);
     }
   }
 
   const linkOptions = links.map((l) => (
-    <option key={l.key} value={l.key}>{l.key} → {l.target}</option>
+    <option key={l.key} value={l.key} dir="ltr">{l.key} → {l.target}</option>
   ));
 
   return (
@@ -146,65 +147,65 @@ export function RouterEditor({
             <h2>{title}</h2>
             <div className="sub">{subtitle}</div>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
         </div>
 
         <div className="links-body">
           {error && <div className="err">{error}</div>}
           {loading ? (
-            <div className="empty"><span className="spinner" /> Loading…</div>
+            <div className="empty"><span className="spinner" /> {t("Loading…")}</div>
           ) : (
             <>
-              {rows.length === 0 && <div className="empty">{mode === "auto" ? "No rules yet — add your first below." : "No links yet — add your first below."}</div>}
+              {rows.length === 0 && <div className="empty">{mode === "auto" ? t("No rules yet — add your first below.") : t("No links yet — add your first below.")}</div>}
               {rows.map((row, i) => (
                 <div className="branch" key={i}>
                   <div className="link-row">
                     <div className="link-reorder">
-                      <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">▲</button>
-                      <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label="Move down">▼</button>
+                      <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
+                      <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label={t("Move down")}>▼</button>
                     </div>
                     {mode === "pick" && (
-                      <input className="fld-input" placeholder="Button label" value={row.label} onChange={(e) => setRow(i, { label: e.target.value })} />
+                      <input className="fld-input" placeholder={t("Button label")} value={row.label} onChange={(e) => setRow(i, { label: e.target.value })} />
                     )}
                     <select className="fld-input" value={row.targetKey} onChange={(e) => setRow(i, { targetKey: e.target.value })}>
-                      <option value="">Choose a short link…</option>
+                      <option value="">{t("Choose a short link…")}</option>
                       {linkOptions}
                     </select>
                     {mode === "pick" && row.schedule && scheduleToCEL(row.schedule) && (
-                      <span className="sched-chip" title="This button shows only during these times">{scheduleSummary(row.schedule)}</span>
+                      <span className="sched-chip" title={t("This button shows only during these times")}>{scheduleSummary(row.schedule)}</span>
                     )}
-                    <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label="Remove">✕</button>
+                    <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label={t("Remove")}>✕</button>
                   </div>
                   <ConditionEditor value={row.conditionCel} onChange={(cel) => setRow(i, { conditionCel: cel })} />
                   {row.schedule ? (
                     <div className="sched-wrap">
                       <div className="sched-head">
-                        <span>🕒 Schedule</span>
-                        <button type="button" className="linklike" onClick={() => setRow(i, { schedule: null })}>remove</button>
+                        <span>🕒 {t("Schedule")}</span>
+                        <button type="button" className="linklike" onClick={() => setRow(i, { schedule: null })}>{t("remove")}</button>
                       </div>
                       <ScheduleEditor schedule={row.schedule} onChange={(s) => setRow(i, { schedule: s })} />
                     </div>
                   ) : (
-                    <button type="button" className="linklike sched-addbtn" onClick={() => setRow(i, { schedule: emptySchedule() })}>+ Add schedule (time limit)</button>
+                    <button type="button" className="linklike sched-addbtn" onClick={() => setRow(i, { schedule: emptySchedule() })}>{t("+ Add schedule (time limit)")}</button>
                   )}
                 </div>
               ))}
-              <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? "+ Add rule" : "+ Add link"}</button>
+              <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? t("+ Add rule") : t("+ Add link")}</button>
               {mode === "auto" && (
                 <div className="default-row">
-                  <div className="default-head">Otherwise → <span className="default-fallback">{entryTarget || "this link's own target"}</span></div>
-                  <div className="cond-any">When no rule matches, the link goes to its own target. To change the fallback, edit this link's target on the Links page.</div>
+                  <div className="default-head">{t("Otherwise →")} {entryTarget ? <span className="default-fallback" dir="ltr">{entryTarget}</span> : <span className="default-fallback">{t("this link's own target")}</span>}</div>
+                  <div className="cond-any">{t("When no rule matches, the link goes to its own target. To change the fallback, edit this link's target on the Links page.")}</div>
                 </div>
               )}
-              {links.length === 0 && <div className="qr-tip">You have no short links yet — create one on the Links page first.</div>}
+              {links.length === 0 && <div className="qr-tip">{t("You have no short links yet — create one on the Links page first.")}</div>}
             </>
           )}
         </div>
 
         <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn btn-primary" onClick={() => void save()} disabled={saving || loading}>
-            {saving ? <span className="spinner" /> : "Save"}
+            {saving ? <span className="spinner" /> : t("Save")}
           </button>
         </div>
       </div>

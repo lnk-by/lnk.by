@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 // Calendar-date helpers for the analytics dashboard. Dates are "YYYY-MM-DD" strings in the viewer's
 // chosen time zone; arithmetic is pure calendar math (via UTC), so DST never shifts a day.
 
@@ -66,17 +68,34 @@ export function compareRange(r: Range, mode: CompareMode, customFrom?: string): 
 
 export interface Preset {
   id: string;
-  label: string;
   days: number; // 1 = today only
 }
 
 export const PRESETS: Preset[] = [
-  { id: "today", label: "Today", days: 1 },
-  { id: "7d", label: "7d", days: 7 },
-  { id: "30d", label: "30d", days: 30 },
-  { id: "90d", label: "90d", days: 90 },
-  { id: "12m", label: "12m", days: 365 },
+  { id: "today", days: 1 },
+  { id: "7d", days: 7 },
+  { id: "30d", days: 30 },
+  { id: "90d", days: 90 },
+  { id: "12m", days: 365 },
 ];
+
+/** A preset's button label in the UI language (computed per render: the language can change). */
+export function presetLabel(id: string): string {
+  switch (id) {
+    case "today":
+      return t("Today");
+    case "7d":
+      return t("7d");
+    case "30d":
+      return t("30d");
+    case "90d":
+      return t("90d");
+    case "12m":
+      return t("12m");
+    default:
+      return id;
+  }
+}
 
 export const presetRange = (p: Preset, tz: string): Range => {
   const to = todayIn(tz);

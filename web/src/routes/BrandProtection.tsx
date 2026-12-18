@@ -5,14 +5,18 @@ import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { ProtectedEntry, ProtectionKind } from "../api/types";
+import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
 }
 
 function StatusPill({ status }: { status: string }) {
-  return <span className={`pill pill-${status}`}>{status}</span>;
+  const label = status === "pending" ? t("pending") : status === "approved" ? t("approved") : status === "rejected" ? t("rejected") : status;
+  return <span className={`pill pill-${status}`}>{label}</span>;
 }
+
+const kindLabel = (k: string) => (k === "domain" ? t("Domain") : k === "shortcode" ? t("Short code") : k);
 
 export default function BrandProtection() {
   const { isLoggedIn } = useSession();
@@ -31,7 +35,7 @@ export default function BrandProtection() {
       await ensureActiveOrg();
       setList(await api.listProtections());
     } catch (e) {
-      setError(msg(e, "Failed to load protections."));
+      setError(msg(e, t("Failed to load protections.")));
     } finally {
       setLoading(false);
     }
@@ -53,7 +57,7 @@ export default function BrandProtection() {
       setList((p) => [entry, ...p]);
       setValue("");
     } catch (e) {
-      setError(msg(e, "Couldn't submit the request."));
+      setError(msg(e, t("Couldn't submit the request.")));
     } finally {
       setSubmitting(false);
     }
@@ -61,9 +65,9 @@ export default function BrandProtection() {
 
   async function withdraw(id: string) {
     const ok = await confirm({
-      title: "Withdraw request?",
-      body: "This protection request will be withdrawn.",
-      confirmLabel: "Withdraw",
+      title: t("Withdraw request?"),
+      body: t("This protection request will be withdrawn."),
+      confirmLabel: t("Withdraw"),
       danger: true,
     });
     if (!ok) return;
@@ -72,15 +76,15 @@ export default function BrandProtection() {
       await api.deleteProtection(id);
       setList((p) => p.filter((x) => x.id !== id));
     } catch (e) {
-      setError(msg(e, "Couldn't withdraw the request."));
+      setError(msg(e, t("Couldn't withdraw the request.")));
     }
   }
 
   if (!isLoggedIn) {
     return (
       <>
-        <div className="page-head"><h1>Brand protection</h1></div>
-        <SignInPrompt note="Protect your brand domains and reserve short codes." />
+        <div className="page-head"><h1>{t("Brand protection")}</h1></div>
+        <SignInPrompt note={t("Protect your brand domains and reserve short codes.")} />
       </>
     );
   }
@@ -89,10 +93,10 @@ export default function BrandProtection() {
     <>
       <div className="page-head">
         <div>
-          <h1>Brand protection</h1>
+          <h1>{t("Brand protection")}</h1>
           <div className="sub">
-            Protect your domain (so look-alike links are flagged) or reserve a short code (so no one else can register it,
-            e.g. lnk.by/yourbrand). Requests are reviewed by our team before they take effect.
+            {t("Protect your domain (so look-alike links are flagged) or reserve a short code (so no one else can register it, e.g. {example}).", { example: "lnk.by/yourbrand" })}{" "}
+            {t("Requests are reviewed by our team before they take effect.")}
           </div>
         </div>
       </div>
@@ -102,49 +106,50 @@ export default function BrandProtection() {
       <form className="card create" onSubmit={submit}>
         <div className="create-row">
           <select className="filter-select" value={kind} onChange={(e) => setKind(e.target.value as ProtectionKind)}>
-            <option value="domain">Domain</option>
-            <option value="shortcode">Short code</option>
+            <option value="domain">{t("Domain")}</option>
+            <option value="shortcode">{t("Short code")}</option>
           </select>
-          <label className="field" aria-label="Value to protect">
+          <label className="field" aria-label={t("Value to protect")}>
             <span className="glyph">🛡️</span>
             <input
               type="text"
+              dir="ltr"
               placeholder={kind === "domain" ? "yourbrand.com" : "yourbrand"}
               value={value}
               onChange={(e) => setValue(e.target.value)}
             />
           </label>
           <button className="btn btn-primary" disabled={submitting}>
-            {submitting ? <span className="spinner" /> : "Request"}
+            {submitting ? <span className="spinner" /> : t("Request")}
           </button>
         </div>
         <div className="sched-hint">
           {kind === "domain"
-            ? "We'll flag shorten attempts whose target domain looks like yours (typosquats, homographs)."
-            : "We'll stop anyone else from creating a short link with this code."}
+            ? t("We'll flag shorten attempts whose target domain looks like yours (typosquats, homographs).")
+            : t("We'll stop anyone else from creating a short link with this code.")}
         </div>
       </form>
 
       <div className="card">
         {loading ? (
-          <div className="empty"><span className="spinner" /> Loading…</div>
+          <div className="empty"><span className="spinner" /> {t("Loading…")}</div>
         ) : list.length === 0 ? (
-          <div className="empty">No protections yet — request one above.</div>
+          <div className="empty">{t("No protections yet — request one above.")}</div>
         ) : (
           <div className="table-wrap">
             <table className="links">
               <thead>
-                <tr><th>Protected value</th><th>Kind</th><th>Status</th><th>Requested</th><th /></tr>
+                <tr><th>{t("Protected value")}</th><th>{t("Kind")}</th><th>{t("Status")}</th><th>{t("Requested")}</th><th /></tr>
               </thead>
               <tbody>
                 {list.map((p) => (
                   <tr key={p.id}>
-                    <td><strong>{p.value}</strong>{p.reviewNote && <div className="muted" style={{ fontSize: 12 }}>{p.reviewNote}</div>}</td>
-                    <td><span className="muted">{p.kind}</span></td>
+                    <td><strong dir="ltr">{p.value}</strong>{p.reviewNote && <div className="muted" style={{ fontSize: 12 }}>{p.reviewNote}</div>}</td>
+                    <td><span className="muted">{kindLabel(p.kind)}</span></td>
                     <td><StatusPill status={p.status} /></td>
-                    <td><span className="muted" title={new Date(p.createdAt).toLocaleString()}>{new Date(p.createdAt).toLocaleDateString()}</span></td>
-                    <td style={{ textAlign: "right" }}>
-                      <button className="iconbtn danger" onClick={() => void withdraw(p.id)}>Withdraw</button>
+                    <td><span className="muted" title={fmtDateTime(p.createdAt)}>{fmtDate(p.createdAt)}</span></td>
+                    <td style={{ textAlign: "end" }}>
+                      <button className="iconbtn danger" onClick={() => void withdraw(p.id)}>{t("Withdraw")}</button>
                     </td>
                   </tr>
                 ))}

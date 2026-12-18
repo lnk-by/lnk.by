@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import type { EntitlementBundle, Entitlements } from "../api/types";
+import { t } from "../lib/i18n";
 
 // One editable capability. A row is tri-state: inherit (value null) vs override (a set value); a
 // boolean override is Allowed/Denied, a numeric one may be "Unlimited" (its sentinel: -1, or 0 for TTL).
@@ -16,31 +17,32 @@ type Field = {
   help?: string;
 };
 
-const FIELDS: Field[] = [
-  { key: "maxShortURLs", label: "Max short URLs", kind: "int", unlimited: -1 },
-  { key: "customKeys", label: "Custom short codes", kind: "bool" },
-  { key: "maxCampaigns", label: "Max campaigns", kind: "int", unlimited: -1 },
-  { key: "maxUrlsPerCampaign", label: "Max URLs per campaign", kind: "int", unlimited: -1 },
-  { key: "maxTtlSeconds", label: "Max link lifetime, seconds", kind: "int", unlimited: 0, help: "0 = unlimited" },
-  { key: "statsLevel", label: "Stats depth (0–3)", kind: "int" },
-  { key: "smartRouting", label: "Smart routing", kind: "bool" },
-  { key: "maxSeats", label: "Max members per organization", kind: "int", unlimited: -1 },
-  { key: "maxOwnedOrganizations", label: "Max organizations per user", kind: "int", unlimited: -1 },
-  { key: "maxLandingPages", label: "Max landing pages", kind: "int", unlimited: -1 },
-  { key: "maxRouters", label: "Max routers", kind: "int", unlimited: -1 },
-  { key: "maxBrandProtections", label: "Max brand protections", kind: "int", unlimited: -1 },
-  { key: "maxBlockedAttempts", label: "Max flagged URL attempts before auto-block", kind: "int", unlimited: -1 },
-  { key: "maxQRCodesPerLink", label: "Max QR codes per short link", kind: "int", unlimited: -1 },
-  { key: "statsHistoryDays", label: "Stats history, days", kind: "int", unlimited: -1 },
-  { key: "customQR", label: "Branded QR (logo)", kind: "bool" },
-  { key: "formRelay", label: "Form relay", kind: "bool" },
-  { key: "brandProtection", label: "Brand protection", kind: "bool" },
+// A function, not a module constant: the labels are translated in the current UI language.
+const fields = (): Field[] => [
+  { key: "maxShortURLs", label: t("Max short URLs"), kind: "int", unlimited: -1 },
+  { key: "customKeys", label: t("Custom short codes"), kind: "bool" },
+  { key: "maxCampaigns", label: t("Max campaigns"), kind: "int", unlimited: -1 },
+  { key: "maxUrlsPerCampaign", label: t("Max URLs per campaign"), kind: "int", unlimited: -1 },
+  { key: "maxTtlSeconds", label: t("Max link lifetime, seconds"), kind: "int", unlimited: 0, help: t("0 = unlimited") },
+  { key: "statsLevel", label: t("Stats depth (0–3)"), kind: "int" },
+  { key: "smartRouting", label: t("Smart routing"), kind: "bool" },
+  { key: "maxSeats", label: t("Max members per organization"), kind: "int", unlimited: -1 },
+  { key: "maxOwnedOrganizations", label: t("Max organizations per user"), kind: "int", unlimited: -1 },
+  { key: "maxLandingPages", label: t("Max landing pages"), kind: "int", unlimited: -1 },
+  { key: "maxRouters", label: t("Max routers"), kind: "int", unlimited: -1 },
+  { key: "maxBrandProtections", label: t("Max brand protections"), kind: "int", unlimited: -1 },
+  { key: "maxBlockedAttempts", label: t("Max flagged URL attempts before auto-block"), kind: "int", unlimited: -1 },
+  { key: "maxQRCodesPerLink", label: t("Max QR codes per short link"), kind: "int", unlimited: -1 },
+  { key: "statsHistoryDays", label: t("Stats history, days"), kind: "int", unlimited: -1 },
+  { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },
+  { key: "formRelay", label: t("Form relay"), kind: "bool" },
+  { key: "brandProtection", label: t("Brand protection"), kind: "bool" },
 ];
 
 function fmtEffective(v: number | boolean | undefined, f: Field): string {
   if (v === undefined) return "";
-  if (f.kind === "bool") return v ? "allowed" : "denied";
-  if (f.unlimited !== undefined && v === f.unlimited) return "unlimited";
+  if (f.kind === "bool") return v ? t("allowed") : t("denied");
+  if (f.unlimited !== undefined && v === f.unlimited) return t("unlimited");
   return String(v);
 }
 
@@ -101,14 +103,14 @@ export function BundleEditor({
             <h2>{title}</h2>
             {subtitle && <div className="sub">{subtitle}</div>}
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
         </div>
 
         {!bundle ? (
-          <div className="empty">{err || "Loading…"}</div>
+          <div className="empty">{err || t("Loading…")}</div>
         ) : (
           <div className="bundle-grid">
-            {FIELDS.map((f) => {
+            {fields().map((f) => {
               const raw = bundle[f.key] as number | boolean | null | undefined;
               const overriding = raw !== null && raw !== undefined;
               const effVal = effective ? (effective[f.key] as number | boolean) : undefined;
@@ -125,12 +127,12 @@ export function BundleEditor({
                   <div className="bundle-ctl">
                     {!overriding ? (
                       <span className="bundle-inherit">
-                        inherits{effVal !== undefined ? ` · now ${fmtEffective(effVal, f)}` : ""}
+                        {effVal !== undefined ? t("inherits · now {value}", { value: fmtEffective(effVal, f) }) : t("inherits")}
                       </span>
                     ) : f.kind === "bool" ? (
                       <select className="fld-input" value={raw ? "yes" : "no"} onChange={(e) => setVal(f.key, e.target.value === "yes")}>
-                        <option value="yes">Allowed</option>
-                        <option value="no">Denied</option>
+                        <option value="yes">{t("Allowed")}</option>
+                        <option value="no">{t("Denied")}</option>
                       </select>
                     ) : (
                       <div className="bundle-int">
@@ -141,7 +143,7 @@ export function BundleEditor({
                           onChange={(e) => setVal(f.key, Number(e.target.value))}
                         />
                         {f.unlimited !== undefined && (
-                          <label className="bundle-unl" title={`${f.unlimited} = unlimited`}>
+                          <label className="bundle-unl" title={t("{value} = unlimited", { value: String(f.unlimited) })}>
                             <input
                               type="checkbox"
                               checked={Number(raw) === f.unlimited}
@@ -161,9 +163,9 @@ export function BundleEditor({
 
         {err && bundle && <div className="form-error">{err}</div>}
         <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
+          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn btn-primary" onClick={apply} disabled={!bundle || busy}>
-            {busy ? "Saving…" : "Apply"}
+            {busy ? t("Saving…") : t("Apply")}
           </button>
         </div>
       </div>

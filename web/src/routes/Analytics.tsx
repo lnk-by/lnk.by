@@ -8,6 +8,7 @@ import { StatsDashboard, type CompareItem, type Scope } from "../components/Stat
 import { SignInPrompt } from "../components/SignInPrompt";
 import { TrendChart } from "../components/TrendChart";
 import type { Campaign, ShortURL, StatsSummary } from "../api/types";
+import { fmtNum, t } from "../lib/i18n";
 
 // A tri-state checkbox (checked / unchecked / indeterminate) — React can't set indeterminate
 // via a prop, so it goes through a ref.
@@ -59,7 +60,7 @@ export default function Analytics() {
       setLinks(mine(list));
       setCampaigns(mine(camps));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load analytics.");
+      setError(e instanceof Error ? e.message : t("Failed to load analytics."));
     } finally {
       setLoading(false);
     }
@@ -101,8 +102,8 @@ export default function Analytics() {
   if (!isLoggedIn) {
     return (
       <>
-        <div className="page-head"><h1>Analytics</h1></div>
-        <SignInPrompt note="See clicks, campaigns and per-link analytics for your account." />
+        <div className="page-head"><h1>{t("Analytics")}</h1></div>
+        <SignInPrompt note={t("See clicks, campaigns and per-link analytics for your account.")} />
       </>
     );
   }
@@ -147,7 +148,7 @@ export default function Analytics() {
       }
     }
     if (noCampaignKeys.length && noCampaignKeys.every((k) => remaining.has(k))) {
-      groups.push({ id: "c:none", label: "No campaign", scope: { campaign: "none" } });
+      groups.push({ id: "c:none", label: t("No campaign"), scope: { campaign: "none" } });
       noCampaignKeys.forEach((k) => remaining.delete(k));
     }
     for (const k of remaining) groups.push({ id: `k:${k}`, label: k, scope: { keys: [k] } });
@@ -158,8 +159,12 @@ export default function Analytics() {
   const scope: Scope = platform ? { platform: true } : selected.size > 0 && !tooMany ? { keys: [...selected].sort() } : {};
   const items = !platform && separately && canSeparate ? groups : undefined;
   const selTitle = groups.map((g) => g.label).join(", ");
-  const selLabel =
-    platform ? "every organization" : selected.size === 0 ? "all links of this organization" : selTitle.length <= 48 ? selTitle : `${groups.length} selected`;
+  const subtitle =
+    platform
+      ? t("Clicks across every organization.")
+      : selected.size === 0
+        ? t("Clicks across all links of this organization.")
+        : t("Clicks across {selection}.", { selection: selTitle.length <= 48 ? selTitle : t("{count} selected", { count: groups.length }) });
 
   const q = query.trim().toLowerCase();
   const visible = links
@@ -170,17 +175,17 @@ export default function Analytics() {
     <>
       <div className="page-head">
         <div>
-          <h1>Analytics</h1>
-          <div className="sub" title={selTitle || undefined}>Clicks across {selLabel}.</div>
+          <h1>{t("Analytics")}</h1>
+          <div className="sub" title={selTitle || undefined}>{subtitle}</div>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           {access.superadmin && (
-            <div className="seg" role="group" aria-label="Scope">
-              <button type="button" aria-pressed={!platform} onClick={() => setPlatform(false)}>This organization</button>
-              <button type="button" aria-pressed={platform} onClick={() => setPlatform(true)}>All organizations</button>
+            <div className="seg" role="group" aria-label={t("Scope")}>
+              <button type="button" aria-pressed={!platform} onClick={() => setPlatform(false)}>{t("This organization")}</button>
+              <button type="button" aria-pressed={platform} onClick={() => setPlatform(true)}>{t("All organizations")}</button>
             </div>
           )}
-          {cameFromLinks && <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>← Back to links</button>}
+          {cameFromLinks && <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>{t("← Back to links")}</button>}
         </div>
       </div>
 
@@ -190,21 +195,21 @@ export default function Analytics() {
 
       {!platform && selected.size > 0 && (
         <div className="card pad sel-bar" style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <strong style={{ fontSize: 13.5 }}>{selected.size} link{selected.size === 1 ? "" : "s"} selected</strong>
-          <span className="muted" style={{ fontSize: 13 }}>{tooMany ? `Select at most ${MAX_KEYS} links to narrow the statistics.` : selTitle.length > 80 ? `${selTitle.slice(0, 80)}…` : selTitle}</span>
-          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13, marginLeft: "auto" }}
-            title={canSeparate ? "One line per campaign or link" : `Pick 2 to ${MAX_ITEMS} campaigns or links`}>
+          <strong style={{ fontSize: 13.5 }}>{t("{count} links selected", { count: selected.size })}</strong>
+          <span className="muted" style={{ fontSize: 13 }}>{tooMany ? t("Select at most {count} links to narrow the statistics.", { count: MAX_KEYS }) : selTitle.length > 80 ? `${selTitle.slice(0, 80)}…` : selTitle}</span>
+          <label style={{ display: "inline-flex", gap: 6, alignItems: "center", fontSize: 13, marginInlineStart: "auto" }}
+            title={canSeparate ? t("One line per campaign or link") : t("Pick 2 to {max} campaigns or links", { max: MAX_ITEMS })}>
             <input type="checkbox" checked={separately && canSeparate} disabled={!canSeparate} onChange={(e) => setSeparately(e.target.checked)} />
-            Compare side by side
+            {t("Compare side by side")}
           </label>
-          <button className="iconbtn" onClick={clearSel}>Clear</button>
+          <button className="iconbtn" onClick={clearSel}>{t("Clear")}</button>
         </div>
       )}
 
       {!access.ready || loading ? (
-        <div className="card"><div className="empty"><span className="spinner" /> Loading…</div></div>
+        <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>
       ) : !platform && links.length === 0 ? (
-        <div className="card"><div className="empty">No links yet — make one on the Links page first.</div></div>
+        <div className="card"><div className="empty">{t("No links yet — make one on the Links page first.")}</div></div>
       ) : (
         <>
           <StatsDashboard scope={scope} items={items} level={access.level} onSummary={onSummary} />
@@ -212,42 +217,42 @@ export default function Analytics() {
           {platform ? (
             <div className="card">
               <div className="list-toolbar">
-                <h2 style={{ margin: 0, fontSize: 15 }}>Busiest links</h2>
-                <span className="muted" style={{ fontSize: 13 }}>{table ? `${table.linkCount.toLocaleString()} links clicked in this period` : ""}</span>
+                <h2 style={{ margin: 0, fontSize: 15 }}>{t("Busiest links")}</h2>
+                <span className="muted" style={{ fontSize: 13 }}>{table ? t("{count} links clicked in this period", { count: table.linkCount }) : ""}</span>
               </div>
               <div className="table-wrap">
                 <table className="links">
-                  <thead><tr><th>Link</th><th>Clicks</th><th /></tr></thead>
+                  <thead><tr><th>{t("Link")}</th><th>{t("Clicks")}</th><th /></tr></thead>
                   <tbody>
                     {(table?.links ?? []).slice(0, 50).map((l) => {
                       const full = shortBase ? shortUrl(shortBase, l.key) : l.key;
                       return (
                         <tr key={l.key}>
-                          <td><a className="lk-short" href={full} target="_blank" rel="noreferrer">{full}</a></td>
-                          <td><span className="clicks">{l.clicks.toLocaleString()}</span></td>
-                          <td><a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer">View stats ↗</a></td>
+                          <td dir="ltr"><a className="lk-short" href={full} target="_blank" rel="noreferrer">{full}</a></td>
+                          <td><span className="clicks">{fmtNum(l.clicks)}</span></td>
+                          <td><a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer">{t("View stats ↗")}</a></td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
-              {table && table.links.length === 0 && <div className="empty">No clicks in this period.</div>}
+              {table && table.links.length === 0 && <div className="empty">{t("No clicks in this period.")}</div>}
             </div>
           ) : (
             <>
               {campaigns.length > 0 && (
                 <div className="card" style={{ marginBottom: 16 }}>
                   <div className="list-toolbar">
-                    <h2 style={{ margin: 0, fontSize: 15 }}>By campaign</h2>
-                    <span className="muted" style={{ fontSize: 13 }}>tick to narrow or compare · clicks in the selected period</span>
+                    <h2 style={{ margin: 0, fontSize: 15 }}>{t("By campaign")}</h2>
+                    <span className="muted" style={{ fontSize: 13 }}>{t("tick to narrow or compare · clicks in the selected period")}</span>
                   </div>
                   <div className="table-wrap">
                     <table className="links">
                       <thead>
                         <tr>
-                          <th className="col-check"><TriCheck checked={allState.checked} indeterminate={allState.indeterminate} onChange={() => toggleGroup(links.map((l) => l.key))} label="Select all campaigns" /></th>
-                          <th>Campaign</th><th className="col-bar">Share</th><th>Clicks</th><th />
+                          <th className="col-check"><TriCheck checked={allState.checked} indeterminate={allState.indeterminate} onChange={() => toggleGroup(links.map((l) => l.key))} label={t("Select all campaigns")} /></th>
+                          <th>{t("Campaign")}</th><th className="col-bar">{t("Share")}</th><th>{t("Clicks")}</th><th />
                         </tr>
                       </thead>
                       <tbody>
@@ -256,15 +261,15 @@ export default function Analytics() {
                           const st = groupState(keys);
                           return (
                             <tr key={c.id} className={st.checked ? "row-sel" : undefined}>
-                              <td className="col-check"><TriCheck checked={st.checked} indeterminate={st.indeterminate} onChange={() => toggleGroup(keys)} label={`Select ${c.name}`} /></td>
+                              <td className="col-check"><TriCheck checked={st.checked} indeterminate={st.indeterminate} onChange={() => toggleGroup(keys)} label={t("Select {name}", { name: c.name })} /></td>
                               <td><strong>{c.name}</strong></td>
                               <td className="col-bar">
                                 <span className="hbar-track">
                                   <span className="hbar-fill" style={{ width: `${Math.round((c.clicks / maxCampClicks) * 100)}%` }} />
                                 </span>
                               </td>
-                              <td><span className="clicks">{c.clicks.toLocaleString()}</span></td>
-                              <td><a className="iconbtn key" href={`/campaigns/${c.id}`} target="_blank" rel="noreferrer" title="Opens in a new tab">View stats ↗</a></td>
+                              <td><span className="clicks">{fmtNum(c.clicks)}</span></td>
+                              <td><a className="iconbtn key" href={`/campaigns/${c.id}`} target="_blank" rel="noreferrer" title={t("Opens in a new tab")}>{t("View stats ↗")}</a></td>
                             </tr>
                           );
                         })}
@@ -272,15 +277,15 @@ export default function Analytics() {
                           const st = groupState(noCampaignKeys);
                           return (
                             <tr className={st.checked ? "row-sel" : undefined}>
-                              <td className="col-check"><TriCheck checked={st.checked} indeterminate={st.indeterminate} onChange={() => toggleGroup(noCampaignKeys)} label="Select un-grouped links" /></td>
-                              <td><span className="muted">No campaign</span></td>
+                              <td className="col-check"><TriCheck checked={st.checked} indeterminate={st.indeterminate} onChange={() => toggleGroup(noCampaignKeys)} label={t("Select un-grouped links")} /></td>
+                              <td><span className="muted">{t("No campaign")}</span></td>
                               <td className="col-bar">
                                 <span className="hbar-track">
                                   <span className="hbar-fill" style={{ width: `${Math.round((noCampaignClicks / maxCampClicks) * 100)}%` }} />
                                 </span>
                               </td>
-                              <td><span className="clicks">{noCampaignClicks.toLocaleString()}</span></td>
-                              <td><a className="iconbtn key" href="/campaigns/none" target="_blank" rel="noreferrer" title="Opens in a new tab">View stats ↗</a></td>
+                              <td><span className="clicks">{fmtNum(noCampaignClicks)}</span></td>
+                              <td><a className="iconbtn key" href="/campaigns/none" target="_blank" rel="noreferrer" title={t("Opens in a new tab")}>{t("View stats ↗")}</a></td>
                             </tr>
                           );
                         })()}
@@ -292,15 +297,15 @@ export default function Analytics() {
 
               <div className="card">
                 <div className="list-toolbar">
-                  <h2 style={{ margin: 0, fontSize: 15 }}>By link</h2>
-                  <input className="search" type="search" placeholder="Search short or long URL…" value={query} onChange={(e) => setQuery(e.target.value)} />
+                  <h2 style={{ margin: 0, fontSize: 15 }}>{t("By link")}</h2>
+                  <input className="search" type="search" placeholder={t("Search short or long URL…")} value={query} onChange={(e) => setQuery(e.target.value)} />
                 </div>
                 <div className="table-wrap">
                   <table className="links">
                     <thead>
                       <tr>
-                        <th className="col-check"><TriCheck checked={allState.checked} indeterminate={allState.indeterminate} onChange={() => toggleGroup(links.map((l) => l.key))} label="Select all links" /></th>
-                        <th>Link</th><th>Points to</th><th>Clicks</th><th />
+                        <th className="col-check"><TriCheck checked={allState.checked} indeterminate={allState.indeterminate} onChange={() => toggleGroup(links.map((l) => l.key))} label={t("Select all links")} /></th>
+                        <th>{t("Link")}</th><th>{t("Points to")}</th><th>{t("Clicks")}</th><th />
                       </tr>
                     </thead>
                     <tbody>
@@ -309,18 +314,18 @@ export default function Analytics() {
                         const sel = selected.has(l.key);
                         return (
                           <tr key={l.key} className={sel ? "row-sel" : undefined}>
-                            <td className="col-check"><TriCheck checked={sel} onChange={() => toggleKey(l.key)} label={`Select ${l.key}`} /></td>
-                            <td><a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>{full}</a></td>
-                            <td><div className="lk-target" title={l.target}>{l.target}</div></td>
-                            <td>{table ? <span className="clicks">{tot(l.key).toLocaleString()}</span> : <span className="pending">…</span>}</td>
-                            <td><a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer" title="Opens in a new tab">View stats ↗</a></td>
+                            <td className="col-check"><TriCheck checked={sel} onChange={() => toggleKey(l.key)} label={t("Select {name}", { name: l.key })} /></td>
+                            <td dir="ltr"><a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>{full}</a></td>
+                            <td dir="ltr"><div className="lk-target" title={l.target}>{l.target}</div></td>
+                            <td>{table ? <span className="clicks">{fmtNum(tot(l.key))}</span> : <span className="pending">…</span>}</td>
+                            <td><a className="iconbtn key" href={`/analytics/${l.key}`} target="_blank" rel="noreferrer" title={t("Opens in a new tab")}>{t("View stats ↗")}</a></td>
                           </tr>
                         );
                       })}
                     </tbody>
                   </table>
                 </div>
-                {visible.length === 0 && <div className="empty">No links match “{query}”.</div>}
+                {visible.length === 0 && <div className="empty">{t("No links match “{query}”.", { query })}</div>}
               </div>
             </>
           )}

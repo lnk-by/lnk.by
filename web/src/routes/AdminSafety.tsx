@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { BlockedAttempt, ProtectedEntry, ProtectionStatus } from "../api/types";
+import { fmtNum, t } from "../lib/i18n";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
 }
 
+// Display name of a protection / blocked-attempt status (the value stays untranslated in the API and CSS class).
+function statusLabel(status: string): string {
+  switch (status) {
+    case "pending": return t("pending");
+    case "approved": return t("approved");
+    case "rejected": return t("rejected");
+    case "blocked": return t("blocked");
+    case "allowed": return t("allowed");
+    default: return status;
+  }
+}
+
 function StatusPill({ status }: { status: string }) {
-  return <span className={`pill pill-${status}`}>{status}</span>;
+  return <span className={`pill pill-${status}`}>{statusLabel(status)}</span>;
 }
 
 // Distinct {id, name} orgs present in a list, for the org filter dropdown. null id (an
@@ -16,7 +29,7 @@ function orgOptions(items: { organizationId: string | null; organizationName?: s
   const seen = new Map<string, string>();
   for (const it of items) {
     const id = it.organizationId ?? "none";
-    if (!seen.has(id)) seen.set(id, it.organizationName || (id === "none" ? "No organization" : id.slice(0, 8)));
+    if (!seen.has(id)) seen.set(id, it.organizationName || (id === "none" ? t("No organization") : id.slice(0, 8)));
   }
   return [...seen.entries()].map(([id, name]) => ({ id, name }));
 }
@@ -59,7 +72,7 @@ export default function AdminSafety() {
         setAllowed(true);
         await Promise.all([loadProtections("pending"), loadBlocked("blocked")]);
       } catch (e) {
-        setError(msg(e, "Failed to load."));
+        setError(msg(e, t("Failed to load.")));
         setAllowed(false);
       }
     })();
@@ -71,18 +84,18 @@ export default function AdminSafety() {
       await fn();
       await reload();
     } catch (e) {
-      setError(msg(e, "Action failed."));
+      setError(msg(e, t("Action failed.")));
     }
   }
 
   if (allowed === null) {
-    return <div className="card"><div className="empty"><span className="spinner" /> Loading…</div></div>;
+    return <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>;
   }
   if (!allowed) {
     return (
       <>
-        <div className="page-head"><h1>Safety review</h1></div>
-        <div className="card"><div className="empty">This page is for platform superadmins only.</div></div>
+        <div className="page-head"><h1>{t("Safety review")}</h1></div>
+        <div className="card"><div className="empty">{t("This page is for platform superadmins only.")}</div></div>
       </>
     );
   }
@@ -102,8 +115,8 @@ export default function AdminSafety() {
     <>
       <div className="page-head">
         <div>
-          <h1>Safety review</h1>
-          <div className="sub">Approve brand/short-code protections, and override false-positive blocks.</div>
+          <h1>{t("Safety review")}</h1>
+          <div className="sub">{t("Approve brand/short-code protections, and override false-positive blocks.")}</div>
         </div>
       </div>
 
@@ -112,18 +125,18 @@ export default function AdminSafety() {
       {/* --- protection requests --- */}
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="list-toolbar">
-          <h2 style={{ margin: 0, fontSize: 15 }}>Protection requests</h2>
-          <input className="search" type="search" placeholder="Search value…" value={protQuery} onChange={(e) => setProtQuery(e.target.value)} />
+          <h2 style={{ margin: 0, fontSize: 15 }}>{t("Protection requests")}</h2>
+          <input className="search" type="search" placeholder={t("Search value…")} value={protQuery} onChange={(e) => setProtQuery(e.target.value)} />
         </div>
         <div className="table-wrap">
           <table className="links">
             <thead>
               <tr>
-                <th>Value</th>
-                <th>Kind</th>
+                <th>{t("Value")}</th>
+                <th>{t("Kind")}</th>
                 <th>
                   <select className="th-filter" aria-label="Filter by organization" value={protOrg} onChange={(e) => setProtOrg(e.target.value)}>
-                    <option value="">Organization</option>
+                    <option value="">{t("Organization")}</option>
                     {orgOptions(protections).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 </th>
@@ -134,10 +147,10 @@ export default function AdminSafety() {
                     value={protStatus}
                     onChange={(e) => { const s = e.target.value as ProtectionStatus | ""; setProtStatus(s); void loadProtections(s); }}
                   >
-                    <option value="">Status (all)</option>
-                    <option value="pending">Pending</option>
-                    <option value="approved">Approved</option>
-                    <option value="rejected">Rejected</option>
+                    <option value="">{t("Status (all)")}</option>
+                    <option value="pending">{t("Pending")}</option>
+                    <option value="approved">{t("Approved")}</option>
+                    <option value="rejected">{t("Rejected")}</option>
                   </select>
                 </th>
                 <th />
@@ -146,23 +159,23 @@ export default function AdminSafety() {
             <tbody>
               {visibleProt.map((p) => (
                 <tr key={p.id}>
-                  <td><strong>{p.value}</strong></td>
+                  <td><strong dir="ltr">{p.value}</strong></td>
                   <td><span className="muted">{p.kind}</span></td>
                   <td><span className="muted">{p.organizationName || "—"}</span></td>
                   <td><StatusPill status={p.status} /></td>
-                  <td style={{ textAlign: "right" }}>
+                  <td style={{ textAlign: "end" }}>
                     {p.status === "pending" && (
                       <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
-                        <button className="iconbtn key" onClick={() => void act(() => api.approveProtection(p.id), () => loadProtections(protStatus))}>Approve</button>
+                        <button className="iconbtn key" onClick={() => void act(() => api.approveProtection(p.id), () => loadProtections(protStatus))}>{t("Approve")}</button>
                         <button
                           className="iconbtn danger"
                           onClick={() => {
-                            const note = window.prompt("Reason for rejection (optional):");
+                            const note = window.prompt(t("Reason for rejection (optional):"));
                             if (note === null) return;
                             void act(() => api.rejectProtection(p.id, note), () => loadProtections(protStatus));
                           }}
                         >
-                          Reject
+                          {t("Reject")}
                         </button>
                       </div>
                     )}
@@ -172,29 +185,29 @@ export default function AdminSafety() {
             </tbody>
           </table>
         </div>
-        {visibleProt.length === 0 && <div className="empty">Nothing here.</div>}
+        {visibleProt.length === 0 && <div className="empty">{t("Nothing here.")}</div>}
       </div>
 
       {/* --- blocked attempts --- */}
       <div className="card">
         <div className="list-toolbar">
-          <h2 style={{ margin: 0, fontSize: 15 }}>Blocked attempts</h2>
-          <input className="search" type="search" placeholder="Search URL / reason…" value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} />
+          <h2 style={{ margin: 0, fontSize: 15 }}>{t("Blocked attempts")}</h2>
+          <input className="search" type="search" placeholder={t("Search URL / reason…")} value={blockQuery} onChange={(e) => setBlockQuery(e.target.value)} />
         </div>
         <div className="table-wrap">
           <table className="links">
             <thead>
               <tr>
-                <th>Value</th>
-                <th>Reason</th>
+                <th>{t("Value")}</th>
+                <th>{t("Reason")}</th>
                 <th>
                   <select className="th-filter" aria-label="Filter by organization" value={blockOrg} onChange={(e) => setBlockOrg(e.target.value)}>
-                    <option value="">Org</option>
+                    <option value="">{t("Org")}</option>
                     {orgOptions(blocked).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 </th>
-                <th>Submitter</th>
-                <th>Tries</th>
+                <th>{t("Submitter")}</th>
+                <th>{t("Tries")}</th>
                 <th>
                   <select
                     className="th-filter"
@@ -202,12 +215,12 @@ export default function AdminSafety() {
                     value={blockStatus}
                     onChange={(e) => { const s = e.target.value as "blocked" | "allowed" | ""; setBlockStatus(s); void loadBlocked(s); }}
                   >
-                    <option value="blocked">Blocked</option>
-                    <option value="allowed">Allowed</option>
-                    <option value="">Status (all)</option>
+                    <option value="blocked">{t("Blocked")}</option>
+                    <option value="allowed">{t("Allowed")}</option>
+                    <option value="">{t("Status (all)")}</option>
                   </select>
                 </th>
-                <th>Reviewer</th>
+                <th>{t("Reviewer")}</th>
                 <th />
               </tr>
             </thead>
@@ -215,12 +228,12 @@ export default function AdminSafety() {
               {visibleBlocked.map((b) => (
                 <tr key={b.id}>
                   <td>
-                    <div className={b.status === "blocked" ? "flagged-value" : "lk-target"} title={b.value}>{b.value}</div>
+                    <div className={b.status === "blocked" ? "flagged-value" : "lk-target"} dir="ltr" title={b.value}>{b.value}</div>
                   </td>
                   <td><span className="muted" style={{ fontSize: 12.5 }}>{b.reason}</span></td>
                   <td><span className="muted">{b.organizationName || "—"}</span></td>
-                  <td><span className="muted" style={{ fontSize: 12.5 }} title={b.submitterEmail || "anonymous"}>{b.submitterEmail || "—"}</span></td>
-                  <td><span className="clicks">{b.attempts}</span></td>
+                  <td><span className="muted" dir="ltr" style={{ fontSize: 12.5 }} title={b.submitterEmail || t("anonymous")}>{b.submitterEmail || "—"}</span></td>
+                  <td><span className="clicks">{fmtNum(b.attempts)}</span></td>
                   <td><StatusPill status={b.status} /></td>
                   <td>
                     {b.status === "allowed" && (
@@ -229,20 +242,20 @@ export default function AdminSafety() {
                       </span>
                     )}
                   </td>
-                  <td style={{ textAlign: "right" }}>
+                  <td style={{ textAlign: "end" }}>
                     {b.status === "blocked" ? (
                       <button
                         className="iconbtn key"
                         onClick={() => {
-                          const note = window.prompt("Reason for allowing this (optional):");
+                          const note = window.prompt(t("Reason for allowing this (optional):"));
                           if (note === null) return;
                           void act(() => api.allowBlocked(b.id, note), () => loadBlocked(blockStatus));
                         }}
                       >
-                        Allow
+                        {t("Allow")}
                       </button>
                     ) : (
-                      <button className="iconbtn danger" onClick={() => void act(() => api.reblockBlocked(b.id), () => loadBlocked(blockStatus))}>Re-block</button>
+                      <button className="iconbtn danger" onClick={() => void act(() => api.reblockBlocked(b.id), () => loadBlocked(blockStatus))}>{t("Re-block")}</button>
                     )}
                   </td>
                 </tr>
@@ -250,7 +263,7 @@ export default function AdminSafety() {
             </tbody>
           </table>
         </div>
-        {visibleBlocked.length === 0 && <div className="empty">Nothing here.</div>}
+        {visibleBlocked.length === 0 && <div className="empty">{t("Nothing here.")}</div>}
       </div>
     </>
   );

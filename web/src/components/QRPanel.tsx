@@ -3,6 +3,7 @@ import QRCodeStyling from "qr-code-styling";
 import { api } from "../api/client";
 import type { QRCode } from "../api/types";
 import { useEscape } from "../lib/useEscape";
+import { fmtNum, t } from "../lib/i18n";
 
 type DotType = "square" | "rounded" | "dots" | "classy" | "extra-rounded";
 type CornerType = "square" | "dot" | "extra-rounded";
@@ -21,7 +22,8 @@ interface QRDesign {
   frameColor: string;
 }
 
-const DEFAULT: QRDesign = {
+// a function, not a constant: the caption default is translated in the current UI language
+const defaults = (): QRDesign => ({
   dotStyle: "rounded",
   cornerStyle: "extra-rounded",
   fg: "#000000",
@@ -31,9 +33,9 @@ const DEFAULT: QRDesign = {
   transparent: false,
   logo: "",
   frame: false,
-  caption: "Scan me",
+  caption: t("Scan me"),
   frameColor: "#000000",
-};
+});
 
 const RENDER = 1000; // QR rendered large so downloads are crisp; CSS scales the on-screen preview
 
@@ -122,8 +124,18 @@ function saveBlob(blob: Blob | null, filename: string) {
   URL.revokeObjectURL(u);
 }
 
-const DOT_STYLES: DotType[] = ["square", "rounded", "dots", "classy", "extra-rounded"];
-const CORNER_STYLES: CornerType[] = ["square", "extra-rounded", "dot"];
+const dotStyles = (): { value: DotType; label: string }[] => [
+  { value: "square", label: t("Square") },
+  { value: "rounded", label: t("Rounded") },
+  { value: "dots", label: t("Dots") },
+  { value: "classy", label: t("Classy") },
+  { value: "extra-rounded", label: t("Extra rounded") },
+];
+const cornerStyles = (): { value: CornerType; label: string }[] => [
+  { value: "square", label: t("Square") },
+  { value: "extra-rounded", label: t("Extra rounded") },
+  { value: "dot", label: t("Dot") },
+];
 
 export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
   url: string;
@@ -134,7 +146,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
   onClose: () => void;
 }) {
   useEscape(onClose);
-  const [design, setDesign] = useState<QRDesign>(DEFAULT);
+  const [design, setDesign] = useState<QRDesign>(defaults);
   const [codes, setCodes] = useState<QRCode[] | null>(null);
   const [active, setActive] = useState<string | null>(null); // ref of the code being edited
   const [scans, setScans] = useState<Record<string, number>>({});
@@ -175,11 +187,11 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
 
   // switching codes loads that code's design
   useEffect(() => {
-    setDesign({ ...DEFAULT, ...((code?.config ?? {}) as Partial<QRDesign>) });
+    setDesign({ ...defaults(), ...((code?.config ?? {}) as Partial<QRDesign>) });
   }, [code?.id]); // only when the selected code changes, not on every list refresh
 
   useEffect(() => {
-    qrRef.current = new QRCodeStyling(qrOptions(encoded, DEFAULT));
+    qrRef.current = new QRCodeStyling(qrOptions(encoded, defaults()));
   }, [encoded]);
 
   // re-render the QR and composite it (with frame/caption) into the preview canvas
@@ -207,37 +219,37 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
     setBusy(true);
     setError(null);
     try {
-      const c = await api.createQRCode(shortKey, { name: newName.trim() || `QR code ${(codes?.length ?? 0) + 1}`, config: design });
+      const c = await api.createQRCode(shortKey, { name: newName.trim() || t("QR code {n}", { n: String((codes?.length ?? 0) + 1) }), config: design });
       setCodes((cs) => [...(cs ?? []), c]);
       setActive(c.ref);
       setNewName("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't add the QR code.");
+      setError(e instanceof Error ? e.message : t("Couldn't add the QR code."));
     } finally {
       setBusy(false);
     }
   }
 
   async function renameCode(c: QRCode) {
-    const name = window.prompt("Name of this QR code (where it's printed, e.g. \"Spring flyer\")", c.name);
+    const name = window.prompt(t("Name of this QR code (where it's printed, e.g. “Spring flyer”)"), c.name);
     if (name === null || name.trim() === c.name) return;
     try {
       const u = await api.updateQRCode(shortKey, c.ref, { name: name.trim() });
       setCodes((cs) => cs?.map((x) => (x.ref === u.ref ? u : x)) ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't rename the QR code.");
+      setError(e instanceof Error ? e.message : t("Couldn't rename the QR code."));
     }
   }
 
   async function deleteCode(c: QRCode) {
-    if (!window.confirm(`Delete QR code "${c.name || c.ref}"? Printed copies will still open the link, but their scans will count as an unregistered code.`)) return;
+    if (!window.confirm(t("Delete QR code “{name}”? Printed copies will still open the link, but their scans will count as an unregistered code.", { name: c.name || c.ref }))) return;
     try {
       await api.deleteQRCode(shortKey, c.ref);
       const rest = (codes ?? []).filter((x) => x.ref !== c.ref);
       setCodes(rest);
       if (active === c.ref) setActive(rest[0]?.ref ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't delete the QR code.");
+      setError(e instanceof Error ? e.message : t("Couldn't delete the QR code."));
     }
   }
 
@@ -259,16 +271,16 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
     if (!canvas) return;
     if (ext === "jpeg") {
       // JPEG has no transparency — flatten on white first
-      const t = document.createElement("canvas");
-      t.width = canvas.width;
-      t.height = canvas.height;
-      const tc = t.getContext("2d");
+      const flat = document.createElement("canvas");
+      flat.width = canvas.width;
+      flat.height = canvas.height;
+      const tc = flat.getContext("2d");
       if (tc) {
         tc.fillStyle = "#ffffff";
-        tc.fillRect(0, 0, t.width, t.height);
+        tc.fillRect(0, 0, flat.width, flat.height);
         tc.drawImage(canvas, 0, 0);
       }
-      t.toBlob((b) => saveBlob(b, `${fileBase}.jpg`), "image/jpeg", 0.92);
+      flat.toBlob((b) => saveBlob(b, `${fileBase}.jpg`), "image/jpeg", 0.92);
     } else {
       canvas.toBlob((b) => saveBlob(b, `${fileBase}.png`), "image/png");
     }
@@ -309,13 +321,13 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
         setCodes((cs) => cs?.map((x) => (x.ref === u.ref ? u : x)) ?? null);
       } else {
         // the link's first code
-        const c = await api.createQRCode(shortKey, { name: "QR code", ref: "qr", config: design });
+        const c = await api.createQRCode(shortKey, { name: t("QR code"), ref: "qr", config: design });
         setCodes([c]);
         setActive(c.ref);
       }
       setSaved(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save the design.");
+      setError(e instanceof Error ? e.message : t("Couldn't save the design."));
     } finally {
       setBusy(false);
     }
@@ -327,42 +339,42 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal qr-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h2 style={{ fontSize: 16 }}>QR code</h2>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          <h2 style={{ fontSize: 16 }}>{t("QR code")}</h2>
+          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
         </div>
 
         <div className="qr-codes">
           <div className="qr-codes-head">
-            <strong>QR codes of this link</strong>
+            <strong>{t("QR codes of this link")}</strong>
             <span className="muted">
-              {codes ? `${codes.length}${unlimited ? "" : ` of ${maxCodes}`}` : "…"} · each one is counted separately in Analytics
+              {codes ? (unlimited ? fmtNum(codes.length) : t("{used} of {max}", { used: codes.length, max: maxCodes })) : "…"} · {t("each one is counted separately in Analytics")}
             </span>
           </div>
           {codes && codes.length > 0 && (
-            <div className="qr-code-list" role="listbox" aria-label="QR codes">
+            <div className="qr-code-list" role="listbox" aria-label={t("QR codes")}>
               {codes.map((c) => (
                 <div key={c.ref} role="option" aria-selected={c.ref === active} className={`qr-code-item${c.ref === active ? " on" : ""}`} onClick={() => setActive(c.ref)}>
                   <span className="qr-code-name">{c.name || c.ref}</span>
-                  <span className="mono muted">?qr={c.ref}</span>
-                  {scans[c.ref] !== undefined && <span className="muted">{scans[c.ref].toLocaleString()} scan{scans[c.ref] === 1 ? "" : "s"}</span>}
-                  <button className="iconbtn" title="Rename" onClick={(e) => { e.stopPropagation(); void renameCode(c); }}>✎</button>
-                  <button className="iconbtn" title="Delete" onClick={(e) => { e.stopPropagation(); void deleteCode(c); }}>✕</button>
+                  <span className="mono muted" dir="ltr">?qr={c.ref}</span>
+                  {scans[c.ref] !== undefined && <span className="muted">{t("{count} scans", { count: scans[c.ref] })}</span>}
+                  <button className="iconbtn" title={t("Rename")} onClick={(e) => { e.stopPropagation(); void renameCode(c); }}>✎</button>
+                  <button className="iconbtn" title={t("Delete")} onClick={(e) => { e.stopPropagation(); void deleteCode(c); }}>✕</button>
                 </div>
               ))}
             </div>
           )}
           {codes && codes.length > 0 && (
             <div className="qr-code-add">
-              <input className="fld-input" placeholder="New code's name, e.g. Poster" value={newName} disabled={atLimit} onChange={(e) => setNewName(e.target.value)} />
+              <input className="fld-input" placeholder={t("New code's name, e.g. Poster")} value={newName} disabled={atLimit} onChange={(e) => setNewName(e.target.value)} />
               <button className="btn btn-ghost btn-sm" disabled={busy || atLimit} onClick={() => void addCode()}
-                title={atLimit ? `Your plan allows ${maxCodes} QR code${maxCodes === 1 ? "" : "s"} per link` : "Adds a code with the current design"}>
-                + Add QR code
+                title={atLimit ? t("Your plan allows {count} QR codes per link", { count: maxCodes }) : t("Adds a code with the current design")}>
+                {t("+ Add QR code")}
               </button>
-              {atLimit && <span className="muted" style={{ fontSize: 12 }}>Plan limit reached — upgrade for more codes per link.</span>}
+              {atLimit && <span className="muted" style={{ fontSize: 12 }}>{t("Plan limit reached — upgrade for more codes per link.")}</span>}
             </div>
           )}
           {codes && codes.length === 0 && (
-            <div className="muted" style={{ fontSize: 12.5 }}>Save the design to create this link's first QR code; its scans are then tracked separately from clicks.</div>
+            <div className="muted" style={{ fontSize: 12.5 }}>{t("Save the design to create this link's first QR code; its scans are then tracked separately from clicks.")}</div>
           )}
         </div>
 
@@ -373,76 +385,76 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
               <button className="btn btn-primary btn-sm" onClick={() => downloadRaster("png")}>PNG</button>
               <button className="btn btn-ghost btn-sm" onClick={downloadSVG}>SVG</button>
               <button className="btn btn-ghost btn-sm" onClick={() => downloadRaster("jpeg")}>JPEG</button>
-              <button className="btn btn-ghost btn-sm" onClick={printQR}>🖨 Print</button>
+              <button className="btn btn-ghost btn-sm" onClick={printQR}>🖨 {t("Print")}</button>
             </div>
-            {lowContrast && <div className="qr-warn">⚠ Low contrast — this may not scan. Use a dark foreground on a light background.</div>}
-            <div className="qr-tip muted mono" style={{ wordBreak: "break-all" }}>{encoded}</div>
-            <div className="qr-tip muted">Tip: always test-scan before printing.</div>
+            {lowContrast && <div className="qr-warn">⚠ {t("Low contrast — this may not scan. Use a dark foreground on a light background.")}</div>}
+            <div className="qr-tip muted mono" style={{ wordBreak: "break-all" }} dir="ltr">{encoded}</div>
+            <div className="qr-tip muted">{t("Tip: always test-scan before printing.")}</div>
           </div>
 
           <div className="qr-controls">
             <label className="qr-field">
-              <span>Dot style</span>
+              <span>{t("Dot style")}</span>
               <select value={design.dotStyle} onChange={(e) => set("dotStyle", e.target.value as DotType)}>
-                {DOT_STYLES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {dotStyles().map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </label>
             <label className="qr-field">
-              <span>Corners</span>
+              <span>{t("Corners")}</span>
               <select value={design.cornerStyle} onChange={(e) => set("cornerStyle", e.target.value as CornerType)}>
-                {CORNER_STYLES.map((s) => <option key={s} value={s}>{s}</option>)}
+                {cornerStyles().map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </label>
             <label className="qr-field">
-              <span>Foreground</span>
+              <span>{t("Foreground")}</span>
               <input type="color" value={design.fg} onChange={(e) => set("fg", e.target.value)} />
             </label>
             <label className="qr-field">
-              <span>Gradient</span>
+              <span>{t("Gradient")}</span>
               <input type="checkbox" checked={design.gradient} onChange={(e) => set("gradient", e.target.checked)} />
             </label>
             {design.gradient && (
               <label className="qr-field">
-                <span>Gradient end</span>
+                <span>{t("Gradient end")}</span>
                 <input type="color" value={design.fg2} onChange={(e) => set("fg2", e.target.value)} />
               </label>
             )}
             <label className="qr-field">
-              <span>Background</span>
+              <span>{t("Background")}</span>
               <input type="color" value={design.bg} disabled={design.transparent} onChange={(e) => set("bg", e.target.value)} />
             </label>
             <label className="qr-field">
-              <span>Transparent</span>
+              <span>{t("Transparent")}</span>
               <input type="checkbox" checked={design.transparent} onChange={(e) => set("transparent", e.target.checked)} />
             </label>
 
             {/* --- branded features (premium) --- */}
             <div className="qr-premium">
               <div className="qr-premium-head">
-                Branding {!canBrand && <span className="qr-lock">🔒 upgrade to unlock</span>}
+                {t("Branding")} {!canBrand && <span className="qr-lock">🔒 {t("upgrade to unlock")}</span>}
               </div>
               <label className="qr-field">
-                <span>Center logo</span>
+                <span>{t("Center logo")}</span>
                 <span style={{ display: "flex", gap: 6 }}>
                   <label className={"btn btn-ghost btn-sm" + (canBrand ? "" : " is-disabled")} style={{ cursor: canBrand ? "pointer" : "not-allowed" }}>
-                    {design.logo ? "Replace" : "Upload"}
+                    {design.logo ? t("Replace") : t("Upload")}
                     <input type="file" accept="image/*" hidden disabled={!canBrand} onChange={onLogo} />
                   </label>
-                  {design.logo && <button className="btn btn-ghost btn-sm" onClick={() => set("logo", "")}>Remove</button>}
+                  {design.logo && <button className="btn btn-ghost btn-sm" onClick={() => set("logo", "")}>{t("Remove")}</button>}
                 </span>
               </label>
               <label className="qr-field">
-                <span>Frame</span>
+                <span>{t("Frame")}</span>
                 <input type="checkbox" checked={design.frame} disabled={!canBrand} onChange={(e) => set("frame", e.target.checked)} />
               </label>
               {design.frame && (
                 <>
                   <label className="qr-field">
-                    <span>Frame color</span>
+                    <span>{t("Frame color")}</span>
                     <input type="color" value={design.frameColor} onChange={(e) => set("frameColor", e.target.value)} />
                   </label>
                   <label className="qr-field">
-                    <span>Caption</span>
+                    <span>{t("Caption")}</span>
                     <input className="fld-input" style={{ maxWidth: 150 }} value={design.caption} onChange={(e) => set("caption", e.target.value)} />
                   </label>
                 </>
@@ -451,7 +463,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
 
             {error && <div className="err" style={{ marginTop: 4 }}>{error}</div>}
             <button className="btn btn-primary" style={{ marginTop: 6 }} disabled={busy || saved} onClick={() => void save()}>
-              {busy ? <span className="spinner" /> : saved ? "Saved ✓" : code ? `Save design of “${code.name || code.ref}”` : "Save design"}
+              {busy ? <span className="spinner" /> : saved ? t("Saved ✓") : code ? t("Save design of “{name}”", { name: code.name || code.ref }) : t("Save design")}
             </button>
           </div>
         </div>

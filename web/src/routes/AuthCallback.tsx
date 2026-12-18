@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { session } from "../lib/session";
+import { t } from "../lib/i18n";
 
 // Landing spot for the OAuth flow: the backend redirects here with a freshly-minted session token
 // (?token=…&next=…). We store it and bounce to `next`. The email is read from the token for display.
@@ -21,7 +22,7 @@ export default function AuthCallback() {
 
   return (
     <div className="auth-wrap">
-      <div className="card auth-card"><p className="sub"><span className="spinner" /> Signing you in…</p></div>
+      <div className="card auth-card"><p className="sub"><span className="spinner" /> {t("Signing you in…")}</p></div>
     </div>
   );
 }

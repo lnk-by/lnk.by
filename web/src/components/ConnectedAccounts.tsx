@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api, BASE } from "../api/client";
 import { getAuthConfig } from "../lib/config";
+import { t } from "../lib/i18n";
 
 const LABELS: Record<string, string> = { google: "Google", github: "GitHub", facebook: "Facebook" };
 
@@ -12,8 +13,12 @@ export function ConnectedAccounts() {
   const [providers, setProviders] = useState<string[]>([]);
   const [linked, setLinked] = useState<{ provider: string; email: string }[]>([]);
   const [local, setLocal] = useState(false);
-  const [error, setError] = useState<string | null>(params.get("linkError") ? `Couldn't link ${params.get("linkError")}.` : null);
-  const note = params.get("linked") ? `Linked ${params.get("linked")}.` : null;
+  const [error, setError] = useState<string | null>(() => {
+    const p = params.get("linkError");
+    return p ? t("Couldn't link {provider}.", { provider: LABELS[p] ?? p }) : null;
+  });
+  const linkedParam = params.get("linked");
+  const note = linkedParam ? t("Linked {provider}.", { provider: LABELS[linkedParam] ?? linkedParam }) : null;
 
   async function reload() {
     setLinked(await api.listIdentities().catch(() => []));
@@ -35,7 +40,7 @@ export function ConnectedAccounts() {
       const { linkToken } = await api.linkToken();
       window.location.href = `${BASE}/auth/oauth/${p}/start?link=${encodeURIComponent(linkToken)}`;
     } catch {
-      setError("Couldn't start linking.");
+      setError(t("Couldn't start linking."));
     }
   }
   async function unlink(p: string) {
@@ -44,13 +49,13 @@ export function ConnectedAccounts() {
       await api.unlinkIdentity(p);
       await reload();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't unlink.");
+      setError(e instanceof Error ? e.message : t("Couldn't unlink."));
     }
   }
 
   return (
     <div className="card pad">
-      <div className="chart-head"><h2>Connected accounts</h2></div>
+      <div className="chart-head"><h2>{t("Connected accounts")}</h2></div>
       {note && <div className="muted" style={{ marginBottom: 8 }}>{note}</div>}
       {error && <div className="err">{error}</div>}
       <div style={{ display: "grid", gap: 10, marginTop: 8 }}>
@@ -60,11 +65,11 @@ export function ConnectedAccounts() {
             <div key={p} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div>
                 <strong>{LABELS[p] ?? p}</strong>
-                {email && <div className="muted" style={{ fontSize: 12.5 }}>{email}</div>}
+                {email && <div className="muted" style={{ fontSize: 12.5 }} dir="ltr">{email}</div>}
               </div>
               {email
-                ? <button className="btn btn-ghost btn-sm" onClick={() => void unlink(p)}>Unlink</button>
-                : <button className="btn btn-ghost btn-sm" onClick={() => void link(p)}>Link</button>}
+                ? <button className="btn btn-ghost btn-sm" onClick={() => void unlink(p)}>{t("Disconnect")}</button>
+                : <button className="btn btn-ghost btn-sm" onClick={() => void link(p)}>{t("Connect")}</button>}
             </div>
           );
         })}

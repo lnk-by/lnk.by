@@ -2,18 +2,26 @@
 // persisted in localStorage; the concrete theme is written to <html data-theme> and the CSS
 // in index.css swaps the design tokens. "light" needs no block (it is the :root default).
 
+import { t } from "./i18n";
+
 export type ThemeChoice = "system" | "light" | "dark" | "slate" | "midnight";
 
-export const THEMES: { value: ThemeChoice; label: string }[] = [
-  { value: "system", label: "System (auto)" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "slate", label: "Slate" },
-  { value: "midnight", label: "Midnight" },
-];
+export const THEME_CHOICES: ThemeChoice[] = ["system", "light", "dark", "slate", "midnight"];
+
+// The theme choices with labels in the current UI language. A function, not a constant: labels are
+// translated at render time (the language can change at runtime).
+export function themes(): { value: ThemeChoice; label: string }[] {
+  return [
+    { value: "system", label: t("System (auto)") },
+    { value: "light", label: t("Light") },
+    { value: "dark", label: t("Dark") },
+    { value: "slate", label: t("Slate") },
+    { value: "midnight", label: t("Midnight") },
+  ];
+}
 
 const KEY = "lnkby.theme";
-const VALID = new Set(THEMES.map((t) => t.value));
+const VALID = new Set<ThemeChoice>(THEME_CHOICES);
 
 function read(): ThemeChoice {
   const v = localStorage.getItem(KEY);

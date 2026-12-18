@@ -4,7 +4,8 @@ import { api } from "../api/client";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
-import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
+import { setTheme, themes, type ThemeChoice } from "../lib/theme";
+import { t } from "../lib/i18n";
 import { UserMenu } from "./UserMenu";
 import { LanguageSelect } from "./LanguageSelect";
 import type { Me, Organization } from "../api/types";
@@ -25,8 +26,8 @@ function OrgSwitcher() {
   return (
     <select
       className="org-switch"
-      aria-label="Active organization"
-      title="Active organization"
+      aria-label={t("Active organization")}
+      title={t("Active organization")}
       value={session.orgId ?? orgs[0]?.id ?? ""}
       onChange={(e) => switchActiveOrg(e.target.value)}
     >
@@ -40,22 +41,23 @@ function OrgSwitcher() {
 // Theme switcher: System (follows the OS) + four concrete themes. Available signed-in or out.
 function ThemeSelect() {
   const theme = useTheme();
-  const label = THEMES.find((t) => t.value === theme)?.label ?? "Theme";
+  const list = themes();
+  const label = list.find((x) => x.value === theme)?.label ?? t("Theme");
   const tip =
     theme === "system"
-      ? "Theme: System — follows your device’s light/dark setting"
-      : `Theme: ${label}`;
+      ? t("Theme: System — follows your device’s light/dark setting")
+      : t("Theme: {name}", { name: label });
   return (
     <label className="theme-switch" title={tip}>
       <span className="theme-ico" aria-hidden="true">🎨</span>
       <select
         className="theme-select"
-        aria-label="Theme"
+        aria-label={t("Theme")}
         value={theme}
         onChange={(e) => setTheme(e.target.value as ThemeChoice)}
       >
-        {THEMES.map((t) => (
-          <option key={t.value} value={t.value}>{t.label}</option>
+        {list.map((x) => (
+          <option key={x.value} value={x.value}>{x.label}</option>
         ))}
       </select>
     </label>
@@ -75,8 +77,8 @@ function PlanBadge() {
       .catch(() => {});
   }, []);
   return (
-    <NavLink to="/plan" className="plan-badge" title="Manage plan">
-      ● {name ?? "Free"} plan
+    <NavLink to="/plan" className="plan-badge" title={t("Manage plan")}>
+      ● {t("{name} plan", { name: name ?? t("Free") })}
     </NavLink>
   );
 }
@@ -107,9 +109,10 @@ export default function AppShell() {
     });
   }
 
-  function comingSoon(label: string) {
-    setToast(`${label} is coming soon.`);
-    window.setTimeout(() => setToast((t) => (t === `${label} is coming soon.` ? null : t)), 3000);
+  // `message` is a whole translated sentence, e.g. t("Custom domains are coming soon.").
+  function comingSoon(message: string) {
+    setToast(message);
+    window.setTimeout(() => setToast((cur) => (cur === message ? null : cur)), 3000);
   }
 
   useEffect(() => {
@@ -127,7 +130,7 @@ export default function AppShell() {
           lnk<span className="dot">.</span>by
         </span>
         <div className="right">
-          <button className={"iconbtn wide-toggle" + (wide ? " on" : "")} onClick={toggleWide} title={wide ? "Fit to centered width" : "Fill the window width"} aria-label="Toggle full window width">
+          <button className={"iconbtn wide-toggle" + (wide ? " on" : "")} onClick={toggleWide} title={wide ? t("Fit to centered width") : t("Fill the window width")} aria-label={t("Toggle full window width")}>
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block" }}>
               {wide ? (
                 <path d="M9 3v4a2 2 0 0 1-2 2H3M21 9h-4a2 2 0 0 1-2-2V3M3 15h4a2 2 0 0 1 2 2v4M15 21v-4a2 2 0 0 1 2-2h4" />
@@ -148,16 +151,16 @@ export default function AppShell() {
                 // /me not loaded (still loading, or the API is unreachable): never strand the user
                 // without a way out, so keep Sign out next to the email.
                 <>
-                  <span className="muted" style={{ fontSize: 13 }} title={email ?? ""}>{email}</span>
-                  <button className="btn btn-ghost btn-sm" onClick={() => { session.signOut(); navigate("/"); }}>Sign out</button>
+                  <span className="muted" style={{ fontSize: 13 }} title={email ?? ""} dir="ltr">{email}</span>
+                  <button className="btn btn-ghost btn-sm" onClick={() => { session.signOut(); navigate("/"); }}>{t("Sign out")}</button>
                 </>
               )}
             </>
           ) : (
             <>
-              <span className="plan-badge">● Guest</span>
+              <span className="plan-badge">● {t("Guest")}</span>
               {/* One entry point: the sign-in page offers "Create one now" for new users. */}
-              <button className="btn btn-primary btn-sm" onClick={() => navigate("/login")}>Sign in</button>
+              <button className="btn btn-primary btn-sm" onClick={() => navigate("/login")}>{t("Sign in")}</button>
             </>
           )}
         </div>
@@ -165,27 +168,27 @@ export default function AppShell() {
 
       <div className={"shell" + (collapsed ? " nav-collapsed" : "")}>
         <aside className="side">
-          <button className="side-toggle" onClick={toggleCollapsed} title={collapsed ? "Expand menu" : "Collapse menu"} aria-label="Toggle menu">
+          <button className="side-toggle" onClick={toggleCollapsed} title={collapsed ? t("Expand menu") : t("Collapse menu")} aria-label={t("Toggle menu")}>
             {collapsed ? "»" : "«"}
           </button>
           <nav>
-            <SideLink to="/" icon="🔗" label="Links" end />
-            <SideLink to="/analytics" icon="📊" label="Analytics" />
-            <SideLink to="/pages" icon="📄" label="Pages" />
-            <SideLink to="/organizations" icon="🏢" label="Organization" />
-            <SideLink to="/plan" icon="⭐" label="Plan" />
-            <span className="navlabel">Grow</span>
-            <SideLink to="/campaigns" icon="🎯" label="Campaigns" />
-            <SideLink to="/protections" icon="🛡️" label="Brand protection" />
-            <SideStub icon="🌐" label="Custom domain" onClick={() => comingSoon("Custom domains")} />
-            <SideLink to="/settings" icon="⚙️" label="Settings" />
+            <SideLink to="/" icon="🔗" label={t("Links")} end />
+            <SideLink to="/analytics" icon="📊" label={t("Analytics")} />
+            <SideLink to="/pages" icon="📄" label={t("Pages")} />
+            <SideLink to="/organizations" icon="🏢" label={t("Organization")} />
+            <SideLink to="/plan" icon="⭐" label={t("Plan")} />
+            <span className="navlabel">{t("Grow")}</span>
+            <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
+            <SideLink to="/protections" icon="🛡️" label={t("Brand protection")} />
+            <SideStub icon="🌐" label={t("Custom domain")} onClick={() => comingSoon(t("Custom domains are coming soon."))} />
+            <SideLink to="/settings" icon="⚙️" label={t("Settings")} />
             {isAdmin && (
               <>
-                <span className="navlabel">Admin</span>
-                <SideLink to="/admin/plans" icon="🛠️" label="Plan catalog" />
-                <SideLink to="/admin/users" icon="🛡️" label="Moderation" />
-                <SideLink to="/admin/safety" icon="🚦" label="Safety review" />
-                <SideLink to="/admin/settings" icon="⚙️" label="System settings" />
+                <span className="navlabel">{t("Admin")}</span>
+                <SideLink to="/admin/plans" icon="🛠️" label={t("Plan catalog")} />
+                <SideLink to="/admin/users" icon="🛡️" label={t("Moderation")} />
+                <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
+                <SideLink to="/admin/settings" icon="⚙️" label={t("System settings")} />
               </>
             )}
           </nav>
@@ -211,8 +214,8 @@ function SideLink({ to, icon, label, end }: { to: string; icon: string; label: s
 // A not-yet-built nav item. Clicking it surfaces a "coming soon" note (via onClick).
 function SideStub({ icon, label, onClick }: { icon: string; label: string; onClick: () => void }) {
   return (
-    <a onClick={onClick} title={`${label} — coming soon`} style={{ cursor: "pointer" }}>
-      <span className="g">{icon}</span> <span className="navtext">{label} <span className="soon">soon</span></span>
+    <a onClick={onClick} title={t("{feature} — coming soon", { feature: label })} style={{ cursor: "pointer" }}>
+      <span className="g">{icon}</span> <span className="navtext">{label} <span className="soon">{t("soon")}</span></span>
     </a>
   );
 }

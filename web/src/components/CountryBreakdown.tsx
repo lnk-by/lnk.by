@@ -1,4 +1,4 @@
-import { displayName } from "../lib/i18n";
+import { displayName, t } from "../lib/i18n";
 // Country names and flags for the analytics breakdowns. Country keys are ISO alpha-2 (or "UNKNOWN"); names come from the
 // built-in Intl.DisplayNames (no bundled country table) and flags from the regional-indicator
 // codepoints.
@@ -8,7 +8,7 @@ const regionNames = { of: (code: string) => displayName("region", code) }; // in
 const isCode = (c: string) => /^[A-Z]{2}$/.test(c);
 
 export function countryName(code: string): string {
-  if (!isCode(code)) return code === "UNKNOWN" ? "Unknown" : code;
+  if (!isCode(code)) return code === "UNKNOWN" ? t("Unknown") : code;
   try {
     return regionNames?.of(code) ?? code;
   } catch {

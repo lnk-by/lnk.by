@@ -13,6 +13,23 @@ import { BundleEditor } from "../components/BundleEditor";
 import { CountrySelect } from "../components/CountrySelect";
 import { DeleteOrgDialog } from "../components/DeleteOrgDialog";
 import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
+import { fmtDate, fmtDateTime, t } from "../lib/i18n";
+
+// Display names for API enum values (the values themselves are sent to the API untranslated).
+function roleLabel(role: string): string {
+  switch (role) {
+    case "admin": return t("Admin");
+    case "member": return t("Member");
+    default: return role;
+  }
+}
+function orgStatusLabel(status: string): string {
+  switch (status) {
+    case "active": return t("active");
+    case "blocked": return t("blocked");
+    default: return status;
+  }
+}
 
 function switchOrg(id: string) {
   session.setActiveOrg(id);
@@ -90,7 +107,7 @@ export default function Organizations() {
         setInvites(await api.listInvitations().catch(() => [])); // admin-only; 403 → []
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load organizations.");
+      setError(e instanceof Error ? e.message : t("Failed to load organizations."));
     } finally {
       setLoading(false);
     }
@@ -113,7 +130,7 @@ export default function Organizations() {
       setOrgs((prev) => [...prev, o]);
       setNewOrgName("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create the organization.");
+      setError(e instanceof Error ? e.message : t("Couldn't create the organization."));
     }
   }
 
@@ -129,7 +146,7 @@ export default function Organizations() {
       setOrgs((prev) => prev.map((x) => (x.id === u.id ? u : x)));
       setEditingId(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Rename failed.");
+      setError(e instanceof Error ? e.message : t("Rename failed."));
     }
   }
 
@@ -158,7 +175,7 @@ export default function Organizations() {
       setInviteEmail("");
       setInvites(await api.listInvitations().catch(() => []));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create the invitation.");
+      setError(e instanceof Error ? e.message : t("Couldn't create the invitation."));
     }
   }
 
@@ -177,7 +194,7 @@ export default function Organizations() {
       setInvite({ token: res.token, email: i.email });
       setInvites(await api.listInvitations().catch(() => []));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't resend the invitation.");
+      setError(e instanceof Error ? e.message : t("Couldn't resend the invitation."));
     }
   }
 
@@ -189,7 +206,7 @@ export default function Organizations() {
       await api.setOrgExpectedCountry(o.id, code);
       setGeoByOrg((prev) => ({ ...prev, [o.id]: code }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't set the audience region.");
+      setError(e instanceof Error ? e.message : t("Couldn't set the audience region."));
     }
   }
 
@@ -197,7 +214,7 @@ export default function Organizations() {
   async function setOrgBlocked(o: Organization, block: boolean) {
     let note = "";
     if (block) {
-      const r = await prompt({ title: `Block organization "${o.name}"`, body: "Blocking disables the organization for all its members.", label: "Reason", placeholder: "e.g. spam", confirmLabel: "Block", danger: true });
+      const r = await prompt({ title: t("Block organization “{name}”", { name: o.name }), body: t("Blocking disables the organization for all its members."), label: t("Reason"), placeholder: t("e.g. spam"), confirmLabel: t("Block"), danger: true });
       if (r === null) return;
       note = r;
     }
@@ -206,7 +223,7 @@ export default function Organizations() {
       await api.setOrgStatus(o.id, block ? "blocked" : "active", note);
       setOrgs((prev) => prev.map((x) => (x.id === o.id ? { ...x, status: (block ? "blocked" : "active") as Organization["status"] } : x)));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't change the organization status.");
+      setError(e instanceof Error ? e.message : t("Couldn't change the organization status."));
     }
   }
 
@@ -216,7 +233,7 @@ export default function Organizations() {
       await api.cancelInvitation(token);
       setInvites((prev) => prev.filter((i) => i.token !== token));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't cancel the invitation.");
+      setError(e instanceof Error ? e.message : t("Couldn't cancel the invitation."));
     }
   }
 
@@ -227,7 +244,7 @@ export default function Organizations() {
       await api.changeMemberRole(activeId, m.customerId, role);
       setMembers((prev) => prev.map((x) => (x.customerId === m.customerId ? { ...x, role } : x)));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't change the role.");
+      setError(e instanceof Error ? e.message : t("Couldn't change the role."));
     }
   }
 
@@ -236,8 +253,8 @@ export default function Organizations() {
     const self = m.customerId === myId;
     const ok = await confirm(
       self
-        ? { title: "Leave organization?", body: "You'll lose access to this organization's links and campaigns.", confirmLabel: "Leave", danger: true }
-        : { title: "Remove member?", body: `${m.email} will lose access to this organization.`, confirmLabel: "Remove", danger: true },
+        ? { title: t("Leave organization?"), body: t("You'll lose access to this organization's links and campaigns."), confirmLabel: t("Leave"), danger: true }
+        : { title: t("Remove member?"), body: t("{email} will lose access to this organization.", { email: m.email }), confirmLabel: t("Remove"), danger: true },
     );
     if (!ok) return;
     setError(null);
@@ -250,15 +267,15 @@ export default function Organizations() {
       }
       setMembers((prev) => prev.filter((x) => x.customerId !== m.customerId));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't remove the member.");
+      setError(e instanceof Error ? e.message : t("Couldn't remove the member."));
     }
   }
 
   if (!isLoggedIn) {
     return (
       <>
-        <div className="page-head"><h1>Organization</h1></div>
-        <SignInPrompt note="Manage your organizations, members and invitations." />
+        <div className="page-head"><h1>{t("Organization")}</h1></div>
+        <SignInPrompt note={t("Manage your organizations, members and invitations.")} />
       </>
     );
   }
@@ -266,14 +283,14 @@ export default function Organizations() {
   const q = orgQuery.trim().toLowerCase();
   const visibleOrgs = orgs.filter((o) => !q || o.name.toLowerCase().includes(q));
   const url = invite ? inviteUrl(invite.token) : "";
-  const orgName = activeOrg?.name ?? "the organization";
+  const orgName = activeOrg?.name ?? t("the organization");
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Organization</h1>
-          <div className="sub">Switch between organizations, manage the active one, and invite teammates.</div>
+          <h1>{t("Organization")}</h1>
+          <div className="sub">{t("Switch between organizations, manage the active one, and invite teammates.")}</div>
         </div>
       </div>
 
@@ -282,23 +299,23 @@ export default function Organizations() {
       {/* --- your organizations --- */}
       <form className="card create" onSubmit={createOrg}>
         <div className="create-row">
-          <label className="field" aria-label="New organization name">
+          <label className="field" aria-label={t("New organization name")}>
             <span className="glyph">🏢</span>
-            <input type="text" placeholder="New organization name…" value={newOrgName} onChange={(e) => setNewOrgName(e.target.value)} />
+            <input type="text" placeholder={t("New organization name…")} value={newOrgName} onChange={(e) => setNewOrgName(e.target.value)} />
           </label>
-          <button className="btn btn-primary">Create</button>
+          <button className="btn btn-primary">{t("Create")}</button>
         </div>
       </form>
 
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="list-toolbar">
-          <h2 style={{ margin: 0, fontSize: 15 }}>Your organizations</h2>
+          <h2 style={{ margin: 0, fontSize: 15 }}>{t("Your organizations")}</h2>
           {orgs.length > 4 && (
-            <input className="search" type="search" placeholder="Search…" value={orgQuery} onChange={(e) => setOrgQuery(e.target.value)} />
+            <input className="search" type="search" placeholder={t("Search…")} value={orgQuery} onChange={(e) => setOrgQuery(e.target.value)} />
           )}
         </div>
         {loading ? (
-          <div className="empty"><span className="spinner" /> Loading…</div>
+          <div className="empty"><span className="spinner" /> {t("Loading…")}</div>
         ) : (
           <div className="table-wrap">
             <table className="links">
@@ -322,36 +339,36 @@ export default function Organizations() {
                         ) : (
                           <strong>{o.name}</strong>
                         )}
-                        {active && <span className="plan-tag" style={{ position: "static", marginLeft: 8 }}>Active</span>}
-                        {o.status !== "active" && <span className="plan-tag" style={{ position: "static", marginLeft: 8, background: "#c0392b22", color: "#c0392b" }}>{o.status}</span>}
+                        {active && <span className="plan-tag" style={{ position: "static", marginInlineStart: 8 }}>{t("Active")}</span>}
+                        {o.status !== "active" && <span className="plan-tag" style={{ position: "static", marginInlineStart: 8, background: "#c0392b22", color: "#c0392b" }}>{orgStatusLabel(o.status)}</span>}
                       </td>
-                      <td style={{ textAlign: "right" }}>
+                      <td style={{ textAlign: "end" }}>
                         <div style={{ display: "flex", gap: 6, justifyContent: "flex-end", alignItems: "center" }}>
                           {canManage && (
                             <CountrySelect
                               value={geoByOrg[o.id] ?? ""}
                               onChange={(code) => void saveOrgGeo(o, code)}
-                              emptyLabel="🌍 Region…"
+                              emptyLabel={`🌍 ${t("Region…")}`}
                               style={{ maxWidth: 170 }}
                             />
                           )}
-                          {superadmin && <button className="iconbtn" title="Override this organization's limits" onClick={() => void openOrgLimits(o.id)}>⚡ Limits</button>}
+                          {superadmin && <button className="iconbtn" title={t("Override this organization's limits")} onClick={() => void openOrgLimits(o.id)}>⚡ {t("Limits")}</button>}
                           {superadmin && (o.status === "active"
-                            ? <button className="iconbtn danger" title="Block this organization" onClick={() => void setOrgBlocked(o, true)}>Block</button>
-                            : <button className="iconbtn" title="Unblock this organization" onClick={() => void setOrgBlocked(o, false)}>Unblock</button>)}
+                            ? <button className="iconbtn danger" title={t("Block this organization")} onClick={() => void setOrgBlocked(o, true)}>{t("Block")}</button>
+                            : <button className="iconbtn" title={t("Unblock this organization")} onClick={() => void setOrgBlocked(o, false)}>{t("Unblock")}</button>)}
                           {!active
-                            ? <button className="iconbtn key" onClick={() => switchOrg(o.id)}>Switch</button>
-                            : <button className="iconbtn" aria-hidden="true" tabIndex={-1} disabled style={{ visibility: "hidden" }}>Switch</button>}
+                            ? <button className="iconbtn key" onClick={() => switchOrg(o.id)}>{t("Switch")}</button>
+                            : <button className="iconbtn" aria-hidden="true" tabIndex={-1} disabled style={{ visibility: "hidden" }}>{t("Switch")}</button>}
                           {canManage && editingId === o.id && (
                             <>
-                              <button className="iconbtn" onClick={() => void saveRename(o)}>Save</button>
-                              <button className="iconbtn" onClick={() => setEditingId(null)}>Cancel</button>
+                              <button className="iconbtn" onClick={() => void saveRename(o)}>{t("Save")}</button>
+                              <button className="iconbtn" onClick={() => setEditingId(null)}>{t("Cancel")}</button>
                             </>
                           )}
                           {canManage && editingId !== o.id && (
                             <>
-                              <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>Rename</button>
-                              <button className="iconbtn danger" onClick={() => setDelTarget(o)}>Delete</button>
+                              <button className="iconbtn" onClick={() => { setEditingId(o.id); setEditName(o.name); }}>{t("Rename")}</button>
+                              <button className="iconbtn danger" onClick={() => setDelTarget(o)}>{t("Delete")}</button>
                             </>
                           )}
                         </div>
@@ -369,10 +386,10 @@ export default function Organizations() {
       {activeOrg && (
         <>
           <div className="page-head">
-            <div><h2 style={{ fontSize: 18 }}>Members of {activeOrg.name}</h2></div>
+            <div><h2 style={{ fontSize: 18 }}>{t("Members of {name}", { name: activeOrg.name })}</h2></div>
             {superadmin && (
-              <button className="btn btn-ghost btn-sm" onClick={() => activeId && void openOrgLimits(activeId)} title="Grant this organization capabilities above its plan">
-                ⚡ Organization limits
+              <button className="btn btn-ghost btn-sm" onClick={() => activeId && void openOrgLimits(activeId)} title={t("Grant this organization capabilities above its plan")}>
+                ⚡ {t("Organization limits")}
               </button>
             )}
           </div>
@@ -380,27 +397,27 @@ export default function Organizations() {
           {isAdmin && (
             <form className="card create" onSubmit={sendInvite}>
               <div className="create-row">
-                <label className="field" aria-label="Invite email">
+                <label className="field" aria-label={t("Invite email")}>
                   <span className="glyph">✉️</span>
-                  <input type="email" placeholder="teammate@email.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
+                  <input type="email" dir="ltr" placeholder="teammate@email.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
                 </label>
                 <select className="filter-select" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as OrgRole)}>
-                  <option value="member">Member</option>
-                  <option value="admin">Admin</option>
+                  <option value="member">{roleLabel("member")}</option>
+                  <option value="admin">{roleLabel("admin")}</option>
                 </select>
-                <button className="btn btn-primary">Invite</button>
+                <button className="btn btn-primary">{t("Invite")}</button>
               </div>
               {invite && (
                 <div className="invite-result">
-                  <div className="mono invite-link" title={url}>{url}</div>
+                  <div className="mono invite-link" dir="ltr" title={url}>{url}</div>
                   <div className="invite-actions">
                     <ShareButtons
                       social={false}
-                      content={{ url, subject: `Join ${orgName} on lnk.by`, body: inviteMessage(orgName, url), email: invite.email }}
+                      content={{ url, subject: t("Join {org} on lnk.by", { org: orgName }), body: inviteMessage(orgName, url), email: invite.email }}
                       serverSend={mailEnabled ? () => api.sendInvitation(invite.token).then(() => {}) : undefined}
                     />
                   </div>
-                  <div className="sched-hint">Invite created for {invite.email}. Send it however you like — they accept by opening the link and signing in.</div>
+                  <div className="sched-hint">{t("Invite created for {email}. Send it however you like — they accept by opening the link and signing in.", { email: invite.email })}</div>
                 </div>
               )}
             </form>
@@ -408,24 +425,24 @@ export default function Organizations() {
 
           {isAdmin && invites.length > 0 && (
             <div className="card" style={{ marginBottom: 16 }}>
-              <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Pending invitations</h2></div>
+              <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>{t("Pending invitations")}</h2></div>
               <div className="table-wrap">
                 <table className="links">
                   <thead>
-                    <tr><th>Email</th><th>Role</th><th>Expires</th><th /></tr>
+                    <tr><th>{t("Email")}</th><th>{t("Role")}</th><th>{t("Expires")}</th><th /></tr>
                   </thead>
                   <tbody>
                     {invites.map((i) => (
                       <tr key={i.token}>
                         <td>
-                          <strong>{i.email}</strong>
-                          {i.invitedBy && <div className="muted" style={{ fontSize: 12 }}>invited by {i.invitedBy}</div>}
+                          <strong dir="ltr">{i.email}</strong>
+                          {i.invitedBy && <div className="muted" style={{ fontSize: 12 }}>{t("invited by {name}", { name: i.invitedBy })}</div>}
                         </td>
-                        <td><span className="muted">{i.role}</span></td>
-                        <td><span className="muted" title={new Date(i.validUntil).toLocaleString()}>{new Date(i.validUntil).toLocaleDateString()}</span></td>
-                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          <button className="iconbtn" onClick={() => void resendInvite(i)} title="Show the invite link again to resend it">Resend</button>
-                          <button className="iconbtn danger" onClick={() => void cancelInvite(i.token)}>Cancel</button>
+                        <td><span className="muted">{roleLabel(i.role)}</span></td>
+                        <td><span className="muted" title={fmtDateTime(i.validUntil)}>{fmtDate(i.validUntil)}</span></td>
+                        <td style={{ textAlign: "end", whiteSpace: "nowrap" }}>
+                          <button className="iconbtn" onClick={() => void resendInvite(i)} title={t("Show the invite link again to resend it")}>{t("Resend")}</button>
+                          <button className="iconbtn danger" onClick={() => void cancelInvite(i.token)}>{t("Cancel")}</button>
                         </td>
                       </tr>
                     ))}
@@ -439,15 +456,15 @@ export default function Organizations() {
             <div className="table-wrap">
               <table className="links">
                 <thead>
-                  <tr><th>Member</th><th>Role</th><th /></tr>
+                  <tr><th>{t("Member")}</th><th>{t("Role")}</th><th /></tr>
                 </thead>
                 <tbody>
                   {members.map((m) => (
                     <tr key={m.customerId}>
                       <td>
                         <strong>{m.name || m.email}</strong>
-                        {m.name && <div className="muted" style={{ fontSize: 12.5 }}>{m.email}</div>}
-                        {m.customerId === myId && <span className="muted"> (you)</span>}
+                        {m.name && <div className="muted" dir="ltr" style={{ fontSize: 12.5 }}>{m.email}</div>}
+                        {m.customerId === myId && <span className="muted"> {t("(you)")}</span>}
                       </td>
                       <td>
                         {isAdmin ? (
@@ -455,25 +472,25 @@ export default function Organizations() {
                             className="filter-select"
                             value={m.role}
                             disabled={m.customerId === myId}
-                            title={m.customerId === myId ? "You can't change your own role — ask another admin" : undefined}
+                            title={m.customerId === myId ? t("You can't change your own role — ask another admin") : undefined}
                             onChange={(e) => void setRole(m, e.target.value as OrgRole)}
                           >
-                            <option value="member">Member</option>
-                            <option value="admin">Admin</option>
+                            <option value="member">{roleLabel("member")}</option>
+                            <option value="admin">{roleLabel("admin")}</option>
                           </select>
                         ) : (
-                          <span className="muted">{m.role}</span>
+                          <span className="muted">{roleLabel(m.role)}</span>
                         )}
                       </td>
-                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <td style={{ textAlign: "end", whiteSpace: "nowrap" }}>
                         {isAdmin && (
-                          <button className="iconbtn" title="Capability limits for this member" onClick={() => void openMemberLimits(m)}>
-                            ⚡ Limits
+                          <button className="iconbtn" title={t("Capability limits for this member")} onClick={() => void openMemberLimits(m)}>
+                            ⚡ {t("Limits")}
                           </button>
                         )}
                         {(isAdmin || m.customerId === myId) && (
                           <button className="iconbtn danger" onClick={() => void removeMember(m)}>
-                            {m.customerId === myId ? "Leave" : "Remove"}
+                            {m.customerId === myId ? t("Leave") : t("Remove")}
                           </button>
                         )}
                       </td>
@@ -487,13 +504,13 @@ export default function Organizations() {
       )}
 
       <div style={{ marginTop: 16 }}>
-        <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to links</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>{t("← Back to links")}</button>
       </div>
 
       {limitMember && activeId && (
         <BundleEditor
-          title={`Limits · ${limitMember.name || limitMember.email}`}
-          subtitle="Override this member's capabilities within the org. Unchecked = inherit from the org. You can't grant above what the org has."
+          title={t("Limits · {name}", { name: limitMember.name || limitMember.email })}
+          subtitle={t("Override this member's capabilities within the org. Unchecked = inherit from the org. You can't grant above what the org has.")}
           effective={eff}
           load={() => api.memberOverride(activeId, limitMember.customerId)}
           save={(b) => api.setMemberOverride(activeId, limitMember.customerId, b)}
@@ -502,8 +519,8 @@ export default function Organizations() {
       )}
       {limitOrgId && (
         <BundleEditor
-          title={`Organization limits · ${orgs.find((o) => o.id === limitOrgId)?.name ?? ""}`}
-          subtitle="Grant this organization capabilities above its plan (superadmin comp). Unchecked = inherit from the plan."
+          title={t("Organization limits · {name}", { name: orgs.find((o) => o.id === limitOrgId)?.name ?? "" })}
+          subtitle={t("Grant this organization capabilities above its plan (superadmin comp). Unchecked = inherit from the plan.")}
           effective={eff}
           load={() => api.orgOverride(limitOrgId)}
           save={(b) => api.setOrgOverride(limitOrgId, b)}

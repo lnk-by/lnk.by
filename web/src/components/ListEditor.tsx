@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
-import { FieldControl } from "./FieldControl";
+import { FieldControl, serverLabel } from "./FieldControl";
+import { t } from "../lib/i18n";
 import type { TemplateField } from "../api/types";
 
 type Item = Record<string, string>;
@@ -16,7 +17,7 @@ export function ListEditor({
   initial,
   onApply,
   onClose,
-  addLabel = "+ Add item",
+  addLabel,
 }: {
   title: string;
   subtitle?: string;
@@ -57,35 +58,35 @@ export function ListEditor({
             <h2>{title}</h2>
             {subtitle && <div className="sub">{subtitle}</div>}
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
         </div>
 
         <div className="links-body">
-          {items.length === 0 && <div className="empty">Nothing yet — add your first below.</div>}
+          {items.length === 0 && <div className="empty">{t("Nothing yet — add your first below.")}</div>}
           {items.map((it, i) => (
             <div className="branch list-item" key={i}>
               <div className="list-item-head">
                 <span className="list-item-n">#{i + 1}</span>
                 <div className="link-reorder">
-                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up">▲</button>
-                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label="Move down">▼</button>
+                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
+                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label={t("Move down")}>▼</button>
                 </div>
-                <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label="Remove">✕</button>
+                <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label={t("Remove")}>✕</button>
               </div>
               {fields.map((f) => (
                 <div className="fld" key={f.key}>
-                  <label>{f.label}</label>
+                  <label>{serverLabel(f.label)}</label>
                   <FieldControl field={f} value={it[f.key] ?? ""} onChange={(v) => setItem(i, f.key, v)} idPrefix={`item${i}`} />
                 </div>
               ))}
             </div>
           ))}
-          <button className="btn btn-ghost btn-sm" onClick={add}>{addLabel}</button>
+          <button className="btn btn-ghost btn-sm" onClick={add}>{addLabel ?? t("+ Add item")}</button>
         </div>
 
         <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button className="btn btn-primary" onClick={done}>Apply</button>
+          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
+          <button className="btn btn-primary" onClick={done}>{t("Apply")}</button>
         </div>
       </div>
     </div>

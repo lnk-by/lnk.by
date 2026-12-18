@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
+import { t } from "../lib/i18n";
+import { rich } from "../lib/rich";
 
 // Public accept page for a superadmin invitation (/superadmin-invite/:token). The invitee signs
 // in (or signs up) with the invited email, then accepts to be elevated to platform superadmin.
@@ -23,7 +25,7 @@ export default function SuperadminAccept() {
         const d = await api.describeSuperadminInvite(token);
         if (alive) setInfo(d);
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : "This invitation link is not valid.");
+        if (alive) setError(e instanceof Error ? e.message : t("This invitation link is not valid."));
       } finally {
         if (alive) setLoading(false);
       }
@@ -46,7 +48,7 @@ export default function SuperadminAccept() {
       await api.acceptSuperadminInvite(token);
       navigate("/admin/settings");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't accept the invitation.");
+      setError(e instanceof Error ? e.message : t("Couldn't accept the invitation."));
     } finally {
       setAccepting(false);
     }
@@ -60,33 +62,33 @@ export default function SuperadminAccept() {
         </span>
 
         {loading ? (
-          <div className="empty" style={{ marginTop: 18 }}><span className="spinner" /> Loading invitation…</div>
+          <div className="empty" style={{ marginTop: 18 }}><span className="spinner" /> {t("Loading invitation…")}</div>
         ) : error && !info ? (
           <>
-            <h1 style={{ marginTop: 14 }}>Admin invitation</h1>
+            <h1 style={{ marginTop: 14 }}>{t("Admin invitation")}</h1>
             <div className="err" style={{ marginTop: 10 }}>{error}</div>
-            <button className="btn btn-ghost" style={{ width: "100%", marginTop: 8 }} onClick={() => navigate("/")}>Go to lnk.by</button>
+            <button className="btn btn-ghost" style={{ width: "100%", marginTop: 8 }} onClick={() => navigate("/")}>{t("Go to {site}", { site: "lnk.by" })}</button>
           </>
         ) : info ? (
           <>
-            <h1 style={{ marginTop: 14 }}>Admin invitation</h1>
+            <h1 style={{ marginTop: 14 }}>{t("Admin invitation")}</h1>
             <p className="sub">
-              You've been invited to become a platform <strong>administrator</strong>
-              {info.email ? <> (invited as {info.email})</> : null}.
+              {rich(t("You've been invited to become a platform {administrator}."), { administrator: <strong>{t("administrator")}</strong> })}
+              {info.email ? <> {rich(t("Invited as {email}."), { email: <span dir="ltr">{info.email}</span> })}</> : null}
             </p>
 
             {error && <div className="err">{error}</div>}
 
             {info.expired ? (
-              <div className="err">This invitation has expired — ask an admin to send a new one.</div>
+              <div className="err">{t("This invitation has expired — ask an admin to send a new one.")}</div>
             ) : (
               <button className="btn btn-primary" style={{ width: "100%", marginTop: 8 }} disabled={accepting} onClick={() => void accept()}>
-                {accepting ? <span className="spinner" /> : isLoggedIn ? "Accept & become admin" : "Sign in to accept"}
+                {accepting ? <span className="spinner" /> : isLoggedIn ? t("Accept & become admin") : t("Sign in to accept")}
               </button>
             )}
             {!isLoggedIn && !info.expired && (
               <p className="muted" style={{ fontSize: 12.5, marginTop: 14, textAlign: "center" }}>
-                Sign in with <strong>{info.email}</strong> to accept.
+                {rich(t("Sign in with {email} to accept."), { email: <strong dir="ltr">{info.email}</strong> })}
               </p>
             )}
           </>
@@ -95,3 +97,4 @@ export default function SuperadminAccept() {
     </div>
   );
 }
+
