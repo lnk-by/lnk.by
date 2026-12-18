@@ -2890,7 +2890,13 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
 		Language:  header.Get("accept-language"),
 		OrgID:     url.OrganizationID,
 		Country:   stats.ResolveCountry(ctx, header.Get(edgeCountryHeader()), ip, url.OrganizationID),
+		Host:      c.Request.Host,
 	}
+	q := map[string]string{}
+	for k, v := range c.Request.URL.Query() {
+		q[k] = v[0]
+	}
+	event.SetQuery(q)
 	return stats.Process(ctx, event)
 }
 

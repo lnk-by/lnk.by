@@ -108,29 +108,45 @@ func RunScript(ctx context.Context, path string) error {
 	return nil
 }
 
+// Stmt is one SQL statement with its arguments, for BulkExec.
+type Stmt struct {
+	SQL  string
+	Args []any
+}
+
+// BulkUpdateWithID runs every receiver's SQL with `$1` = id, atomically in one round trip (see BulkExec).
 func BulkUpdateWithID[T any](
 	ctx context.Context,
 	receivers []func(context.Context, T) string,
 	t T,
 	id string,
 ) error {
+	stmts := make([]Stmt, 0, len(receivers))
+	for _, receiver := range receivers {
+		stmts = append(stmts, Stmt{SQL: receiver(ctx, t), Args: []any{id}})
+	}
+	return BulkExec(ctx, stmts)
+}
+
+// BulkExec runs the statements atomically in a single round trip.
+//
+// Pipelining instead of one Exec per statement (plus a separate Begin and Commit): pgx sends the
+// whole batch in one network write and reads the results back together, so this hot path (every
+// redirect records a click here) drops from Begin + N×Exec + Commit round trips to one. BEGIN/COMMIT
+// are queued around the statements to keep the set atomic: without an explicit transaction, pgx runs
+// each pipelined statement in its own implicit transaction. If a statement fails mid-batch the
+// transaction aborts and the queued COMMIT executes as a rollback, so there is no partial write.
+func BulkExec(ctx context.Context, stmts []Stmt) error {
 	conn, err := Get(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 
-	// Pipeline all statements in a single round-trip instead of one Exec per receiver (plus a
-	// separate Begin and Commit). pgx sends the whole batch in one network write and reads the
-	// results back together, so this hot path — every redirect records a click here — drops from
-	// Begin + N×Exec + Commit round-trips to one. BEGIN/COMMIT are queued around the receivers to
-	// keep the set atomic: without an explicit transaction, pgx runs each pipelined statement in
-	// its own implicit transaction. If a statement fails mid-batch the transaction aborts and the
-	// queued COMMIT executes as a rollback, so there is no partial write.
 	batch := &pgx.Batch{}
 	batch.Queue("BEGIN")
-	for _, receiver := range receivers {
-		batch.Queue(receiver(ctx, t), id) // `$1` will be replaced with `id`
+	for _, s := range stmts {
+		batch.Queue(s.SQL, s.Args...)
 	}
 	batch.Queue("COMMIT")
 

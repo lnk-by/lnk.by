@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-var countTables = []string{"total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+var countTables = []string{"total_count", "daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
 
 func TestMain(m *testing.M) {
 	os.Exit(
