@@ -58,6 +58,31 @@ static assets it serves via relative paths.
 cd server && go run .
 ```
 
+### Running with the web UI
+
+**Dev (hot reload):** two processes. Vite on `:5173` proxies the API to the server.
+
+```sh
+cd server && go run .        # API on :8080 (.env: APP_BASE_URL=http://localhost:5173)
+cd web && npm run dev        # open http://localhost:5173
+```
+
+**Unified (one process):** the server also serves the built UI.
+
+```sh
+cd web && npm run build && cp ../deploy/env-config/unified.js dist/env-config.js
+cd ../server && SERVE_UI=../web/dist APP_BASE_URL=http://localhost:8080 go run .
+# open http://localhost:8080
+```
+
+- Don't skip the `cp` step. Without it the UI calls `/api`, which only the vite proxy serves.
+- Variables on the command line override `.env`.
+- For social login in this mode, register `http://localhost:8080/auth/oauth/<provider>/callback`
+  with the provider.
+- There's no hot reload: run `npm run build` again after UI changes.
+
+For production layouts (Caddy, unified or split), see [`deploy/README.md`](deploy/README.md).
+
 ### Authentication
 
 The server resolves each request into a `Principal` via an authenticator chosen by
