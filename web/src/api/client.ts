@@ -37,7 +37,7 @@ import type {
   Superadmin,
 } from "./types";
 
-const BASE = import.meta.env.VITE_API_BASE ?? "/api";
+export const BASE = import.meta.env.VITE_API_BASE ?? "/api";
 
 export class ApiError extends Error {
   status: number;
@@ -103,7 +103,31 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
-  config: () => request<{ shortUrlBase: string }>("/config", { anonymous: true }),
+  config: () => request<{ shortUrlBase: string; authMode: string; oauthProviders: string[]; passwordMinLength: number; passwordRequireMixed: boolean; mailEnabled: boolean }>("/config", { anonymous: true }),
+
+  // --- local auth (AUTH_MODE=local): the server is the identity provider ---
+  signup: (email: string, name: string, password: string) =>
+    request<{ accessToken?: string; message?: string; sub?: string; email?: string }>("/auth/signup", { method: "POST", body: { email, name, password }, anonymous: true }),
+  login: (email: string, password: string) =>
+    request<{ accessToken: string; sub: string; email: string }>("/auth/login", { method: "POST", body: { email, password }, anonymous: true }),
+  logout: () => request<unknown>("/auth/logout", { method: "POST" }).catch(() => {}),
+  verifyEmail: (token: string) =>
+    request<{ accessToken: string; sub: string; email: string }>("/auth/verify-email", { method: "POST", body: { token }, anonymous: true }),
+  resendVerification: (email: string) =>
+    request<{ message: string }>("/auth/resend-verification", { method: "POST", body: { email }, anonymous: true }),
+  requestReset: (email: string) =>
+    request<{ message: string }>("/auth/request-reset", { method: "POST", body: { email }, anonymous: true }),
+  resetPassword: (token: string, password: string) =>
+    request<{ message: string }>("/auth/reset", { method: "POST", body: { token, password }, anonymous: true }),
+  // passwordless: email a one-time sign-in code, then verify it
+  requestCode: (email: string) =>
+    request<{ message: string }>("/auth/request-code", { method: "POST", body: { email }, anonymous: true }),
+  verifyCode: (email: string, code: string) =>
+    request<{ accessToken: string; sub: string; email: string }>("/auth/verify-code", { method: "POST", body: { email, code }, anonymous: true }),
+  // linked social accounts (authenticated)
+  listIdentities: () => request<{ provider: string; email: string }[]>("/auth/identities"),
+  linkToken: () => request<{ linkToken: string }>("/auth/link-token", { method: "POST" }),
+  unlinkIdentity: (provider: string) => request<unknown>(`/auth/identities/${provider}`, { method: "DELETE" }),
 
   me: () => request<Me>("/me"),
 
@@ -156,6 +180,11 @@ export const api = {
 
   cancelInvitation: (token: string) =>
     request<unknown>(`/invitations/${token}`, { method: "DELETE", orgScoped: true }),
+  // server-side email delivery of an invite (available when the server has a mail transport)
+  sendInvitation: (token: string) =>
+    request<{ sent: boolean; to: string }>(`/invitations/${token}/send`, { method: "POST", orgScoped: true }),
+  sendSuperadminInvite: (token: string) =>
+    request<{ sent: boolean; to: string }>(`/superadmin-invites/${token}/send`, { method: "POST" }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
 

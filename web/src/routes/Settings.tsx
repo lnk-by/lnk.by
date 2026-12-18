@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { CountrySelect } from "../components/CountrySelect";
+import { ConnectedAccounts } from "../components/ConnectedAccounts";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
@@ -123,6 +124,8 @@ export default function Settings() {
           <div className="muted" style={{ marginBottom: 12 }}>{orgs.length} organization{orgs.length === 1 ? "" : "s"}</div>
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/organizations")}>Manage organizations →</button>
         </div>
+
+        <ConnectedAccounts />
 
         {orgGeo && (
           <div className="card pad">

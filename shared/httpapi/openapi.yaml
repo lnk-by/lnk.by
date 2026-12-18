@@ -39,6 +39,112 @@ security:
   - bearerAuth: []
 
 paths:
+  # --- Local auth (mounted only when AUTH_MODE=local). The server is the identity provider. ---
+  /auth/signup:
+    post:
+      tags: [auth]
+      summary: Create an email+password account (local auth). 200 with a token if verification is off, else 202.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, name, password], properties: { email: { type: string, format: email }, name: { type: string }, password: { type: string } } } } } }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { type: object, properties: { accessToken: { type: string }, sub: { type: string }, email: { type: string } } } } } }
+        "202": { description: Verification email sent }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { description: Email already registered }
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Email+password login (local auth). Returns a session token.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, password], properties: { email: { type: string }, password: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { accessToken: { type: string }, sub: { type: string }, email: { type: string } } } } } }
+        "401": { description: Invalid email or password }
+        "403": { description: Account blocked or email not verified }
+        "429": { description: Too many attempts }
+  /auth/logout:
+    post: { tags: [auth], summary: Log out (stateless — the client drops the token), responses: { "204": { description: No content } } }
+  /auth/verify-email:
+    post:
+      tags: [auth]
+      summary: Verify an email via the emailed token; logs the user in.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token], properties: { token: { type: string } } } } } }
+      responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/BadRequest" } }
+  /auth/resend-verification:
+    post:
+      tags: [auth]
+      summary: Resend the verification email (always 202, enumeration-safe).
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { email: { type: string } } } } } }
+      responses: { "202": { description: Accepted }, "429": { description: Too many attempts } }
+  /auth/request-reset:
+    post:
+      tags: [auth]
+      summary: Request a password-reset email (always 202, enumeration-safe).
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { email: { type: string } } } } } }
+      responses: { "202": { description: Accepted }, "429": { description: Too many attempts } }
+  /auth/reset:
+    post:
+      tags: [auth]
+      summary: Set a new password using a reset token (single-use).
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [token, password], properties: { token: { type: string }, password: { type: string } } } } } }
+      responses: { "200": { description: OK }, "400": { $ref: "#/components/responses/BadRequest" }, "429": { description: Too many attempts } }
+  /auth/request-code:
+    post:
+      tags: [auth]
+      summary: Passwordless login — email a one-time 6-digit sign-in code (requires a mail transport; always 202).
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email], properties: { email: { type: string } } } } } }
+      responses: { "202": { description: Accepted }, "400": { $ref: "#/components/responses/BadRequest" }, "429": { description: Too many attempts } }
+  /auth/verify-code:
+    post:
+      tags: [auth]
+      summary: Verify a one-time sign-in code and log in (creates the account on first use). Returns a session token.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [email, code], properties: { email: { type: string }, code: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { accessToken: { type: string }, sub: { type: string }, email: { type: string } } } } } }
+        "401": { description: Invalid or expired code }
+        "403": { description: Account blocked }
+        "429": { description: Too many attempts }
+  /auth/identities:
+    get:
+      tags: [auth]
+      summary: The current user's linked social providers.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { provider: { type: string }, email: { type: string } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/link-token:
+    post:
+      tags: [auth]
+      summary: Mint a short-lived token to attach a social provider to the current account.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { linkToken: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/identities/{provider}:
+    delete:
+      tags: [auth]
+      parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
+      summary: Unlink a social provider (refused if it's the only sign-in method).
+      responses: { "200": { description: OK }, "401": { $ref: "#/components/responses/Unauthorized" } }
+  /auth/oauth/{provider}/start:
+    get:
+      tags: [auth]
+      summary: Begin social login (redirects to the provider). ?next= return path; ?link= an authenticated link-token to attach instead of sign in.
+      security: []
+      parameters: [ { name: provider, in: path, required: true, schema: { type: string } }, { name: next, in: query, schema: { type: string } }, { name: link, in: query, schema: { type: string } } ]
+      responses: { "302": { description: Redirect to provider }, "404": { description: Unknown/unconfigured provider } }
+  /auth/oauth/{provider}/callback:
+    get:
+      tags: [auth]
+      summary: OAuth callback — exchanges the code and redirects back to the app with a session token (or links the provider).
+      security: []
+      parameters: [ { name: provider, in: path, required: true, schema: { type: string } }, { name: code, in: query, schema: { type: string } }, { name: state, in: query, schema: { type: string } } ]
+      responses: { "302": { description: Redirect back to the app } }
+
   /dev/login:
     post:
       tags: [auth]
@@ -1067,6 +1173,16 @@ paths:
                   token: { type: string }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /invitations/{token}/send:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    post:
+      tags: [invitations]
+      summary: Email the invitation to its recipient via the server (admin only; requires a configured mail transport)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { sent: { type: boolean }, to: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /invitations/{token}:
     parameters: [ { $ref: "#/components/parameters/Token" } ]
     get:
@@ -1143,6 +1259,16 @@ paths:
                 properties:
                   status: { type: string, enum: [granted, already, invited] }
                   token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /superadmin-invites/{token}/send:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    post:
+      tags: [superadmins]
+      summary: Email a superadmin invitation to its recipient via the server (superadmin; requires a configured mail transport)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { sent: { type: boolean }, to: { type: string } } } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }

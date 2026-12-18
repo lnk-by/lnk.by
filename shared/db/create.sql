@@ -103,6 +103,11 @@ CREATE TABLE IF NOT EXISTS customer (
 	status VARCHAR(16) CHECK (status IN ('active', 'blocked', 'cancelled', 'deleted')),
 	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
 	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of this user's flagged URL-creation attempts
+	-- Local auth (AUTH_MODE=local): bcrypt hash (NULL = external IdP / dev user), verified flag, and the
+	-- password-changed anchor that makes reset tokens single-use. See docs/AUTH.md.
+	password_hash TEXT,
+	email_verified BOOLEAN NOT NULL DEFAULT false,
+	pw_changed_at TIMESTAMPTZ,
 	-- Personal billing tier for an org-less (independent) user — mirrors organization.plan.
 	plan INT NOT NULL DEFAULT 0,
 	-- The user's personal capability override bundle; its parent is def:usr:<plan>.
@@ -110,6 +115,31 @@ CREATE TABLE IF NOT EXISTS customer (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Case-insensitive email uniqueness for live accounts (cancelled/deleted rows may repeat an email).
+CREATE UNIQUE INDEX IF NOT EXISTS idx_customer_email_live ON customer (lower(email)) WHERE status NOT IN ('cancelled', 'deleted');
+
+-- One-time sign-in codes (passwordless login). The code is the auth tool; 'channel' is how it's
+-- delivered (email now, SMS/WhatsApp later). See shared/service/logincode.
+CREATE TABLE IF NOT EXISTS login_code (
+	channel     VARCHAR(16)  NOT NULL,
+	destination VARCHAR(255) NOT NULL,
+	code_hash   TEXT         NOT NULL,
+	expires_at  TIMESTAMPTZ  NOT NULL,
+	attempts    INT          NOT NULL DEFAULT 0,
+	created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	PRIMARY KEY (channel, destination)
+);
+
+-- External social logins (Google/Facebook/GitHub/…) linked to a customer; one person, many providers.
+CREATE TABLE IF NOT EXISTS auth_identity (
+	customer_id UUID         NOT NULL REFERENCES customer(id) ON DELETE CASCADE,
+	provider    VARCHAR(32)  NOT NULL,
+	subject     VARCHAR(255) NOT NULL,
+	email       VARCHAR(255) NOT NULL DEFAULT '',
+	created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	PRIMARY KEY (provider, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_auth_identity_customer ON auth_identity (customer_id);
 
 -- Platform-scoped roles (superadmin; later support/billing). Not tied to any org:
 -- a superadmin has power over orgs that do not exist yet, so it cannot be a membership.

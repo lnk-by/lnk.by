@@ -26,6 +26,7 @@ import (
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/authz"
 	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/mailer"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/campaign"
@@ -150,6 +151,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	if os.Getenv("AUTH_MODE") == "dev" {
 		slog.Warn("AUTH_MODE=dev enabled — INSECURE local login at POST /dev/login")
 		router.POST("/dev/login", devLogin)
+	}
+	if os.Getenv("AUTH_MODE") == "local" {
+		registerLocalAuthRoutes(router)
 	}
 
 	// Customers (users) are scoped to self; creating/listing arbitrary customers is
@@ -731,6 +735,17 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		listInvitations(c)
 	})
 	router.GET("/invitations/:token", describeInvitation)
+	// Server-side delivery of an org invite email (shown in the UI only when a mail transport is set).
+	router.POST("/invitations/:token/send", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if !authzOf(c).IsOrgAdmin() {
+			abort(c, http.StatusForbidden, "organization admin required")
+			return
+		}
+		sendOrgInvite(c, c.Param("token"))
+	})
 	router.DELETE("/invitations/:token", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
 			return
@@ -812,6 +827,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 	router.GET("/superadmin-invites/:token", describeSuperadminInvite) // public (accept page)
+	router.POST("/superadmin-invites/:token/send", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			sendSuperadminInvite(c, c.Param("token"))
+		}
+	})
 	router.DELETE("/superadmin-invites/:token", func(c *gin.Context) {
 		if requireSuperadmin(c) {
 			cancelSuperadminInvite(c)
@@ -2294,7 +2314,17 @@ func shortURLBase(c *gin.Context) string {
 }
 
 func publicConfig(c *gin.Context) {
-	respond(c, http.StatusOK, gin.H{"shortUrlBase": shortURLBase(c)}, nil)
+	// authMode tells the web app which sign-in UI to render (local password forms, dev email-only, or
+	// an external IdP). oauthProviders lists enabled social logins for the "Continue with X" buttons.
+	pol := auth.Policy()
+	respond(c, http.StatusOK, gin.H{
+		"shortUrlBase":         shortURLBase(c),
+		"authMode":             os.Getenv("AUTH_MODE"),
+		"oauthProviders":       enabledOAuthProviders(),
+		"passwordMinLength":    pol.MinLen,
+		"passwordRequireMixed": pol.RequireMixed,
+		"mailEnabled":          mailer.HasRealTransport(), // server can send email → offer server-send on invites
+	}, nil)
 }
 
 // whoami returns the authenticated caller's identity and whether they are a platform

@@ -1,13 +1,11 @@
 package auth
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"time"
 
 	"github.com/gofrs/uuid"
-	"github.com/golang-jwt/jwt/v5"
 )
 
 // defaultDevSecret is used for AUTH_MODE=dev when DEV_AUTH_SECRET is unset.
@@ -43,36 +41,11 @@ func (a *DevAuthenticator) Authenticate(r *http.Request) (*Principal, error) {
 		return nil, err
 	}
 
-	token, err := jwt.Parse(raw, func(*jwt.Token) (any, error) { return a.secret, nil },
-		jwt.WithValidMethods([]string{"HS256"}))
-	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidCredentials, err)
-	}
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok || !token.Valid {
-		return nil, ErrInvalidCredentials
-	}
-
-	sub, _ := claims["sub"].(string)
-	id, err := uuid.FromString(sub)
-	if err != nil {
-		return nil, fmt.Errorf("%w: sub %q is not a uuid", ErrInvalidCredentials, sub)
-	}
-	email, _ := claims["email"].(string)
-
-	return &Principal{ID: id, Email: email, Roles: rolesFromClaims(claims)}, nil
+	return parseHS256Principal(raw, a.secret)
 }
 
 // GenerateDevToken mints an HS256 token the DevAuthenticator accepts. For local
-// development only.
+// development only. Same shape as a local-auth session token.
 func GenerateDevToken(secret string, sub uuid.UUID, email string, roles []string, ttl time.Duration) (string, error) {
-	claims := jwt.MapClaims{
-		"sub":   sub.String(),
-		"email": email,
-		"exp":   time.Now().Add(ttl).Unix(),
-	}
-	if len(roles) > 0 {
-		claims["roles"] = roles
-	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+	return GenerateSessionToken(secret, sub, email, roles, ttl)
 }
