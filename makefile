@@ -3,8 +3,8 @@
 #   make / make all   everything: backend, then web (fails on the first error)
 #   make backend    Go only: build -> vet -> test
 #   make web        web only: npm install if needed, type-check, bundle into web/dist
-#   make dev        run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
-#   make dev-unified  run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
+#   make run_split  run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
+#   make run_unified  run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
 #   make build      compile every package
 #   make vet        run go vet
 #   make test       run all tests with per-package coverage
@@ -21,7 +21,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: all backend web dev dev-unified build vet test coverage artifacts clean
+.PHONY: all backend web run_split run_unified build vet test coverage artifacts clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -32,10 +32,10 @@ web:
 	./build.sh web
 
 # Local dev runners (not for production; see deploy/README.md). Ctrl+C stops everything.
-dev:
+run_split:
 	./dev.sh split
 
-dev-unified:
+run_unified:
 	./dev.sh unified
 
 build:

@@ -65,8 +65,8 @@ cd server && go run .
 Shortcuts (dev only, Ctrl+C stops everything):
 
 ```sh
-make dev           # 2 processes: Go API :8080 + vite :5173 (hot reload), open :5173
-make dev-unified   # 1 process: build UI, Go server serves API + UI on :8080, open :8080
+make run_split     # 2 processes: Go API :8080 + vite :5173 (hot reload), open :5173
+make run_unified   # 1 process: build UI, Go server serves API + UI on :8080, open :8080
 ```
 
 The script sets `APP_BASE_URL` for each mode, so you don't need to edit `.env` to switch. What it
