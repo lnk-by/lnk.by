@@ -14,6 +14,7 @@
 #   make test          run all tests with per-package coverage
 #   make coverage      true per-file coverage of the shared logic (merged, incl. go func total)
 #   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/
+#   make extension     check the browser extension's messages and pack it into bin/lnkby-extension.zip
 #   make clean         remove bin/ and coverage.out
 
 MODULES = ./shared/... ./aws/... ./server/...
@@ -25,7 +26,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci run_split run_unified stop build vet test coverage artifacts clean
+.PHONY: help all backend web lint ci run_split run_unified stop build vet test coverage artifacts extension clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -107,6 +108,13 @@ artifacts:
 		GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/$$out ./$$dir || exit 1; \
 	done
 	GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/server ./server
+
+extension:
+	node extension/check-messages.mjs
+	mkdir -p $(BINS_DIR)
+	rm -f $(BINS_DIR)/lnkby-extension.zip
+	cd extension && zip -qr ../$(BINS_DIR)/lnkby-extension.zip . -x 'README.md' -x 'check-messages.mjs'
+	@echo "$(BINS_DIR)/lnkby-extension.zip: upload it in the Chrome Web Store developer dashboard"
 
 clean:
 	rm -rf $(BINS_DIR) coverage.out
