@@ -64,7 +64,9 @@ func TestSummarize(t *testing.T) {
 		exec(t, "INSERT INTO hourly_count (key, bucket_date, hour10) VALUES ('a2', $1, 3), ('b1', $1, 7)", day)
 		exec(t, `INSERT INTO click_dim_daily (key, day, dim, value, clicks) VALUES
 			('a1', $1, 'referrer', 'x.com', 3), ('a2', $1, 'referrer', 'x.com', 1), ('a2', $1, 'referrer', '(direct)', 2),
-			('b1', $1, 'referrer', 'secret.example', 7)`, day)
+			('b1', $1, 'referrer', 'secret.example', 7),
+			('a1', $1, 'source', 'qr', 2), ('a1', $1, 'source', 'link', 1), ('a1', $1, 'qr', 'flyer', 2),
+			('a1', $2, 'source', 'qr', 1), ('a1', $2, 'qr', 'poster', 1)`, day, d.AddDate(0, 0, 1).Format(time.DateOnly))
 
 		utcDay := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 		q := func(s Scope, loc *time.Location, from, to time.Time) SummaryQuery {
@@ -81,6 +83,10 @@ func TestSummarize(t *testing.T) {
 		assert.Equal(t, []LinkClicks{{"a1", 3}, {"a2", 3}}, s.Links)
 		assert.Equal(t, map[string]int{"x.com": 4, "(direct)": 2}, s.Dims[DimReferrer])
 		assert.Len(t, s.Campaigns, 2)
+		// QR vs link and per-code scans per UTC day, for the clicks-over-time chart; other dims are not split
+		assert.Equal(t, map[string]map[string]int{"qr": {day: 2}, "link": {day: 1}}, s.DimsByDay[DimSource])
+		assert.Equal(t, map[string]map[string]int{"flyer": {day: 2}}, s.DimsByDay[DimQR])
+		assert.NotContains(t, s.DimsByDay, DimReferrer)
 
 		// in Tokyo (UTC+9) a1's 22:00 UTC is 07:00 the next local day
 		tokyo, _ := time.LoadLocation("Asia/Tokyo")

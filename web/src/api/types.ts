@@ -287,6 +287,7 @@ export interface StatsSummary {
   byHour?: Record<string, number>;
   byHourDate?: Record<string, number[]>;
   dims?: Record<string, Record<string, number>>;
+  dimsByDay?: Record<string, Record<string, Record<string, number>>>; // source and qr only: dim -> value -> UTC day -> clicks
   links: { key: string; clicks: number }[];
   linkCount: number;
   campaigns: { id: string | null; clicks: number }[];

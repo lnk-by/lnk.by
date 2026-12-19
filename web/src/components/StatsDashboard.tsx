@@ -86,6 +86,13 @@ function rowsOf(cur?: Record<string, number>, prev?: Record<string, number> | nu
     .filter((r) => r.value > 0 || (r.prev ?? 0) > 0);
 }
 
+// The clicks-over-time chart can show, besides all clicks, link clicks, QR scans and each QR code of a
+// single link (from the per-day breakdowns, so plan level 3). A line keeps its colour slot while it is
+// shown; at most one line per slot.
+const SLOTS = [1, 2, 3, 4, 5];
+type Lines = Record<string, number>; // line id ("all", "link", "qr", "code:<ref>") -> colour slot
+const ALL_ONLY: Lines = { all: 1 };
+
 const sum = (m?: Record<string, number>) => Object.values(m ?? {}).reduce((a, b) => a + b, 0);
 
 /** A segmented toggle. */
@@ -179,6 +186,53 @@ export function StatsDashboard({
   }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi]);
 
   const gran = granularityOf(range);
+
+  // lines of the clicks-over-time chart (see Lines); QR code names come from the link's codes
+  const oneKey = scope.keys?.length === 1 ? scope.keys[0] : null;
+  const [lines, setLines] = useState<Lines>(ALL_ONLY);
+  const [codeNames, setCodeNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setLines(ALL_ONLY);
+    setCodeNames({});
+    if (!oneKey || level < 3) return;
+    let alive = true;
+    api
+      .listQRCodes(oneKey)
+      .then((list) => alive && setCodeNames(Object.fromEntries(list.map((c) => [c.ref, c.name || c.ref]))))
+      .catch(() => {}); // e.g. another org's link on the platform view: refs are shown instead
+    return () => { alive = false; };
+  }, [scopeKey, oneKey, level]);
+  const splitLines = level >= 3 && !multi;
+  const perDayOnly = gran === "hour"; // breakdowns are kept per day, so only "all" has hours
+  const lineOptions = useMemo(() => {
+    const opts = [
+      { id: "all", label: t("All clicks") },
+      { id: "link", label: t("Link clicks") },
+      { id: "qr", label: t("QR scans") },
+    ];
+    if (oneKey) {
+      const refs = new Set([...Object.keys(codeNames), ...Object.keys(cur?.dimsByDay?.qr ?? {})]);
+      const label = (r: string) => codeNames[r] ?? special(r);
+      [...refs]
+        .sort((a, b) => label(a).localeCompare(label(b)))
+        .forEach((r) => opts.push({ id: `code:${r}`, label: label(r) }));
+    }
+    return opts;
+  }, [oneKey, codeNames, cur]);
+  const toggleLine = (id: string) =>
+    setLines((ls) => {
+      if (id in ls) {
+        if (Object.keys(ls).length === 1) return ls; // keep at least one line
+        const rest = { ...ls };
+        delete rest[id];
+        return rest;
+      }
+      const used = new Set(Object.values(ls));
+      const slot = SLOTS.find((x) => !used.has(x));
+      return slot ? { ...ls, [id]: slot } : ls;
+    });
+  const linesFull = Object.keys(lines).length >= SLOTS.length;
+
   const timeChart = useMemo(() => {
     if (!cur) return null;
     const p = points(range, gran, cur.byDay, cur.byHourDate);
@@ -188,14 +242,25 @@ export function StatsDashboard({
         series.push({ id: items![i].id, label: items![i].label, slot: i + 1, values: points(range, gran, s.byDay, s.byHourDate).values });
       });
     } else {
-      series.push({ id: "cur", label: cmpRange ? t("This period") : t("Clicks"), values: p.values });
-      if (cmpRange && prev) {
+      const shown = splitLines ? lines : ALL_ONLY;
+      const byDay = (id: string) =>
+        id === "link" || id === "qr" ? cur.dimsByDay?.source?.[id] : cur.dimsByDay?.qr?.[id.slice("code:".length)];
+      for (const o of lineOptions) {
+        if (!(o.id in shown)) continue;
+        if (o.id === "all") {
+          const label = Object.keys(shown).length > 1 ? o.label : cmpRange ? t("This period") : t("Clicks");
+          series.push({ id: "cur", label, slot: shown.all, values: p.values });
+        } else if (!perDayOnly) {
+          series.push({ id: o.id, label: o.label, slot: shown[o.id], values: points(range, gran, byDay(o.id)).values });
+        }
+      }
+      if (cmpRange && prev && "all" in shown) {
         const q = points(cmpRange, gran, prev.byDay, prev.byHourDate);
-        series.push({ id: "prev", label: view.compare === "year" ? t("A year earlier") : t("Compared period"), values: q.values, pointLabels: q.labels, compare: true });
+        series.push({ id: "prev", label: view.compare === "year" ? t("A year earlier") : t("Compared period"), slot: shown.all, values: q.values, pointLabels: q.labels, compare: true });
       }
     }
     return { labels: p.labels, ticks: p.ticks, series };
-  }, [cur, prev, itemSums, range, gran, multi, items, cmpRange, view.compare]);
+  }, [cur, prev, itemSums, range, gran, multi, items, cmpRange, view.compare, splitLines, lines, lineOptions, perDayOnly]);
 
   const hourChart = useMemo(() => {
     if (!cur) return null;
@@ -222,6 +287,42 @@ export function StatsDashboard({
   // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
+
+  // checkboxes that pick the lines of the clicks-over-time chart; they are its legend too
+  const linePicks = (
+    <div className="line-picks" role="group" aria-label={t("Lines on the chart")}>
+      {lineOptions.map((o) => {
+        const on = o.id in lines;
+        const off = !on && ((perDayOnly && o.id !== "all") || linesFull);
+        return (
+          <label
+            key={o.id}
+            className={"line-pick" + (on ? " on" : "") + (off ? " off" : "")}
+            title={!on && linesFull ? t("Up to 5 lines at a time") : o.id.startsWith("code:") ? `?qr=${o.id.slice(5)}` : undefined}
+          >
+            <input type="checkbox" checked={on} disabled={off || (on && Object.keys(lines).length === 1)} onChange={() => toggleLine(o.id)} />
+            <span className="line-swatch" style={on ? { background: `var(--series-${lines[o.id]})` } : undefined} aria-hidden="true" />
+            {o.label}
+          </label>
+        );
+      })}
+      {cmpRange && prev && "all" in lines && (
+        <span className="chart-legend-item line-cmp">
+          <svg width="18" height="10" aria-hidden="true">
+            <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
+          </svg>
+          {view.compare === "year" ? t("A year earlier") : t("Compared period")}
+        </span>
+      )}
+      {perDayOnly ? (
+        <span className="muted line-note">{t("Link clicks and QR scans are counted per day: choose a longer period to see them.")}</span>
+      ) : (
+        Object.keys(lines).some((id) => id !== "all") && !view.utc && (
+          <span className="muted line-note">{t("QR and link lines are grouped by UTC day.")}</span>
+        )
+      )}
+    </div>
+  );
 
   return (
     <>
@@ -322,7 +423,16 @@ export function StatsDashboard({
               {cmpTitle && !multi ? <> · {t("compared with {period}", { period: cmpTitle })}</> : ""}
             </span>
           </div>
-          {timeChart && <SeriesChart labels={timeChart.labels} ticks={timeChart.ticks} series={timeChart.series} kind={gran === "hour" && !multi ? "bar" : "line"} height={220} />}
+          {timeChart && (
+            <SeriesChart
+              labels={timeChart.labels}
+              ticks={timeChart.ticks}
+              series={timeChart.series}
+              kind={gran === "hour" && !multi ? "bar" : "line"}
+              height={220}
+              legend={splitLines ? linePicks : undefined}
+            />
+          )}
         </div>
       </Gated>
 
@@ -350,7 +460,7 @@ export function StatsDashboard({
               {dims?.qr && Object.keys(dims.qr).length > 0 && (
                 <>
                   <div className="chart-sub" style={{ marginTop: 14 }}>{t("Scans by QR code (ref)")}</div>
-                  <RankedCompare rows={rowsOf(dims.qr, pdims?.qr)} />
+                  <RankedCompare rows={rowsOf(dims.qr, pdims?.qr, (r) => codeNames[r] ?? special(r))} />
                 </>
               )}
             </Card>

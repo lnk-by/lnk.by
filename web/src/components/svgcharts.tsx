@@ -81,6 +81,7 @@ export function SeriesChart({
   unit,
   emptyText,
   actions,
+  legend: ownLegend,
 }: {
   labels: string[];
   ticks?: (string | undefined)[];
@@ -90,6 +91,8 @@ export function SeriesChart({
   unit?: string;
   emptyText?: string;
   actions?: ReactNode;
+  /** the caller's own legend in place of the built-in one (e.g. checkboxes that pick the series) */
+  legend?: ReactNode;
 }) {
   const [wrapRef, width] = useWidth();
   const unitText = unit ?? t("clicks");
@@ -109,7 +112,7 @@ export function SeriesChart({
   const x = kind === "bar" ? xBand : xLine;
   const y = (v: number) => padT + plotH - (v / top) * plotH;
 
-  const legend = series.length >= 2 && (
+  const legend = ownLegend ?? (series.length >= 2 && (
     <div className="chart-legend" role="list">
       {series.map((s) => (
         <span key={s.id} className="chart-legend-item" role="listitem">
@@ -124,7 +127,7 @@ export function SeriesChart({
         </span>
       ))}
     </div>
-  );
+  ));
 
   const head = (
     <div className="chart-tools">

@@ -148,6 +148,8 @@ The receivers classify bot vs human with the user-agent parser already in use.
   "byHourDate": {"2026-12-01": [0, 1, "..."]},
   "dims": {"referrer": {"x.com": 40}, "country": {}, "device": {}, "os": {}, "browser": {},
            "source": {"qr": 10, "link": 1190}, "qr": {"flyer": 7}, "ref": {}, "utm_source": {}},
+  "dimsByDay": {"source": {"qr": {"2026-12-01": 3}, "link": {"2026-12-01": 37}},   // UTC days; source and qr only
+                "qr": {"flyer": {"2026-12-01": 3}}},
   "links": [{"key": "abc", "clicks": 600}], "campaigns": [{"id": "...", "clicks": 900}],
   "dimsSince": "2026-12-19"                // first day the breakdown table has data
 }
@@ -178,7 +180,8 @@ older history only if it has not been purged yet (the grace period covers prompt
   comparison series (drawn faint), multi-series with a legend, hover tooltip, accessible labels.
 - **Analytics page**: one range picker for the whole page (presets 7d/30d/90d/12m + custom); **Compare to**:
   none / previous period / same period last year / custom; tiles with deltas ("+18% vs previous 30 days");
-  clicks-over-time; hour of day; breakdown panels (Referrers, Sources incl. QR by ref, Ref/UTM, Countries with the
+  clicks-over-time (checkboxes add lines for link clicks, QR scans and, for one link, each QR code: up to 5 lines,
+  per day or week only, from `dimsByDay`); hour of day; breakdown panels (Referrers, Sources incl. QR by ref, Ref/UTM, Countries with the
   map, Devices/OS/Browsers), all range-aware; top links / campaigns. **Compare items**: pick 2-5 links or campaigns
   to see them as separate series.
 - Superadmin: scope selector **All organizations** / a specific org.

@@ -53,6 +53,10 @@ type Summary struct {
 	ByHour     map[string]int            `json:"byHour,omitempty"`     // local hour of day "00".."23" -> clicks
 	ByHourDate map[string][]int          `json:"byHourDate,omitempty"` // local date -> [24] clicks
 	Dims       map[string]map[string]int `json:"dims,omitempty"`       // dim -> value -> clicks
+	// DimsByDay splits the source (QR vs link) and qr (code ref) breakdowns by UTC day:
+	// dim -> value -> day -> clicks. Only values in Dims appear, so a value folded into (other) there is
+	// folded here too.
+	DimsByDay map[string]map[string]map[string]int `json:"dimsByDay,omitempty"`
 
 	Links     []LinkClicks     `json:"links"`
 	LinkCount int              `json:"linkCount"` // links with clicks in range (Links may be cut to TopLinks)
@@ -68,6 +72,9 @@ type CampaignClicks struct {
 	ID     *uuid.UUID `json:"id"` // nil: links without a campaign
 	Clicks int        `json:"clicks"`
 }
+
+// dailyDims are the breakdowns also returned per day (DimsByDay), for the clicks-over-time chart.
+var dailyDims = map[string]bool{DimSource: true, DimQR: true}
 
 // maxDimValues bounds each breakdown in a response; the long tail is summed into (other).
 const maxDimValues = 100
@@ -286,23 +293,33 @@ GROUP BY r.key, k.campaign_id HAVING sum(r.n - r.bots) > 0 ORDER BY c DESC, r.ke
 func dims(ctx context.Context, conn *pgxpool.Conn, scopeArgs []any, q SummaryQuery, out *Summary) error {
 	args := append(append([]any{}, scopeArgs...), q.From.Format(time.DateOnly), q.To.Format(time.DateOnly))
 	rows, err := conn.Query(ctx, "WITH "+scopeCTE+`
-SELECT d.dim, d.value, sum(d.clicks)::int FROM click_dim_daily d JOIN k ON k.key = d.key
-WHERE d.day BETWEEN $5::date AND $6::date GROUP BY 1, 2`, args...)
+SELECT d.dim, d.value, to_char(d.day, 'YYYY-MM-DD'), sum(d.clicks)::int FROM click_dim_daily d JOIN k ON k.key = d.key
+WHERE d.day BETWEEN $5::date AND $6::date GROUP BY 1, 2, 3`, args...)
 	if err != nil {
 		return fmt.Errorf("failed to query breakdowns: %w", err)
 	}
 	defer rows.Close()
 	all := map[string]map[string]int{}
+	daily := map[string]map[string]map[string]int{} // only the dims in dailyDims
 	for rows.Next() {
-		var dim, value string
+		var dim, value, day string
 		var n int
-		if err := rows.Scan(&dim, &value, &n); err != nil {
+		if err := rows.Scan(&dim, &value, &day, &n); err != nil {
 			return fmt.Errorf("failed to read breakdowns: %w", err)
 		}
 		if all[dim] == nil {
 			all[dim] = map[string]int{}
 		}
 		all[dim][value] += n
+		if dailyDims[dim] {
+			if daily[dim] == nil {
+				daily[dim] = map[string]map[string]int{}
+			}
+			if daily[dim][value] == nil {
+				daily[dim][value] = map[string]int{}
+			}
+			daily[dim][value][day] += n
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -310,6 +327,25 @@ WHERE d.day BETWEEN $5::date AND $6::date GROUP BY 1, 2`, args...)
 	out.Dims = map[string]map[string]int{}
 	for dim, m := range all {
 		out.Dims[dim] = topN(m, maxDimValues)
+	}
+	for dim, values := range daily {
+		kept := out.Dims[dim]
+		byDay := map[string]map[string]int{}
+		for value, days := range values {
+			if _, ok := kept[value]; !ok || value == ValueOther {
+				value = ValueOther
+			}
+			if byDay[value] == nil {
+				byDay[value] = map[string]int{}
+			}
+			for d, n := range days {
+				byDay[value][d] += n
+			}
+		}
+		if out.DimsByDay == nil {
+			out.DimsByDay = map[string]map[string]map[string]int{}
+		}
+		out.DimsByDay[dim] = byDay
 	}
 	var since *time.Time
 	switch err := conn.QueryRow(ctx, "SELECT min(day) FROM click_dim_daily").Scan(&since); {
