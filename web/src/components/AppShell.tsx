@@ -181,6 +181,7 @@ export default function AppShell() {
             <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
             <SideLink to="/protections" icon="🛡️" label={t("Brand protection")} />
             <SideStub icon="🏷️" label={t("Custom domain")} onClick={() => comingSoon(t("Custom domains are coming soon."))} />
+            <SideStub icon="🖥️" label={t("Private server")} onClick={() => comingSoon(t("Private servers are coming soon: your own lnk.by, separate from everyone else's."))} />
             <SideLink to="/settings" icon="⚙️" label={t("Settings")} />
             {isAdmin && (
               <>
