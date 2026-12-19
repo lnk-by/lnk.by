@@ -10,9 +10,9 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls";
   label: string;
-  kind: "int" | "bool";
+  kind: "int" | "bool" | "text";
   unlimited?: number;
   help?: string;
 };
@@ -34,14 +34,17 @@ const fields = (): Field[] => [
   { key: "maxBlockedAttempts", label: t("Max flagged URL attempts before auto-block"), kind: "int", unlimited: -1 },
   { key: "maxQRCodesPerLink", label: t("Max QR codes per short link"), kind: "int", unlimited: -1 },
   { key: "statsHistoryDays", label: t("Stats history, days"), kind: "int", unlimited: -1 },
+  { key: "maxApiTokens", label: t("Max API tokens"), kind: "int", unlimited: -1, help: t("0 = no API access") },
+  { key: "apiTokenTtls", label: t("API token lifetimes"), kind: "text", help: t("e.g. 24h,72h or 30d,90d,never; the first is the default") },
   { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },
   { key: "formRelay", label: t("Form relay"), kind: "bool" },
   { key: "brandProtection", label: t("Brand protection"), kind: "bool" },
   { key: "customQRRefs", label: t("Custom QR refs"), kind: "bool" },
 ];
 
-function fmtEffective(v: number | boolean | undefined, f: Field): string {
+function fmtEffective(v: number | boolean | string | undefined, f: Field): string {
   if (v === undefined) return "";
+  if (f.kind === "text") return String(v);
   if (f.kind === "bool") return v ? t("allowed") : t("denied");
   if (f.unlimited !== undefined && v === f.unlimited) return t("unlimited");
   return String(v);
@@ -79,7 +82,7 @@ export function BundleEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const setVal = (key: Field["key"], v: number | boolean | null) =>
+  const setVal = (key: Field["key"], v: number | boolean | string | null) =>
     setBundle((b) => (b ? { ...b, [key]: v } : b));
 
   const apply = async () => {
@@ -112,16 +115,24 @@ export function BundleEditor({
         ) : (
           <div className="bundle-grid">
             {fields().map((f) => {
-              const raw = bundle[f.key] as number | boolean | null | undefined;
+              const raw = bundle[f.key] as number | boolean | string | null | undefined;
               const overriding = raw !== null && raw !== undefined;
-              const effVal = effective ? (effective[f.key] as number | boolean) : undefined;
+              const effVal = effective ? (effective[f.key] as number | boolean | string) : undefined;
               return (
                 <div className="bundle-row" key={f.key}>
                   <label className="bundle-name">
                     <input
                       type="checkbox"
                       checked={overriding}
-                      onChange={(e) => setVal(f.key, e.target.checked ? (f.kind === "bool" ? true : (typeof effVal === "number" ? effVal : 0)) : null)}
+                      onChange={(e) =>
+                        setVal(
+                          f.key,
+                          !e.target.checked ? null
+                            : f.kind === "bool" ? true
+                            : f.kind === "text" ? (typeof effVal === "string" ? effVal : "")
+                            : typeof effVal === "number" ? effVal : 0,
+                        )
+                      }
                     />
                     <span>{f.label}</span>
                   </label>
@@ -130,6 +141,8 @@ export function BundleEditor({
                       <span className="bundle-inherit">
                         {effVal !== undefined ? t("inherits · now {value}", { value: fmtEffective(effVal, f) }) : t("inherits")}
                       </span>
+                    ) : f.kind === "text" ? (
+                      <input className="fld-input" type="text" dir="ltr" value={String(raw)} title={f.help} onChange={(e) => setVal(f.key, e.target.value)} />
                     ) : f.kind === "bool" ? (
                       <select className="fld-input" value={raw ? "yes" : "no"} onChange={(e) => setVal(f.key, e.target.value === "yes")}>
                         <option value="yes">{t("Allowed")}</option>

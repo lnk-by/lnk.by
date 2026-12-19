@@ -31,6 +31,8 @@ const EMPTY: Plan = {
   maxQRCodesPerLink: 1,
   statsHistoryDays: 30,
   customQRRefs: false,
+  maxApiTokens: 0,
+  apiTokenTtls: "30d,90d,365d",
 };
 
 // Functions, not module constants: the labels are translated in the current UI language.
@@ -49,6 +51,7 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "maxBlockedAttempts", label: t("Max flagged URL attempts before auto-block  (-1 = never)") },
   { key: "maxQRCodesPerLink", label: t("Max QR codes per short link  (-1 = unlimited)") },
   { key: "statsHistoryDays", label: t("Stats history, days  (-1 = unlimited)") },
+  { key: "maxApiTokens", label: t("Max API tokens  (0 = no API, -1 = unlimited)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [
@@ -94,6 +97,10 @@ function PlanFields({
           maxLength={3}
           onChange={(e) => set("currency", e.target.value.toUpperCase())}
         />
+      </label>
+      <label className="af">
+        <span>{t("API token lifetimes  (e.g. 24h,30d,never; first = default)")}</span>
+        <input type="text" dir="ltr" value={value.apiTokenTtls} onChange={(e) => set("apiTokenTtls", e.target.value)} />
       </label>
       {nums().map((f) => (
         <label className="af" key={f.key}>

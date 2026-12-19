@@ -5,6 +5,8 @@ import { session } from "../lib/session";
 import { t } from "../lib/i18n";
 import type {
   AdminOrg,
+  APIToken,
+  APITokenList,
   AdminUser,
   Campaign,
   Customer,
@@ -137,6 +139,11 @@ export const api = {
   // linked social accounts (authenticated)
   listIdentities: () => request<{ provider: string; email: string }[]>("/auth/identities"),
   linkToken: () => request<{ linkToken: string }>("/auth/link-token", { method: "POST" }),
+  // API tokens of the active organization (session only; an admin sees everyone's)
+  listAPITokens: () => request<APITokenList>("/apitokens", { orgScoped: true }),
+  createAPIToken: (name: string, expiresIn: string) =>
+    request<APIToken & { token: string }>("/apitokens", { method: "POST", body: { name, expiresIn }, orgScoped: true }),
+  deleteAPIToken: (id: string) => request<unknown>(`/apitokens/${encodeURIComponent(id)}`, { method: "DELETE", orgScoped: true }),
   // a 30-day token for the browser extension, handed over on /extension/connect
   extensionToken: () => request<{ accessToken: string; email: string; expiresIn: number }>("/auth/extension-token", { method: "POST" }),
   unlinkIdentity: (provider: string) => request<unknown>(`/auth/identities/${provider}`, { method: "DELETE" }),

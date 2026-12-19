@@ -24,6 +24,7 @@ import AdminSettings from "./routes/AdminSettings";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
 import ExtensionConnect from "./routes/ExtensionConnect";
+import ApiTokens from "./routes/ApiTokens";
 import { BlockedOverlay } from "./components/BlockedOverlay";
 import { LanguageSelect } from "./components/LanguageSelect";
 
@@ -51,6 +52,7 @@ export default function App() {
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />
+        <Route path="/api-tokens" element={<ApiTokens />} />
         <Route path="/analytics/:key" element={<AnalyticsDetail />} />
         <Route path="/pages" element={<Pages />} />
         <Route path="/campaigns" element={<Campaigns />} />
