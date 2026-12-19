@@ -203,11 +203,14 @@ export function StatsDashboard({
       .catch(() => {}); // e.g. another org's link on the platform view: refs are shown instead
     return () => { alive = false; };
   }, [scopeKey, oneKey, level]);
-  // the line checkboxes are shown on every plan (a tease below level 3: the QR lines are locked, and
-  // ticking one blurs the chart with an upgrade nudge); the data behind them comes with level 3
-  const splitLines = level >= 3 && !multi;
+  // QR statistics come with stats level 3 or the plan's qrStats switch; the server decides, so below level
+  // 3 they are on when the summary carries the (QR-only) breakdowns. The line checkboxes are shown on
+  // every plan: without QR statistics the QR lines are locked, and ticking one blurs the chart with an
+  // upgrade nudge.
+  const qrOk = level >= 3 || !!cur?.dims;
+  const splitLines = qrOk && !multi;
   const showPicks = !multi;
-  const linesLocked = level < 3;
+  const linesLocked = !qrOk;
   const lineOptions = useMemo(() => {
     const opts = [
       { id: "all", label: t("All clicks") },
@@ -304,6 +307,18 @@ export function StatsDashboard({
   // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
+
+  const qrCard = (
+    <Card title={t("QR codes vs links")}>
+      <RankedCompare rows={rowsOf(dims?.source, pdims?.source, sourceLabel)} total={sum(dims?.source)} />
+      {dims?.qr && Object.keys(dims.qr).length > 0 && (
+        <>
+          <div className="chart-sub" style={{ marginTop: 14 }}>{t("Scans by QR code (ref)")}</div>
+          <RankedCompare rows={rowsOf(dims.qr, pdims?.qr, (r) => codeNames[r] ?? special(r))} />
+        </>
+      )}
+    </Card>
+  );
 
   // QR and link lines have hours (and local days) only from dimsHourlySince on; before it, days are UTC days
   const hourlySince = cur?.dimsHourlySince ?? today;
@@ -419,7 +434,7 @@ export function StatsDashboard({
           <div className="t-num tnum">{fmtNum(cur?.total ?? 0)}</div>
           <div className="t-sub">{cmpRange && prev ? <><DeltaChip cur={cur?.total ?? 0} prev={prev.total} title={`${cmpTitle}: ${fmtNum(prev.total)}`} /> {view.compare === "year" ? t("vs last year") : t("vs compared period")}</> : <span dir="ltr">{range.from} → {range.to}</span>}</div>
         </div>
-        {level >= 3 ? (
+        {qrOk ? (
           <div className="card tile">
             <div className="t-label">{t("QR scans")}</div>
             <div className="t-num tnum">{fmtNum(qrScans)}</div>
@@ -489,6 +504,7 @@ export function StatsDashboard({
         </div>
       </Gated>
 
+      {level < 3 && qrOk && !multi && <div className="dash-grid">{qrCard}</div>}
       <Gated need={3} level={level}>
         <>
           {dimsLate && (
@@ -501,15 +517,7 @@ export function StatsDashboard({
             <Card title={t("Referrers")} sub={t("where clicks came from")}>
               <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} />
             </Card>
-            <Card title={t("QR codes vs links")}>
-              <RankedCompare rows={rowsOf(dims?.source, pdims?.source, sourceLabel)} total={sum(dims?.source)} />
-              {dims?.qr && Object.keys(dims.qr).length > 0 && (
-                <>
-                  <div className="chart-sub" style={{ marginTop: 14 }}>{t("Scans by QR code (ref)")}</div>
-                  <RankedCompare rows={rowsOf(dims.qr, pdims?.qr, (r) => codeNames[r] ?? special(r))} />
-                </>
-              )}
-            </Card>
+            {qrCard}
             <Card
               title={t("Campaign tags")}
               sub={t("{param} on the link", { param: tagDim === "ref" ? "?ref= / ?via=" : tagDim })}

@@ -36,12 +36,12 @@ func TableLevel(table string) (int, bool) {
 	return 0, false
 }
 
-// Columns are a table's column names; at level < 3 the links table has no QR column.
-func Columns(table string, level int) []string {
+// Columns are a table's column names; the links table has a QR column at level 3 or with the qrStats switch.
+func Columns(table string, level int, qrStats bool) []string {
 	switch table {
 	case TableLinks:
 		cols := []string{"key", "target", "campaign", "status", "created_at", "clicks", "bots"}
-		if level >= 3 {
+		if level >= 3 || qrStats {
 			cols = append(cols, "qr_scans")
 		}
 		return cols
@@ -104,7 +104,7 @@ func ExportTable(ctx context.Context, q SummaryQuery, table string, level int, e
 	switch table {
 	case TableLinks:
 		qr := "0"
-		if level >= 3 {
+		if level >= 3 || q.QRStats {
 			qr = "COALESCE(qr.n, 0)"
 		}
 		rows, err = conn.Query(ctx, with+`, agg AS (
@@ -148,7 +148,7 @@ ORDER BY d.day, d.key, d.dim, d.clicks DESC, d.value`, append(args[:4:4], days..
 		return fmt.Errorf("failed to query %s export: %w", table, err)
 	}
 	defer rows.Close()
-	cols := len(Columns(table, level))
+	cols := len(Columns(table, level, q.QRStats))
 	for rows.Next() {
 		var row []any
 		switch table {

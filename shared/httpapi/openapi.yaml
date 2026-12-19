@@ -908,7 +908,8 @@ paths:
       description: |
         Humans only (bot clicks are counted in `bots`). Day/hour series are in the viewer's time zone;
         breakdowns (`dims`) are stored per UTC day. The org's plan sets the depth (statsLevel: 1 totals,
-        2 +days, 3 +hours and breakdowns) and how far back it may look (statsHistoryDays; `historyFrom` is set
+        2 +days, 3 +hours and breakdowns; the qrStats switch adds the QR breakdowns, source and qr, per day at
+        any level) and how far back it may look (statsHistoryDays; `historyFrom` is set
         when the range was clamped). A superadmin must send X-Org-Id or platform=1.
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
@@ -931,7 +932,7 @@ paths:
       summary: Click statistics of the same scope as /stats/summary, as granular rows (CSV, JSON or ZIP)
       description: |
         Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
-        statsLevel 3, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
+        statsLevel 3 or with qrStats, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
         (UTC day × link × dimension × value). The plan's statsLevel decides which tables are allowed (1 links,
         2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
         (`table` required; UTF-8 with a BOM); `json` returns `{from, to, tz, historyFrom?, <table>: [rows]}` with

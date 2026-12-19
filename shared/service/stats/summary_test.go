@@ -116,11 +116,27 @@ func TestSummarize(t *testing.T) {
 		assert.Equal(t, map[string]int{"07": 2, "12": 1}, s.DimsByHour[DimSource]["qr"], "hours in Tokyo")
 		assert.Equal(t, map[string]int{nextT: 1}, s.DimsByDay[DimSource]["qr"])
 		assert.Equal(t, 2, s.DimsByHourDate[DimQR]["flyer"][nextT][7])
-		// below level 3 there are no breakdowns at all
+		// below level 3 there are no breakdowns at all...
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay), 2)
 		require.NoError(t, err)
+		assert.Nil(t, s.Dims)
 		assert.Nil(t, s.DimsByHour)
 		assert.Nil(t, s.DimsByDay)
+		// ...unless the plan has QR statistics: then only the QR ones, per day, without hours
+		qq := q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay.AddDate(0, 0, 1))
+		qq.QRStats = true
+		s, err = Summarize(ctx, qq, 2)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int{"qr": 3, "link": 1}, s.Dims[DimSource])
+		assert.Equal(t, map[string]int{"flyer": 2, "poster": 1}, s.Dims[DimQR])
+		assert.NotContains(t, s.Dims, DimReferrer)
+		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"])
+		assert.Nil(t, s.DimsByHour)
+		assert.Nil(t, s.DimsByHourDate)
+		assert.Nil(t, s.ByHour, "hours need level 3")
+		s, err = Summarize(ctx, qq, 1)
+		require.NoError(t, err)
+		assert.NotNil(t, s.Dims[DimSource], "totals-only plans can have QR statistics too")
 
 		// scopes: campaign, no campaign, keys, platform
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA, CampaignID: &camp}, time.UTC, utcDay, utcDay), 3)

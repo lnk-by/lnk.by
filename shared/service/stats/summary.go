@@ -35,6 +35,8 @@ type SummaryQuery struct {
 	HistoryDays int
 	// TopLinks bounds Links (the busiest first); 0 means 100.
 	TopLinks int
+	// QRStats adds the QR breakdowns (source and qr, per day) below level 3: the plan's qrStats switch.
+	QRStats bool
 }
 
 // Summary is the click statistics of a scope over a date range, humans only (bots are counted
@@ -192,8 +194,14 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 	if err := perLink(ctx, conn, with, args, out, q.TopLinks); err != nil {
 		return nil, err
 	}
-	if level >= 3 {
-		if err := dims(ctx, conn, args, q, out); err != nil {
+	switch {
+	case level >= 3:
+		if err := dims(ctx, conn, args, q, out, nil, true); err != nil {
+			return nil, err
+		}
+	case level >= 1 && q.QRStats:
+		// QR statistics on their own: only the QR breakdowns, per day (hours need level 3)
+		if err := dims(ctx, conn, args, q, out, []string{DimSource, DimQR}, false); err != nil {
 			return nil, err
 		}
 	}
@@ -298,11 +306,14 @@ GROUP BY r.key, k.campaign_id HAVING sum(r.n - r.bots) > 0 ORDER BY c DESC, r.ke
 // non-UTC zone the edges can be off by the zone's offset. The source and qr breakdowns are also stored per
 // UTC hour (click_dim_hourly, from migration 0035 on): from the first full day of those, their per-day
 // series is built from the hours in the viewer's zone, and their hour series come only from there.
-func dims(ctx context.Context, conn *pgxpool.Conn, args []any, q SummaryQuery, out *Summary) error {
-	dayArgs := append(append([]any{}, args[:4]...), q.From.Format(time.DateOnly), q.To.Format(time.DateOnly))
+//
+// only limits the dims (nil = all); hours=false leaves the hour series out (DimsByHourDate, DimsByHour),
+// though the per-day series still come from the hours where they exist.
+func dims(ctx context.Context, conn *pgxpool.Conn, args []any, q SummaryQuery, out *Summary, only []string, hours bool) error {
+	dayArgs := append(append([]any{}, args[:4]...), q.From.Format(time.DateOnly), q.To.Format(time.DateOnly), only)
 	rows, err := conn.Query(ctx, "WITH "+scopeCTE+`
 SELECT d.dim, d.value, d.day, sum(d.clicks)::int FROM click_dim_daily d JOIN k ON k.key = d.key
-WHERE d.day BETWEEN $5::date AND $6::date GROUP BY 1, 2, 3`, dayArgs...)
+WHERE d.day BETWEEN $5::date AND $6::date AND ($7::text[] IS NULL OR d.dim = ANY($7)) GROUP BY 1, 2, 3`, dayArgs...)
 	if err != nil {
 		return fmt.Errorf("failed to query breakdowns: %w", err)
 	}
@@ -386,8 +397,10 @@ FROM h WHERE lt >= $8::timestamp AND lt < $9::timestamp GROUP BY 1, 2, 3, 4, 5`,
 			return fmt.Errorf("failed to query hourly breakdowns: %w", err)
 		}
 		defer hrs.Close()
-		out.DimsByHourDate = map[string]map[string]map[string][]int{}
-		out.DimsByHour = map[string]map[string]map[string]int{}
+		if hours {
+			out.DimsByHourDate = map[string]map[string]map[string][]int{}
+			out.DimsByHour = map[string]map[string]map[string]int{}
+		}
 		for hrs.Next() {
 			var dim, value, date string
 			var hour, n int
@@ -398,6 +411,9 @@ FROM h WHERE lt >= $8::timestamp AND lt < $9::timestamp GROUP BY 1, 2, 3, 4, 5`,
 			value = kept(dim, value)
 			if full {
 				add3(byDay, dim, value, date, n)
+			}
+			if !hours {
+				continue
 			}
 			if out.DimsByHourDate[dim] == nil {
 				out.DimsByHourDate[dim] = map[string]map[string][]int{}

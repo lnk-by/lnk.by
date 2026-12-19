@@ -113,7 +113,7 @@ func attachment(c *gin.Context, contentType, filename string) {
 
 func writeCSV(ctx context.Context, w io.Writer, q stats.SummaryQuery, table string, level int) error {
 	cw := csv.NewWriter(w)
-	if err := cw.Write(stats.Columns(table, level)); err != nil {
+	if err := cw.Write(stats.Columns(table, level, q.QRStats)); err != nil {
 		return err
 	}
 	rec := make([]string, 0, 8)
@@ -154,7 +154,7 @@ func writeJSON(ctx context.Context, w io.Writer, q stats.SummaryQuery, tables []
 		return err
 	}
 	for _, t := range tables {
-		cols := stats.Columns(t, level)
+		cols := stats.Columns(t, level, q.QRStats)
 		if _, err := fmt.Fprintf(w, ",%q:[", t); err != nil {
 			return err
 		}

@@ -1536,14 +1536,14 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 			return q, 0, false
 		}
 	}
-	level = 3
+	level, q.QRStats = 3, true
 	if org != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return q, 0, false
 		}
-		level, q.HistoryDays = ent.StatsLevel, ent.StatsHistoryDays
+		level, q.HistoryDays, q.QRStats = ent.StatsLevel, ent.StatsHistoryDays, ent.QRStats
 	}
 	return q, level, true
 }
@@ -2519,6 +2519,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
+		grant("qrStats", b.QRStats, org.QRStats),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),

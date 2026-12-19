@@ -31,6 +31,7 @@ const EMPTY: Plan = {
   maxQRCodesPerLink: 1,
   statsHistoryDays: 30,
   customQRRefs: false,
+  qrStats: false,
   maxApiTokens: 0,
   apiTokenTtls: "30d,90d,365d",
 };
@@ -61,6 +62,7 @@ const flags = (): { key: keyof Plan; label: string }[] => [
   { key: "formRelay", label: t("Form relay (forward to external URL)") },
   { key: "brandProtection", label: t("Brand protection") },
   { key: "customQRRefs", label: t("Custom QR refs") },
+  { key: "qrStats", label: t("QR statistics") },
 ];
 
 function PlanFields({
