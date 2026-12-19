@@ -593,23 +593,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	// Click statistics of the active org (or a campaign / set of links in it), or of the whole platform
 	// (?platform=1, superadmin), over a date range in the viewer's time zone. See docs/ANALYTICS.md.
-	router.GET("/stats/summary", func(c *gin.Context) {
-		if c.Query("platform") == "1" {
-			if requireSuperadmin(c) {
-				statsSummary(c, nil)
-			}
-			return
-		}
-		if !requireActiveOrg(c) {
-			return
-		}
-		org := authzOf(c).OrgID
-		if org == nil { // a superadmin without a selected org must say which
-			abort(c, http.StatusBadRequest, "select an organization ("+orgIDHeader+") or ask for platform=1")
-			return
-		}
-		statsSummary(c, org)
-	})
+	statsScopeRoute(router, "/stats/summary", statsSummary)
+	// The same scope as granular rows (links, daily, hourly, breakdowns) as CSV, JSON or a ZIP of CSVs.
+	statsScopeRoute(router, "/stats/export", statsExport)
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
 	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -1495,14 +1481,16 @@ const maxSummaryKeys = 200
 
 // statsSummary serves GET /stats/summary for org (nil = the whole platform, superadmin only). The org's
 // plan sets the depth (statsLevel) and how far back it may look (statsHistoryDays); a superadmin sees all.
-func statsSummary(c *gin.Context, org *uuid.UUID) {
-	ctx := c.Request.Context()
+// statsQuery reads the scope, range and time zone shared by /stats/summary and /stats/export, and the
+// caller's stats depth (plan statsLevel, or 3 for a superadmin / the platform view). ok=false: the response
+// was written.
+func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int, ok bool) {
 	from, to, loc, err := stats.ParseRange(c.Query("from"), c.Query("to"), c.Query("tz"))
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
-		return
+		return q, 0, false
 	}
-	q := stats.SummaryQuery{Scope: stats.Scope{OrgID: org}, From: from, To: to, Loc: loc, HistoryDays: -1}
+	q = stats.SummaryQuery{Scope: stats.Scope{OrgID: org}, From: from, To: to, Loc: loc, HistoryDays: -1}
 	switch camp := c.Query("campaign"); camp {
 	case "":
 	case "none":
@@ -1511,7 +1499,7 @@ func statsSummary(c *gin.Context, org *uuid.UUID) {
 		id, err := uuid.FromString(camp)
 		if err != nil {
 			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
-			return
+			return q, 0, false
 		}
 		q.CampaignID = &id
 	}
@@ -1519,23 +1507,53 @@ func statsSummary(c *gin.Context, org *uuid.UUID) {
 		q.Keys = strings.Split(keys, ",")
 		if len(q.Keys) > maxSummaryKeys {
 			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
-			return
+			return q, 0, false
 		}
+	}
+	level = 3
+	if org != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return q, 0, false
+		}
+		level, q.HistoryDays = ent.StatsLevel, ent.StatsHistoryDays
+	}
+	return q, level, true
+}
+
+func statsSummary(c *gin.Context, org *uuid.UUID) {
+	q, level, ok := statsQuery(c, org)
+	if !ok {
+		return
 	}
 	if top, err := strconv.Atoi(c.Query("top")); err == nil && top > 0 {
 		q.TopLinks = min(top, 1000)
 	}
-	level := 3
-	if org != nil && !authzOf(c).IsSuperadmin() {
-		ent, err := entitlement.ForOrg(ctx, *org)
-		if err != nil {
-			respond(c, http.StatusOK, nil, err)
+	out, err := stats.Summarize(c.Request.Context(), q, level)
+	respond(c, http.StatusOK, out, err)
+}
+
+// statsScopeRoute registers a GET stats route scoped like /stats/summary: the active org, or the whole
+// platform with ?platform=1 (superadmin); a superadmin without a selected org must say which.
+func statsScopeRoute(router gin.IRoutes, path string, handle func(c *gin.Context, org *uuid.UUID)) {
+	router.GET(path, func(c *gin.Context) {
+		if c.Query("platform") == "1" {
+			if requireSuperadmin(c) {
+				handle(c, nil)
+			}
 			return
 		}
-		level, q.HistoryDays = ent.StatsLevel, ent.StatsHistoryDays
-	}
-	out, err := stats.Summarize(ctx, q, level)
-	respond(c, http.StatusOK, out, err)
+		if !requireActiveOrg(c) {
+			return
+		}
+		org := authzOf(c).OrgID
+		if org == nil {
+			abort(c, http.StatusBadRequest, "select an organization ("+orgIDHeader+") or ask for platform=1")
+			return
+		}
+		handle(c, org)
+	})
 }
 
 // gateStats strips detail above a plan's stats depth: 0 none, 1 total, 2 +daily, 3 +hourly/geo.

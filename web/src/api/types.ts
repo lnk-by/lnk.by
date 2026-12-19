@@ -267,6 +267,9 @@ export interface StatsSummary {
 }
 
 // The scope and range of a summary request. Omit org fields for the active org.
+// GET /stats/export tables: links (needs statsLevel 1), daily (2), hourly and breakdowns (3).
+export type ExportTable = "links" | "daily" | "hourly" | "breakdowns";
+
 export interface SummaryParams {
   from: string;
   to: string;

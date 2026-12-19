@@ -205,6 +205,22 @@ older history only if it has not been purged yet (the grace period covers prompt
 - [x] P9 Web: QR panel with several QR codes per link
 - [x] P10 OpenAPI + docs (ENTITLEMENTS.md, STATS_COUNTERS.md), `make ci`, manual check in the browser
 
+## Export (`GET /stats/export`)
+
+The scope, range and time zone of `/stats/summary`, as granular rows instead of totals:
+
+| Table | Rows | Plan statsLevel |
+|---|---|---|
+| `links` | each link: key, target, campaign, status, created_at, clicks, bots (+ qr_scans at level 3) | 1 |
+| `daily` | local date × link: clicks, bots | 2 |
+| `hourly` | local hour × link: clicks, bots | 3 |
+| `breakdowns` | UTC day × link × dimension × value: clicks | 3 |
+
+`format=csv&table=…` (UTF-8 with a BOM, so Excel shows Hebrew/Russian), `format=json` (every allowed table, or
+`table=…`), `format=zip` (a CSV per allowed table). Rows are streamed; `statsHistoryDays` clamps `from` as in the
+summary. The dashboard's Export menu offers each, for the period and scope on screen; it replaces the link page's
+old all-time CSV and summary-JSON buttons (the per-link `GET /shorturls/:id/stats?format=csv` endpoint remains).
+
 ## Notes from the implementation
 
 - Plan depth: breakdowns and hour charts need `stats_level` 3 (as geo/agent did before); level 2 gets the

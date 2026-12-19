@@ -36,6 +36,7 @@ import type {
   Stats,
   StatsSummary,
   SummaryParams,
+  ExportTable,
   QRCode,
   Status,
   Superadmin,
@@ -395,14 +396,24 @@ export const api = {
       orgScoped: true,
     }),
 
-  // CSV export of the stats (raw text, not JSON)
-  statsCSV: async (key: string): Promise<string> => {
+  // A scope's statistics as granular rows (GET /stats/export): one table as CSV, or every table the plan
+  // allows as JSON or a ZIP of CSVs. Returns the file and the server's file name.
+  statsExport: async (p: SummaryParams, format: "csv" | "json" | "zip", table?: ExportTable): Promise<{ blob: Blob; name: string }> => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz, format });
+    if (table) q.set("table", table);
+    if (p.platform) q.set("platform", "1");
+    if (p.campaign) q.set("campaign", p.campaign);
+    if (p.keys?.length) q.set("keys", p.keys.join(","));
     const headers: Record<string, string> = {};
     if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
-    if (session.orgId) headers["X-Org-Id"] = session.orgId;
-    const res = await fetch(`${BASE}/shorturls/${key}/stats?format=csv`, { headers });
-    if (!res.ok) throw new ApiError(res.status, t("Export failed."));
-    return res.text();
+    if (session.orgId && !p.platform) headers["X-Org-Id"] = session.orgId;
+    const res = await fetch(`${BASE}/stats/export?${q}`, { headers });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Export failed."));
+    }
+    const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+    return { blob: await res.blob(), name: m?.[1] ?? `lnkby-stats.${format}` };
   },
 
   // ---- pages ----

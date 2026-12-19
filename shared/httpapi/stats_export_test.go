@@ -1,0 +1,142 @@
+package httpapi_test
+
+import (
+	"archive/zip"
+	"bytes"
+	"encoding/csv"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	testdb "github.com/lnk.by/shared/test/db"
+)
+
+const utf8BOM = "\uFEFF"
+
+// raw is do() returning the body bytes and content type instead of decoded JSON.
+func raw(t *testing.T, path, token, orgID string) (int, string, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+token)
+	if orgID != "" {
+		req.Header.Set("X-Org-Id", orgID)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Content-Type"), b
+}
+
+func parseCSV(t *testing.T, b []byte) [][]string {
+	t.Helper()
+	require.True(t, bytes.HasPrefix(b, []byte(utf8BOM)), "CSV starts with a UTF-8 BOM for Excel")
+	recs, err := csv.NewReader(bytes.NewReader(b[len(utf8BOM):])).ReadAll()
+	require.NoError(t, err)
+	return recs
+}
+
+func TestStatsExport(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "total_count",
+		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@export.test")
+		org := createOrg(t, alice, "ExportCorp")
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com/שלום"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		for _, ua := range []string{"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", "Googlebot/2.1"} {
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key+"?qr=flyer", nil)
+			require.NoError(t, err)
+			req.Header.Set("User-Agent", ua)
+			resp, err := noFollow.Do(req)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+		}
+
+		// the free plan has totals only: the links table, without QR scans
+		status, ctype, body := raw(t, "/stats/export?format=csv&table=links", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "text/csv; charset=utf-8", ctype)
+		recs := parseCSV(t, body)
+		require.Len(t, recs, 2)
+		assert.Equal(t, []string{"key", "target", "campaign", "status", "created_at", "clicks", "bots"}, recs[0])
+		assert.Equal(t, key, recs[1][0])
+		assert.Equal(t, "https://example.com/שלום", recs[1][1])
+		assert.Equal(t, []string{"2", "1"}, recs[1][5:7], "humans and bots apart")
+		status, _, _ = raw(t, "/stats/export?format=csv&table=daily", alice, org)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _, _ = raw(t, "/stats/export?format=csv", alice, org)
+		assert.Equal(t, http.StatusBadRequest, status, "CSV needs one table")
+		status, _, _ = raw(t, "/stats/export?format=csv&table=nope", alice, org)
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _, _ = raw(t, "/stats/export?format=xml&table=links", alice, org)
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// JSON: every table the plan allows
+		status, _, body = raw(t, "/stats/export?format=json", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		var js map[string]any
+		require.NoError(t, json.Unmarshal(body, &js), string(body))
+		assert.Contains(t, js, "links")
+		assert.NotContains(t, js, "daily")
+
+		// another user can't export alice's org; only a superadmin gets the platform
+		bob := login(t, "bob@export.test")
+		status, _, _ = raw(t, "/stats/export?format=json", bob, org)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _, _ = raw(t, "/stats/export?format=json&platform=1", alice, org)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// the superadmin: every table, in JSON and as a ZIP of CSVs
+		root := login(t, "root@test.io")
+		status, _, body = raw(t, "/stats/export?format=json&platform=1", root, "")
+		require.Equal(t, http.StatusOK, status)
+		js = nil
+		require.NoError(t, json.Unmarshal(body, &js), string(body))
+		for _, tb := range []string{"links", "daily", "hourly", "breakdowns"} {
+			assert.Contains(t, js, tb)
+		}
+		links := js["links"].([]any)
+		require.Len(t, links, 1)
+		assert.Equal(t, float64(2), links[0].(map[string]any)["qr_scans"])
+		daily := js["daily"].([]any)
+		require.Len(t, daily, 1)
+		assert.Equal(t, float64(2), daily[0].(map[string]any)["clicks"])
+		var devices []string
+		for _, r := range js["breakdowns"].([]any) {
+			if m := r.(map[string]any); m["dimension"] == "device" {
+				devices = append(devices, m["value"].(string))
+			}
+		}
+		assert.ElementsMatch(t, []string{"mobile", "desktop"}, devices)
+
+		status, ctype, body = raw(t, "/stats/export?format=zip", root, org)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "application/zip", ctype)
+		zr, err := zip.NewReader(bytes.NewReader(body), int64(len(body)))
+		require.NoError(t, err)
+		var names []string
+		for _, f := range zr.File {
+			names = append(names, f.Name)
+			rc, err := f.Open()
+			require.NoError(t, err)
+			b, _ := io.ReadAll(rc)
+			_ = rc.Close()
+			recs := parseCSV(t, b)
+			assert.GreaterOrEqual(t, len(recs), 2, f.Name)
+			if f.Name == "hourly.csv" {
+				assert.True(t, strings.HasSuffix(recs[1][0], ":00"), recs[1][0])
+			}
+		}
+		assert.Equal(t, []string{"links.csv", "daily.csv", "hourly.csv", "breakdowns.csv"}, names)
+	})
+}
