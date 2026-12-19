@@ -1005,7 +1005,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [shorturls]
-      summary: Add a QR code (creator or org admin; within the plan's maxQRCodesPerLink)
+      summary: Add a QR code (creator or org admin; within the plan's maxQRCodesPerLink; a chosen or name-derived ref needs customQRRefs)
       description: Each QR code encodes `<short url>?qr=<ref>`, so its scans are counted separately. Without a ref, one is derived from the name.
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/QRCodeInput" } } } }
       responses:

@@ -38,6 +38,7 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	assert.Equal(t, 5, free.MaxURLsPerCampaign)
 	assert.Equal(t, 1, free.StatsLevel)
 	assert.Equal(t, 1, free.MaxQRCodesPerLink)
+	assert.False(t, free.CustomQRRefs)
 	assert.Equal(t, 30, free.StatsHistoryDays)
 
 	// the top seeded tier unlocks everything
@@ -52,6 +53,7 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, starter.CustomKeys)
 	assert.Equal(t, 5, starter.MaxQRCodesPerLink)
+	assert.True(t, starter.CustomQRRefs)
 	assert.Equal(t, 365, starter.StatsHistoryDays)
 
 	// the top seeded tier is unlimited

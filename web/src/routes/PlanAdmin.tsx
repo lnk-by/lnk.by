@@ -30,6 +30,7 @@ const EMPTY: Plan = {
   maxBlockedAttempts: 3,
   maxQRCodesPerLink: 1,
   statsHistoryDays: 30,
+  customQRRefs: false,
 };
 
 // Functions, not module constants: the labels are translated in the current UI language.
@@ -56,6 +57,7 @@ const flags = (): { key: keyof Plan; label: string }[] => [
   { key: "customQR", label: t("Branded QR (logo)") },
   { key: "formRelay", label: t("Form relay (forward to external URL)") },
   { key: "brandProtection", label: t("Brand protection") },
+  { key: "customQRRefs", label: t("Custom QR refs") },
 ];
 
 function PlanFields({
