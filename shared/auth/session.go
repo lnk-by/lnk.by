@@ -2,6 +2,7 @@ package auth
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"time"
 
@@ -37,6 +38,22 @@ func parseHS256Principal(raw string, secret []byte) (*Principal, error) {
 // GenerateSessionToken mints an HS256 session token (what login/signup return and the LocalAuthenticator
 // accepts). Dev mode reuses this via GenerateDevToken.
 func GenerateSessionToken(secret string, sub uuid.UUID, email string, roles []string, ttl time.Duration) (string, error) {
+	return signSession(secret, sub, email, roles, ttl, "")
+}
+
+// clientClaim names the client a session token was minted for; ordinary sessions don't carry it.
+const (
+	clientClaim     = "client"
+	ClientExtension = "extension"
+)
+
+// GenerateExtensionToken mints the browser extension's session token: an ordinary session, tagged so the
+// server can tell it apart (an extension token can't mint another one; see IsExtensionRequest).
+func GenerateExtensionToken(secret string, sub uuid.UUID, email string, ttl time.Duration) (string, error) {
+	return signSession(secret, sub, email, nil, ttl, ClientExtension)
+}
+
+func signSession(secret string, sub uuid.UUID, email string, roles []string, ttl time.Duration, client string) (string, error) {
 	claims := jwt.MapClaims{
 		"sub":   sub.String(),
 		"email": email,
@@ -45,7 +62,25 @@ func GenerateSessionToken(secret string, sub uuid.UUID, email string, roles []st
 	if len(roles) > 0 {
 		claims["roles"] = roles
 	}
+	if client != "" {
+		claims[clientClaim] = client
+	}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+}
+
+// IsExtensionRequest reports whether the request's bearer token was minted for the browser extension. It
+// reads the claim without verifying the signature, so call it only on a request already authenticated.
+func IsExtensionRequest(r *http.Request) bool {
+	raw, err := bearerToken(r)
+	if err != nil {
+		return false
+	}
+	var claims jwt.MapClaims
+	if _, _, err := jwt.NewParser().ParseUnverified(raw, &claims); err != nil {
+		return false
+	}
+	c, _ := claims[clientClaim].(string)
+	return c == ClientExtension
 }
 
 // PeekSubject reads the `sub` from a token WITHOUT verifying its signature. Used by the reset flow to

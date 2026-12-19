@@ -38,6 +38,8 @@ That is server work (backlog).
 
 The token never appears in a URL. A page the extension didn't open doesn't have the code. When the token expires,
 the API answers 401 and the extension asks the user to connect again. *Disconnect* deletes the token.
+The token is tagged as the extension's, and the server won't mint a new extension token from it: a leaked token
+can't renew itself, and reconnecting needs a sign-in to the web app.
 
 The API can be on a different address than the web app. In that case the popup asks for access to the API's
 address as well.

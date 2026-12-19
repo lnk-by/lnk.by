@@ -26,5 +26,9 @@ func TestExtensionToken(t *testing.T) {
 		status, me := do(t, http.MethodGet, "/me", tok, "", nil)
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, "alice@ext.test", me["email"])
+
+		// but it can't mint another one: renewing needs a sign-in to the web app
+		status, _ = do(t, http.MethodPost, "/auth/extension-token", tok, "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
 	})
 }

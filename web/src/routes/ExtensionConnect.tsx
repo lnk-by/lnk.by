@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { api, BASE } from "../api/client";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
+import { t } from "../lib/i18n";
 
 // The browser extension's sign-in. The extension opens /extension/connect#n=<one-time code> in a tab; here,
 // signed in, we mint the extension's own token and put it in the page in an element tagged with that code.
@@ -19,7 +20,7 @@ export default function ExtensionConnect() {
 
   useEffect(() => {
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) {
-      setError("Open this page from the lnk.by extension (its Connect button).");
+      setError(t("Open this page from the lnk.by extension (its Connect button)."));
       return;
     }
     if (!isLoggedIn) {
@@ -42,22 +43,22 @@ export default function ExtensionConnect() {
           }),
         ),
       )
-      .catch((e) => setError(e instanceof Error ? e.message : "Couldn't connect the extension."));
+      .catch((e) => setError(e instanceof Error ? e.message : t("Couldn't connect the extension.")));
   }, [nonce, isLoggedIn, hash, navigate]);
 
   return (
     <div className="auth-wrap">
       <div className="card auth-card">
-        <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>Connect the browser extension</h1>
+        <h1 style={{ fontSize: 20, margin: "0 0 8px" }}>{t("Connect the browser extension")}</h1>
         {error ? (
           <div className="err">{error}</div>
         ) : handoff ? (
           <>
-            <p className="sub">Connected. The extension will close this tab; you can also close it yourself.</p>
+            <p className="sub">{t("Connected. The extension will close this tab; you can also close it yourself.")}</p>
             <script type="application/json" id="lnkby-extension-handoff" data-nonce={nonce} dangerouslySetInnerHTML={{ __html: handoff.replace(/</g, "\\u003c") }} />
           </>
         ) : (
-          <p className="sub"><span className="spinner" /> Connecting…</p>
+          <p className="sub"><span className="spinner" /> {t("Connecting…")}</p>
         )}
       </div>
     </div>

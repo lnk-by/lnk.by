@@ -123,6 +123,15 @@ function nonce() {
   return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+// The tab's origin, compared exactly with the app's (a prefix would also match app.lnk.by.example.com).
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+}
+
 function connect() {
   connecting ??= doConnect().finally(() => (connecting = null));
   return connecting;
@@ -142,7 +151,7 @@ async function doConnect() {
     } catch {
       throw new Error(msg("connectCancelled"));
     }
-    if (!t.url?.startsWith(appUrl)) continue; // e.g. on a social sign-in page
+    if (originOf(t.url) !== appUrl) continue; // e.g. on a social sign-in page
     let raw = null;
     try {
       const [res] = await chrome.scripting.executeScript({
