@@ -177,6 +177,7 @@ export default function AppShell() {
             <SideLink to="/pages" icon="📄" label={t("Pages")} />
             <SideLink to="/organizations" icon="🏢" label={t("Organization")} />
             <SideLink to="/plan" icon="⭐" label={t("Plan")} />
+            <SideLink to="/api-tokens" icon="🔑" label={t("API tokens")} />
             <span className="navlabel">{t("Grow")}</span>
             <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
             <SideLink to="/protections" icon="🛡️" label={t("Brand protection")} />

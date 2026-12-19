@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	max_qr_codes_per_link INT,      -- QR codes (each with its own ref) per short link; -1 = unlimited
 	stats_history_days    INT,      -- days of click stats kept and shown; -1 = unlimited
 	custom_qr_refs        BOOLEAN,  -- may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
+	max_api_tokens        INT,      -- API tokens per organization; 0 = no API access, -1 = unlimited
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -53,17 +54,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -547,6 +548,22 @@ CREATE TABLE IF NOT EXISTS qr_code (
 	updated_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
 	UNIQUE (key, ref)
 );
+
+-- API tokens: a member's key for calling the API in one organization (docs/API_TOKENS.md).
+CREATE TABLE IF NOT EXISTS api_token (
+	id              UUID PRIMARY KEY,
+	organization_id UUID         NOT NULL,
+	customer_id     UUID         NOT NULL,
+	name            VARCHAR(128) NOT NULL,
+	prefix          VARCHAR(16)  NOT NULL,        -- the token's first characters, shown in lists
+	token_hash      BYTEA        NOT NULL UNIQUE, -- SHA-256 of the token; the token itself is never stored
+	created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	last_used_at    TIMESTAMPTZ,
+	expires_at      TIMESTAMPTZ,                  -- NULL = never
+	-- leaving the organization (or deleting it, or the account) deletes the member's tokens
+	FOREIGN KEY (customer_id, organization_id) REFERENCES membership (customer_id, organization_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_api_token_org ON api_token (organization_id);
 
 CREATE TABLE IF NOT EXISTS useragent_count (
     key VARCHAR(32) PRIMARY KEY,

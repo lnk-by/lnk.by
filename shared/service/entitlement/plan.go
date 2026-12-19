@@ -49,6 +49,8 @@ func validate(e Entitlements) error {
 		return fmt.Errorf("%w: maxBlockedAttempts must be >= -1 (-1 = never auto-block)", service.ErrValidation)
 	case e.MaxQRCodesPerLink < -1:
 		return fmt.Errorf("%w: maxQRCodesPerLink must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.MaxAPITokens < -1:
+		return fmt.Errorf("%w: maxApiTokens must be >= -1 (-1 = unlimited)", service.ErrValidation)
 	case e.StatsHistoryDays < -1:
 		return fmt.Errorf("%w: statsHistoryDays must be >= -1 (-1 = unlimited)", service.ErrValidation)
 	default:
@@ -188,8 +190,8 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
 				max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts,
-				max_qr_codes_per_link, stats_history_days, custom_qr_refs)
-			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens)
+			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 			ON CONFLICT (id) DO UPDATE SET
 				max_short_urls = EXCLUDED.max_short_urls, custom_keys = EXCLUDED.custom_keys,
 				max_campaigns = EXCLUDED.max_campaigns, max_urls_per_campaign = EXCLUDED.max_urls_per_campaign,
@@ -198,10 +200,10 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 				max_landing_pages = EXCLUDED.max_landing_pages, max_routers = EXCLUDED.max_routers,
 				max_brand_protections = EXCLUDED.max_brand_protections, custom_qr = EXCLUDED.custom_qr,
 				form_relay = EXCLUDED.form_relay, brand_protection = EXCLUDED.brand_protection, max_blocked_attempts = EXCLUDED.max_blocked_attempts,
-				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs`,
+				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens`,
 			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting,
 			e.MaxSeats, e.MaxOwnedOrganizations, e.MaxLandingPages, e.MaxRouters, e.MaxBrandProtections, e.CustomQR, e.FormRelay, e.BrandProtection, e.MaxBlockedAttempts,
-			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs)
+			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens)
 		if err != nil {
 			return fmt.Errorf("failed to upsert default bundle %q: %w", id, err)
 		}

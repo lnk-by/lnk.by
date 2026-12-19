@@ -961,3 +961,10 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .menu-sep { height: 1px; background: var(--line); margin: 5px 4px; }
 .menu-item:disabled { opacity: 0.45; cursor: not-allowed; }
 .export-err { font-size: 12px; color: var(--coral); max-width: 220px; }
+
+/* API tokens: the new token, shown once */
+.token-created { display: flex; flex-direction: column; gap: 10px; border-color: var(--primary); }
+.token-secret-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.token-secret { font-family: ui-monospace, monospace; font-size: 13px; padding: 8px 10px; border-radius: 8px; background: var(--ground); border: 1px solid var(--line); word-break: break-all; user-select: all; }
+.token-example { margin: 0; padding: 10px 12px; border-radius: 8px; background: var(--ground); border: 1px solid var(--line); font-size: 12px; overflow-x: auto; text-align: left; }
+.token-created > .btn { align-self: flex-start; }

@@ -171,6 +171,10 @@
     "one": "{count} text you have already translated is replaced by that of “{page}”.",
     "other": "{count} texts you have already translated are replaced by those of “{page}”."
   },
+  "{count} tokens": {
+    "one": "{count} token",
+    "other": "{count} tokens"
+  },
   "{series}: {unit} over {count} points; use the Table button for values": {
     "one": "{series}: {unit} over {count} point; use the Table button for values",
     "other": "{series}: {unit} over {count} points; use the Table button for values"

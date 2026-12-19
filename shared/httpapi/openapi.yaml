@@ -9,6 +9,13 @@ info:
     **Auth.** Send a verified JWT as `Authorization: Bearer <token>`. In `AUTH_MODE=dev`
     the `POST /dev/login` endpoint returns a locally-signed token (local use only).
 
+    **API tokens.** For scripts and integrations, create a token in the web app (or `POST /apitokens`)
+    and send it the same way: `Authorization: Bearer lnk_…`. A token belongs to one member of one
+    organization: it acts as that member, with a member's rights (never an admin's), in that organization
+    only, so `X-Org-Id` may be left out. It can call the links, QR codes, campaigns, pages, routers and
+    stats endpoints; account, member, organization, plan and token management answer `403`. The plan
+    sets how many tokens an organization may have (`maxApiTokens`; Free has none).
+
     **Active organization.** Org-scoped endpoints require an `X-Org-Id` header naming the
     organization the caller is acting in; the caller must be a member of it (a `superadmin`
     may act anywhere). A missing or non-member active org on those endpoints yields `403`.
@@ -34,6 +41,7 @@ tags:
   - name: superadmins
   - name: settings
   - name: redirect
+  - name: apitokens
 
 security:
   - bearerAuth: []
@@ -1040,6 +1048,62 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /apitokens:
+    parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [apitokens]
+      summary: List API tokens of the active organization (an admin sees everyone's, a member their own; session only)
+      responses:
+        "200":
+          description: Tokens (without their secrets), and the organization's count and plan limit
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: { type: array, items: { $ref: "#/components/schemas/APIToken" } }
+                  used: { type: integer, description: The organization's tokens, all members }
+                  limit: { type: integer, description: "The plan's maxApiTokens: 0 = no API access, -1 = unlimited" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [apitokens]
+      summary: Create an API token for yourself in the active organization (within the plan's maxApiTokens; session only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, maxLength: 128 }
+                expiresInDays: { type: integer, minimum: 0, maximum: 3650, description: 0 = never }
+      responses:
+        "201":
+          description: Created. `token` is the secret, shown only now.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/APIToken" }
+                  - type: object
+                    properties: { token: { type: string, example: lnk_… } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /apitokens/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    delete:
+      tags: [apitokens]
+      summary: Revoke an API token (your own; an admin any of the organization's; session only)
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /shorturls/{id}/landingpage:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     put:
@@ -1467,7 +1531,7 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      bearerFormat: JWT or API token (lnk_…)
 
   parameters:
     Id: { name: id, in: path, required: true, schema: { type: string } }
@@ -1751,6 +1815,18 @@ components:
         invitedBy: { type: string, description: "Email of the admin who created it." }
         createdAt: { type: string, format: date-time }
         validUntil: { type: string, format: date-time }
+    APIToken:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        organizationId: { type: string, format: uuid }
+        customerId: { type: string, format: uuid }
+        email: { type: string, description: The member the token belongs to }
+        name: { type: string }
+        prefix: { type: string, description: "The token's first characters, e.g. lnk_a1B2c3" }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true }
     QRCode:
       type: object
       properties:

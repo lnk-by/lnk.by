@@ -10,7 +10,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens";
   label: string;
   kind: "int" | "bool";
   unlimited?: number;
@@ -34,6 +34,7 @@ const fields = (): Field[] => [
   { key: "maxBlockedAttempts", label: t("Max flagged URL attempts before auto-block"), kind: "int", unlimited: -1 },
   { key: "maxQRCodesPerLink", label: t("Max QR codes per short link"), kind: "int", unlimited: -1 },
   { key: "statsHistoryDays", label: t("Stats history, days"), kind: "int", unlimited: -1 },
+  { key: "maxApiTokens", label: t("Max API tokens"), kind: "int", unlimited: -1, help: t("0 = no API access") },
   { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },
   { key: "formRelay", label: t("Form relay"), kind: "bool" },
   { key: "brandProtection", label: t("Brand protection"), kind: "bool" },

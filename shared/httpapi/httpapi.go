@@ -908,6 +908,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 
 	router.GET("/go/:id", redirect)
 
+	registerAPITokenRoutes(router)
+
 	// API docs — served by every transport that runs this router (public).
 	router.GET("/openapi.yaml", func(c *gin.Context) {
 		c.Data(http.StatusOK, "application/yaml; charset=utf-8", openapiSpec)
@@ -923,6 +925,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 // A request with no credentials proceeds as anonymous; present-but-invalid credentials
 // are rejected with 401.
 func authMiddleware(c *gin.Context) {
+	if authenticateAPIToken(c) { // an API token (lnk_…), in every AUTH_MODE
+		return
+	}
 	p, err := authenticator.Authenticate(c.Request)
 	switch {
 	case err == nil:
@@ -950,7 +955,15 @@ func principalOf(c *gin.Context) *auth.Principal {
 // principal with its platform roles and, when an X-Org-Id header is present, loads the
 // caller's membership role in that org. It never rejects — gating is per-route.
 func authzMiddleware(c *gin.Context) {
-	ac, err := authz.Resolve(c.Request.Context(), principalOf(c), orgIDFromHeader(c))
+	orgID := orgIDFromHeader(c)
+	tok := apiTokenOf(c)
+	if tok != nil {
+		var ok bool
+		if orgID, ok = apiTokenOrg(c, tok); !ok {
+			return
+		}
+	}
+	ac, err := authz.Resolve(c.Request.Context(), principalOf(c), orgID)
 	if err != nil {
 		slog.Error("failed to resolve authorization context", "error", err)
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "authorization error"})
@@ -959,6 +972,9 @@ func authzMiddleware(c *gin.Context) {
 	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it.
 	if ac.AccountBlocked() {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "account " + string(ac.CustomerStatus), "note": ac.StatusNote})
+		return
+	}
+	if tok != nil && !limitAPITokenContext(c, ac) {
 		return
 	}
 	c.Set(authzContextKey, ac)
@@ -2500,6 +2516,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxBlockedAttempts", b.MaxBlockedAttempts, org.MaxBlockedAttempts),
 		over("maxQRCodesPerLink", b.MaxQRCodesPerLink, org.MaxQRCodesPerLink),
 		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
+		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),

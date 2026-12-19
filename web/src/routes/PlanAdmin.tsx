@@ -31,6 +31,7 @@ const EMPTY: Plan = {
   maxQRCodesPerLink: 1,
   statsHistoryDays: 30,
   customQRRefs: false,
+  maxApiTokens: 0,
 };
 
 // Functions, not module constants: the labels are translated in the current UI language.
@@ -49,6 +50,7 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "maxBlockedAttempts", label: t("Max flagged URL attempts before auto-block  (-1 = never)") },
   { key: "maxQRCodesPerLink", label: t("Max QR codes per short link  (-1 = unlimited)") },
   { key: "statsHistoryDays", label: t("Stats history, days  (-1 = unlimited)") },
+  { key: "maxApiTokens", label: t("Max API tokens  (0 = no API, -1 = unlimited)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [
