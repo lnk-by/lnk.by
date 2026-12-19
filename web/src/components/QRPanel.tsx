@@ -376,8 +376,8 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
             <div className="qr-code-add">
               <input className="fld-input" placeholder={t("New code's name, e.g. Poster")} value={newName} disabled={atLimit} onChange={(e) => setNewName(e.target.value)} />
               {customRefs && (
-                <input className="fld-input mono" dir="ltr" style={{ maxWidth: 170 }} placeholder={t("ref, e.g. poster (optional)")} value={newRef} disabled={atLimit}
-                  title={t("Goes into the code as ?qr=<ref>. Leave it empty to make it from the name.")}
+                <input className="fld-input mono" dir="ltr" style={{ maxWidth: 170 }} placeholder={t("ref (optional)")} value={newRef} disabled={atLimit}
+                  title={t("Goes into the code as ?qr=<ref>, e.g. poster. Leave it empty to make it from the name.")}
                   onChange={(e) => setNewRef(e.target.value.toLowerCase().replace(/\s+/g, "-"))} />
               )}
               <button className="btn btn-ghost btn-sm" disabled={busy || atLimit} onClick={() => void addCode()}
