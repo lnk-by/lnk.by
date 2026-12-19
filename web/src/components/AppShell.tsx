@@ -180,13 +180,13 @@ export default function AppShell() {
             <span className="navlabel">{t("Grow")}</span>
             <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
             <SideLink to="/protections" icon="🛡️" label={t("Brand protection")} />
-            <SideStub icon="🌐" label={t("Custom domain")} onClick={() => comingSoon(t("Custom domains are coming soon."))} />
+            <SideStub icon="🏷️" label={t("Custom domain")} onClick={() => comingSoon(t("Custom domains are coming soon."))} />
             <SideLink to="/settings" icon="⚙️" label={t("Settings")} />
             {isAdmin && (
               <>
                 <span className="navlabel">{t("Administration")}</span>
                 <SideLink to="/admin/plans" icon="🛠️" label={t("Plan catalog")} />
-                <SideLink to="/admin/users" icon="🛡️" label={t("Moderation")} />
+                <SideLink to="/admin/users" icon="⚖️" label={t("Moderation")} />
                 <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
                 <SideLink to="/admin/settings" icon="⚙️" label={t("System settings")} />
               </>
