@@ -25,6 +25,14 @@ jobs:
     - name: Install dependencies
       run: go mod tidy
 
+    # The tests' embedded Postgres downloads its binary from Maven Central; keep it between runs
+    # (the version is pinned in shared/test/db/db.go, so the key follows that file).
+    - name: Cache embedded Postgres binary
+      uses: actions/cache@v4
+      with:
+        path: ~/.embedded-postgres-go
+        key: embedded-postgres-${{ runner.os }}-${{ hashFiles('shared/test/db/db.go') }}
+
     - name: Run tests with coverage
       run: make test
 

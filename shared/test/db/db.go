@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/jackc/pgx/v5"
@@ -59,14 +61,14 @@ func Start(ctx context.Context) func() {
 			// is no longer fetchable from the upstream binary repository, so a cold CI runner
 			// can't download it — it only passes locally off a warm cache. 16.9.0 is the current
 			// 16.x the newer library ships as V16.
-			Version(embeddedpostgres.PostgresVersion("16.9.0")).
+			Version(embeddedpostgres.PostgresVersion(pgVersion)).
 			Username("test").
 			Password("test").
 			RuntimePath(tempDir).
 			Port(uint32(port)),
 	)
 
-	if err := postgres.Start(); err != nil {
+	if err := startPostgres(postgres); err != nil {
 		panicErr("failed to start embedded Postgres", err)
 	}
 
@@ -103,6 +105,52 @@ func Start(ctx context.Context) func() {
 		_ = postgres.Stop()
 		_ = os.RemoveAll(tempDir)
 	}
+}
+
+// pgVersion is the pinned Postgres binary (see Start).
+const pgVersion = "16.9.0"
+
+// startPostgres starts the embedded Postgres, downloading its binary at most once per machine.
+//
+// `go test ./...` runs every package's TestMain at the same time. On a cold machine (a fresh CI runner)
+// each would download the same ~30 MB archive from Maven Central at once: that gets throttled, and the
+// library reports any non-200 answer as "no version found matching <version>". It also writes the
+// archive in place, so a package could read another's half-written download. So while the archive is
+// not cached, packages take turns on a file lock: the first downloads, the rest find it cached. A
+// failed download is retried with back-off.
+func startPostgres(pg *embeddedpostgres.EmbeddedPostgres) error {
+	if !binaryCached() {
+		unlock := lockDownload()
+		defer unlock()
+	}
+	var err error
+	for attempt := 1; attempt <= 4; attempt++ {
+		if err = pg.Start(); err == nil || !downloadFailed(err) {
+			return err
+		}
+		fmt.Printf("embedded Postgres %s: download failed (attempt %d): %v\n", pgVersion, attempt, err)
+		time.Sleep(time.Duration(attempt*attempt) * 3 * time.Second)
+	}
+	return err
+}
+
+// downloadFailed tells the library's fetch errors (any non-200 answer, or no connection) from others.
+func downloadFailed(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "no version found matching") || strings.Contains(msg, "unable to connect to")
+}
+
+// cacheDir is where the library keeps downloaded binaries by default.
+func cacheDir() string {
+	if home, err := os.UserHomeDir(); err == nil {
+		return filepath.Join(home, ".embedded-postgres-go")
+	}
+	return ".embedded-postgres-go"
+}
+
+func binaryCached() bool {
+	matches, _ := filepath.Glob(filepath.Join(cacheDir(), "embedded-postgres-binaries-*-"+pgVersion+".txz"))
+	return len(matches) > 0
 }
 
 func runSQLFile(ctx context.Context, conn *pgx.Conn, path string) error {
