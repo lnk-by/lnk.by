@@ -16,7 +16,7 @@
     // Editor preview / thumbnails never navigate. Mark a preview state (CSS stops the spinner so it
     // doesn't read as "stuck") and describe the behaviour statically instead of an endless spin.
     document.documentElement.setAttribute("data-preview", "");
-    if (note) note.textContent = delay > 0 ? "Auto-forwards after " + delay + "s" : "";
+    if (note) note.textContent = delay > 0 ? "{{t "Auto-forwards after {n}s"}}".replace("{n}", delay) : "";
     return;
   }
 
@@ -25,7 +25,7 @@
     if (!href || delay <= 0) return;
     var left = delay;
     (function tick() {
-      if (note) note.textContent = "Redirecting in " + left + "s…";
+      if (note) note.textContent = "{{t "Redirecting in {n}s…"}}".replace("{n}", left);
       if (left <= 0) { location.href = href; return; }
       left--; setTimeout(tick, 1000);
     })();

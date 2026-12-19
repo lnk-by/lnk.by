@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,8 +24,8 @@
 <body>
   <main class="profile">
     <img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">
-    <h1 class="name" data-field="name">{{.name}}</h1>
-    <p class="bio" data-field="bio">{{.bio}}</p>
+    <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
+    <p class="bio" dir="auto" data-field="bio">{{.bio}}</p>
     <!-- Links are edited in the editor's Links modal (grouped text + URL rows), not inline. -->
     <div class="links">
       {{if .link1Url}}<a class="lnk" href="{{.link1Url}}">{{if .link1Label}}{{.link1Label}}{{else}}{{.link1Url}}{{end}}</a>{{end}}
@@ -35,5 +35,6 @@
       {{if .link5Url}}<a class="lnk" href="{{.link5Url}}">{{if .link5Label}}{{.link5Label}}{{else}}{{.link5Url}}{{end}}</a>{{end}}
     </div>
   </main>
+  {{template "langbar" .}}
 </body>
 </html>

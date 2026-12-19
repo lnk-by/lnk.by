@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Redirecting…</title>
+  <title>{{t "Redirecting…"}}</title>
   <style>
     :root { --bg: {{.bg}}; --text: {{.textColor}}; --accent: {{.accent}}; }
     * { box-sizing: border-box; }
@@ -26,10 +26,11 @@
   <main class="splash">
     {{if .logo}}<img class="logo" src="{{.logo}}" alt="" data-field="logo">{{end}}
     <div class="spinner" aria-hidden="true"></div>
-    <p class="message" data-field="message">{{.message}}</p>
+    <p class="message" dir="auto" data-field="message">{{.message}}</p>
     <p class="redirect-note" data-countdown></p>
-    <a class="button" href="{{.buttonHref}}" data-cta data-field="buttonLabel">{{.buttonLabel}}</a>
+    <a class="button" href="{{.buttonHref}}" data-cta dir="auto" data-field="buttonLabel">{{.buttonLabel}}</a>
   </main>
   {{template "interstitial" .}}
+  {{template "langbar" .}}
 </body>
 </html>

@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FocusEvent } from "react";
 import { api } from "../api/client";
 import type { TemplateField } from "../api/types";
 import { t } from "../lib/i18n";
+import { PageLangOptions } from "./PageLangOptions";
 
 // Template field labels, select options and page-type labels come from the server
 // (shared/service/landingpage/templates.go) in English; translate them at render time. The indirection
@@ -17,7 +18,7 @@ export function serverLabels(): string[] {
   return [
     // page types
     t("Landing page"), t("Visit card"), t("Link in bio"), t("Event"), t("Link hub (router)"),
-    t("Splash / redirect"), t("Menu / list"), t("Form / survey"),
+    t("Splash / redirect"), t("Menu / list"), t("Form / survey"), t("Language chooser"),
     // fields
     t("Headline"), t("Sub-text"), t("Button label"), t("Button link (blank = inherit the short link's target)"),
     t("Auto-redirect after (seconds, 0 = let visitor click)"), t("Footer"), t("Background"), t("Text color"),
@@ -31,6 +32,7 @@ export function serverLabels(): string[] {
     t("Intro text"), t("Questions"), t("Question"), t("Answer type"), t("Choices (one per line, for radio/checkbox)"),
     t("Submit button"), t("Send answers to (URL — blank = just logged)"), t("HTTP method"),
     t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
+    t("Languages"), t("Language"), t("Opens (your short link or any URL)"),
     // select options (the stored value stays English; only the shown text is translated)
     t("text"), t("textarea"), t("radio"), t("checkbox"),
   ];
@@ -43,17 +45,18 @@ const LTR_TYPES = new Set(["url", "email", "tel", "number"]);
 // panel and the list/repeater editor (so an item's sub-fields get the same controls, incl. uploads).
 // selectDefault: the value is still the template's example text, so select it on focus → the first
 // keystroke replaces it (no manual delete). The rAF defers past the click's mouseup so it sticks.
+// placeholder: shown in an empty text field (a translation shows the default language's text).
 // idPrefix: makes the input id unique when the SAME field schema is repeated (list/repeater items),
 // so a <label htmlFor> / file <input id> pair can't collide across items (which would route an upload
 // to the wrong item).
-export function FieldControl({ field, value, onChange, selectDefault, idPrefix }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string }) {
+export function FieldControl({ field, value, onChange, selectDefault, idPrefix, placeholder }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string; placeholder?: string }) {
   const id = `fld-${idPrefix ? idPrefix + "-" : ""}${field.key}`;
   const onFocus = selectDefault
     ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const el = e.currentTarget; requestAnimationFrame(() => el.select()); }
     : undefined;
   switch (field.type) {
     case "textarea":
-      return <textarea id={id} className="fld-input" dir={field.key === "headers" ? "ltr" : undefined} value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
+      return <textarea id={id} className="fld-input" dir={field.key === "headers" ? "ltr" : "auto"} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
     case "color":
       return (
         <div className="color-row">
@@ -72,10 +75,17 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix }
           ))}
         </select>
       );
+    case "language":
+      return (
+        <select id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)}>
+          {!value && <option value="">—</option>}
+          <PageLangOptions current={value || undefined} />
+        </select>
+      );
     case "number":
       return <input id={id} type="number" min={0} className="fld-input" dir="ltr" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:
-      return <input id={id} type={field.type} className="fld-input" dir={LTR_TYPES.has(field.type) ? "ltr" : undefined} value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
+      return <input id={id} type={field.type} className="fld-input" dir={LTR_TYPES.has(field.type) ? "ltr" : "auto"} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
   }
 }
 

@@ -23,6 +23,14 @@
     "one": "Copied {count}",
     "other": "Copied {count}"
   },
+  "Copied {count} texts from “{page}”.": {
+    "one": "Copied {count} text from “{page}”.",
+    "other": "Copied {count} texts from “{page}”."
+  },
+  "Copied {count} texts from “{page}”. It has more list items than this page; add items here and copy again to get them.": {
+    "one": "Copied {count} text from “{page}”. It has more list items than this page; add items here and copy again to get them.",
+    "other": "Copied {count} texts from “{page}”. It has more list items than this page; add items here and copy again to get them."
+  },
   "Couldn't delete {failed} of {count} links.": {
     "one": "Couldn't delete {failed} of {count} link.",
     "other": "Couldn't delete {failed} of {count} links."
@@ -154,6 +162,14 @@
   "{count} short links": {
     "one": "{count} short link",
     "other": "{count} short links"
+  },
+  "{count} texts to translate": {
+    "one": "{count} text to translate",
+    "other": "{count} texts to translate"
+  },
+  "{count} texts you have already translated are replaced by those of “{page}”.": {
+    "one": "{count} text you have already translated is replaced by that of “{page}”.",
+    "other": "{count} texts you have already translated are replaced by those of “{page}”."
   },
   "{series}: {unit} over {count} points; use the Table button for values": {
     "one": "{series}: {unit} over {count} point; use the Table button for values",

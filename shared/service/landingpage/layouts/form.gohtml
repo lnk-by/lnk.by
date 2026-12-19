@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -28,8 +28,8 @@
 </head>
 <body>
   <main class="form-wrap">
-    <h1 class="f-title" data-field="name">{{.name}}</h1>
-    {{if .subtitle}}<p class="f-sub" data-field="subtitle">{{.subtitle}}</p>{{end}}
+    <h1 class="f-title" dir="auto" data-field="name">{{.name}}</h1>
+    {{if .subtitle}}<p class="f-sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
     <form class="f-form" method="post" action="/landingpages/{{.pageId}}/submit">
       {{range .questions}}{{if .label}}{{$label := .label}}
       <div class="f-q">
@@ -41,8 +41,9 @@
         {{end}}
       </div>
       {{end}}{{end}}
-      <button class="f-submit" type="submit">{{with .submitLabel}}{{.}}{{else}}Submit{{end}}</button>
+      <button class="f-submit" type="submit">{{with .submitLabel}}{{.}}{{else}}{{t "Submit"}}{{end}}</button>
     </form>
   </main>
+  {{template "langbar" .}}
 </body>
 </html>

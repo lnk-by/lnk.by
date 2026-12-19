@@ -6,7 +6,7 @@ package landingpage
 type Field struct {
 	Key     string   `json:"key"`
 	Label   string   `json:"label"`
-	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | channels | list
+	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | language | channels | list
 	Item    []Field  `json:"item,omitempty"`    // for Type=="list": the fields of one repeated item
 	Options []string `json:"options,omitempty"` // for Type=="select": the choices
 }
@@ -219,6 +219,34 @@ var Templates = []TemplateInfo{
 				map[string]any{"label": "Anything else?", "type": "textarea"},
 			},
 			"bg": "#ffffff", "textColor": "#15171c", "accent": "#1b35e0", "buttonBg": "#1b35e0", "buttonColor": "#ffffff",
+		},
+	},
+	{
+		// A first screen where visitors pick their language; each language opens its own page or link.
+		// For one page in several languages a polyglot page (config "languages") is the better fit.
+		Name:  "languages",
+		Label: "Language chooser",
+		Fields: []Field{
+			{Key: "logo", Label: "Logo", Type: "image"},
+			{Key: "name", Label: "Title", Type: "text"},
+			{Key: "subtitle", Label: "Sub-text", Type: "textarea"},
+			{Key: "items", Label: "Languages", Type: "list", Item: []Field{
+				{Key: "lang", Label: "Language", Type: "language"},
+				{Key: "href", Label: "Opens (your short link or any URL)", Type: "url"},
+			}},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"name": "Welcome",
+			"items": []any{
+				map[string]any{"lang": "en", "href": "https://example.com/en"},
+				map[string]any{"lang": "es", "href": "https://example.com/es"},
+				map[string]any{"lang": "fr", "href": "https://example.com/fr"},
+			},
+			"bg": "#f7f5f0", "textColor": "#1d1b16", "buttonBg": "#1d1b16", "buttonColor": "#ffffff",
 		},
 	},
 }

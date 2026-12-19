@@ -62,7 +62,7 @@ for (const f of readdirSync(LOCALES).filter((f) => f.endsWith(".json") && f !== 
   problems += missing.length + unused.length;
   if (sync) {
     const out = {};
-    for (const k of [...used.keys()].sort((a, b) => a.localeCompare(b))) out[k] = k in cat ? cat[k] : "";
+    for (const k of [...used.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) /* code-point order, stable diffs */) out[k] = k in cat ? cat[k] : "";
     writeFileSync(p, JSON.stringify(out, null, 2) + "\n");
   }
 }

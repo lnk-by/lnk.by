@@ -3,6 +3,7 @@ import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { FieldControl, serverLabel } from "./FieldControl";
 import { t } from "../lib/i18n";
+import { translatable } from "../lib/pageLangs";
 import type { TemplateField } from "../api/types";
 
 type Item = Record<string, string>;
@@ -10,6 +11,8 @@ type Item = Record<string, string>;
 // A generic repeater: edits a variable-length list of items, each described by the same sub-field
 // schema (fields). Powers the restaurant-menu items and the form's questions — any template with a
 // "list" field. Reuses FieldControl so item sub-fields get the same inputs (incl. image upload).
+// With lang (a page's non-default language) it translates: only the items' texts are shown, each stored
+// as "<key>@<lang>" with the default text as placeholder; the items themselves are edited in the default.
 export function ListEditor({
   title,
   subtitle,
@@ -18,6 +21,7 @@ export function ListEditor({
   onApply,
   onClose,
   addLabel,
+  lang,
 }: {
   title: string;
   subtitle?: string;
@@ -26,11 +30,13 @@ export function ListEditor({
   onApply: (items: Item[]) => void;
   onClose: () => void;
   addLabel?: string;
+  lang?: string;
 }) {
   useEscape(onClose);
   const overlay = useOverlayClose(onClose);
   const blank = (): Item => Object.fromEntries(fields.map((f) => [f.key, ""]));
-  const [items, setItems] = useState<Item[]>(initial.length ? initial : [blank()]);
+  const [items, setItems] = useState<Item[]>(initial.length || lang ? initial : [blank()]);
+  const shown = lang ? fields.filter(translatable) : fields;
 
   const setItem = (i: number, key: string, v: string) => setItems((its) => its.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
   const add = () => setItems((its) => [...its, blank()]);
@@ -67,21 +73,24 @@ export function ListEditor({
             <div className="branch list-item" key={i}>
               <div className="list-item-head">
                 <span className="list-item-n">#{i + 1}</span>
-                <div className="link-reorder">
+                {!lang && <><div className="link-reorder">
                   <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
                   <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label={t("Move down")}>▼</button>
                 </div>
-                <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label={t("Remove")}>✕</button>
+                <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label={t("Remove")}>✕</button></>}
               </div>
-              {fields.map((f) => (
-                <div className="fld" key={f.key}>
-                  <label>{serverLabel(f.label)}</label>
-                  <FieldControl field={f} value={it[f.key] ?? ""} onChange={(v) => setItem(i, f.key, v)} idPrefix={`item${i}`} />
-                </div>
-              ))}
+              {shown.map((f) => {
+                const key = lang ? `${f.key}@${lang}` : f.key;
+                return (
+                  <div className="fld" key={f.key}>
+                    <label>{serverLabel(f.label)}</label>
+                    <FieldControl field={f} value={it[key] ?? ""} placeholder={lang ? it[f.key] : undefined} onChange={(v) => setItem(i, key, v)} idPrefix={`item${i}`} />
+                  </div>
+                );
+              })}
             </div>
           ))}
-          <button className="btn btn-ghost btn-sm" onClick={add}>{addLabel ?? t("+ Add item")}</button>
+          {!lang && <button className="btn btn-ghost btn-sm" onClick={add}>{addLabel ?? t("+ Add item")}</button>}
         </div>
 
         <div className="links-foot">

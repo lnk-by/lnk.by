@@ -946,3 +946,10 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 /* left-to-right islands (URLs, keys, e-mails, code) keep their own direction inside right-to-left text */
 [dir="ltr"] { unicode-bidi: isolate; }
 [dir="rtl"] input[dir="ltr"], [dir="rtl"] textarea[dir="ltr"] { text-align: left; }
+
+/* Page editor: the page's languages */
+.page-langs .lang-tabs { display: flex; flex-wrap: wrap; width: fit-content; max-width: 100%; }
+.page-langs .lang-tabs button { display: inline-flex; align-items: center; gap: 4px; }
+.lang-miss { min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--warn-wash, #fff4e5); color: var(--warn, #b54708); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.lang-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.lang-actions select.fld-input { width: auto; flex: 1 1 160px; min-width: 0; }

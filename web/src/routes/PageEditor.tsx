@@ -10,6 +10,8 @@ import { ListEditor } from "../components/ListEditor";
 import type { Channel } from "../api/types";
 import { ensureActiveOrg } from "../lib/org";
 import { fmtNum, t } from "../lib/i18n";
+import { addLanguage, copyTexts, makeDefault, missingCount, pageLanguages, removeLanguage, setOnlyLanguage, translatable } from "../lib/pageLangs";
+import { PageLangOptions, langName } from "../components/PageLangOptions";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 import { rich } from "../lib/rich";
 
@@ -105,6 +107,8 @@ export default function PageEditor() {
   const [linksOpen, setLinksOpen] = useState(false);
   const [channelsOpen, setChannelsOpen] = useState<string | null>(null); // the key of the channels field being edited
   const [listOpen, setListOpen] = useState<TemplateField | null>(null); // the list/repeater field being edited
+  const [editLang, setEditLang] = useState(""); // the page language being edited ("" = the default)
+  const [note, setNote] = useState<string | null>(null); // the outcome of copying texts from another page
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -115,6 +119,17 @@ export default function PageEditor() {
   const imgInput = useRef<HTMLInputElement>(null);
   const pendingImgField = useRef<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+
+  // Page languages: the default (first) edits every value; another language edits only the texts,
+  // stored as "<key>@<lang>" (see lib/pageLangs).
+  const langs = pageLanguages(config);
+  const defLang = langs[0];
+  const lang = langs.includes(editLang) ? editLang : defLang;
+  const translating = lang !== defLang;
+  const textFields = new Set((schema?.fields ?? []).filter(translatable).map((f) => f.key));
+  const keyOf = (key: string) => (translating && textFields.has(key) ? `${key}@${lang}` : key);
+  const keyOfRef = useRef(keyOf);
+  keyOfRef.current = keyOf;
 
   // ---- load ----
   useEffect(() => {
@@ -149,7 +164,7 @@ export default function PageEditor() {
     }
     const handle = setTimeout(async () => {
       try {
-        const html = await api.previewPage(page.template, config);
+        const html = await api.previewPage(page.template, config, lang);
         const injected = html.includes("</body>") ? html.replace("</body>", editorScript() + "</body>") : html + editorScript();
         setPreviewHtml(injected);
         setPreviewErr(null);
@@ -158,7 +173,7 @@ export default function PageEditor() {
       }
     }, 300);
     return () => clearTimeout(handle);
-  }, [page, config]);
+  }, [page, config, lang]);
 
   // ---- edits coming from the preview (inline text, image click, field focus) ----
   useEffect(() => {
@@ -186,7 +201,8 @@ export default function PageEditor() {
       }
       if (typeof d.lnkbyValue === "string") {
         skipPreview.current = true; // the iframe already shows the typed text; don't reload it
-        setConfig((c) => ({ ...c, [key]: d.lnkbyValue! }));
+        const k = keyOfRef.current(key); // a translation when editing another language
+        setConfig((c) => ({ ...c, [k]: d.lnkbyValue! }));
         setDirty(true);
         return;
       }
@@ -218,6 +234,56 @@ export default function PageEditor() {
     setConfig((c) => ({ ...c, [key]: value }));
     setDirty(true);
   }, []);
+
+  const updateConfig = (next: PageConfig) => {
+    setConfig(next);
+    setDirty(true);
+  };
+
+  // Pages of the same type that can give this page their texts as a translation (loaded when a
+  // translation tab is first opened).
+  const [otherPages, setOtherPages] = useState<LandingPage[] | null>(null);
+  useEffect(() => {
+    if (!translating || otherPages) return;
+    api.listPages().then(setOtherPages, () => setOtherPages([]));
+  }, [translating, otherPages]);
+  const copySources = (otherPages ?? []).filter((p) => p.id !== page?.id && p.template === page?.template);
+
+  async function copyFrom(src: LandingPage) {
+    if (!schema) return;
+    const res = copyTexts(config, schema.fields, lang, src.configuration ?? {});
+    if (!res.copied) {
+      setNote(t("“{page}” has no texts to copy.", { page: src.name }));
+      return;
+    }
+    if (res.replaced) {
+      const ok = await confirm({
+        title: t("Replace {language} texts?", { language: langName(lang) }),
+        body: t("{count} texts you have already translated are replaced by those of “{page}”.", { count: res.replaced, page: src.name }),
+        confirmLabel: t("Replace"),
+      });
+      if (!ok) return;
+    }
+    updateConfig(res.config);
+    setNote(
+      res.unmatched
+        ? t("Copied {count} texts from “{page}”. It has more list items than this page; add items here and copy again to get them.", { count: res.copied, page: src.name })
+        : t("Copied {count} texts from “{page}”.", { count: res.copied, page: src.name }),
+    );
+  }
+
+  async function dropLanguage(l: string) {
+    if (!schema) return;
+    const ok = await confirm({
+      title: t("Remove {language}?", { language: langName(l) }),
+      body: t("Its translations on this page are deleted."),
+      confirmLabel: t("Remove"),
+      danger: true,
+    });
+    if (!ok) return;
+    updateConfig(removeLanguage(config, schema.fields, l));
+    setEditLang("");
+  }
 
   // link-in-bio buttons <-> the link1..5 Label/Url config keys, edited via the Links modal.
   function currentLinks(): LinkRow[] {
@@ -346,7 +412,55 @@ export default function PageEditor() {
         </div>
 
         <aside className="editor-panel">
-          {(page.template === "linkhub" || page.template === "links") && (
+          {schema && page.template !== "languages" && (
+            <div className="fld page-langs">
+              <label>{t("Languages")}</label>
+              <div className="seg lang-tabs" role="tablist">
+                {langs.map((l, i) => {
+                  const miss = i ? missingCount(config, schema.fields, l) : 0;
+                  return (
+                    <button key={l} role="tab" aria-pressed={l === lang} onClick={() => { setEditLang(l); setNote(null); }}>
+                      {langName(l)}
+                      {i === 0 && langs.length > 1 && <span className="muted"> · {t("default")}</span>}
+                      {miss > 0 && <span className="lang-miss" title={t("{count} texts to translate", { count: miss })}>{fmtNum(miss)}</span>}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="lang-actions">
+                {langs.length === 1 && (
+                  <select className="fld-input" aria-label={t("Page language")} value={defLang} onChange={(e) => updateConfig(setOnlyLanguage(config, e.target.value))}>
+                    <PageLangOptions current={defLang} />
+                  </select>
+                )}
+                <select className="fld-input" aria-label={t("+ Add a language…")} value="" onChange={(e) => { if (e.target.value) { updateConfig(addLanguage(config, e.target.value)); setEditLang(e.target.value); } }}>
+                  <option value="">{t("+ Add a language…")}</option>
+                  <PageLangOptions exclude={langs} />
+                </select>
+                {translating && (
+                  <>
+                    {copySources.length > 0 && (
+                      <select className="fld-input" aria-label={t("Copy texts from another page…")} value="" onChange={(e) => { const src = copySources.find((p) => p.id === e.target.value); if (src) void copyFrom(src); }}>
+                        <option value="">{t("Copy texts from another page…")}</option>
+                        {copySources.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    )}
+                    <button className="btn btn-ghost btn-sm" onClick={() => updateConfig(makeDefault(config, schema.fields, lang))}>{t("Make default")}</button>
+                    <button className="btn btn-ghost btn-sm danger" onClick={() => void dropLanguage(lang)}>{t("Remove")}</button>
+                  </>
+                )}
+              </div>
+              <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+                {translating
+                  ? t("Translating to {language}. Empty fields show the {default} text; colors, pictures and links are shared.", { language: langName(lang), default: langName(defLang) })
+                  : langs.length > 1
+                    ? t("Visitors get the language of their browser and can switch at the top of the page: their own languages as buttons, the others in a list.")
+                    : t("Add a language to publish this page in several languages.")}
+              </div>
+              {note && <div className="muted" role="status" style={{ fontSize: 12.5, marginTop: 6 }}>✓ {note}</div>}
+            </div>
+          )}
+          {!translating && (page.template === "linkhub" || page.template === "links") && (
             <div className="fld">
               <label>{t("Links")} <span className="cls mono" dir="ltr">buttons</span></label>
               <button className="btn btn-ghost btn-sm" onClick={() => setLinksOpen(true)}>
@@ -358,9 +472,15 @@ export default function PageEditor() {
             <div className="empty">{t("No field schema for template “{template}”.", { template: page.template })}</div>
           ) : (
             // For the link-in-bio template the link* fields are edited in the Links modal (grouped
-            // text+URL rows), so hide them from the flat field list.
+            // text+URL rows), so hide them from the flat field list. In another language only the texts
+            // show (a link's label only if it has one), and lists open in translation mode.
             schema.fields
-              .filter((f) => page.template !== "links" || !/^link\d/.test(f.key))
+              .filter((f) =>
+                translating
+                  ? (translatable(f) && (page.template !== "links" || !/^link\d/.test(f.key) || !!(config[f.key] as string)?.trim())) ||
+                    (f.type === "list" && (f.item ?? []).some(translatable) && ((config[f.key] as unknown[]) ?? []).length > 0)
+                  : page.template !== "links" || !/^link\d/.test(f.key),
+              )
               .map((f) =>
                 f.type === "channels" ? (
                   <div className="fld" key={f.key}>
@@ -381,9 +501,10 @@ export default function PageEditor() {
                     <label htmlFor={`fld-${f.key}`}>{serverLabel(f.label)} <span className="cls mono" dir="ltr">{f.key}</span></label>
                     <FieldControl
                       field={f}
-                      value={(config[f.key] as string) ?? ""}
-                      onChange={(v) => setField(f.key, v)}
-                      selectDefault={typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
+                      value={(config[keyOf(f.key)] as string) ?? ""}
+                      placeholder={translating ? ((config[f.key] as string) ?? "") : undefined}
+                      onChange={(v) => setField(keyOf(f.key), v)}
+                      selectDefault={!translating && typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
                     />
                   </div>
                 ),
@@ -422,6 +543,7 @@ export default function PageEditor() {
           initial={(config[listOpen.key] as Record<string, string>[]) ?? []}
           onApply={(items) => { setConfig((c) => ({ ...c, [listOpen.key]: items })); setDirty(true); }}
           onClose={() => setListOpen(null)}
+          lang={translating ? lang : undefined}
         />
       )}
     </div>

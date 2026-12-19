@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -23,14 +23,15 @@
 </head>
 <body>
   <main class="event">
-    <span class="badge">You're invited</span>
-    <h1 class="title" data-field="title">{{.title}}</h1>
-    <p class="date" data-field="date">{{.date}}</p>
-    <p class="location" data-field="location">{{.location}}</p>
-    <p class="desc" data-field="description">{{.description}}</p>
-    <a class="button" href="{{.buttonHref}}" data-cta data-field="buttonLabel">{{.buttonLabel}}</a>
+    <span class="badge">{{t "You're invited"}}</span>
+    <h1 class="title" dir="auto" data-field="title">{{.title}}</h1>
+    <p class="date" dir="auto" data-field="date">{{.date}}</p>
+    <p class="location" dir="auto" data-field="location">{{.location}}</p>
+    <p class="desc" dir="auto" data-field="description">{{.description}}</p>
+    <a class="button" href="{{.buttonHref}}" data-cta dir="auto" data-field="buttonLabel">{{.buttonLabel}}</a>
     <p class="redirect-note" data-countdown></p>
   </main>
   {{template "interstitial" .}}
+  {{template "langbar" .}}
 </body>
 </html>

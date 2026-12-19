@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.lang}}" dir="{{.dir}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -32,20 +32,20 @@
 <body>
   <main class="card">
     <img class="photo" src="{{.photo}}" alt="" data-field="photo">
-    <h1 class="name" data-field="name">{{.name}}</h1>
-    <p class="title"><span data-field="title">{{.title}}</span> · <span data-field="company">{{.company}}</span></p>
-    <p class="subtitle" data-field="subtitle">{{.subtitle}}</p>
+    <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
+    <p class="title"><span dir="auto" data-field="title">{{.title}}</span> · <span dir="auto" data-field="company">{{.company}}</span></p>
+    <p class="subtitle" dir="auto" data-field="subtitle">{{.subtitle}}</p>
     <div class="contact">
       {{range .channels}}{{if and .value .enabled}}
-      {{if eq .type "phone"}}{{if .actions}}<div class="phone-group">{{with .label}}<span class="ptag">{{.}}</span>{{end}}<span class="num">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}" style="background:{{phoneColor .}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{phoneLabel .}}" aria-label="{{phoneLabel .}}">{{phoneSVG .}}</a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">📞</span>{{.value}}{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>{{end}}
+      {{if eq .type "phone"}}{{if .actions}}<div class="phone-group">{{with .label}}<span class="ptag">{{.}}</span>{{end}}<span class="num" dir="ltr">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}" style="background:{{phoneColor .}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{t (phoneLabel .)}}" aria-label="{{t (phoneLabel .)}}">{{phoneSVG .}}</a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">📞</span><bdi dir="ltr">{{.value}}</bdi>{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>{{end}}
       {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{digits .value}}" target="_blank" rel="noopener"><span class="ic">🟢</span>WhatsApp{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
-      {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">💬</span>Text message{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
-      {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">📧</span>{{.value}}{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
+      {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">💬</span>{{t "Text message"}}{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
+      {{else if eq .type "email"}}<a href="mailto:{{.value}}"><span class="ic">📧</span><bdi dir="ltr">{{.value}}</bdi>{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
       {{else if eq .type "telegram"}}<a href="https://t.me/{{.value}}" target="_blank" rel="noopener"><span class="ic">✈️</span>Telegram{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
       {{else if eq .type "linkedin"}}<a href="https://www.linkedin.com/in/{{.value}}" target="_blank" rel="noopener"><span class="ic">in</span>LinkedIn{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
       {{else if eq .type "slack"}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">#</span>Slack{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
       {{else if eq .type "teams"}}<a href="https://teams.microsoft.com/l/chat/0/0?users={{.value}}" target="_blank" rel="noopener"><span class="ic">T</span>Teams{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
-      {{else}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">🔗</span>{{with .label}}{{.}}{{else}}Website{{end}}</a>
+      {{else}}<a href="{{.value}}" target="_blank" rel="noopener"><span class="ic">🔗</span>{{with .label}}{{.}}{{else}}{{t "Website"}}{{end}}</a>
       {{end}}
       {{end}}{{end}}
     </div>
@@ -59,5 +59,6 @@
       for (var i = 0; i < els.length; i++) els[i].style.display = "none";
     })();
   </script>
+  {{template "langbar" .}}
 </body>
 </html>
