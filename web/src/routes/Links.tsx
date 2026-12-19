@@ -1039,7 +1039,7 @@ export default function Links() {
           </>
         )}
       </div>
-      {qr && <QRPanel url={qr.url} shortKey={qr.key} canBrand={(ent?.plan ?? 0) > 0} maxCodes={ent?.maxQRCodesPerLink ?? 1} onClose={() => setQr(null)} />}
+      {qr && <QRPanel url={qr.url} shortKey={qr.key} canBrand={(ent?.plan ?? 0) > 0} maxCodes={ent?.maxQRCodesPerLink ?? 1} customRefs={ent?.customQRRefs ?? false} onClose={() => setQr(null)} />}
       {smart && (
         <RouterEditor
           title={t("Smart route")}

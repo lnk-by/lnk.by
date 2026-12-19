@@ -109,9 +109,11 @@ func CountQRCodes(ctx context.Context, key string) (int, error) {
 	return n, nil
 }
 
-// CreateQRCode adds a QR code to a link. An empty ref is derived from the name (or "qr"), made unique
-// with a numeric suffix; an explicit ref must be valid and unused (ErrConflict).
-func CreateQRCode(ctx context.Context, key, ref, name string, config []byte) (*QRCode, error) {
+// CreateQRCode adds a QR code to a link. With customRefs (a plan feature), an explicit ref must be valid
+// and unused (ErrConflict), and an empty one is derived from the name. Without it, an explicit ref is refused
+// (ErrForbidden) and refs are assigned in order: qr, qr-2, qr-3, … Either way a derived ref is made unique
+// with a numeric suffix.
+func CreateQRCode(ctx context.Context, key, ref, name string, config []byte, customRefs bool) (*QRCode, error) {
 	if len(config) == 0 {
 		config = []byte("{}")
 	}
@@ -123,12 +125,15 @@ func CreateQRCode(ctx context.Context, key, ref, name string, config []byte) (*Q
 		return nil, fmt.Errorf("%w: QR code name is longer than 128 characters", service.ErrValidation)
 	}
 	explicit := ref != ""
+	if explicit && !customRefs {
+		return nil, fmt.Errorf("%w: choosing a QR code's ref is not included in your plan", service.ErrForbidden)
+	}
 	if explicit && !ValidQRRef(ref) {
 		return nil, fmt.Errorf("%w: ref must be 1-32 characters of a-z, 0-9 and '-'", service.ErrValidation)
 	}
 	base := ref
 	if !explicit {
-		if base = slugRef(name); base == "" {
+		if base = slugRef(name); base == "" || !customRefs {
 			base = DefaultQRRef
 		}
 	}

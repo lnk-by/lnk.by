@@ -10,7 +10,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs";
   label: string;
   kind: "int" | "bool";
   unlimited?: number;
@@ -37,6 +37,7 @@ const fields = (): Field[] => [
   { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },
   { key: "formRelay", label: t("Form relay"), kind: "bool" },
   { key: "brandProtection", label: t("Brand protection"), kind: "bool" },
+  { key: "customQRRefs", label: t("Custom QR refs"), kind: "bool" },
 ];
 
 function fmtEffective(v: number | boolean | undefined, f: Field): string {

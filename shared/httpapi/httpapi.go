@@ -1711,8 +1711,8 @@ func listShortURLQRCodes(c *gin.Context) {
 	respond(c, http.StatusOK, list, err)
 }
 
-// createShortURLQRCode adds a QR code to a link, within the plan's maxQRCodesPerLink (superadmins and
-// personal links are not limited).
+// createShortURLQRCode adds a QR code to a link, within the plan's maxQRCodesPerLink and customQRRefs
+// (superadmins and personal links are not limited).
 func createShortURLQRCode(c *gin.Context) {
 	su, ok := editableShortURLQR(c)
 	if !ok {
@@ -1728,12 +1728,14 @@ func createShortURLQRCode(c *gin.Context) {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
+	customRefs := true // personal links and superadmins are not limited
 	if su.OrganizationID != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(ctx, *su.OrganizationID)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
+		customRefs = ent.CustomQRRefs
 		if !entitlement.Unlimited(ent.MaxQRCodesPerLink) {
 			n, err := shorturl.CountQRCodes(ctx, su.Key)
 			if err != nil {
@@ -1751,7 +1753,7 @@ func createShortURLQRCode(c *gin.Context) {
 	if body.Name != nil {
 		name = *body.Name
 	}
-	q, err := shorturl.CreateQRCode(ctx, su.Key, body.Ref, name, body.Config)
+	q, err := shorturl.CreateQRCode(ctx, su.Key, body.Ref, name, body.Config, customRefs)
 	respond(c, http.StatusCreated, q, err)
 }
 
@@ -2498,6 +2500,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxBlockedAttempts", b.MaxBlockedAttempts, org.MaxBlockedAttempts),
 		over("maxQRCodesPerLink", b.MaxQRCodesPerLink, org.MaxQRCodesPerLink),
 		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
+		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),

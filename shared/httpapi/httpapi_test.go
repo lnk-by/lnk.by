@@ -644,9 +644,29 @@ func TestShortURLQRCodes(t *testing.T) {
 		status, _ = do(t, http.MethodPost, base+"/qrcodes", alice, org, map[string]any{"name": "Flyer"})
 		assert.Equal(t, http.StatusForbidden, status)
 
-		// a superadmin isn't limited; the ref comes from the name, and an explicit ref must be unused
+		// with more codes but without customQRRefs, refs are assigned in order and a chosen ref is refused
 		root := login(t, "root@test.io")
-		status, q := do(t, http.MethodPost, base+"/qrcodes", root, org, map[string]any{"name": "Spring flyer"})
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"maxQRCodesPerLink": 5})
+		require.Equal(t, http.StatusOK, status)
+		status, q := do(t, http.MethodPost, base+"/qrcodes", alice, org, map[string]any{"name": "Flyer"})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, "qr-2", q["ref"])
+		status, _ = do(t, http.MethodPost, base+"/qrcodes", alice, org, map[string]any{"ref": "poster"})
+		assert.Equal(t, http.StatusForbidden, status)
+		// with it, the ref is the one chosen or comes from the name
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"maxQRCodesPerLink": 5, "customQRRefs": true})
+		require.Equal(t, http.StatusOK, status)
+		status, q = do(t, http.MethodPost, base+"/qrcodes", alice, org, map[string]any{"ref": "poster"})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, "poster", q["ref"])
+		status, q = do(t, http.MethodPost, base+"/qrcodes", alice, org, map[string]any{"name": "Shop window"})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, "shop-window", q["ref"])
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{})
+		require.Equal(t, http.StatusOK, status)
+
+		// a superadmin isn't limited; the ref comes from the name, and an explicit ref must be unused
+		status, q = do(t, http.MethodPost, base+"/qrcodes", root, org, map[string]any{"name": "Spring flyer"})
 		require.Equal(t, http.StatusCreated, status)
 		assert.Equal(t, "spring-flyer", q["ref"])
 		status, _ = do(t, http.MethodPost, base+"/qrcodes", root, org, map[string]any{"ref": "spring-flyer"})

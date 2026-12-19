@@ -137,12 +137,14 @@ const cornerStyles = (): { value: CornerType; label: string }[] => [
   { value: "dot", label: t("Dot") },
 ];
 
-export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
+export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = false, onClose }: {
   url: string;
   shortKey: string;
   canBrand: boolean;
   /** the plan's QR codes per link (-1 = unlimited) */
   maxCodes?: number;
+  /** the plan lets the user choose a code's ref (otherwise refs are qr, qr-2, …) */
+  customRefs?: boolean;
   onClose: () => void;
 }) {
   useEscape(onClose);
@@ -154,6 +156,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState("");
+  const [newRef, setNewRef] = useState("");
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const qrRef = useRef<QRCodeStyling | null>(null);
 
@@ -216,13 +219,19 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
   }, [encoded, design]);
 
   async function addCode() {
+    const ref = customRefs ? newRef.trim() : "";
+    if (ref && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(ref)) {
+      setError(t("A ref is 1–32 characters: lowercase Latin letters, digits and '-', not starting with '-'."));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const c = await api.createQRCode(shortKey, { name: newName.trim() || t("QR code {n}", { n: String((codes?.length ?? 0) + 1) }), config: design });
+      const c = await api.createQRCode(shortKey, { name: newName.trim() || t("QR code {n}", { n: String((codes?.length ?? 0) + 1) }), ref: ref || undefined, config: design });
       setCodes((cs) => [...(cs ?? []), c]);
       setActive(c.ref);
       setNewName("");
+      setNewRef("");
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't add the QR code."));
     } finally {
@@ -366,11 +375,17 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, onClose }: {
           {codes && codes.length > 0 && (
             <div className="qr-code-add">
               <input className="fld-input" placeholder={t("New code's name, e.g. Poster")} value={newName} disabled={atLimit} onChange={(e) => setNewName(e.target.value)} />
+              {customRefs && (
+                <input className="fld-input mono" dir="ltr" style={{ maxWidth: 170 }} placeholder={t("ref, e.g. poster (optional)")} value={newRef} disabled={atLimit}
+                  title={t("Goes into the code as ?qr=<ref>. Leave it empty to make it from the name.")}
+                  onChange={(e) => setNewRef(e.target.value.toLowerCase().replace(/\s+/g, "-"))} />
+              )}
               <button className="btn btn-ghost btn-sm" disabled={busy || atLimit} onClick={() => void addCode()}
                 title={atLimit ? t("Your plan allows {count} QR codes per link", { count: maxCodes }) : t("Adds a code with the current design")}>
                 {t("+ Add QR code")}
               </button>
               {atLimit && <span className="muted" style={{ fontSize: 12 }}>{t("Plan limit reached — upgrade for more codes per link.")}</span>}
+              {!atLimit && !customRefs && <span className="muted" style={{ fontSize: 12 }}>{t("Refs are numbered for you (qr-2, qr-3, …). Choosing your own is in paid plans.")}</span>}
             </div>
           )}
           {codes && codes.length === 0 && (

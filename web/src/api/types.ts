@@ -209,6 +209,7 @@ export interface Entitlements {
   maxBlockedAttempts: number; // flagged URL-creation attempts tolerated before auto-block; -1 = never
   maxQRCodesPerLink: number; // QR codes (each with its own ref) per short link; -1 = unlimited
   statsHistoryDays: number; // days of click stats kept and shown; -1 = unlimited
+  customQRRefs: boolean; // may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -239,6 +240,7 @@ export interface EntitlementBundle {
   maxBlockedAttempts: number | null;
   maxQRCodesPerLink: number | null;
   statsHistoryDays: number | null;
+  customQRRefs: boolean | null;
 }
 
 export interface Me {
