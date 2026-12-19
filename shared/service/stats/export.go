@@ -48,7 +48,7 @@ func Columns(table string, level int) []string {
 	case TableDaily:
 		return []string{"date", "key", "clicks", "bots"}
 	case TableHourly:
-		return []string{"hour", "key", "clicks", "bots"}
+		return []string{"hour", "key", "clicks", "bots", "qr_scans"} // QR scans recorded from migration 0035 on
 	case TableBreakdowns:
 		return []string{"date_utc", "key", "dimension", "value", "clicks"}
 	}
@@ -120,14 +120,22 @@ LEFT JOIN campaign c ON c.id = s.campaign_id
 LEFT JOIN agg ON agg.key = s.key
 LEFT JOIN qr ON qr.key = s.key
 ORDER BY 6 DESC, s.key`, append(args, days...)...)
-	case TableDaily, TableHourly:
-		format := "YYYY-MM-DD"
-		if table == TableHourly {
-			format = "YYYY-MM-DD HH24:00"
-		}
+	case TableDaily:
 		rows, err = conn.Query(ctx, with+`
-SELECT to_char(lt, '`+format+`') AS t, key, GREATEST(sum(n - bots), 0)::int, LEAST(sum(bots), sum(n))::int
+SELECT to_char(lt, 'YYYY-MM-DD') AS t, key, GREATEST(sum(n - bots), 0)::int, LEAST(sum(bots), sum(n))::int, 0
 FROM r GROUP BY 1, 2 ORDER BY 1, 2`, args...)
+	case TableHourly:
+		rows, err = conn.Query(ctx, with+`, c AS (
+	SELECT to_char(lt, 'YYYY-MM-DD HH24:00') AS t, key, GREATEST(sum(n - bots), 0)::int AS clicks, LEAST(sum(bots), sum(n))::int AS bots
+	FROM r GROUP BY 1, 2
+), qh AS (
+	SELECT to_char(x.lt, 'YYYY-MM-DD HH24:00') AS t, x.key, sum(x.clicks)::int AS n
+	FROM (SELECT h.key, ((h.at AT TIME ZONE 'UTC') AT TIME ZONE $5) AS lt, h.clicks FROM click_dim_hourly h JOIN k ON k.key = h.key
+	      WHERE h.dim = 'source' AND h.value = 'qr' AND h.at >= $6::date AND h.at < $7::date + 1) x
+	WHERE x.lt >= $8::timestamp AND x.lt < $9::timestamp GROUP BY 1, 2
+)
+SELECT c.t, c.key, c.clicks, c.bots, COALESCE(qh.n, 0) FROM c LEFT JOIN qh ON qh.t = c.t AND qh.key = c.key
+ORDER BY 1, 2`, args...)
 	case TableBreakdowns:
 		rows, err = conn.Query(ctx, "WITH "+scopeCTE+`
 SELECT to_char(d.day, 'YYYY-MM-DD'), d.key, d.dim, d.value, d.clicks FROM click_dim_daily d JOIN k ON k.key = d.key
@@ -154,14 +162,14 @@ ORDER BY d.day, d.key, d.dim, d.clicks DESC, d.value`, append(args[:4:4], days..
 			row = []any{key, target, campaign, status, created.In(q.Loc), clicks, bots, qr}
 		case TableDaily, TableHourly:
 			var t, key string
-			var clicks, bots int
-			if err := rows.Scan(&t, &key, &clicks, &bots); err != nil {
+			var clicks, bots, qr int
+			if err := rows.Scan(&t, &key, &clicks, &bots, &qr); err != nil {
 				return fmt.Errorf("failed to read %s export: %w", table, err)
 			}
 			if clicks == 0 && bots == 0 {
 				continue
 			}
-			row = []any{t, key, clicks, bots}
+			row = []any{t, key, clicks, bots, qr}
 		case TableBreakdowns:
 			var day, key, dim, value string
 			var clicks int

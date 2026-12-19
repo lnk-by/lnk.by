@@ -287,7 +287,12 @@ export interface StatsSummary {
   byHour?: Record<string, number>;
   byHourDate?: Record<string, number[]>;
   dims?: Record<string, Record<string, number>>;
-  dimsByDay?: Record<string, Record<string, Record<string, number>>>; // source and qr only: dim -> value -> UTC day -> clicks
+  // source and qr only, dim -> value -> ...: per date (local from dimsHourlySince on, UTC days before),
+  // per local date and hour, per local hour of day
+  dimsByDay?: Record<string, Record<string, Record<string, number>>>;
+  dimsByHourDate?: Record<string, Record<string, Record<string, number[]>>>;
+  dimsByHour?: Record<string, Record<string, Record<string, number>>>;
+  dimsHourlySince?: string;
   links: { key: string; clicks: number }[];
   linkCount: number;
   campaigns: { id: string | null; clicks: number }[];

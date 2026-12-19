@@ -9,7 +9,7 @@ import { t } from "../lib/i18n";
 const tables = (): { table: ExportTable; level: number; label: string; hint: string }[] => [
   { table: "links", level: 1, label: t("Links"), hint: t("Each link with its target, campaign and clicks in the period") },
   { table: "daily", level: 2, label: t("Clicks per day"), hint: t("One row per day and link") },
-  { table: "hourly", level: 3, label: t("Clicks per hour"), hint: t("One row per hour and link, in the chosen time zone") },
+  { table: "hourly", level: 3, label: t("Clicks per hour"), hint: t("One row per hour and link, with QR scans, in the chosen time zone") },
   { table: "breakdowns", level: 3, label: t("Breakdowns"), hint: t("Referrers, countries, devices, QR codes and tags per day and link") },
 ];
 

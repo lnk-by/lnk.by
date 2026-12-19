@@ -28,6 +28,7 @@ func TestPurge(t *testing.T) {
 				exec(t, "INSERT INTO hourly_count (key, bucket_date, hour01) VALUES ($1, $2, 1)", k, d)
 				exec(t, "INSERT INTO bot_hourly_count (key, bucket_date, hour01) VALUES ($1, $2, 1)", k, d)
 				exec(t, "INSERT INTO click_dim_daily (key, day, dim, value, clicks) VALUES ($1, $2, 'referrer', 'x.com', 1)", k, d)
+				exec(t, "INSERT INTO click_dim_hourly (key, at, dim, value, clicks) VALUES ($1, $2::date + interval '5 hours', 'source', 'qr', 1)", k, d)
 			}
 			// March ended before the cutoff; April did not
 			exec(t, "INSERT INTO daily_count (key, yr, mon, d01) VALUES ($1, 2026, 3, 1), ($1, 2026, 4, 1)", k)
@@ -36,10 +37,11 @@ func TestPurge(t *testing.T) {
 
 		n, err := Purge(context.Background(), now)
 		require.NoError(t, err)
-		assert.Equal(t, int64(4), n) // f: one hourly, one bot hourly, one breakdown, one month
+		assert.Equal(t, int64(5), n) // f: one hourly, one bot hourly, one daily and one hourly breakdown, one month
 
 		count := func(sql, key string) int { return testdb.ScanInt(t, sql, key) }
 		assert.Equal(t, 1, count("SELECT count(*) FROM hourly_count WHERE key = $1", "f"))
+		assert.Equal(t, 1, count("SELECT count(*) FROM click_dim_hourly WHERE key = $1", "f"))
 		assert.Equal(t, 1, count("SELECT count(*) FROM bot_hourly_count WHERE key = $1", "f"))
 		assert.Equal(t, 1, count("SELECT count(*) FROM click_dim_daily WHERE key = $1", "f"))
 		assert.Equal(t, 4, count("SELECT mon FROM daily_count WHERE key = $1", "f"))

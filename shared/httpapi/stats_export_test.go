@@ -44,7 +44,7 @@ func parseCSV(t *testing.T, b []byte) [][]string {
 
 func TestStatsExport(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@export.test")
 		org := createOrg(t, alice, "ExportCorp")
@@ -111,6 +111,10 @@ func TestStatsExport(t *testing.T) {
 		daily := js["daily"].([]any)
 		require.Len(t, daily, 1)
 		assert.Equal(t, float64(2), daily[0].(map[string]any)["clicks"])
+		assert.NotContains(t, daily[0].(map[string]any), "qr_scans")
+		hourly := js["hourly"].([]any)
+		require.Len(t, hourly, 1)
+		assert.Equal(t, float64(2), hourly[0].(map[string]any)["qr_scans"], "QR scans per hour")
 		var devices []string
 		for _, r := range js["breakdowns"].([]any) {
 			if m := r.(map[string]any); m["dimension"] == "device" {

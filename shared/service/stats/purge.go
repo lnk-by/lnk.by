@@ -88,6 +88,7 @@ func PurgeOrg(ctx context.Context, org uuid.UUID, cutoff time.Time) (int64, erro
 	var total int64
 	for _, sql := range []string{
 		"DELETE FROM click_dim_daily WHERE key IN (" + keys + ") AND day < $2::date",
+		"DELETE FROM click_dim_hourly WHERE key IN (" + keys + ") AND at < $2::date",
 		"DELETE FROM hourly_count WHERE key IN (" + keys + ") AND bucket_date < $2::date",
 		"DELETE FROM bot_hourly_count WHERE key IN (" + keys + ") AND bucket_date < $2::date",
 		"DELETE FROM daily_count WHERE key IN (" + keys + ") AND make_date(yr, mon, 1) + interval '1 month' <= $2::date",

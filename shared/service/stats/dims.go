@@ -250,6 +250,10 @@ WITH v AS (
 	UPDATE click_dim_daily c SET clicks = c.clicks + 1
 	FROM v WHERE c.key = $1 AND c.day = $2::date AND c.dim = v.dim AND c.value = v.value
 	RETURNING c.dim
+), hourly AS (
+	INSERT INTO click_dim_hourly (key, at, dim, value, clicks)
+	SELECT $1, $5::timestamp, v.dim, v.value, 1 FROM v WHERE v.dim IN ('%[5]s', '%[1]s')
+	ON CONFLICT (key, at, dim, value) DO UPDATE SET clicks = click_dim_hourly.clicks + 1
 )
 INSERT INTO click_dim_daily (key, day, dim, value, clicks)
 SELECT $1, $2::date, v.dim,
@@ -257,8 +261,9 @@ SELECT $1, $2::date, v.dim,
 		THEN '%[4]s' ELSE v.value END, 1
 FROM v WHERE v.dim NOT IN (SELECT dim FROM up)
 ON CONFLICT (key, day, dim, value) DO UPDATE SET clicks = click_dim_daily.clicks + 1`,
-		DimQR, ValueUnknown, maxDistinctPerDay, ValueOther)
-	return db.Stmt{SQL: sql, Args: []any{e.Key, day, dims, vals}}
+		DimQR, ValueUnknown, maxDistinctPerDay, ValueOther, DimSource)
+	hour := e.Timestamp.UTC().Truncate(time.Hour).Format("2006-01-02 15:04:05")
+	return db.Stmt{SQL: sql, Args: []any{e.Key, day, dims, vals, hour}}
 }
 
 // botHourlyStmt counts a bot click in bot_hourly_count (same shape and upsert as hourly_count).

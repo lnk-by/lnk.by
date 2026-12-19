@@ -203,7 +203,6 @@ export function StatsDashboard({
     return () => { alive = false; };
   }, [scopeKey, oneKey, level]);
   const splitLines = level >= 3 && !multi;
-  const perDayOnly = gran === "hour"; // breakdowns are kept per day, so only "all" has hours
   const lineOptions = useMemo(() => {
     const opts = [
       { id: "all", label: t("All clicks") },
@@ -211,7 +210,7 @@ export function StatsDashboard({
       { id: "qr", label: t("QR scans") },
     ];
     if (oneKey) {
-      const refs = new Set([...Object.keys(codeNames), ...Object.keys(cur?.dimsByDay?.qr ?? {})]);
+      const refs = new Set([...Object.keys(codeNames), ...Object.keys(cur?.dimsByDay?.qr ?? {}), ...Object.keys(cur?.dimsByHour?.qr ?? {})]);
       const label = (r: string) => codeNames[r] ?? special(r);
       [...refs]
         .sort((a, b) => label(a).localeCompare(label(b)))
@@ -232,6 +231,9 @@ export function StatsDashboard({
       return slot ? { ...ls, [id]: slot } : ls;
     });
   const linesFull = Object.keys(lines).length >= SLOTS.length;
+  // a line's data: "link" / "qr" are the source breakdown, "code:<ref>" the qr one
+  const lineData = <T,>(m: Record<string, Record<string, T>> | undefined, id: string): T | undefined =>
+    id === "link" || id === "qr" ? m?.source?.[id] : m?.qr?.[id.slice("code:".length)];
 
   const timeChart = useMemo(() => {
     if (!cur) return null;
@@ -243,15 +245,14 @@ export function StatsDashboard({
       });
     } else {
       const shown = splitLines ? lines : ALL_ONLY;
-      const byDay = (id: string) =>
-        id === "link" || id === "qr" ? cur.dimsByDay?.source?.[id] : cur.dimsByDay?.qr?.[id.slice("code:".length)];
       for (const o of lineOptions) {
         if (!(o.id in shown)) continue;
         if (o.id === "all") {
           const label = Object.keys(shown).length > 1 ? o.label : cmpRange ? t("This period") : t("Clicks");
           series.push({ id: "cur", label, slot: shown.all, values: p.values });
-        } else if (!perDayOnly) {
-          series.push({ id: o.id, label: o.label, slot: shown[o.id], values: points(range, gran, byDay(o.id)).values });
+        } else {
+          const values = points(range, gran, lineData(cur.dimsByDay, o.id), lineData(cur.dimsByHourDate, o.id)).values;
+          series.push({ id: o.id, label: o.label, slot: shown[o.id], values });
         }
       }
       if (cmpRange && prev && "all" in shown) {
@@ -260,20 +261,31 @@ export function StatsDashboard({
       }
     }
     return { labels: p.labels, ticks: p.ticks, series };
-  }, [cur, prev, itemSums, range, gran, multi, items, cmpRange, view.compare, splitLines, lines, lineOptions, perDayOnly]);
+  }, [cur, prev, itemSums, range, gran, multi, items, cmpRange, view.compare, splitLines, lines, lineOptions]);
 
   const hourChart = useMemo(() => {
     if (!cur) return null;
     const labels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
     const ticks = labels.map((l, h) => (h % 3 === 0 ? l.slice(0, 2) : undefined));
-    const series: Series[] = multi
-      ? itemSums.map((s, i) => ({ id: items![i].id, label: items![i].label, slot: i + 1, values: hourOfDay(s.byHour) }))
-      : [
-          { id: "cur", label: cmpRange ? t("This period") : t("Clicks"), values: hourOfDay(cur.byHour) },
-          ...(cmpRange && prev ? [{ id: "prev", label: t("Compared period"), values: hourOfDay(prev.byHour), compare: true }] : []),
-        ];
+    let series: Series[];
+    if (multi) {
+      series = itemSums.map((s, i) => ({ id: items![i].id, label: items![i].label, slot: i + 1, values: hourOfDay(s.byHour) }));
+    } else {
+      // the same lines as clicks over time
+      const shown = splitLines ? lines : ALL_ONLY;
+      series = lineOptions
+        .filter((o) => o.id in shown)
+        .map((o) =>
+          o.id === "all"
+            ? { id: "cur", label: Object.keys(shown).length > 1 ? o.label : cmpRange ? t("This period") : t("Clicks"), slot: shown.all, values: hourOfDay(cur.byHour) }
+            : { id: o.id, label: o.label, slot: shown[o.id], values: hourOfDay(lineData(cur.dimsByHour, o.id)) },
+        );
+      if (cmpRange && prev && "all" in shown) {
+        series.push({ id: "prev", label: t("Compared period"), slot: shown.all, values: hourOfDay(prev.byHour), compare: true });
+      }
+    }
     return { labels, ticks, series };
-  }, [cur, prev, itemSums, multi, items, cmpRange]);
+  }, [cur, prev, itemSums, multi, items, cmpRange, splitLines, lines, lineOptions]);
 
   const [tagDim, setTagDim] = useState<"ref" | "utm_source" | "utm_medium" | "utm_campaign">("ref");
   const [techDim, setTechDim] = useState<"device" | "os" | "browser">("device");
@@ -288,12 +300,20 @@ export function StatsDashboard({
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
 
-  // checkboxes that pick the lines of the clicks-over-time chart; they are its legend too
-  const linePicks = (
+  // QR and link lines have hours (and local days) only from dimsHourlySince on; before it, days are UTC days
+  const hourlySince = cur?.dimsHourlySince ?? today;
+  const splitOn = Object.keys(lines).some((id) => id !== "all");
+  const beforeHourly = splitOn && range.from < hourlySince;
+  const sinceText = fmtDate(hourlySince + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" });
+  const hourlyNote = beforeHourly ? t("QR and link counts by hour are recorded from {date} on.", { date: sinceText }) : null;
+  const timeNote = gran === "hour" ? hourlyNote : beforeHourly && !view.utc ? t("Before {date}, QR and link lines are grouped by UTC day.", { date: sinceText }) : null;
+
+  // checkboxes that pick the lines of the time charts (shared by both); they are the charts' legend too
+  const linePicks = (note: string | null, bars: boolean) => (
     <div className="line-picks" role="group" aria-label={t("Lines on the chart")}>
       {lineOptions.map((o) => {
         const on = o.id in lines;
-        const off = !on && ((perDayOnly && o.id !== "all") || linesFull);
+        const off = !on && linesFull;
         return (
           <label
             key={o.id}
@@ -309,18 +329,16 @@ export function StatsDashboard({
       {cmpRange && prev && "all" in lines && (
         <span className="chart-legend-item line-cmp">
           <svg width="18" height="10" aria-hidden="true">
-            <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
+            {bars ? (
+              <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} opacity={0.35} />
+            ) : (
+              <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
+            )}
           </svg>
-          {view.compare === "year" ? t("A year earlier") : t("Compared period")}
+          {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")}
         </span>
       )}
-      {perDayOnly ? (
-        <span className="muted line-note">{t("Link clicks and QR scans are counted per day: choose a longer period to see them.")}</span>
-      ) : (
-        Object.keys(lines).some((id) => id !== "all") && !view.utc && (
-          <span className="muted line-note">{t("QR and link lines are grouped by UTC day.")}</span>
-        )
-      )}
+      {note && <span className="muted line-note">{note}</span>}
     </div>
   );
 
@@ -430,7 +448,7 @@ export function StatsDashboard({
               series={timeChart.series}
               kind={gran === "hour" && !multi ? "bar" : "line"}
               height={220}
-              legend={splitLines ? linePicks : undefined}
+              legend={splitLines ? linePicks(timeNote, gran === "hour") : undefined}
             />
           )}
         </div>
@@ -439,7 +457,15 @@ export function StatsDashboard({
       <Gated need={3} level={level}>
         <div className="card pad" style={{ marginBottom: 16 }}>
           <div className="chart-head"><h2>{t("By hour of day")}</h2><span className="muted">{t("summed over the period")} · <span dir="ltr">{tz}</span></span></div>
-          {hourChart && <SeriesChart labels={hourChart.labels} ticks={hourChart.ticks} series={hourChart.series} kind="bar" />}
+          {hourChart && (
+            <SeriesChart
+              labels={hourChart.labels}
+              ticks={hourChart.ticks}
+              series={hourChart.series}
+              kind="bar"
+              legend={splitLines ? linePicks(hourlyNote, true) : undefined}
+            />
+          )}
         </div>
       </Gated>
 

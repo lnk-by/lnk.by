@@ -523,6 +523,18 @@ CREATE TABLE IF NOT EXISTS click_dim_daily (
 );
 CREATE INDEX IF NOT EXISTS idx_click_dim_daily_day ON click_dim_daily (day);
 
+-- The source (qr | link) and qr (code ref) breakdowns again, per UTC hour, so QR scans can be shown by
+-- hour and in the viewer's time zone. Same values as click_dim_daily; written in the same statement.
+CREATE TABLE IF NOT EXISTS click_dim_hourly (
+	key    VARCHAR(32)  NOT NULL,
+	at     TIMESTAMP    NOT NULL,  -- start of the UTC hour
+	dim    VARCHAR(16)  NOT NULL,
+	value  VARCHAR(128) NOT NULL,
+	clicks INT          NOT NULL DEFAULT 0,
+	PRIMARY KEY (key, at, dim, value)
+);
+CREATE INDEX IF NOT EXISTS idx_click_dim_hourly_at ON click_dim_hourly (at);
+
 -- Same shape as hourly_count, but only bot clicks: human = hourly_count - bot_hourly_count.
 CREATE TABLE IF NOT EXISTS bot_hourly_count (
 	key VARCHAR(32) NOT NULL,

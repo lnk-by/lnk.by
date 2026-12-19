@@ -131,6 +131,12 @@ func TestProcessRecordsDims(t *testing.T) {
 		assert.Equal(t, map[string]int{"link": 2, "qr": 2}, dimCounts(t, key, day, DimSource))
 		assert.Equal(t, map[string]int{"flyer": 1, ValueUnknown: 1}, dimCounts(t, key, day, DimQR))
 		assert.Equal(t, map[string]int{"newsletter": 1}, dimCounts(t, key, day, DimRef))
+		// QR vs link and the code ref are also kept per UTC hour; other dims are not
+		hour := now.Truncate(time.Hour).Format("2006-01-02 15:04:05")
+		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'source' AND value = 'qr'", key, hour))
+		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'source' AND value = 'link'", key, hour))
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'qr' AND value = $3", key, hour, ValueUnknown))
+		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT sum(clicks)::int FROM click_dim_hourly WHERE key = $1", key)) // 4 source + 2 qr
 		assert.Equal(t, map[string]int{"mail": 1}, dimCounts(t, key, day, DimUTMSource))
 		assert.Equal(t, map[string]int{"UNKNOWN": 3, "DE": 1}, dimCounts(t, key, day, DimCountry))
 		assert.Equal(t, map[string]int{"desktop": 4}, dimCounts(t, key, day, DimDevice))

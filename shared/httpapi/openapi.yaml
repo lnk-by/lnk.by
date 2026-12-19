@@ -931,7 +931,7 @@ paths:
       summary: Click statistics of the same scope as /stats/summary, as granular rows (CSV, JSON or ZIP)
       description: |
         Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
-        statsLevel 3, QR scans), `daily` (local date × link), `hourly` (local hour × link) and `breakdowns`
+        statsLevel 3, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
         (UTC day × link × dimension × value). The plan's statsLevel decides which tables are allowed (1 links,
         2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
         (`table` required; UTF-8 with a BOM); `json` returns `{from, to, tz, historyFrom?, <table>: [rows]}` with
@@ -1863,8 +1863,17 @@ components:
           additionalProperties: { type: object, additionalProperties: { type: integer } }
         dimsByDay:
           type: object
-          description: "The source (qr, link) and qr (code ref) breakdowns per UTC day: dimension -> value -> day -> clicks. Same values as dims."
+          description: "The source (qr, link) and qr (code ref) breakdowns per day: dimension -> value -> date -> clicks. Local dates from dimsHourlySince on, UTC days before. Same values as dims."
           additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        dimsByHourDate:
+          type: object
+          description: "The same breakdowns by local date and hour: dimension -> value -> date -> 24 clicks per hour. From dimsHourlySince on."
+          additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } } }
+        dimsByHour:
+          type: object
+          description: "The same breakdowns by local hour of day: dimension -> value -> \"00\"..\"23\" -> clicks. From dimsHourlySince on."
+          additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        dimsHourlySince: { type: string, format: date, description: First local date the hourly breakdowns were recorded }
         links: { type: array, items: { type: object, properties: { key: { type: string }, clicks: { type: integer } } } }
         linkCount: { type: integer, description: Links with clicks in range }
         campaigns: { type: array, items: { type: object, properties: { id: { type: string, format: uuid, nullable: true, description: null for links without a campaign }, clicks: { type: integer } } } }

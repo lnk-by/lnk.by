@@ -566,7 +566,7 @@ func TestShortURLStats(t *testing.T) {
 
 func TestStatsSummary(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count",
-		"hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+		"hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@summary.test")
 		org := createOrg(t, alice, "SummaryCorp")
@@ -624,7 +624,7 @@ func TestStatsSummary(t *testing.T) {
 
 func TestShortURLQRCodes(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@qr.test")
 		org := createOrg(t, alice, "QRCorp")

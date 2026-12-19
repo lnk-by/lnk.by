@@ -97,6 +97,31 @@ func TestSummarize(t *testing.T) {
 		assert.Equal(t, map[string]int{"07": 3}, s.ByHour)
 		assert.Equal(t, map[string]int{next.Format(time.DateOnly): 3}, s.ByDay)
 
+		// hourly QR breakdowns (from migration 0035): they start at D 22:00 UTC, so day D still comes from
+		// the daily rows and D+1 on from the hours, in the viewer's zone; hours come only from them
+		next1 := d.AddDate(0, 0, 1).Format(time.DateOnly)
+		exec(t, `INSERT INTO click_dim_hourly (key, at, dim, value, clicks) VALUES
+			('a1', $1::date + interval '22 hours', 'source', 'qr', 2), ('a1', $1::date + interval '22 hours', 'qr', 'flyer', 2),
+			('a1', $2::date + interval '3 hours', 'source', 'qr', 1), ('a1', $2::date + interval '3 hours', 'qr', 'poster', 1),
+			('b1', $2::date + interval '3 hours', 'source', 'qr', 9)`, day, next1)
+		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay.AddDate(0, 0, 1)), 3)
+		require.NoError(t, err)
+		assert.Equal(t, day, s.DimsHourlySince)
+		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"], "day D from daily rows, D+1 from hours")
+		assert.Equal(t, map[string]int{"22": 2, "03": 1}, s.DimsByHour[DimSource]["qr"])
+		assert.Equal(t, 1, s.DimsByHourDate[DimQR]["poster"][next1][3])
+		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, tokyo, next, next), 3)
+		require.NoError(t, err)
+		nextT := next.Format(time.DateOnly)
+		assert.Equal(t, map[string]int{"07": 2, "12": 1}, s.DimsByHour[DimSource]["qr"], "hours in Tokyo")
+		assert.Equal(t, map[string]int{nextT: 1}, s.DimsByDay[DimSource]["qr"])
+		assert.Equal(t, 2, s.DimsByHourDate[DimQR]["flyer"][nextT][7])
+		// below level 3 there are no breakdowns at all
+		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay), 2)
+		require.NoError(t, err)
+		assert.Nil(t, s.DimsByHour)
+		assert.Nil(t, s.DimsByDay)
+
 		// scopes: campaign, no campaign, keys, platform
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA, CampaignID: &camp}, time.UTC, utcDay, utcDay), 3)
 		require.NoError(t, err)
