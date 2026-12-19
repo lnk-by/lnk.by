@@ -14,7 +14,8 @@ info:
     organization: it acts as that member, with a member's rights (never an admin's), in that organization
     only, so `X-Org-Id` may be left out. It can call the links, QR codes, campaigns, pages, routers and
     stats endpoints; account, member, organization, plan and token management answer `403`. The plan
-    sets how many tokens an organization may have (`maxApiTokens`; Free has none).
+    sets how many tokens an organization may have (`maxApiTokens`; Free has none) and which lifetimes a new
+    token may get (`apiTokenTtls`, e.g. `30d,90d,365d,never`; a trial can be limited to hours like `24h,72h`).
 
     **Active organization.** Org-scoped endpoints require an `X-Org-Id` header naming the
     organization the caller is acting in; the caller must be a member of it (a `superadmin`
@@ -1064,6 +1065,7 @@ paths:
                   tokens: { type: array, items: { $ref: "#/components/schemas/APIToken" } }
                   used: { type: integer, description: The organization's tokens, all members }
                   limit: { type: integer, description: "The plan's maxApiTokens: 0 = no API access, -1 = unlimited" }
+                  lifetimes: { type: array, items: { type: string }, description: "The plan's apiTokenTtls: lifetimes a new token may get (<n>h, <n>d, never); the first is the default" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
     post:
@@ -1078,7 +1080,7 @@ paths:
               required: [name]
               properties:
                 name: { type: string, maxLength: 128 }
-                expiresInDays: { type: integer, minimum: 0, maximum: 3650, description: 0 = never }
+                expiresIn: { type: string, example: 30d, description: "One of the plan's lifetimes (`lifetimes` in GET /apitokens): <n>h, <n>d or never. Empty = the plan's first." }
       responses:
         "201":
           description: Created. `token` is the secret, shown only now.

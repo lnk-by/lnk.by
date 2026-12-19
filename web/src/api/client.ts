@@ -141,8 +141,8 @@ export const api = {
   linkToken: () => request<{ linkToken: string }>("/auth/link-token", { method: "POST" }),
   // API tokens of the active organization (session only; an admin sees everyone's)
   listAPITokens: () => request<APITokenList>("/apitokens", { orgScoped: true }),
-  createAPIToken: (name: string, expiresInDays: number) =>
-    request<APIToken & { token: string }>("/apitokens", { method: "POST", body: { name, expiresInDays }, orgScoped: true }),
+  createAPIToken: (name: string, expiresIn: string) =>
+    request<APIToken & { token: string }>("/apitokens", { method: "POST", body: { name, expiresIn }, orgScoped: true }),
   deleteAPIToken: (id: string) => request<unknown>(`/apitokens/${encodeURIComponent(id)}`, { method: "DELETE", orgScoped: true }),
   // a 30-day token for the browser extension, handed over on /extension/connect
   extensionToken: () => request<{ accessToken: string; email: string; expiresIn: number }>("/auth/extension-token", { method: "POST" }),

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gofrs/uuid"
@@ -142,6 +141,13 @@ type apiTokenList struct {
 	Tokens []apitoken.Token `json:"tokens"`
 	Used   int              `json:"used"`  // the organization's tokens, all members
 	Limit  int              `json:"limit"` // the plan's maxApiTokens: 0 = no API access, -1 = unlimited
+	// Lifetimes a new token may get (the plan's apiTokenTtls): "12h", "30d" or "never"; the first is the default.
+	Lifetimes []string `json:"lifetimes"`
+}
+
+// tokenLifetimes are the organization's offered API-token lifetimes.
+func tokenLifetimes(ent entitlement.Entitlements) ([]entitlement.TokenTTL, error) {
+	return entitlement.ParseTokenTTLs(ent.APITokenTTLs)
 }
 
 func listAPITokens(c *gin.Context) {
@@ -157,8 +163,17 @@ func listAPITokens(c *gin.Context) {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
+	ttls, err := tokenLifetimes(ent)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	lifetimes := make([]string, len(ttls))
+	for i, t := range ttls {
+		lifetimes[i] = t.Text
+	}
 	list, err := apitoken.List(ctx, org, tokenScope(c))
-	respond(c, http.StatusOK, apiTokenList{Tokens: list, Used: used, Limit: ent.MaxAPITokens}, err)
+	respond(c, http.StatusOK, apiTokenList{Tokens: list, Used: used, Limit: ent.MaxAPITokens, Lifetimes: lifetimes}, err)
 }
 
 type createdAPIToken struct {
@@ -166,30 +181,29 @@ type createdAPIToken struct {
 	Secret string `json:"token"` // shown once
 }
 
-const maxTokenDays = 3650
-
 func createAPIToken(c *gin.Context) {
 	var body struct {
-		Name          string `json:"name"`
-		ExpiresInDays int    `json:"expiresInDays"` // 0 = never
+		Name      string `json:"name"`
+		ExpiresIn string `json:"expiresIn"` // one of the plan's lifetimes ("30d", "12h", "never"); empty = the plan's first
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		abort(c, http.StatusBadRequest, "invalid API token: "+err.Error())
 		return
 	}
-	if body.ExpiresInDays < 0 || body.ExpiresInDays > maxTokenDays {
-		respond(c, http.StatusOK, nil, fmt.Errorf("%w: expiresInDays must be 0 (never) to %d", service.ErrValidation, maxTokenDays))
-		return
-	}
 	ctx := c.Request.Context()
 	ac := authzOf(c)
 	org := *ac.OrgID
+	ent, err := entitlement.ForOrg(ctx, org)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	ttl, err := pickTokenLifetime(ent, body.ExpiresIn, ac.IsSuperadmin())
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
 	if !ac.IsSuperadmin() {
-		ent, err := entitlement.ForOrg(ctx, org)
-		if err != nil {
-			respond(c, http.StatusOK, nil, err)
-			return
-		}
 		if ent.MaxAPITokens == 0 {
 			respond(c, http.StatusOK, nil, fmt.Errorf("%w: API tokens are not included in plan %s", service.ErrForbidden, ent.Name))
 			return
@@ -206,12 +220,41 @@ func createAPIToken(c *gin.Context) {
 			}
 		}
 	}
-	t, raw, err := apitoken.Create(ctx, org, principalOf(c).ID, body.Name, time.Duration(body.ExpiresInDays)*24*time.Hour)
+	t, raw, err := apitoken.Create(ctx, org, principalOf(c).ID, body.Name, ttl.Duration)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
 	respond(c, http.StatusCreated, createdAPIToken{Token: *t, Secret: raw}, nil)
+}
+
+// pickTokenLifetime resolves a requested lifetime against the plan's list: empty picks the first; any
+// other must be listed (a superadmin may give any valid one).
+func pickTokenLifetime(ent entitlement.Entitlements, want string, superadmin bool) (entitlement.TokenTTL, error) {
+	offered, err := tokenLifetimes(ent)
+	if err != nil {
+		return entitlement.TokenTTL{}, err
+	}
+	if strings.TrimSpace(want) == "" {
+		return offered[0], nil
+	}
+	ttl, err := entitlement.ParseTokenTTL(want)
+	if err != nil {
+		return ttl, err
+	}
+	for _, o := range offered {
+		if o.Text == ttl.Text {
+			return ttl, nil
+		}
+	}
+	if superadmin {
+		return ttl, nil
+	}
+	texts := make([]string, len(offered))
+	for i, o := range offered {
+		texts[i] = o.Text
+	}
+	return ttl, fmt.Errorf("%w: token lifetime %s is not in plan %s (allowed: %s)", service.ErrForbidden, ttl.Text, ent.Name, strings.Join(texts, ", "))
 }
 
 func deleteAPIToken(c *gin.Context) {

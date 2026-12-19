@@ -1,6 +1,6 @@
 -- 0034_api_tokens: API tokens. A member creates a token in an organization; it calls the API as that member,
 -- in that organization only. The plan limits how many tokens an organization has (max_api_tokens: 0 = no API
--- access, -1 = unlimited). Design: docs/API_TOKENS.md.
+-- access, -1 = unlimited) and which lifetimes a new token may get (api_token_ttls). Design: docs/API_TOKENS.md.
 --
 --   psql "$DB_URL" -f shared/db/migrations/0034_api_tokens.sql
 --
@@ -29,5 +29,11 @@ UPDATE entitlement SET max_api_tokens = 0  WHERE id IN ('root', 'anon', 'anonymo
 UPDATE entitlement SET max_api_tokens = 2  WHERE id IN ('def:org:1', 'def:usr:1');
 UPDATE entitlement SET max_api_tokens = 10 WHERE id IN ('def:org:2', 'def:usr:2');
 UPDATE entitlement SET max_api_tokens = -1 WHERE id IN ('def:org:3', 'def:usr:3');
+
+-- Lifetimes a new token may get: comma-separated <n>h (hours), <n>d (days) or never; the first is the
+-- default. A trial can be limited to e.g. '24h,72h' with an org override.
+ALTER TABLE entitlement ADD COLUMN IF NOT EXISTS api_token_ttls VARCHAR(128);  -- NULL = inherit
+UPDATE entitlement SET api_token_ttls = '30d,90d,365d'       WHERE id IN ('root', 'anon', 'anonymous', 'def:org:0', 'def:usr:0') AND api_token_ttls IS NULL;
+UPDATE entitlement SET api_token_ttls = '30d,90d,365d,never' WHERE id IN ('def:org:1', 'def:usr:1', 'def:org:2', 'def:usr:2', 'def:org:3', 'def:usr:3') AND api_token_ttls IS NULL;
 
 COMMIT;

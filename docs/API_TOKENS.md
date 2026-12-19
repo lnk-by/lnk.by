@@ -23,7 +23,12 @@ integrations send it as `Authorization: Bearer lnk_…`, the same header a signe
 - The row references the membership (`ON DELETE CASCADE`). Leaving the organization, or deleting the
   organization or the account, deletes the member's tokens.
 - `last_used_at` is updated at most once a minute per token.
-- Expiry is chosen at creation: 30, 90 or 365 days, or never (API: `expiresInDays`, 0 to 3650).
+- Expiry is chosen at creation from the plan's lifetimes, the `api_token_ttls` entitlement: a comma-separated
+  list of `<n>h` (hours, up to 87600), `<n>d` (days, up to 3650) or `never`; the first is the default. Paid
+  plans: `30d,90d,365d,never`; elsewhere `30d,90d,365d`; a trial org can be overridden to e.g. `24h,72h`.
+  API: `expiresIn` (e.g. `"90d"`), and `GET /apitokens` returns the offered `lifetimes`. A lifetime not in
+  the list is refused (403); a superadmin may give any valid one. Changing the list later does not touch
+  existing tokens. A member override can only narrow the organization's list.
 
 ## Plans
 

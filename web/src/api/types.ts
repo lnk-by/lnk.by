@@ -211,6 +211,7 @@ export interface Entitlements {
   statsHistoryDays: number; // days of click stats kept and shown; -1 = unlimited
   customQRRefs: boolean; // may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
   maxApiTokens: number; // API tokens per organization; 0 = no API access, -1 = unlimited
+  apiTokenTtls: string; // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -243,6 +244,7 @@ export interface EntitlementBundle {
   statsHistoryDays: number | null;
   customQRRefs: boolean | null;
   maxApiTokens: number | null;
+  apiTokenTtls: string | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -262,6 +264,7 @@ export interface APITokenList {
   tokens: APIToken[];
   used: number; // the organization's tokens, all members
   limit: number; // the plan's maxApiTokens: 0 = no API access, -1 = unlimited
+  lifetimes: string[]; // the plan's apiTokenTtls: "12h", "30d", "never"; the first is the default
 }
 
 export interface Me {

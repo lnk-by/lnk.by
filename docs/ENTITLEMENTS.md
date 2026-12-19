@@ -267,6 +267,7 @@ the set was frozen (migration 0021):
 | `max_qr_codes_per_link` | int | org | QR code create (`POST /shorturls/:id/qrcodes`; migration 0032) |
 | `custom_qr_refs` | bool | org | QR code create: choose the ref, or derive it from the name; without it refs are `qr`, `qr-2`, … (migration 0033) |
 | `max_api_tokens` | int | org | API token create (`POST /apitokens`); 0 also disables existing tokens (migration 0034, docs/API_TOKENS.md) |
+| `api_token_ttls` | text | org | API token create: the lifetimes offered, comma-separated `<n>h` / `<n>d` / `never`, first = default (paid `30d,90d,365d,never`; floor `30d,90d,365d`; migration 0034, re-runnable) |
 | `stats_history_days` | int | org | `GET /stats/summary` clamps `from`; the daily purge deletes older stats (+30 days grace; migration 0032) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,

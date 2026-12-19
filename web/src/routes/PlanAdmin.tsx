@@ -32,6 +32,7 @@ const EMPTY: Plan = {
   statsHistoryDays: 30,
   customQRRefs: false,
   maxApiTokens: 0,
+  apiTokenTtls: "30d,90d,365d",
 };
 
 // Functions, not module constants: the labels are translated in the current UI language.
@@ -96,6 +97,10 @@ function PlanFields({
           maxLength={3}
           onChange={(e) => set("currency", e.target.value.toUpperCase())}
         />
+      </label>
+      <label className="af">
+        <span>{t("API token lifetimes  (e.g. 24h,30d,never; first = default)")}</span>
+        <input type="text" dir="ltr" value={value.apiTokenTtls} onChange={(e) => set("apiTokenTtls", e.target.value)} />
       </label>
       {nums().map((f) => (
         <label className="af" key={f.key}>

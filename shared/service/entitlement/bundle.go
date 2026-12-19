@@ -40,6 +40,7 @@ type Bundle struct {
 	StatsHistoryDays      *int  `json:"statsHistoryDays"`
 	CustomQRRefs          *bool `json:"customQRRefs"`
 	MaxAPITokens          *int  `json:"maxApiTokens"`
+	APITokenTTLs          *string `json:"apiTokenTtls"`
 }
 
 // execQuerier is the subset of *pgxpool.Conn and pgx.Tx the bundle helpers need.
@@ -72,12 +73,12 @@ func GetBundle(ctx context.Context, id string) (*Bundle, error) {
 	b := &Bundle{}
 	err = conn.QueryRow(ctx, `SELECT id, parent_id, max_short_urls, custom_keys, max_campaigns,
 		max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-		max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens
+		max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls
 		FROM entitlement WHERE id = $1`, id).
 		Scan(&b.ID, &b.ParentID, &b.MaxShortURLs, &b.CustomKeys, &b.MaxCampaigns,
 			&b.MaxURLsPerCampaign, &b.MaxTTLSeconds, &b.StatsLevel, &b.SmartRouting,
 			&b.MaxSeats, &b.MaxOwnedOrganizations, &b.MaxLandingPages, &b.MaxRouters,
-			&b.MaxBrandProtections, &b.CustomQR, &b.FormRelay, &b.BrandProtection, &b.MaxBlockedAttempts, &b.MaxQRCodesPerLink, &b.StatsHistoryDays, &b.CustomQRRefs, &b.MaxAPITokens)
+			&b.MaxBrandProtections, &b.CustomQR, &b.FormRelay, &b.BrandProtection, &b.MaxBlockedAttempts, &b.MaxQRCodesPerLink, &b.StatsHistoryDays, &b.CustomQRRefs, &b.MaxAPITokens, &b.APITokenTTLs)
 	if err != nil {
 		return nil, wrapNoRows(err, "entitlement bundle %q", id)
 	}
@@ -97,6 +98,13 @@ func validateBundle(b *Bundle) error {
 	}
 	if b.MaxTTLSeconds != nil && *b.MaxTTLSeconds < 0 {
 		return fmt.Errorf("%w: maxTtlSeconds must be >= 0", service.ErrValidation)
+	}
+	if b.APITokenTTLs != nil {
+		norm, err := NormalizeTokenTTLs(*b.APITokenTTLs)
+		if err != nil {
+			return err
+		}
+		b.APITokenTTLs = &norm
 	}
 	if b.StatsLevel != nil && (*b.StatsLevel < 0 || *b.StatsLevel > 3) {
 		return fmt.Errorf("%w: statsLevel must be between 0 and 3", service.ErrValidation)
@@ -129,11 +137,11 @@ func UpdateBundle(ctx context.Context, id string, b *Bundle) error {
 		max_campaigns = $4, max_urls_per_campaign = $5, max_ttl_seconds = $6, stats_level = $7, smart_routing = $8,
 		max_seats = $9, max_owned_organizations = $10, max_landing_pages = $11, max_routers = $12,
 		max_brand_protections = $13, custom_qr = $14, form_relay = $15, brand_protection = $16, max_blocked_attempts = $17,
-		max_qr_codes_per_link = $18, stats_history_days = $19, custom_qr_refs = $20, max_api_tokens = $21
+		max_qr_codes_per_link = $18, stats_history_days = $19, custom_qr_refs = $20, max_api_tokens = $21, api_token_ttls = $22
 		WHERE id = $1`, id, b.MaxShortURLs, b.CustomKeys, b.MaxCampaigns, b.MaxURLsPerCampaign,
 		b.MaxTTLSeconds, b.StatsLevel, b.SmartRouting,
 		b.MaxSeats, b.MaxOwnedOrganizations, b.MaxLandingPages, b.MaxRouters,
-		b.MaxBrandProtections, b.CustomQR, b.FormRelay, b.BrandProtection, b.MaxBlockedAttempts, b.MaxQRCodesPerLink, b.StatsHistoryDays, b.CustomQRRefs, b.MaxAPITokens)
+		b.MaxBrandProtections, b.CustomQR, b.FormRelay, b.BrandProtection, b.MaxBlockedAttempts, b.MaxQRCodesPerLink, b.StatsHistoryDays, b.CustomQRRefs, b.MaxAPITokens, b.APITokenTTLs)
 	if err != nil {
 		return fmt.Errorf("failed to update bundle %q: %w", id, err)
 	}

@@ -2518,6 +2518,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
 		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
+		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),
@@ -2526,6 +2527,29 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 	} {
 		if err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// narrowTTLs lets a member override only offer API-token lifetimes the organization has.
+func narrowTTLs(v *string, orgVal string) error {
+	if v == nil {
+		return nil
+	}
+	mine, err := entitlement.ParseTokenTTLs(*v)
+	if err != nil {
+		return err
+	}
+	allowed := map[string]bool{}
+	if org, err := entitlement.ParseTokenTTLs(orgVal); err == nil {
+		for _, t := range org {
+			allowed[t.Text] = true
+		}
+	}
+	for _, t := range mine {
+		if !allowed[t.Text] {
+			return fmt.Errorf("%w: apiTokenTtls: the organization does not offer %s", service.ErrForbidden, t.Text)
 		}
 	}
 	return nil

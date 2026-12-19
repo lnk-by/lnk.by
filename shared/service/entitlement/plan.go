@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -16,8 +17,17 @@ import (
 // writes the billing row AND the tier's two default bundles (def:org:N, def:usr:N), so the
 // superadmin console shows the plan<->capability relationship as one object.
 
-// validate checks a tier's values before it is written.
-func validate(e Entitlements) error {
+// validate checks a tier's values before it is written, and puts its token lifetimes in canonical form
+// (none given: 30d,90d,365d).
+func validate(e *Entitlements) error {
+	if strings.TrimSpace(e.APITokenTTLs) == "" {
+		e.APITokenTTLs = DefaultTokenTTLs
+	}
+	norm, err := NormalizeTokenTTLs(e.APITokenTTLs)
+	if err != nil {
+		return err
+	}
+	e.APITokenTTLs = norm
 	switch {
 	case e.Plan < 0:
 		return fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
@@ -94,7 +104,7 @@ func List(ctx context.Context) ([]Entitlements, error) {
 
 // Create inserts a new billing tier plus its default bundles; the level must not already exist.
 func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
-	if err := validate(e); err != nil {
+	if err := validate(&e); err != nil {
 		return Entitlements{}, err
 	}
 	if e.Currency == "" {
@@ -131,7 +141,7 @@ func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
 // Update replaces an existing tier's billing fields and default-bundle capabilities.
 func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error) {
 	e.Plan = plan
-	if err := validate(e); err != nil {
+	if err := validate(&e); err != nil {
 		return Entitlements{}, err
 	}
 	if e.Currency == "" {
@@ -190,8 +200,8 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
 				max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts,
-				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens)
-			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls)
+			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 			ON CONFLICT (id) DO UPDATE SET
 				max_short_urls = EXCLUDED.max_short_urls, custom_keys = EXCLUDED.custom_keys,
 				max_campaigns = EXCLUDED.max_campaigns, max_urls_per_campaign = EXCLUDED.max_urls_per_campaign,
@@ -200,10 +210,10 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 				max_landing_pages = EXCLUDED.max_landing_pages, max_routers = EXCLUDED.max_routers,
 				max_brand_protections = EXCLUDED.max_brand_protections, custom_qr = EXCLUDED.custom_qr,
 				form_relay = EXCLUDED.form_relay, brand_protection = EXCLUDED.brand_protection, max_blocked_attempts = EXCLUDED.max_blocked_attempts,
-				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens`,
+				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens, api_token_ttls = EXCLUDED.api_token_ttls`,
 			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting,
 			e.MaxSeats, e.MaxOwnedOrganizations, e.MaxLandingPages, e.MaxRouters, e.MaxBrandProtections, e.CustomQR, e.FormRelay, e.BrandProtection, e.MaxBlockedAttempts,
-			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens)
+			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens, e.APITokenTTLs)
 		if err != nil {
 			return fmt.Errorf("failed to upsert default bundle %q: %w", id, err)
 		}

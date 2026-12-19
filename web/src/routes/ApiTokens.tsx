@@ -12,10 +12,12 @@ function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
 }
 
-// Lifetimes offered when creating a token (days; 0 = never expires).
-const LIFETIMES = [30, 90, 365, 0];
-
-const lifetimeLabel = (d: number) => (d === 0 ? t("Never expires") : t("{count} days", { count: d }));
+// A lifetime the plan offers ("12h", "30d" or "never"; GET /apitokens lists them, the first is the default).
+const lifetimeLabel = (l: string) => {
+  if (l === "never") return t("Never expires");
+  const n = Number(l.slice(0, -1));
+  return l.endsWith("h") ? t("{count} hours", { count: n }) : t("{count} days", { count: n });
+};
 
 // The API's absolute address, for the example: BASE may be a path on this site ("/api").
 const apiBase = () => new URL(BASE, window.location.origin).toString().replace(/\/$/, "");
@@ -27,7 +29,7 @@ export default function ApiTokens() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [days, setDays] = useState(90);
+  const [lifetime, setLifetime] = useState(""); // "" = the plan's first
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<(APIToken & { token: string }) | null>(null);
   const [copied, setCopied] = useState(false);
@@ -60,7 +62,7 @@ export default function ApiTokens() {
     setBusy(true);
     setError(null);
     try {
-      const tok = await api.createAPIToken(name.trim(), days);
+      const tok = await api.createAPIToken(name.trim(), lifetime || (data?.lifetimes[0] ?? ""));
       setCreated(tok);
       setCopied(false);
       setName("");
@@ -142,8 +144,8 @@ export default function ApiTokens() {
               <span className="glyph">🔑</span>
               <input type="text" maxLength={128} placeholder={t("Name, e.g. CRM integration")} value={name} disabled={atLimit} onChange={(e) => setName(e.target.value)} />
             </label>
-            <select className="filter-select" value={days} disabled={atLimit} onChange={(e) => setDays(Number(e.target.value))} aria-label={t("Expires")}>
-              {LIFETIMES.map((d) => <option key={d} value={d}>{lifetimeLabel(d)}</option>)}
+            <select className="filter-select" value={lifetime || (data?.lifetimes[0] ?? "")} disabled={atLimit} onChange={(e) => setLifetime(e.target.value)} aria-label={t("Expires")}>
+              {(data?.lifetimes ?? []).map((l) => <option key={l} value={l}>{lifetimeLabel(l)}</option>)}
             </select>
             <button className="btn btn-primary" disabled={busy || atLimit || !name.trim()}>
               {busy ? <span className="spinner" /> : t("Create token")}

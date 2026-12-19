@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,18 +29,25 @@ func TestAPITokens(t *testing.T) {
 		// with one token allowed: the secret is shown once, and the list shows only its first characters
 		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"maxApiTokens": 1})
 		require.Equal(t, http.StatusOK, status)
-		status, created := do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "CI", "expiresInDays": 30})
+		status, _ = do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "CI", "expiresIn": "never"})
+		assert.Equal(t, http.StatusForbidden, status, "never is not among the free plan's lifetimes")
+		status, _ = do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "CI", "expiresIn": "5w"})
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, created := do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "CI", "expiresIn": "30D"})
 		require.Equal(t, http.StatusCreated, status)
 		tok := created["token"].(string)
 		assert.True(t, strings.HasPrefix(tok, "lnk_"))
 		assert.True(t, strings.HasPrefix(tok, created["prefix"].(string)))
-		assert.NotEmpty(t, created["expiresAt"])
+		exp, err := time.Parse(time.RFC3339, created["expiresAt"].(string))
+		require.NoError(t, err)
+		assert.WithinDuration(t, time.Now().Add(30*24*time.Hour), exp, time.Minute)
 		status, _ = do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "second"})
 		assert.Equal(t, http.StatusForbidden, status, "over the plan's limit")
 		status, list := do(t, http.MethodGet, "/apitokens", alice, org, nil)
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, float64(1), list["used"])
 		assert.Equal(t, float64(1), list["limit"])
+		assert.Equal(t, []any{"30d", "90d", "365d"}, list["lifetimes"])
 		tokens := list["tokens"].([]any)
 		require.Len(t, tokens, 1)
 		assert.NotContains(t, tokens[0], "token")
@@ -90,5 +98,23 @@ func TestAPITokens(t *testing.T) {
 		assert.Equal(t, http.StatusUnauthorized, status)
 		status, _ = do(t, http.MethodDelete, "/apitokens/"+id, alice, org, nil)
 		assert.Equal(t, http.StatusNotFound, status)
+
+		// a trial: only hours, the first is the default, others are refused; a bad list is not saved
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"maxApiTokens": 5, "apiTokenTtls": "24H, 72h"})
+		require.Equal(t, http.StatusOK, status)
+		status, list = do(t, http.MethodGet, "/apitokens", alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, []any{"24h", "72h"}, list["lifetimes"])
+		status, created = do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "trial"})
+		require.Equal(t, http.StatusCreated, status)
+		exp, err = time.Parse(time.RFC3339, created["expiresAt"].(string))
+		require.NoError(t, err)
+		assert.WithinDuration(t, time.Now().Add(24*time.Hour), exp, time.Minute)
+		status, _ = do(t, http.MethodPost, "/apitokens", alice, org, map[string]any{"name": "long", "expiresIn": "30d"})
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"apiTokenTtls": "forever"})
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{})
+		require.Equal(t, http.StatusOK, status)
 	})
 }
