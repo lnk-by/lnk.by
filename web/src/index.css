@@ -906,6 +906,7 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .line-pick.off { opacity: 0.5; cursor: default; }
 .line-swatch { width: 14px; height: 3px; border-radius: 2px; background: var(--line); }
 .line-note { font-size: 12px; }
+.line-lock { font-size: 11px; }
 .chart-table { max-height: 320px; overflow: auto; }
 .delta { font-size: 11.5px; font-weight: 600; font-family: var(--font-mono); white-space: nowrap; }
 .delta-up { color: var(--good); }

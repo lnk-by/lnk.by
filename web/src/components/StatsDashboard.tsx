@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { StatsSummary, SummaryParams } from "../api/types";
 import { ExportMenu } from "./ExportMenu";
 import { Gated } from "./Gated";
+import { LockOverlay, UpgradeButton } from "./Upgrade";
 import { WorldMap } from "./WorldMap";
 import { countryName, flagEmoji } from "./CountryBreakdown";
 import { DeltaChip, RankedCompare, SeriesChart, type RankedRow, type Series } from "./svgcharts";
@@ -194,7 +195,7 @@ export function StatsDashboard({
   useEffect(() => {
     setLines(ALL_ONLY);
     setCodeNames({});
-    if (!oneKey || level < 3) return;
+    if (!oneKey) return;
     let alive = true;
     api
       .listQRCodes(oneKey)
@@ -202,7 +203,11 @@ export function StatsDashboard({
       .catch(() => {}); // e.g. another org's link on the platform view: refs are shown instead
     return () => { alive = false; };
   }, [scopeKey, oneKey, level]);
+  // the line checkboxes are shown on every plan (a tease below level 3: the QR lines are locked, and
+  // ticking one blurs the chart with an upgrade nudge); the data behind them comes with level 3
   const splitLines = level >= 3 && !multi;
+  const showPicks = !multi;
+  const linesLocked = level < 3;
   const lineOptions = useMemo(() => {
     const opts = [
       { id: "all", label: t("All clicks") },
@@ -303,6 +308,7 @@ export function StatsDashboard({
   // QR and link lines have hours (and local days) only from dimsHourlySince on; before it, days are UTC days
   const hourlySince = cur?.dimsHourlySince ?? today;
   const splitOn = Object.keys(lines).some((id) => id !== "all");
+  const teaser = linesLocked && splitOn;
   const beforeHourly = splitOn && range.from < hourlySince;
   const sinceText = fmtDate(hourlySince + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" });
   const hourlyNote = beforeHourly ? t("QR and link counts by hour are recorded from {date} on.", { date: sinceText }) : null;
@@ -323,6 +329,7 @@ export function StatsDashboard({
             <input type="checkbox" checked={on} disabled={off || (on && Object.keys(lines).length === 1)} onChange={() => toggleLine(o.id)} />
             <span className="line-swatch" style={on ? { background: `var(--series-${lines[o.id]})` } : undefined} aria-hidden="true" />
             {o.label}
+            {linesLocked && o.id !== "all" && <span className="line-lock" aria-label={t("Available on a higher plan")}>🔒</span>}
           </label>
         );
       })}
@@ -338,7 +345,7 @@ export function StatsDashboard({
           {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")}
         </span>
       )}
-      {note && <span className="muted line-note">{note}</span>}
+      {note && !linesLocked && <span className="muted line-note">{note}</span>}
     </div>
   );
 
@@ -412,11 +419,18 @@ export function StatsDashboard({
           <div className="t-num tnum">{fmtNum(cur?.total ?? 0)}</div>
           <div className="t-sub">{cmpRange && prev ? <><DeltaChip cur={cur?.total ?? 0} prev={prev.total} title={`${cmpTitle}: ${fmtNum(prev.total)}`} /> {view.compare === "year" ? t("vs last year") : t("vs compared period")}</> : <span dir="ltr">{range.from} → {range.to}</span>}</div>
         </div>
-        {level >= 3 && (
+        {level >= 3 ? (
           <div className="card tile">
             <div className="t-label">{t("QR scans")}</div>
             <div className="t-num tnum">{fmtNum(qrScans)}</div>
             <div className="t-sub">{pdims ? <DeltaChip cur={qrScans} prev={pdims.source?.qr ?? 0} /> : null}</div>
+          </div>
+        ) : (
+          // a tease: the count is not sent below level 3, so the blurred number is a placeholder
+          <div className="card tile">
+            <div className="t-label">{t("QR scans")}</div>
+            <div className="t-num tnum locked-content" aria-hidden="true">128</div>
+            <div className="t-sub"><UpgradeButton label={t("Upgrade to unlock")} /></div>
           </div>
         )}
         {scope.keys?.length !== 1 && <div className="card tile">
@@ -441,15 +455,21 @@ export function StatsDashboard({
               {cmpTitle && !multi ? <> · {t("compared with {period}", { period: cmpTitle })}</> : ""}
             </span>
           </div>
+          {timeChart && teaser && <div className="chart-tools">{linePicks(null, gran === "hour")}</div>}
           {timeChart && (
-            <SeriesChart
-              labels={timeChart.labels}
-              ticks={timeChart.ticks}
-              series={timeChart.series}
-              kind={gran === "hour" && !multi ? "bar" : "line"}
-              height={220}
-              legend={splitLines ? linePicks(timeNote, gran === "hour") : undefined}
-            />
+            <div className={teaser ? "locked-wrap" : undefined}>
+              <div className={teaser ? "locked-content" : undefined} aria-hidden={teaser || undefined}>
+                <SeriesChart
+                  labels={timeChart.labels}
+                  ticks={timeChart.ticks}
+                  series={timeChart.series}
+                  kind={gran === "hour" && !multi ? "bar" : "line"}
+                  height={220}
+                  legend={teaser ? <span /> : showPicks ? linePicks(timeNote, gran === "hour") : undefined}
+                />
+              </div>
+              {teaser && <LockOverlay note={t("Link clicks, QR scans and each QR code over time are available on a higher plan")} />}
+            </div>
           )}
         </div>
       </Gated>
@@ -463,7 +483,7 @@ export function StatsDashboard({
               ticks={hourChart.ticks}
               series={hourChart.series}
               kind="bar"
-              legend={splitLines ? linePicks(hourlyNote, true) : undefined}
+              legend={showPicks ? linePicks(hourlyNote, true) : undefined}
             />
           )}
         </div>
