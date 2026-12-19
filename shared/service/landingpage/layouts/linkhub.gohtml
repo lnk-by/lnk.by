@@ -21,8 +21,8 @@
 <body>
   <main class="hub">
     {{if .avatar}}<img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">{{end}}
-    <h1 class="name" data-field="name">{{.name}}</h1>
-    <p class="bio" data-field="bio">{{.bio}}</p>
+    <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
+    <p class="bio" dir="auto" data-field="bio">{{.bio}}</p>
     <div class="links" data-page="{{.pageId}}"></div>
   </main>
   <script>

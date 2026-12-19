@@ -9,8 +9,9 @@ import { FieldControl, serverLabel } from "../components/FieldControl";
 import { ListEditor } from "../components/ListEditor";
 import type { Channel } from "../api/types";
 import { ensureActiveOrg } from "../lib/org";
-import { displayName, fmtNum, t } from "../lib/i18n";
-import { PAGE_LANGS, addLanguage, makeDefault, missingCount, pageLanguages, removeLanguage, setOnlyLanguage, translatable } from "../lib/pageLangs";
+import { fmtNum, t } from "../lib/i18n";
+import { addLanguage, copyTexts, makeDefault, missingCount, pageLanguages, removeLanguage, setOnlyLanguage, translatable } from "../lib/pageLangs";
+import { PageLangOptions, langName } from "../components/PageLangOptions";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 import { rich } from "../lib/rich";
 
@@ -83,10 +84,6 @@ const editorScript = () => `<script>
 // A count next to a "Manage … →" button, or "none".
 const fmtCount = (n: number) => (n ? fmtNum(n) : t("none"));
 
-// A language's name in the UI language ("Hebrew" / "Иврит" / "עברית").
-const langName = (code: string) => displayName("language", code) ?? code;
-const sortedLangs = (codes: string[]) => [...codes].sort((a, b) => langName(a).localeCompare(langName(b)));
-
 function toHex(v: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#1b35e0";
 }
@@ -111,6 +108,7 @@ export default function PageEditor() {
   const [channelsOpen, setChannelsOpen] = useState<string | null>(null); // the key of the channels field being edited
   const [listOpen, setListOpen] = useState<TemplateField | null>(null); // the list/repeater field being edited
   const [editLang, setEditLang] = useState(""); // the page language being edited ("" = the default)
+  const [note, setNote] = useState<string | null>(null); // the outcome of copying texts from another page
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
@@ -241,6 +239,38 @@ export default function PageEditor() {
     setConfig(next);
     setDirty(true);
   };
+
+  // Pages of the same type that can give this page their texts as a translation (loaded when a
+  // translation tab is first opened).
+  const [otherPages, setOtherPages] = useState<LandingPage[] | null>(null);
+  useEffect(() => {
+    if (!translating || otherPages) return;
+    api.listPages().then(setOtherPages, () => setOtherPages([]));
+  }, [translating, otherPages]);
+  const copySources = (otherPages ?? []).filter((p) => p.id !== page?.id && p.template === page?.template);
+
+  async function copyFrom(src: LandingPage) {
+    if (!schema) return;
+    const res = copyTexts(config, schema.fields, lang, src.configuration ?? {});
+    if (!res.copied) {
+      setNote(t("“{page}” has no texts to copy.", { page: src.name }));
+      return;
+    }
+    if (res.replaced) {
+      const ok = await confirm({
+        title: t("Replace {language} texts?", { language: langName(lang) }),
+        body: t("{count} texts you have already translated are replaced by those of “{page}”.", { count: res.replaced, page: src.name }),
+        confirmLabel: t("Replace"),
+      });
+      if (!ok) return;
+    }
+    updateConfig(res.config);
+    setNote(
+      res.unmatched
+        ? t("Copied {count} texts from “{page}”. It has more list items than this page; add items here and copy again to get them.", { count: res.copied, page: src.name })
+        : t("Copied {count} texts from “{page}”.", { count: res.copied, page: src.name }),
+    );
+  }
 
   async function dropLanguage(l: string) {
     if (!schema) return;
@@ -382,14 +412,14 @@ export default function PageEditor() {
         </div>
 
         <aside className="editor-panel">
-          {schema && (
+          {schema && page.template !== "languages" && (
             <div className="fld page-langs">
               <label>{t("Languages")}</label>
               <div className="seg lang-tabs" role="tablist">
                 {langs.map((l, i) => {
                   const miss = i ? missingCount(config, schema.fields, l) : 0;
                   return (
-                    <button key={l} role="tab" aria-pressed={l === lang} onClick={() => setEditLang(l)}>
+                    <button key={l} role="tab" aria-pressed={l === lang} onClick={() => { setEditLang(l); setNote(null); }}>
                       {langName(l)}
                       {i === 0 && langs.length > 1 && <span className="muted"> · {t("default")}</span>}
                       {miss > 0 && <span className="lang-miss" title={t("{count} texts to translate", { count: miss })}>{fmtNum(miss)}</span>}
@@ -400,19 +430,21 @@ export default function PageEditor() {
               <div className="lang-actions">
                 {langs.length === 1 && (
                   <select className="fld-input" aria-label={t("Page language")} value={defLang} onChange={(e) => updateConfig(setOnlyLanguage(config, e.target.value))}>
-                    {sortedLangs(PAGE_LANGS.includes(defLang) ? PAGE_LANGS : [defLang, ...PAGE_LANGS]).map((l) => (
-                      <option key={l} value={l}>{langName(l)}</option>
-                    ))}
+                    <PageLangOptions current={defLang} />
                   </select>
                 )}
                 <select className="fld-input" aria-label={t("+ Add a language…")} value="" onChange={(e) => { if (e.target.value) { updateConfig(addLanguage(config, e.target.value)); setEditLang(e.target.value); } }}>
                   <option value="">{t("+ Add a language…")}</option>
-                  {sortedLangs(PAGE_LANGS.filter((l) => !langs.includes(l))).map((l) => (
-                    <option key={l} value={l}>{langName(l)}</option>
-                  ))}
+                  <PageLangOptions exclude={langs} />
                 </select>
                 {translating && (
                   <>
+                    {copySources.length > 0 && (
+                      <select className="fld-input" aria-label={t("Copy texts from another page…")} value="" onChange={(e) => { const src = copySources.find((p) => p.id === e.target.value); if (src) void copyFrom(src); }}>
+                        <option value="">{t("Copy texts from another page…")}</option>
+                        {copySources.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    )}
                     <button className="btn btn-ghost btn-sm" onClick={() => updateConfig(makeDefault(config, schema.fields, lang))}>{t("Make default")}</button>
                     <button className="btn btn-ghost btn-sm danger" onClick={() => void dropLanguage(lang)}>{t("Remove")}</button>
                   </>
@@ -422,9 +454,10 @@ export default function PageEditor() {
                 {translating
                   ? t("Translating to {language}. Empty fields show the {default} text; colors, pictures and links are shared.", { language: langName(lang), default: langName(defLang) })
                   : langs.length > 1
-                    ? t("Visitors get the language of their browser and can switch at the top of the page.")
+                    ? t("Visitors get the language of their browser and can switch at the top of the page: their own languages as buttons, the others in a list.")
                     : t("Add a language to publish this page in several languages.")}
               </div>
+              {note && <div className="muted" role="status" style={{ fontSize: 12.5, marginTop: 6 }}>✓ {note}</div>}
             </div>
           )}
           {!translating && (page.template === "linkhub" || page.template === "links") && (

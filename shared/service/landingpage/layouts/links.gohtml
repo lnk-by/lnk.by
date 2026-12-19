@@ -24,8 +24,8 @@
 <body>
   <main class="profile">
     <img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">
-    <h1 class="name" data-field="name">{{.name}}</h1>
-    <p class="bio" data-field="bio">{{.bio}}</p>
+    <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
+    <p class="bio" dir="auto" data-field="bio">{{.bio}}</p>
     <!-- Links are edited in the editor's Links modal (grouped text + URL rows), not inline. -->
     <div class="links">
       {{if .link1Url}}<a class="lnk" href="{{.link1Url}}">{{if .link1Label}}{{.link1Label}}{{else}}{{.link1Url}}{{end}}</a>{{end}}

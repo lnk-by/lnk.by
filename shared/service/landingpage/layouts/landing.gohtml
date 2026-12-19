@@ -21,11 +21,11 @@
 </head>
 <body>
   <main class="page">
-    <h1 class="header" data-field="headline">{{.headline}}</h1>
-    <p class="sub" data-field="subtitle">{{.subtitle}}</p>
-    <a class="button" href="{{.buttonHref}}" data-cta data-field="buttonLabel">{{.buttonLabel}}</a>
+    <h1 class="header" dir="auto" data-field="headline">{{.headline}}</h1>
+    <p class="sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>
+    <a class="button" href="{{.buttonHref}}" data-cta dir="auto" data-field="buttonLabel">{{.buttonLabel}}</a>
     <p class="redirect-note" data-countdown></p>
-    <footer class="footer" data-field="footer">{{.footer}}</footer>
+    <footer class="footer" dir="auto" data-field="footer">{{.footer}}</footer>
   </main>
   {{template "interstitial" .}}
   {{template "langbar" .}}

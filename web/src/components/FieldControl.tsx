@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FocusEvent } from "react";
 import { api } from "../api/client";
 import type { TemplateField } from "../api/types";
 import { t } from "../lib/i18n";
+import { PageLangOptions } from "./PageLangOptions";
 
 // Template field labels, select options and page-type labels come from the server
 // (shared/service/landingpage/templates.go) in English; translate them at render time. The indirection
@@ -17,7 +18,7 @@ export function serverLabels(): string[] {
   return [
     // page types
     t("Landing page"), t("Visit card"), t("Link in bio"), t("Event"), t("Link hub (router)"),
-    t("Splash / redirect"), t("Menu / list"), t("Form / survey"),
+    t("Splash / redirect"), t("Menu / list"), t("Form / survey"), t("Language chooser"),
     // fields
     t("Headline"), t("Sub-text"), t("Button label"), t("Button link (blank = inherit the short link's target)"),
     t("Auto-redirect after (seconds, 0 = let visitor click)"), t("Footer"), t("Background"), t("Text color"),
@@ -31,6 +32,7 @@ export function serverLabels(): string[] {
     t("Intro text"), t("Questions"), t("Question"), t("Answer type"), t("Choices (one per line, for radio/checkbox)"),
     t("Submit button"), t("Send answers to (URL — blank = just logged)"), t("HTTP method"),
     t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
+    t("Languages"), t("Language"), t("Opens (your short link or any URL)"),
     // select options (the stored value stays English; only the shown text is translated)
     t("text"), t("textarea"), t("radio"), t("checkbox"),
   ];
@@ -71,6 +73,13 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix, 
           {(field.options ?? []).map((o) => (
             <option key={o} value={o}>{serverLabel(o)}</option>
           ))}
+        </select>
+      );
+    case "language":
+      return (
+        <select id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)}>
+          {!value && <option value="">—</option>}
+          <PageLangOptions current={value || undefined} />
         </select>
       );
     case "number":

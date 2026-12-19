@@ -27,15 +27,15 @@
 </head>
 <body>
   <main class="menu">
-    <h1 class="m-title" data-field="name">{{.name}}</h1>
-    {{if .subtitle}}<p class="m-sub" data-field="subtitle">{{.subtitle}}</p>{{end}}
+    <h1 class="m-title" dir="auto" data-field="name">{{.name}}</h1>
+    {{if .subtitle}}<p class="m-sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
     <div class="m-items">
       {{range .items}}{{if or .title .text .image}}
       {{if .href}}<a class="m-item" href="{{.href}}" target="_blank" rel="noopener">{{else}}<div class="m-item">{{end}}
         {{if .image}}<img class="m-img" src="{{.image}}" alt="">{{end}}
         <div class="m-body">
-          <div class="m-row"><span class="m-name">{{.title}}</span>{{if .price}}<span class="m-price">{{.price}}</span>{{end}}</div>
-          {{if .text}}<p class="m-text">{{.text}}</p>{{end}}
+          <div class="m-row"><span class="m-name" dir="auto">{{.title}}</span>{{if .price}}<span class="m-price">{{.price}}</span>{{end}}</div>
+          {{if .text}}<p class="m-text" dir="auto">{{.text}}</p>{{end}}
         </div>
       {{if .href}}</a>{{else}}</div>{{end}}
       {{end}}{{end}}

@@ -21,6 +21,7 @@ const TEMPLATE_ICON: Record<string, string> = {
   linkhub: "🧭",
   menu: "🍽️",
   form: "📝",
+  languages: "🗣️",
 };
 
 // A function, not a constant: the descriptions are translated at render time.
@@ -34,6 +35,7 @@ function templateDesc(name: string): string | undefined {
     case "linkhub": return t("A hub of buttons powered by a router — pick several short links.");
     case "menu": return t("A menu or list — any number of items, each with a picture, name and text.");
     case "form": return t("A form or survey — text, single- and multi-choice questions; answers are logged.");
+    case "languages": return t("A first screen where visitors pick their language — each language opens its own page or link.");
     default: return undefined;
   }
 }

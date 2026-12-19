@@ -350,7 +350,7 @@ export interface PageInput {
   configuration: PageConfig;
 }
 
-export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number" | "select" | "channels" | "list";
+export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number" | "select" | "language" | "channels" | "list";
 
 export interface TemplateField {
   key: string;

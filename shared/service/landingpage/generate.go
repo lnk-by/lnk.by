@@ -31,6 +31,8 @@ var layoutFuncs = template.FuncMap{
 	// t translates a built-in text of the layout into the page language being rendered; bound per render
 	// (see render), this placeholder only lets the layouts parse.
 	"t": func(s string) string { return s },
+	// nativeName is a language's own name ("Русский"), for the language chooser's buttons.
+	"nativeName": NativeName,
 	"lines": func(s string) []string {
 		var out []string
 		for _, ln := range strings.Split(s, "\n") {

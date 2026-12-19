@@ -13,6 +13,20 @@ export const PAGE_LANGS = [
 
 type Item = Record<string, unknown>;
 
+// The editing user's own languages among PAGE_LANGS, best first: the UI language (ui), then the
+// browser's (Accept-Language) — offered first, the way the app's own language switch does.
+export function myLanguages(ui: string, browser: readonly string[] = navigator.languages?.length ? navigator.languages : [navigator.language]): string[] {
+  const out: string[] = [];
+  const tags = [ui, ...browser];
+  for (const tag of tags) {
+    let c = (tag || "").toLowerCase().split("-")[0];
+    if (c === "iw") c = "he";
+    if (c === "nb" || c === "nn") c = "no";
+    if (PAGE_LANGS.includes(c) && !out.includes(c)) out.push(c);
+  }
+  return out;
+}
+
 export function pageLanguages(config: PageConfig): string[] {
   const list = Array.isArray(config.languages) ? (config.languages as unknown[]).filter((l): l is string => typeof l === "string" && l !== "") : [];
   if (list.length) return list;
@@ -97,4 +111,37 @@ export function setOnlyLanguage(config: PageConfig, lang: string): PageConfig {
   const next: PageConfig = { ...config, languages: [lang] };
   delete next.language;
   return next;
+}
+
+// Copies another page's texts into this page as its lang translation: for each text field, the other
+// page's text in lang if it has one (as its default or a translation), else its default text. List
+// items pair up by position. Only texts are copied: pictures, links, phone numbers, e-mails and colors
+// stay this page's own. Returns the new config, how many texts were copied, how many already-entered
+// translations they replace, and how many of the other page's list items had no counterpart here.
+export function copyTexts(config: PageConfig, fields: TemplateField[], lang: string, other: PageConfig) {
+  const otherDef = pageLanguages(other)[0];
+  const pick = (obj: Item, k: string) => (otherDef === lang ? str(obj[k]) : str(obj[`${k}@${lang}`]).trim() ? str(obj[`${k}@${lang}`]) : str(obj[k]));
+  const next = clone(config, fields);
+  let copied = 0;
+  let replaced = 0;
+  let unmatched = 0;
+  const put = (to: Item, from: Item, k: string) => {
+    const v = pick(from, k);
+    if (!v.trim()) return;
+    const key = `${k}@${lang}`;
+    if (str(to[key]).trim() && str(to[key]) !== v) replaced++;
+    to[key] = v;
+    copied++;
+  };
+  const { top, lists } = textKeys(fields);
+  for (const k of top) put(next, other, k);
+  for (const l of lists) {
+    const mine = (next[l.key] as Item[] | undefined) ?? [];
+    const theirs = Array.isArray(other[l.key]) ? (other[l.key] as Item[]) : [];
+    theirs.forEach((it, i) => {
+      if (i >= mine.length) unmatched++;
+      else for (const k of l.item) put(mine[i], it, k);
+    });
+  }
+  return { config: next, copied, replaced, unmatched };
 }

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="mul" dir="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.name}}</title>
+  <meta property="og:title" content="{{.name}}">
+  <meta property="og:description" content="{{.subtitle}}">
+  <style>
+    :root { --bg: {{.bg}}; --text: {{.textColor}}; --btn: {{.buttonBg}}; --btn-text: {{.buttonColor}}; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg, #f7f5f0); color: var(--text, #1d1b16); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .chooser { max-width: 420px; min-height: 100vh; margin: 0 auto; padding: 48px 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+    .logo { max-width: 128px; max-height: 128px; object-fit: contain; }
+    .title { margin: 0; font-size: 26px; font-weight: 740; letter-spacing: -0.01em; }
+    .sub { margin: 0; opacity: 0.75; white-space: pre-line; }
+    .langs { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+    .langs a { display: block; padding: 16px 18px; border-radius: 14px; background: var(--btn, #1d1b16); color: var(--btn-text, #fff); text-decoration: none; font-size: 18px; font-weight: 650; }
+    .langs a:active { transform: scale(0.98); }
+    .langs .lnkby-more { width: 100%; padding: 14px 16px; border-radius: 14px; font: inherit; font-size: 16px; color: inherit; background: transparent;
+      border: 1.5px solid color-mix(in srgb, var(--text, #1d1b16) 30%, transparent); cursor: pointer; }
+    .empty { opacity: 0.6; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <main class="chooser">
+    {{if .logo}}<img class="logo" src="{{.logo}}" alt="" data-field="logo">{{end}}
+    <h1 class="title" dir="auto" data-field="name">{{.name}}</h1>
+    {{if .subtitle}}<p class="sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
+    <nav class="langs" aria-label="{{t "Language"}}">
+      {{range .items}}{{if and .lang .href}}<a href="{{.href}}" data-lang="{{.lang}}" lang="{{.lang}}" hreflang="{{.lang}}" dir="auto">{{nativeName .lang}}</a>{{end}}{{end}}
+    </nav>
+  </main>
+  {{template "langpick" .}}
+  <script>
+  // The visitor's own languages are big buttons, preferred first (a language picked here before is
+  // first of all); the rest are in the drop-down. The choice is remembered for this site's pages, so a
+  // page in several languages opens in it too. Never navigates inside the editor's preview.
+  (function () {
+    var P = window.lnkbyLangs;
+    P.arrange(document.querySelector(".langs"), {
+      byPreference: true,
+      fallback: 6,
+      label: {{t "Other languages"}},
+      go: function (code, href) {
+        if (P.inFrame) return;
+        P.remember(code);
+        location.href = href;
+      },
+    });
+  })();
+  </script>
+</body>
+</html>

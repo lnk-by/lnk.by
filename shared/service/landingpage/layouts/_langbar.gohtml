@@ -1,50 +1,139 @@
+{{/*
+  langpick: the visitor-side language logic shared by the language bar (a page in several languages)
+  and the language chooser page. A list of <a data-lang> links becomes one-tap buttons for the
+  visitor's own languages (a language picked before, then the browser's languages — Accept-Language)
+  plus a native drop-down with the rest, alphabetically: a phone opens its own picker for it. Without
+  JavaScript every language stays a plain link.
+*/}}{{define "langpick"}}<script>
+window.lnkbyLangs = window.lnkbyLangs || (function () {
+  var KEY = "lnkby.pageLang";
+  function saved() { try { return localStorage.getItem(KEY); } catch (_) { return null; } }
+  function remember(code) { try { localStorage.setItem(KEY, code); } catch (_) {} }
+  // The visitor's preferences, best first: a language picked before, then the browser's languages.
+  function prefs() {
+    var out = [], s = saved();
+    if (s) out.push(s);
+    var nav = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language];
+    for (var i = 0; i < nav.length; i++) out.push(nav[i]);
+    return out;
+  }
+  // The best of codes for one preferred tag: exact, then the same primary language ("pt-BR" → "pt").
+  function match(codes, tag) {
+    var c = String(tag || "").toLowerCase();
+    if (c === "iw") c = "he";
+    if (codes.indexOf(c) >= 0) return c;
+    var p = c.split("-")[0];
+    for (var i = 0; i < codes.length; i++) if (codes[i] === p || codes[i].split("-")[0] === p) return codes[i];
+    return null;
+  }
+  // The visitor's languages among codes, best first.
+  function mine(codes) {
+    var out = [], ps = prefs();
+    for (var i = 0; i < ps.length; i++) {
+      var m = match(codes, ps[i]);
+      if (m && out.indexOf(m) < 0) out.push(m);
+    }
+    return out;
+  }
+  // arrange(nav, opts) keeps buttons for the visitor's languages (and opts.current) and moves the rest
+  // into a drop-down. opts.byPreference orders the buttons by preference (else page order); opts.fallback
+  // is how many buttons to keep when none is the visitor's. A drop-down of one is no help, so a single
+  // leftover language stays a button. opts.go(code, href) navigates; opts.label names the drop-down.
+  function arrange(nav, opts) {
+    if (!nav) return;
+    var links = Array.prototype.slice.call(nav.querySelectorAll("a[data-lang]"));
+    var codes = links.map(function (a) { return a.getAttribute("data-lang"); });
+    var keep = mine(codes);
+    if (opts.current && keep.indexOf(opts.current) < 0) keep.unshift(opts.current);
+    if (!keep.length) keep = codes.slice(0, opts.fallback || 1);
+    var kept = function (a) { return keep.indexOf(a.getAttribute("data-lang")) >= 0; };
+    var rest = links.filter(function (a) { return !kept(a); });
+    if (rest.length < 2) rest = [];
+    if (opts.byPreference) {
+      var rank = function (a) { var i = keep.indexOf(a.getAttribute("data-lang")); return i < 0 ? 1e3 : i; };
+      links.slice().sort(function (a, b) { return rank(a) - rank(b); }).forEach(function (a) { nav.appendChild(a); });
+    }
+    links.forEach(function (a) {
+      a.addEventListener("click", function (e) { e.preventDefault(); opts.go(a.getAttribute("data-lang"), a.getAttribute("href")); });
+    });
+    if (!rest.length) return;
+    rest.sort(function (a, b) { return a.textContent.localeCompare(b.textContent); });
+    var sel = document.createElement("select");
+    sel.className = "lnkby-more";
+    sel.setAttribute("aria-label", opts.label || "");
+    var first = document.createElement("option");
+    first.value = "";
+    first.textContent = "🌐 …";
+    sel.appendChild(first);
+    rest.forEach(function (a) {
+      var o = document.createElement("option");
+      o.value = a.getAttribute("data-lang");
+      o.textContent = a.textContent;
+      o.setAttribute("lang", o.value);
+      sel.appendChild(o);
+      a.parentNode.removeChild(a);
+    });
+    sel.addEventListener("change", function () {
+      var a = rest.filter(function (x) { return x.getAttribute("data-lang") === sel.value; })[0];
+      sel.value = "";
+      if (a) opts.go(a.getAttribute("data-lang"), a.getAttribute("href"));
+    });
+    nav.appendChild(sel);
+  }
+  return { remember: remember, mine: mine, arrange: arrange, inFrame: window.top !== window.self };
+})();
+</script>{{end}}
+
 {{define "langbar"}}{{if .langBar}}
 <nav class="lnkby-langs" aria-label="{{t "Language"}}">
   {{range .langBar}}<a href="{{.Href}}" data-lang="{{.Code}}" lang="{{.Code}}" hreflang="{{.Code}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}
 </nav>
 <style>
-  .lnkby-langs { position: fixed; z-index: 50; inset-block-start: 10px; inset-inline-end: 10px; display: flex; gap: 2px; padding: 3px;
-    background: rgba(255, 255, 255, .86); border: 1px solid rgba(0, 0, 0, .1); border-radius: 999px; backdrop-filter: blur(6px);
-    font: 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, .08); }
-  .lnkby-langs a { color: #333; text-decoration: none; padding: 5px 10px; border-radius: 999px; }
+  /* The bar sits at the top of the page, in the flow so it never covers the content, and stays there
+     while scrolling (a long menu). Without JavaScript it is a plain list of links at the end. */
+  .lnkby-langbar { position: sticky; top: 0; z-index: 50; display: flex; justify-content: flex-end; padding: 8px 10px; }
+  .lnkby-langs { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; padding: 3px; max-width: 100%;
+    background: rgba(255, 255, 255, .9); border: 1px solid rgba(0, 0, 0, .1); border-radius: 22px;
+    font: 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; box-shadow: 0 2px 10px rgba(0, 0, 0, .08); }
+  .lnkby-langs a { color: #333; text-decoration: none; padding: 8px 12px; border-radius: 999px; }
   .lnkby-langs a:hover { background: rgba(0, 0, 0, .06); }
   .lnkby-langs a[aria-current] { background: #222; color: #fff; }
+  .lnkby-langs .lnkby-more { font: inherit; color: #333; background: transparent; border: 0; border-radius: 999px; padding: 7px 6px; max-width: 10em; cursor: pointer; }
+  .lnkby-langs .lnkby-more:hover { background: rgba(0, 0, 0, .06); }
 </style>
+{{template "langpick" .}}
 <script>
 // The visitor's language. On the page's default address, the first visit goes to the best match among
-// the page's languages from the browser's preferred languages; a language picked in the bar is
-// remembered and wins. Other languages' addresses are explicit and never redirect. The query (?s=…) is
-// kept. Never navigates inside an iframe (the editor's preview).
+// the page's languages: a language picked before, else the browser's preferred languages. Other
+// languages' addresses are explicit and never redirect. The query (?s=…) is kept. Never navigates inside
+// an iframe (the editor's preview).
 (function () {
   var L = {{.langData}};
-  var KEY = "lnkby.pageLang";
-  var inIframe = window.top !== window.self;
-  var links = document.querySelectorAll(".lnkby-langs a[data-lang]");
-  for (var i = 0; i < links.length; i++) {
-    links[i].addEventListener("click", function (e) {
-      e.preventDefault();
-      if (inIframe) return;
-      try { localStorage.setItem(KEY, this.getAttribute("data-lang")); } catch (_) {}
-      location.href = this.getAttribute("href") + location.search + location.hash;
-    });
+  var P = window.lnkbyLangs;
+  var nav = document.querySelector(".lnkby-langs");
+  // Move the bar to the top, onto the page's own background (most layouts paint it on a full-height
+  // block, not on body), and take its height off that block so a one-screen page still fits.
+  var host = document.body.firstElementChild;
+  var bar = document.createElement("div");
+  bar.className = "lnkby-langbar";
+  document.body.insertBefore(bar, document.body.firstChild);
+  bar.appendChild(nav);
+  P.arrange(nav, {
+    current: L.current,
+    label: {{t "Other languages"}},
+    go: function (code, href) {
+      if (P.inFrame) return;
+      P.remember(code);
+      location.href = href + location.search + location.hash;
+    },
+  });
+  if (host) {
+    var cs = getComputedStyle(host);
+    bar.style.background = cs.backgroundColor !== "rgba(0, 0, 0, 0)" ? cs.backgroundColor : getComputedStyle(document.body).backgroundColor;
+    if (parseFloat(cs.minHeight) >= window.innerHeight - 2) host.style.minHeight = "calc(100vh - " + bar.offsetHeight + "px)";
   }
-  if (inIframe || L.current !== L.langs[0]) return;
-
-  function has(c) { return L.langs.indexOf(c) >= 0; }
-  function best(prefs) {
-    for (var i = 0; i < prefs.length; i++) {
-      var c = String(prefs[i] || "").toLowerCase();
-      if (c === "iw") c = "he";
-      if (has(c)) return c;
-      var p = c.split("-")[0];
-      if (has(p)) return p;
-      for (var j = 0; j < L.langs.length; j++) if (L.langs[j].split("-")[0] === p) return L.langs[j];
-    }
-    return null;
-  }
-  var saved = null;
-  try { saved = localStorage.getItem(KEY); } catch (_) {}
-  var chosen = saved && has(saved) ? saved : best(navigator.languages || [navigator.language]);
+  if (P.inFrame || L.current !== L.langs[0]) return;
+  var chosen = P.mine(L.langs)[0];
   if (chosen && chosen !== L.current) location.replace(L.files[chosen] + location.search + location.hash);
 })();
 </script>

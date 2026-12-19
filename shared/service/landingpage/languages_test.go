@@ -93,6 +93,9 @@ func TestGenerateLang(t *testing.T) {
 
 func TestEveryLayoutRendersInEveryLanguage(t *testing.T) {
 	for _, info := range Templates {
+		if info.Name == "languages" {
+			continue // the language chooser is itself the language choice: no bar (TestLanguageChooser)
+		}
 		cfg := Config{"languages": []any{"en", "ru", "he"}}
 		for k, v := range info.Defaults {
 			cfg[k] = v
@@ -155,5 +158,34 @@ func TestPublishLanguages(t *testing.T) {
 	}
 	if !file(other.String() + ".html") {
 		t.Error("DeleteBaked removed another page")
+	}
+}
+
+func TestLanguageChooser(t *testing.T) {
+	cfg := Config{"name": "Café", "items": []any{
+		map[string]any{"lang": "he", "href": "https://lnk.by/menu-he"},
+		map[string]any{"lang": "ru", "href": "https://lnk.by/menu-ru"},
+		map[string]any{"lang": "de", "href": ""},                    // no destination: not shown
+		map[string]any{"lang": "", "href": "https://example.com/x"}, // no language: not shown
+		map[string]any{"lang": "en", "href": "javascript:alert(1)"}, // unsafe: neutralised by html/template
+	}}
+	html, err := Generate(&LandingPage{ID: uuid.Must(uuid.NewV4()), Template: "languages", Configuration: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<a href="https://lnk.by/menu-he" data-lang="he" lang="he" hreflang="he" dir="auto">עברית</a>`,
+		`<a href="https://lnk.by/menu-ru" data-lang="ru" lang="ru" hreflang="ru" dir="auto">Русский</a>`,
+		`window.lnkbyLangs`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if strings.Contains(html, "Deutsch") || strings.Contains(html, "example.com/x") || strings.Contains(html, "javascript:") {
+		t.Error("an item without a language or destination, or an unsafe link, was rendered")
+	}
+	if strings.Contains(html, "lnkby-langs") {
+		t.Error("the chooser has no language bar")
 	}
 }
