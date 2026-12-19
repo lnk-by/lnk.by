@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 // Client-side invite delivery — no server email needed. Web Share (native sheet: WhatsApp,
 // Telegram, Mail, …) when available, with mailto + copy-link as universal fallbacks.
 
@@ -6,11 +8,12 @@ export function inviteUrl(token: string): string {
 }
 
 export function inviteMessage(orgName: string, url: string): string {
+  // the message is written in the inviter's UI language
   return (
-    `Hi,\n\n` +
-    `I'd like to add you to the "${orgName}" workspace on lnk.by, a link-management tool we use.\n\n` +
-    `Open this link to accept the invitation:\n${url}\n\n` +
-    `If you weren't expecting this, you can safely ignore this email.`
+    t("Hi,") + "\n\n" +
+    t("I'd like to add you to the “{org}” workspace on lnk.by, a link-management tool we use.", { org: orgName }) + "\n\n" +
+    t("Open this link to accept the invitation:") + "\n" + url + "\n\n" +
+    t("If you weren't expecting this, you can safely ignore this email.")
   );
 }
 
@@ -20,7 +23,7 @@ export function isTouchDevice(): boolean {
 }
 
 function subjectOf(orgName: string): string {
-  return `Join ${orgName} on lnk.by`;
+  return t("Join {org} on lnk.by", { org: orgName });
 }
 
 // mailto: → the OS default mail client (does nothing if none is configured).
@@ -105,7 +108,7 @@ export function canWebShare(): boolean {
 export async function webShareInvite(orgName: string, url: string): Promise<boolean> {
   if (!canWebShare()) return false;
   try {
-    await navigator.share({ title: `Join ${orgName}`, text: inviteMessage(orgName, url), url });
+    await navigator.share({ title: t("Join {org}", { org: orgName }), text: inviteMessage(orgName, url), url });
     return true;
   } catch {
     return false; // cancelled or failed — caller still has copy/email

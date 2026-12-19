@@ -6,6 +6,7 @@ import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useStatsAccess } from "../lib/useStatsAccess";
 import { StatsDashboard } from "../components/StatsDashboard";
 import type { ShortURL, StatsSummary } from "../api/types";
+import { fmtNum, t } from "../lib/i18n";
 
 // Per-campaign analytics (id "none": the links without a campaign), plus the links that make it up
 // with their clicks in the chosen period. A superadmin may open any org's campaign, so they read it
@@ -30,10 +31,10 @@ export default function CampaignDetail() {
         await ensureActiveOrg();
         const [campaign, all] = await Promise.all([ungrouped ? Promise.resolve(null) : api.getCampaign(id), api.listShortURLs()]);
         if (!alive) return;
-        setName(ungrouped ? "No campaign" : (campaign?.name ?? ""));
+        setName(ungrouped ? t("No campaign") : (campaign?.name ?? ""));
         setLinks(all.filter((l) => (ungrouped ? !l.campaignId : l.campaignId === id)));
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : "Couldn't load the campaign.");
+        if (alive) setError(e instanceof Error ? e.message : t("Couldn't load the campaign."));
       }
     })();
     return () => {
@@ -50,42 +51,42 @@ export default function CampaignDetail() {
     <>
       <div className="page-head">
         <div>
-          <h1>{ungrouped ? "Analytics of ungrouped links" : `Analytics of campaign “${name}”`}</h1>
-          <div className="sub">{links ? `${links.length} link${links.length === 1 ? "" : "s"}` : "…"}</div>
+          <h1>{ungrouped ? t("Analytics of ungrouped links") : t("Analytics of campaign “{name}”", { name })}</h1>
+          <div className="sub">{links ? t("{count} links", { count: links.length }) : "…"}</div>
         </div>
         <div className="right">
-          <button className="iconbtn" onClick={() => navigate("/campaigns")}>← Campaigns</button>
+          <button className="iconbtn" onClick={() => navigate("/campaigns")}>{t("← Campaigns")}</button>
         </div>
       </div>
 
       {error && <div className="err">{error}</div>}
 
       {!access.ready ? (
-        <div className="card"><div className="empty"><span className="spinner" /> Loading…</div></div>
+        <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>
       ) : (
         <StatsDashboard scope={{ campaign: id, platform: access.superadmin }} level={access.level} onSummary={onSummary} />
       )}
 
       {links && links.length === 0 && (
-        <div className="card"><div className="empty">{ungrouped ? "No ungrouped links — every link belongs to a campaign." : "No links in this campaign yet — assign one on the Links page."}</div></div>
+        <div className="card"><div className="empty">{ungrouped ? t("No ungrouped links — every link belongs to a campaign.") : t("No links in this campaign yet — assign one on the Links page.")}</div></div>
       )}
       {rows.length > 0 && (
         <div className="card" style={{ marginTop: 16 }}>
-          <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>Links in this campaign</h2><span className="muted" style={{ fontSize: 13 }}>clicks in the selected period</span></div>
+          <div className="list-toolbar"><h2 style={{ margin: 0, fontSize: 15 }}>{t("Links in this campaign")}</h2><span className="muted" style={{ fontSize: 13 }}>{t("clicks in the selected period")}</span></div>
           <div className="table-wrap">
             <table className="links">
               <thead>
-                <tr><th>Link</th><th>Points to</th><th>Clicks</th><th /></tr>
+                <tr><th>{t("Link")}</th><th>{t("Points to")}</th><th>{t("Clicks")}</th><th /></tr>
               </thead>
               <tbody>
                 {rows.map((r) => {
                   const full = shortBase ? shortUrl(shortBase, r.key) : r.key;
                   return (
                     <tr key={r.key}>
-                      <td><a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>{full}</a></td>
-                      <td><div className="lk-target" title={r.target}>{r.target}</div></td>
-                      <td><span className="clicks">{r.clicks.toLocaleString()}</span></td>
-                      <td><button className="iconbtn key" onClick={() => navigate(`/analytics/${r.key}`)}>View stats →</button></td>
+                      <td dir="ltr"><a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>{full}</a></td>
+                      <td dir="ltr"><div className="lk-target" title={r.target}>{r.target}</div></td>
+                      <td><span className="clicks">{fmtNum(r.clicks)}</span></td>
+                      <td><button className="iconbtn key" onClick={() => navigate(`/analytics/${r.key}`)}>{t("View stats →")}</button></td>
                     </tr>
                   );
                 })}

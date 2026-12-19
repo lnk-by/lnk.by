@@ -4,30 +4,40 @@ import { api } from "../api/client";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import type { Plan as PlanType } from "../api/types";
+import { fmtNum, t } from "../lib/i18n";
 
 // Ensure the signed-in caller has an active org (create one if they have none).
 async function ensureOrg(): Promise<void> {
   if (session.orgId) return;
   const orgs = await api.listOrganizations();
-  const org = orgs[0] ?? (await api.createOrganization("My organization"));
+  const org = orgs[0] ?? (await api.createOrganization(t("My organization")));
   session.setActiveOrg(org.id);
 }
 
 function price(p: PlanType): string {
-  if (p.priceCents === 0) return "Free";
-  const amount = (p.priceCents / 100).toLocaleString(undefined, {
+  if (p.priceCents === 0) return t("Free");
+  const amount = fmtNum(p.priceCents / 100, {
     style: "currency",
     currency: p.currency || "USD",
     minimumFractionDigits: 0,
   });
-  return `${amount}/mo`;
+  return t("{price}/mo", { price: amount });
 }
 
-function cap(n: number, unit: string): string {
-  return n < 0 ? `Unlimited ${unit}` : `${n.toLocaleString()} ${unit}`;
+function statsLabel(level: number): string {
+  switch (level) {
+    case 0:
+      return t("No analytics");
+    case 1:
+      return t("Total clicks");
+    case 2:
+      return t("Daily analytics");
+    case 3:
+      return t("Hourly + geo analytics");
+    default:
+      return t("Analytics");
+  }
 }
-
-const STATS_LABEL = ["No analytics", "Total clicks", "Daily analytics", "Hourly + geo analytics"];
 
 export default function Plan() {
   const { isLoggedIn } = useSession();
@@ -51,7 +61,7 @@ export default function Plan() {
         setCurrent(ent.plan);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load plans.");
+      setError(e instanceof Error ? e.message : t("Failed to load plans."));
     } finally {
       setLoading(false);
     }
@@ -73,7 +83,7 @@ export default function Plan() {
       const ent = await api.setPlan(session.orgId!, level);
       setCurrent(ent.plan);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't switch plan.");
+      setError(e instanceof Error ? e.message : t("Couldn't switch plan."));
     } finally {
       setSwitching(null);
     }
@@ -83,9 +93,9 @@ export default function Plan() {
     <>
       <div className="page-head">
         <div>
-          <h1>Plan</h1>
+          <h1>{t("Plan")}</h1>
           <div className="sub">
-            Pick the plan that fits. Billing isn’t wired up yet — switch freely for now.
+            {t("Pick the plan that fits. Billing isn’t wired up yet — switch freely for now.")}
           </div>
         </div>
       </div>
@@ -95,7 +105,7 @@ export default function Plan() {
       {loading ? (
         <div className="card">
           <div className="empty">
-            <span className="spinner" /> Loading plans…
+            <span className="spinner" /> {t("Loading plans…")}
           </div>
         </div>
       ) : (
@@ -105,21 +115,21 @@ export default function Plan() {
             const isDowngrade = current !== null && p.plan < current;
             return (
               <div key={p.plan} className={"plan-card" + (isCurrent ? " current" : "")}>
-                {isCurrent && <span className="plan-tag">Current</span>}
+                {isCurrent && <span className="plan-tag">{t("Current")}</span>}
                 <div className="plan-name">{p.name}</div>
                 <div className="plan-price">{price(p)}</div>
                 <ul className="plan-feats">
-                  <li>{cap(p.maxShortURLs, "short links")}</li>
-                  <li>{cap(p.maxCampaigns, "campaigns")}</li>
-                  <li>{cap(p.maxUrlsPerCampaign, "links / campaign")}</li>
+                  <li>{p.maxShortURLs < 0 ? t("Unlimited short links") : t("{count} short links", { count: p.maxShortURLs })}</li>
+                  <li>{p.maxCampaigns < 0 ? t("Unlimited campaigns") : t("{count} campaigns", { count: p.maxCampaigns })}</li>
+                  <li>{p.maxUrlsPerCampaign < 0 ? t("Unlimited links / campaign") : t("{count} links / campaign", { count: p.maxUrlsPerCampaign })}</li>
                   <li className={p.customKeys ? "" : "off"}>
-                    {p.customKeys ? "Custom short codes" : "Random short codes only"}
+                    {p.customKeys ? t("Custom short codes") : t("Random short codes only")}
                   </li>
-                  <li>{STATS_LABEL[p.statsLevel] ?? "Analytics"}</li>
+                  <li>{statsLabel(p.statsLevel)}</li>
                 </ul>
                 {isCurrent ? (
                   <button className="btn btn-ghost" disabled>
-                    Current plan
+                    {t("Current plan")}
                   </button>
                 ) : (
                   <button
@@ -130,11 +140,11 @@ export default function Plan() {
                     {switching === p.plan ? (
                       <span className="spinner" />
                     ) : isDowngrade ? (
-                      "Downgrade"
+                      t("Downgrade")
                     ) : isLoggedIn ? (
-                      "Choose"
+                      t("Choose")
                     ) : (
-                      "Sign in to choose"
+                      t("Sign in to choose")
                     )}
                   </button>
                 )}

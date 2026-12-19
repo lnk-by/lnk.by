@@ -8,6 +8,7 @@ import { useSession } from "../lib/useSession";
 import { loadEntitlements } from "../lib/entitlements";
 import { UpgradeButton } from "../components/Upgrade";
 import type { Campaign, Entitlements } from "../api/types";
+import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 
 // One row: name (inline-editable), link count, created, actions. Kept self-contained so the
 // coming per-campaign analytics view can drop an "Analytics →" action in here later.
@@ -42,7 +43,7 @@ function CampaignRow({
       onChanged(await api.updateCampaign(c.id, { name: n, status: c.status }));
       setEditing(false);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Rename failed.");
+      setErr(e instanceof Error ? e.message : t("Rename failed."));
     } finally {
       setBusy(null);
     }
@@ -50,9 +51,9 @@ function CampaignRow({
 
   async function del() {
     const ok = await confirm({
-      title: "Delete campaign?",
-      body: `“${c.name}” will be deleted. Its links are kept but un-grouped.`,
-      confirmLabel: "Delete",
+      title: t("Delete campaign?"),
+      body: t("“{name}” will be deleted. Its links are kept but un-grouped.", { name: c.name }),
+      confirmLabel: t("Delete"),
       danger: true,
     });
     if (!ok) return;
@@ -62,7 +63,7 @@ function CampaignRow({
       await api.deleteCampaign(c.id);
       onDeleted(c.id);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Delete failed.");
+      setErr(e instanceof Error ? e.message : t("Delete failed."));
     } finally {
       setBusy(null);
     }
@@ -84,10 +85,10 @@ function CampaignRow({
         )}
         {err && <div className="err" style={{ marginTop: 6 }}>{err}</div>}
       </td>
-      <td><span className="clicks">{links.toLocaleString()}</span></td>
+      <td><span className="clicks">{fmtNum(links)}</span></td>
       <td>
-        <span className="muted" title={new Date(c.createdAt).toLocaleString()}>
-          {new Date(c.createdAt).toLocaleDateString()}
+        <span className="muted" title={fmtDateTime(c.createdAt)}>
+          {fmtDate(c.createdAt)}
         </span>
       </td>
       <td>
@@ -95,17 +96,17 @@ function CampaignRow({
           {editing ? (
             <>
               <button className="iconbtn" disabled={busy !== null} onClick={() => void save()}>
-                {busy === "save" ? "…" : "Save"}
+                {busy === "save" ? "…" : t("Save")}
               </button>
-              <button className="iconbtn" onClick={() => { setEditing(false); setName(c.name); }}>Cancel</button>
+              <button className="iconbtn" onClick={() => { setEditing(false); setName(c.name); }}>{t("Cancel")}</button>
             </>
           ) : (
             <>
-              <button className="iconbtn" onClick={() => navigate(`/?campaign=${c.id}`)}>Links</button>
-              <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>Analytics →</button>
-              <button className="iconbtn" onClick={() => setEditing(true)}>Rename</button>
+              <button className="iconbtn" onClick={() => navigate(`/?campaign=${c.id}`)}>{t("Links")}</button>
+              <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>{t("Analytics →")}</button>
+              <button className="iconbtn" onClick={() => setEditing(true)}>{t("Rename")}</button>
               <button className="iconbtn" disabled={busy !== null} onClick={() => void del()}>
-                {busy === "del" ? "…" : "Delete"}
+                {busy === "del" ? "…" : t("Delete")}
               </button>
             </>
           )}
@@ -142,7 +143,7 @@ export default function Campaigns() {
       for (const l of links) if (l.campaignId) c[l.campaignId] = (c[l.campaignId] ?? 0) + 1;
       setCounts(c);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load campaigns.");
+      setError(e instanceof Error ? e.message : t("Failed to load campaigns."));
     } finally {
       setLoading(false);
     }
@@ -164,7 +165,7 @@ export default function Campaigns() {
       setCampaigns((prev) => [c, ...prev]);
       setNewName("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create the campaign.");
+      setError(e instanceof Error ? e.message : t("Couldn't create the campaign."));
     } finally {
       setCreating(false);
     }
@@ -173,8 +174,8 @@ export default function Campaigns() {
   if (!isLoggedIn) {
     return (
       <>
-        <div className="page-head"><h1>Campaigns</h1></div>
-        <SignInPrompt note="Group your links into campaigns and track them together." />
+        <div className="page-head"><h1>{t("Campaigns")}</h1></div>
+        <SignInPrompt note={t("Group your links into campaigns and track them together.")} />
       </>
     );
   }
@@ -188,36 +189,39 @@ export default function Campaigns() {
     <>
       <div className="page-head">
         <div>
-          <h1>Campaigns</h1>
+          <h1>{t("Campaigns")}</h1>
           <div className="sub">
-            Group links to track them together. {max >= 0 ? `${campaigns.length} / ${max} used` : `${campaigns.length} active`}
+            {t("Group links to track them together.")}{" "}
+            {max >= 0 ? t("{used} / {max} used", { used: campaigns.length, max }) : t("{count} active", { count: campaigns.length })}
           </div>
         </div>
       </div>
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
-          <label className="field" aria-label="New campaign name">
+          <label className="field" aria-label={t("New campaign name")}>
             <span className="glyph">🎯</span>
             <input
               type="text"
-              placeholder="New campaign name…"
+              placeholder={t("New campaign name…")}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               disabled={atCap}
             />
           </label>
           {atCap ? (
-            <UpgradeButton label="Upgrade for more" small={false} />
+            <UpgradeButton label={t("Upgrade for more")} small={false} />
           ) : (
             <button className="btn btn-primary" disabled={creating}>
-              {creating ? <span className="spinner" /> : "Create"}
+              {creating ? <span className="spinner" /> : t("Create")}
             </button>
           )}
         </div>
         {atCap && (
           <div className="sched-hint">
-            Your {ent?.name ?? "current"} plan allows {max} campaign{max === 1 ? "" : "s"}. Upgrade to add more.
+            {ent?.name
+              ? t("Your {plan} plan allows {count} campaigns. Upgrade to add more.", { plan: ent.name, count: max })
+              : t("Your current plan allows {count} campaigns. Upgrade to add more.", { count: max })}
           </div>
         )}
       </form>
@@ -226,25 +230,25 @@ export default function Campaigns() {
 
       <div className="card">
         {loading ? (
-          <div className="empty"><span className="spinner" /> Loading…</div>
+          <div className="empty"><span className="spinner" /> {t("Loading…")}</div>
         ) : campaigns.length === 0 ? (
-          <div className="empty">No campaigns yet — create one above to group your links.</div>
+          <div className="empty">{t("No campaigns yet — create one above to group your links.")}</div>
         ) : (
           <>
             <div className="list-toolbar">
               <input
                 className="search"
                 type="search"
-                placeholder="Search campaigns…"
+                placeholder={t("Search campaigns…")}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <span className="muted" style={{ fontSize: 13 }}>{visible.length} of {campaigns.length}</span>
+              <span className="muted" style={{ fontSize: 13 }}>{t("{shown} of {total}", { shown: visible.length, total: campaigns.length })}</span>
             </div>
             <div className="table-wrap">
               <table className="links">
                 <thead>
-                  <tr><th>Campaign</th><th>Links</th><th>Created</th><th /></tr>
+                  <tr><th>{t("Campaign")}</th><th>{t("Links")}</th><th>{t("Created")}</th><th /></tr>
                 </thead>
                 <tbody>
                   {visible.map((c) => (
@@ -259,7 +263,7 @@ export default function Campaigns() {
                 </tbody>
               </table>
             </div>
-            {visible.length === 0 && <div className="empty">No campaigns match “{query}”.</div>}
+            {visible.length === 0 && <div className="empty">{t("No campaigns match “{query}”.", { query })}</div>}
           </>
         )}
       </div>

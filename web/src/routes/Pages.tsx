@@ -7,6 +7,10 @@ import { ensureActiveOrg } from "../lib/org";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useSession } from "../lib/useSession";
 import type { LandingPage, PageTemplate, ShortURL } from "../api/types";
+import { t } from "../lib/i18n";
+import { serverLabel } from "../components/FieldControl";
+import { rich } from "../lib/rich";
+
 
 const TEMPLATE_ICON: Record<string, string> = {
   "visit-card": "🪪",
@@ -19,16 +23,20 @@ const TEMPLATE_ICON: Record<string, string> = {
   form: "📝",
 };
 
-const TEMPLATE_DESC: Record<string, string> = {
-  "visit-card": "A personal card — photo, name, title and contact details.",
-  links: "A link-in-bio hub: avatar, bio and a stack of buttons.",
-  event: "Promote an event — date, location and an RSVP button.",
-  landing: "A focused page with a headline, pitch and call-to-action.",
-  splash: "A brief branded screen that auto-forwards to your link.",
-  linkhub: "A hub of buttons powered by a router — pick several short links.",
-  menu: "A menu or list — any number of items, each with a picture, name and text.",
-  form: "A form or survey — text, single- and multi-choice questions; answers are logged.",
-};
+// A function, not a constant: the descriptions are translated at render time.
+function templateDesc(name: string): string | undefined {
+  switch (name) {
+    case "visit-card": return t("A personal card — photo, name, title and contact details.");
+    case "links": return t("A link-in-bio hub: avatar, bio and a stack of buttons.");
+    case "event": return t("Promote an event — date, location and an RSVP button.");
+    case "landing": return t("A focused page with a headline, pitch and call-to-action.");
+    case "splash": return t("A brief branded screen that auto-forwards to your link.");
+    case "linkhub": return t("A hub of buttons powered by a router — pick several short links.");
+    case "menu": return t("A menu or list — any number of items, each with a picture, name and text.");
+    case "form": return t("A form or survey — text, single- and multi-choice questions; answers are logged.");
+    default: return undefined;
+  }
+}
 
 export default function Pages() {
   const { isLoggedIn } = useSession();
@@ -57,18 +65,18 @@ export default function Pages() {
     setError(null);
     try {
       await ensureActiveOrg();
-      const [p, t, base, ls] = await Promise.all([
+      const [p, tpls, base, ls] = await Promise.all([
         api.listPages(),
         api.pageTemplates(),
         getShortUrlBase().catch(() => ""),
         api.listShortURLs().catch(() => [] as ShortURL[]),
       ]);
       setPages(p);
-      setTemplates(t);
+      setTemplates(tpls);
       setShortBase(base);
       setLinks(ls);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load pages.");
+      setError(e instanceof Error ? e.message : t("Failed to load pages."));
     } finally {
       setLoading(false);
     }
@@ -98,7 +106,7 @@ export default function Pages() {
     setError(null);
     try {
       const page = await api.createPage({
-        name: "Untitled " + template.label.toLowerCase(),
+        name: t("Untitled {template}", { template: serverLabel(template.label).toLowerCase() }),
         template: template.name,
         configuration: {},
       });
@@ -106,7 +114,7 @@ export default function Pages() {
       if (attachTo) await api.attachLandingPage(attachTo, page.id).catch(() => {});
       navigate(`/pages/${page.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create the page.");
+      setError(e instanceof Error ? e.message : t("Couldn't create the page."));
       setCreating(null);
       setPicking(false);
     }
@@ -121,7 +129,7 @@ export default function Pages() {
       await api.attachLandingPage(attachTo, page.id);
       navigate("/");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't attach the page.");
+      setError(e instanceof Error ? e.message : t("Couldn't attach the page."));
       setAttaching(null);
     }
   }
@@ -131,13 +139,13 @@ export default function Pages() {
     setError(null);
     try {
       const copy = await api.createPage({
-        name: "Copy of " + page.name,
+        name: t("Copy of {name}", { name: page.name }),
         template: page.template,
         configuration: page.configuration,
       });
       setPages((prev) => [copy, ...prev]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't duplicate the page.");
+      setError(e instanceof Error ? e.message : t("Couldn't duplicate the page."));
     }
   }
 
@@ -154,7 +162,7 @@ export default function Pages() {
       setLinkResult((prev) => ({ ...prev, [page.id]: full }));
       void navigator.clipboard?.writeText(full);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create a short link.");
+      setError(e instanceof Error ? e.message : t("Couldn't create a short link."));
     } finally {
       setLinking(null);
     }
@@ -162,9 +170,9 @@ export default function Pages() {
 
   async function remove(page: LandingPage) {
     const ok = await confirm({
-      title: "Delete page?",
-      body: `"${page.name}" will be permanently deleted.`,
-      confirmLabel: "Delete",
+      title: t("Delete page?"),
+      body: t("\"{name}\" will be permanently deleted.", { name: page.name }),
+      confirmLabel: t("Delete"),
       danger: true,
     });
     if (!ok) return;
@@ -172,7 +180,7 @@ export default function Pages() {
       await api.deletePage(page.id);
       setPages((prev) => prev.filter((p) => p.id !== page.id));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't delete the page.");
+      setError(e instanceof Error ? e.message : t("Couldn't delete the page."));
     }
   }
 
@@ -201,27 +209,27 @@ export default function Pages() {
     if (!ids.length) return;
     const inUse = ids.filter((id) => (usage.get(id)?.length ?? 0) > 0).length;
     const ok = await confirm({
-      title: `Delete ${ids.length} page${ids.length > 1 ? "s" : ""}?`,
+      title: t("Delete {count} pages?", { count: ids.length }),
       body:
         inUse > 0
-          ? `${inUse} ${inUse > 1 ? "are" : "is"} still used by a link, which will fall back to its own target. This can't be undone.`
-          : "This can't be undone.",
-      confirmLabel: "Delete",
+          ? t("{count} of them are still used by links, which will fall back to their own targets. This can't be undone.", { count: inUse })
+          : t("This can't be undone."),
+      confirmLabel: t("Delete"),
       danger: true,
     });
     if (!ok) return;
     const results = await Promise.allSettled(ids.map((id) => api.deletePage(id)));
     const failed = ids.filter((_, i) => results[i].status === "rejected").length;
     setSelected(new Set());
-    if (failed) setError(`${failed} page(s) couldn't be deleted.`);
+    if (failed) setError(t("{count} pages couldn't be deleted.", { count: failed }));
     void load();
   }
 
   if (!isLoggedIn) {
     return (
       <>
-        <div className="page-head"><h1>Pages</h1></div>
-        <SignInPrompt note="Create landing pages and visit-card pages for your links." />
+        <div className="page-head"><h1>{t("Pages")}</h1></div>
+        <SignInPrompt note={t("Create landing pages and visit-card pages for your links.")} />
       </>
     );
   }
@@ -230,44 +238,44 @@ export default function Pages() {
     <>
       <div className="page-head">
         <div>
-          <h1>Pages</h1>
-          <div className="sub">Landing &amp; visit-card pages — a short link can point at one.</div>
+          <h1>{t("Pages")}</h1>
+          <div className="sub">{t("Landing & visit-card pages — a short link can point at one.")}</div>
         </div>
         <div className="right">
-          <button className="btn btn-primary" onClick={() => setPicking(true)}>+ New page</button>
+          <button className="btn btn-primary" onClick={() => setPicking(true)}>{t("+ New page")}</button>
         </div>
       </div>
 
       {attachTo && (
         <div className="attach-banner">
           <span>
-            Choose a landing page for <span className="mono">{attachTo}</span> — or create a new one.
+            {rich(t("Choose a landing page for {key} — or create a new one."), { key: <span className="mono" dir="ltr">{attachTo}</span> })}
           </span>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>← Back to link</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/")}>{t("← Back to link")}</button>
         </div>
       )}
 
       {error && <div className="err">{error}</div>}
 
       {loading ? (
-        <div className="card"><div className="empty"><span className="spinner" /> Loading…</div></div>
+        <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>
       ) : pages.length === 0 ? (
-        <div className="card"><div className="empty">No pages yet — click “New page” to make one.</div></div>
+        <div className="card"><div className="empty">{t("No pages yet — click “New page” to make one.")}</div></div>
       ) : (
         <>
           {!attachTo && (
             <div className="pages-toolbar">
               <div className="sel-actions">
                 <span className="muted">
-                  {selected.size > 0 ? `${selected.size} selected` : `${pages.length} page${pages.length > 1 ? "s" : ""}`}
+                  {selected.size > 0 ? t("{count} selected", { count: selected.size }) : t("{count} pages", { count: pages.length })}
                 </span>
-                <button type="button" className="linklike" onClick={selectAll}>Select all</button>
-                <button type="button" className="linklike" onClick={selectAttached}>Attached</button>
-                <button type="button" className="linklike" onClick={selectUnattached}>Unattached</button>
-                {selected.size > 0 && <button type="button" className="linklike" onClick={() => setSelected(new Set())}>Clear</button>}
+                <button type="button" className="linklike" onClick={selectAll}>{t("Select all")}</button>
+                <button type="button" className="linklike" onClick={selectAttached}>{t("Attached")}</button>
+                <button type="button" className="linklike" onClick={selectUnattached}>{t("Unattached")}</button>
+                {selected.size > 0 && <button type="button" className="linklike" onClick={() => setSelected(new Set())}>{t("Clear")}</button>}
               </div>
               {selected.size > 0 && (
-                <button className="btn btn-danger btn-sm" onClick={() => void bulkDelete()}>Delete {selected.size} selected</button>
+                <button className="btn btn-danger btn-sm" onClick={() => void bulkDelete()}>{t("Delete {count} selected", { count: selected.size })}</button>
               )}
             </div>
           )}
@@ -275,11 +283,11 @@ export default function Pages() {
             {pages.map((page) => (
             <div className={"card pagecard" + (selected.has(page.id) ? " selected" : "")} key={page.id}>
               {!attachTo && (
-                <label className="pagecard-check" title="Select">
+                <label className="pagecard-check" title={t("Select")}>
                   <input type="checkbox" checked={selected.has(page.id)} onChange={() => toggleSel(page.id)} />
                 </label>
               )}
-              <button className="pagecard-open" onClick={() => navigate(`/pages/${page.id}`)} aria-label={`Edit ${page.name}`}>
+              <button className="pagecard-open" onClick={() => navigate(`/pages/${page.id}`)} aria-label={t("Edit {name}", { name: page.name })}>
                 <div className="tpl-thumb">
                   {previews[page.id] ? (
                     <iframe className="tpl-frame" srcDoc={previews[page.id]} sandbox="" scrolling="no" tabIndex={-1} title={page.name} />
@@ -290,18 +298,19 @@ export default function Pages() {
               </button>
               <div className="pagecard-meta">
                 <div className="pagecard-name">{page.name}</div>
-                <div className="pagecard-sub mono">{page.template}</div>
+                <div className="pagecard-sub mono" dir="ltr">{page.template}</div>
                 {!attachTo && (
                   <div className="pagecard-usage">
                     {(usage.get(page.id)?.length ?? 0) === 0 ? (
-                      <span className="usage-free">Not attached</span>
+                      <span className="usage-free">{t("Not attached")}</span>
                     ) : (
                       usage.get(page.id)!.map((l) => (
                         <button
                           key={l.key}
                           type="button"
                           className="usage-chip"
-                          title={`Used by ${l.key} — open in Links`}
+                          title={t("Used by {key} — open in Links", { key: l.key })}
+                          dir="ltr"
                           onClick={() => navigate(`/?focus=${encodeURIComponent(l.key)}`)}
                         >
                           🔗 {l.key}
@@ -318,27 +327,27 @@ export default function Pages() {
                     disabled={attaching != null}
                     onClick={() => void attachExisting(page)}
                   >
-                    {attaching === page.id ? <span className="spinner" /> : "Attach to link"}
+                    {attaching === page.id ? <span className="spinner" /> : t("Attach to link")}
                   </button>
                 ) : (
                   <>
-                    <button className="iconbtn" onClick={() => navigate(`/pages/${page.id}`)}>Edit</button>
-                    {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">Open ↗</a>}
+                    <button className="iconbtn" onClick={() => navigate(`/pages/${page.id}`)}>{t("Edit")}</button>
+                    {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">{t("Open ↗")}</a>}
                     <button className="iconbtn" disabled={linking === page.id} onClick={() => void createLink(page)}>
-                      {linking === page.id ? "…" : "🔗 Short link"}
+                      {linking === page.id ? "…" : t("🔗 Short link")}
                     </button>
-                    <button className="iconbtn" onClick={() => void duplicate(page)}>Duplicate</button>
-                    <button className="iconbtn danger" onClick={() => void remove(page)}>Delete</button>
+                    <button className="iconbtn" onClick={() => void duplicate(page)}>{t("Duplicate")}</button>
+                    <button className="iconbtn danger" onClick={() => void remove(page)}>{t("Delete")}</button>
                   </>
                 )}
               </div>
               {!attachTo && linkResult[page.id] && (
                 <div className="pagecard-link">
-                  <span className="mono" title={linkResult[page.id]}>{linkResult[page.id]}</span>
+                  <span className="mono" dir="ltr" title={linkResult[page.id]}>{linkResult[page.id]}</span>
                   <button
                     className="iconbtn icon"
-                    title="Copy short link"
-                    aria-label="Copy short link"
+                    title={t("Copy short link")}
+                    aria-label={t("Copy short link")}
                     onClick={() => void navigator.clipboard?.writeText(linkResult[page.id])}
                   >
                     ⧉
@@ -378,10 +387,10 @@ function TemplatePicker({
 
   useEffect(() => {
     let alive = true;
-    for (const t of templates) {
+    for (const tpl of templates) {
       api
-        .previewPage(t.name, (t.defaults ?? {}) as Record<string, unknown>)
-        .then((html) => { if (alive) setPreviews((prev) => ({ ...prev, [t.name]: html })); })
+        .previewPage(tpl.name, (tpl.defaults ?? {}) as Record<string, unknown>)
+        .then((html) => { if (alive) setPreviews((prev) => ({ ...prev, [tpl.name]: html })); })
         .catch(() => { /* leave the icon fallback in place */ });
     }
     return () => { alive = false; };
@@ -398,46 +407,47 @@ function TemplatePicker({
       <div className="modal picker-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
-            <h2>Choose a template</h2>
-            <div className="sub">Pick a starting point — you can change every word, color and image after.</div>
+            <h2>{t("Choose a template")}</h2>
+            <div className="sub">{t("Pick a starting point — you can change every word, color and image after.")}</div>
           </div>
-          <button className="iconbtn" onClick={onClose} aria-label="Close">✕</button>
+          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
         </div>
 
         <div className="picker-grid">
-          {templates.length === 0 && <div className="empty">No templates available.</div>}
-          {templates.map((t) => {
-            const html = previews[t.name];
-            const busy = creating === t.name;
+          {templates.length === 0 && <div className="empty">{t("No templates available.")}</div>}
+          {templates.map((tpl) => {
+            const html = previews[tpl.name];
+            const busy = creating === tpl.name;
+            const desc = templateDesc(tpl.name);
             return (
               <button
-                key={t.name}
+                key={tpl.name}
                 className="tpl-card"
-                onClick={() => onPick(t)}
+                onClick={() => onPick(tpl)}
                 disabled={creating != null}
               >
                 <div className="tpl-thumb">
                   {html ? (
                     <iframe
                       className="tpl-frame"
-                      title={t.label}
+                      title={serverLabel(tpl.label)}
                       srcDoc={html}
                       sandbox=""
                       scrolling="no"
                       tabIndex={-1}
                     />
                   ) : (
-                    <div className="tpl-thumb-fallback">{TEMPLATE_ICON[t.name] ?? "📄"}</div>
+                    <div className="tpl-thumb-fallback">{TEMPLATE_ICON[tpl.name] ?? "📄"}</div>
                   )}
-                  {busy && <div className="tpl-busy"><span className="spinner" /> Creating…</div>}
-                  <span className="tpl-use">Use this template →</span>
+                  {busy && <div className="tpl-busy"><span className="spinner" /> {t("Creating…")}</div>}
+                  <span className="tpl-use">{t("Use this template →")}</span>
                 </div>
                 <div className="tpl-meta">
                   <div className="tpl-title">
-                    <span className="tpl-ico">{TEMPLATE_ICON[t.name] ?? "📄"}</span>
-                    {t.label}
+                    <span className="tpl-ico">{TEMPLATE_ICON[tpl.name] ?? "📄"}</span>
+                    {serverLabel(tpl.label)}
                   </div>
-                  {TEMPLATE_DESC[t.name] && <div className="tpl-desc">{TEMPLATE_DESC[t.name]}</div>}
+                  {desc && <div className="tpl-desc">{desc}</div>}
                 </div>
               </button>
             );

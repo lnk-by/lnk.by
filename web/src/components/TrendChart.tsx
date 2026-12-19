@@ -2,6 +2,7 @@ import { useState } from "react";
 import { BarChart } from "./charts";
 import { RangePicker, todayUTC, daysAgoUTC, type Preset } from "./RangePicker";
 import { dailyRange } from "../lib/statsview";
+import { fmtNum, t } from "../lib/i18n";
 
 // Daily flagged-URL attempts, rendered with the same BarChart + RangePicker as "Clicks per day" (so
 // it gets identical dated x-axis ticks, 7d/30d/90d presets, and a custom from/to range) but in a red
@@ -14,9 +15,9 @@ export function TrendChart({ data }: { data: { date: string; count: number }[] }
   const [to, setTo] = useState(today);
 
   const presets: Preset[] = [
-    { label: "7d", from: daysAgoUTC(6), to: today },
-    { label: "30d", from: daysAgoUTC(29), to: today },
-    { label: "90d", from: daysAgoUTC(89), to: today },
+    { label: t("7d"), from: daysAgoUTC(6), to: today },
+    { label: t("30d"), from: daysAgoUTC(29), to: today },
+    { label: t("90d"), from: daysAgoUTC(89), to: today },
   ];
 
   const byDay = Object.fromEntries(data.map((d) => [d.date, d.count]));
@@ -26,11 +27,11 @@ export function TrendChart({ data }: { data: { date: string; count: number }[] }
   return (
     <div className="card pad">
       <div className="chart-head">
-        <h2 style={{ fontSize: 15 }}>Flagged URL attempts</h2>
-        <span className="muted" style={{ fontSize: 12.5 }}>{total} · {from} → {to}</span>
+        <h2 style={{ fontSize: 15 }}>{t("Flagged URL attempts")}</h2>
+        <span className="muted" style={{ fontSize: 12.5 }}>{fmtNum(total)} · <span dir="ltr">{from} → {to}</span></span>
       </div>
       <RangePicker from={from} to={to} setFrom={setFrom} setTo={setTo} presets={presets} />
-      <BarChart data={datums} tone="danger" emptyText="No flagged attempts recorded yet." />
+      <BarChart data={datums} tone="danger" emptyText={t("No flagged attempts recorded yet.")} />
     </div>
   );
 }

@@ -7,9 +7,11 @@ import { ConnectedAccounts } from "../components/ConnectedAccounts";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
-import { setTheme, THEMES, type ThemeChoice } from "../lib/theme";
+import { setTheme, themes, type ThemeChoice } from "../lib/theme";
+import { t } from "../lib/i18n";
 import { avatarColor, initials } from "../lib/avatar";
 import type { Me, Organization } from "../api/types";
+import { rich } from "../lib/rich";
 
 // User-level settings: profile, appearance (theme), plan and organizations. Admin/platform
 // configuration lives separately under System settings.
@@ -47,7 +49,7 @@ export default function Settings() {
           const mine = members.find((m) => m.customerId === meData?.userId);
           if (meData?.superadmin || mine?.role === "admin") {
             const org = orgList.find((o) => o.id === oid);
-            setOrgGeo({ orgId: oid, name: org?.name ?? "this organization", code: geo.expectedCountry });
+            setOrgGeo({ orgId: oid, name: org?.name ?? t("this organization"), code: geo.expectedCountry });
           }
         })
         .catch(() => {});
@@ -72,8 +74,8 @@ export default function Settings() {
   if (!isLoggedIn) {
     return (
       <>
-        <div className="page-head"><h1>Settings</h1></div>
-        <SignInPrompt note="Manage your profile, appearance, plan and organizations." />
+        <div className="page-head"><h1>{t("Settings")}</h1></div>
+        <SignInPrompt note={t("Manage your profile, appearance, plan and organizations.")} />
       </>
     );
   }
@@ -85,60 +87,62 @@ export default function Settings() {
     <>
       <div className="page-head">
         <div>
-          <h1>Settings</h1>
-          <div className="sub">Your profile, appearance, plan and organizations.</div>
+          <h1>{t("Settings")}</h1>
+          <div className="sub">{t("Your profile, appearance, plan and organizations.")}</div>
         </div>
       </div>
 
       <div className="settings-grid">
         <div className="card pad">
-          <div className="chart-head"><h2>Profile</h2></div>
+          <div className="chart-head"><h2>{t("Profile")}</h2></div>
           <div className="profile-row">
             <span className="avatar xl" style={{ background: avatarColor(email || name) }}>{initials(name || email)}</span>
             <div>
               <div className="profile-name">{name}</div>
-              <div className="muted">{email}</div>
+              <div className="muted" dir="ltr">{email}</div>
             </div>
           </div>
         </div>
 
         <div className="card pad">
-          <div className="chart-head"><h2>Appearance</h2></div>
+          <div className="chart-head"><h2>{t("Appearance")}</h2></div>
           <label className="field-row">
-            <span>Theme</span>
+            <span>{t("Theme")}</span>
             <select value={theme} onChange={(e) => setTheme(e.target.value as ThemeChoice)}>
-              {THEMES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+              {themes().map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
             </select>
           </label>
-          <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>System follows your device’s light/dark setting.</div>
+          <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>{t("System follows your device’s light/dark setting.")}</div>
         </div>
 
         <div className="card pad">
-          <div className="chart-head"><h2>Plan</h2></div>
-          <div className="muted" style={{ marginBottom: 12 }}>Current: <strong style={{ color: "var(--ink)" }}>{planName ?? "Free"}</strong></div>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/plan")}>Manage plan →</button>
+          <div className="chart-head"><h2>{t("Plan")}</h2></div>
+          <div className="muted" style={{ marginBottom: 12 }}>{rich(t("Current: {plan}"), { plan: <strong style={{ color: "var(--ink)" }}>{planName ?? t("Free")}</strong> })}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/plan")}>{t("Manage plan →")}</button>
         </div>
 
         <div className="card pad">
-          <div className="chart-head"><h2>Organizations</h2></div>
-          <div className="muted" style={{ marginBottom: 12 }}>{orgs.length} organization{orgs.length === 1 ? "" : "s"}</div>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/organizations")}>Manage organizations →</button>
+          <div className="chart-head"><h2>{t("Organizations")}</h2></div>
+          <div className="muted" style={{ marginBottom: 12 }}>{t("{count} organizations", { count: orgs.length })}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/organizations")}>{t("Manage organizations →")}</button>
         </div>
 
         <ConnectedAccounts />
 
         {orgGeo && (
           <div className="card pad">
-            <div className="chart-head"><h2>Audience region</h2></div>
+            <div className="chart-head"><h2>{t("Audience region")}</h2></div>
             <div className="muted" style={{ marginBottom: 12 }}>
-              A fallback country for <strong style={{ color: "var(--ink)" }}>{orgGeo.name}</strong>’s click analytics, used only when a visitor’s country can’t be determined from their network (e.g. mobile carriers). Leave blank to keep those clicks “Unknown”.
+              {rich(t("A fallback country for the click analytics of {organization}, used only when a visitor’s country can’t be determined from their network (e.g. mobile carriers). Leave blank to keep those clicks “Unknown”."), {
+                organization: <strong style={{ color: "var(--ink)" }}>{orgGeo.name}</strong>,
+              })}
             </div>
             <label className="field-row">
-              <span>Country</span>
-              <CountrySelect value={orgGeo.code} onChange={(code) => void saveOrgGeo(code)} emptyLabel="— No hint —" />
+              <span>{t("Country")}</span>
+              <CountrySelect value={orgGeo.code} onChange={(code) => void saveOrgGeo(code)} emptyLabel={t("— No hint —")} />
             </label>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 8, minHeight: 16 }}>
-              {geoSaved ? "Saved." : "Pick a country, or “No hint” to leave those clicks Unknown."}
+              {geoSaved ? t("Saved.") : t("Pick a country, or “No hint” to leave those clicks Unknown.")}
             </div>
           </div>
         )}
@@ -146,3 +150,4 @@ export default function Settings() {
     </>
   );
 }
+

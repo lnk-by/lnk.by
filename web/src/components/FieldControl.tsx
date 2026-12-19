@@ -1,6 +1,43 @@
 import { useState, type ChangeEvent, type FocusEvent } from "react";
 import { api } from "../api/client";
 import type { TemplateField } from "../api/types";
+import { t } from "../lib/i18n";
+
+// Template field labels, select options and page-type labels come from the server
+// (shared/service/landingpage/templates.go) in English; translate them at render time. The indirection
+// keeps t() calls literal-only for the extraction script — the keys are registered in serverLabels().
+export function serverLabel(s: string): string {
+  const tr = t;
+  return tr(s);
+}
+
+// Never called at runtime: it exists so scripts/i18n-check.mjs sees every server-provided label and
+// option as a t("…") key. Keep in sync with shared/service/landingpage/templates.go.
+export function serverLabels(): string[] {
+  return [
+    // page types
+    t("Landing page"), t("Visit card"), t("Link in bio"), t("Event"), t("Link hub (router)"),
+    t("Splash / redirect"), t("Menu / list"), t("Form / survey"),
+    // fields
+    t("Headline"), t("Sub-text"), t("Button label"), t("Button link (blank = inherit the short link's target)"),
+    t("Auto-redirect after (seconds, 0 = let visitor click)"), t("Footer"), t("Background"), t("Text color"),
+    t("Button color"), t("Button text color"), t("Name"), t("Job title"), t("Company"), t("Tagline"), t("Photo"),
+    t("Contact channels"), t("Accent"), t("Avatar"), t("Bio"),
+    t("Link 1 text"), t("Link 1 URL"), t("Link 2 text"), t("Link 2 URL"), t("Link 3 text"), t("Link 3 URL"),
+    t("Link 4 text"), t("Link 4 URL"), t("Link 5 text"), t("Link 5 URL"),
+    t("Event title"), t("Date & time"), t("Location"), t("Description"),
+    t("Message"), t("Logo"), t("Fallback link text"), t("Destination (blank = inherit the short link's target)"),
+    t("Auto-redirect after (seconds)"), t("Title"), t("Items"), t("Picture"), t("Price / note"), t("Link (optional)"),
+    t("Intro text"), t("Questions"), t("Question"), t("Answer type"), t("Choices (one per line, for radio/checkbox)"),
+    t("Submit button"), t("Send answers to (URL — blank = just logged)"), t("HTTP method"),
+    t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
+    // select options (the stored value stays English; only the shown text is translated)
+    t("text"), t("textarea"), t("radio"), t("checkbox"),
+  ];
+}
+
+// Field types whose value is a URL, e-mail, number or code — kept left-to-right in RTL layouts.
+const LTR_TYPES = new Set(["url", "email", "tel", "number"]);
 
 // FieldControl renders the right input for a template field's type. Shared by the page editor's field
 // panel and the list/repeater editor (so an item's sub-fields get the same controls, incl. uploads).
@@ -12,16 +49,16 @@ import type { TemplateField } from "../api/types";
 export function FieldControl({ field, value, onChange, selectDefault, idPrefix }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string }) {
   const id = `fld-${idPrefix ? idPrefix + "-" : ""}${field.key}`;
   const onFocus = selectDefault
-    ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const t = e.currentTarget; requestAnimationFrame(() => t.select()); }
+    ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const el = e.currentTarget; requestAnimationFrame(() => el.select()); }
     : undefined;
   switch (field.type) {
     case "textarea":
-      return <textarea id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
+      return <textarea id={id} className="fld-input" dir={field.key === "headers" ? "ltr" : undefined} value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} rows={3} />;
     case "color":
       return (
         <div className="color-row">
           <input id={id} type="color" value={/^#[0-9a-fA-F]{6}$/.test(value) ? value : "#1b35e0"} onChange={(e) => onChange(e.target.value)} />
-          <input className="fld-input mono" value={value} placeholder="#rrggbb" onChange={(e) => onChange(e.target.value)} />
+          <input className="fld-input mono" dir="ltr" value={value} placeholder="#rrggbb" onChange={(e) => onChange(e.target.value)} />
         </div>
       );
     case "image":
@@ -31,14 +68,14 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix }
         <select id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)}>
           {!(field.options ?? []).includes(value) && <option value="">—</option>}
           {(field.options ?? []).map((o) => (
-            <option key={o} value={o}>{o}</option>
+            <option key={o} value={o}>{serverLabel(o)}</option>
           ))}
         </select>
       );
     case "number":
-      return <input id={id} type="number" min={0} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} />;
+      return <input id={id} type="number" min={0} className="fld-input" dir="ltr" value={value} onChange={(e) => onChange(e.target.value)} />;
     default:
-      return <input id={id} type={field.type} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
+      return <input id={id} type={field.type} className="fld-input" dir={LTR_TYPES.has(field.type) ? "ltr" : undefined} value={value} onChange={(e) => onChange(e.target.value)} onFocus={onFocus} />;
   }
 }
 
@@ -55,7 +92,7 @@ function ImageField({ id, value, onChange }: { id: string; value: string; onChan
       const { path } = await api.uploadImage(file);
       onChange(path);
     } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Upload failed.");
+      setErr(ex instanceof Error ? ex.message : t("Upload failed."));
     } finally {
       setBusy(false);
     }
@@ -65,7 +102,7 @@ function ImageField({ id, value, onChange }: { id: string; value: string; onChan
     <div className="image-field">
       {value && <img className="image-preview" src={value} alt="" />}
       <label className="btn btn-ghost btn-sm" htmlFor={id} style={{ cursor: "pointer" }}>
-        {busy ? <span className="spinner" /> : value ? "Replace image" : "Upload image"}
+        {busy ? <span className="spinner" /> : value ? t("Replace image") : t("Upload image")}
       </label>
       <input id={id} type="file" accept="image/*" hidden onChange={(e) => void pick(e)} />
       {err && <div className="err" style={{ fontSize: 12 }}>{err}</div>}

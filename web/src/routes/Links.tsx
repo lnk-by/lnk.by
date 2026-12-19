@@ -13,6 +13,7 @@ import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
 import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
+import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 import type { ShareContent } from "../lib/share";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
@@ -53,8 +54,8 @@ function shareContent(url: string, dest: string, msg: string) {
   const m = msg.trim();
   return {
     url,
-    subject: m || (host ? `A link to ${host}` : "A link I wanted to share"),
-    body: m ? `${m}\n${url}` : host ? `Link to ${host}:\n${url}` : url,
+    subject: m || (host ? t("A link to {host}", { host }) : t("A link I wanted to share")),
+    body: m ? `${m}\n${url}` : host ? `${t("Link to {host}:", { host })}\n${url}` : url,
   };
 }
 
@@ -66,7 +67,7 @@ function bulkShareContent(urls: string[], msg: string): ShareContent {
   const list = urls.join("\n");
   return {
     url: urls[0] ?? "",
-    subject: m || `${urls.length} links`,
+    subject: m || t("{count} links", { count: urls.length }),
     body: m ? `${m}\n\n${list}` : list,
   };
 }
@@ -77,7 +78,6 @@ const ShareIcon = (
     <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
   </svg>
 );
-const NEED_SELECTION = "Select one or more links for bulk actions";
 
 // The QR glyph — shared by the per-row and edit-popup action toolbars.
 const QrIcon = (
@@ -90,14 +90,14 @@ const QrIcon = (
 // (the route resolves to one of them per request). Hovering spreads them apart. Renders nothing until
 // at least one destination has a cached preview image.
 function RouteThumbs({ targets }: { targets: { key: string; image?: string; host: string }[] }) {
-  const withImg = targets.filter((t) => t.image).slice(0, 3);
+  const withImg = targets.filter((x) => x.image).slice(0, 3);
   if (withImg.length === 0) return null;
   const extra = targets.length - withImg.length; // destinations not shown as a thumbnail
-  const names = targets.map((t) => t.host || t.key).filter(Boolean);
+  const names = targets.map((x) => x.host || x.key).filter(Boolean);
   return (
-    <span className="route-thumbs" title={names.length ? `Routes to: ${names.join(" · ")}` : undefined}>
-      {withImg.map((t, i) => (
-        <img key={t.key} className="route-thumb" src={t.image} alt="" loading="lazy" style={{ zIndex: 10 - i }} />
+    <span className="route-thumbs" title={names.length ? t("Routes to: {destinations}", { destinations: names.join(" · ") }) : undefined}>
+      {withImg.map((x, i) => (
+        <img key={x.key} className="route-thumb" src={x.image} alt="" loading="lazy" style={{ zIndex: 10 - i }} />
       ))}
       {extra > 0 && <span className="route-more">+{extra}</span>}
     </span>
@@ -118,10 +118,18 @@ function toLocalInput(d: Date): string {
 
 function humanDuration(sec: number): string {
   const d = Math.floor(sec / 86400);
-  if (d >= 1) return d === 1 ? "1 day" : `${d} days`;
+  if (d >= 1) return t("{count} days", { count: d });
   const h = Math.floor(sec / 3600);
-  if (h >= 1) return h === 1 ? "1 hour" : `${h} hours`;
-  return `${Math.max(1, Math.floor(sec / 60))} minutes`;
+  if (h >= 1) return t("{count} hours", { count: h });
+  return t("{count} minutes", { count: Math.max(1, Math.floor(sec / 60)) });
+}
+
+// "Your Pro plan allows a link to stay active for up to 30 days." (plan name unknown → "your current plan")
+function capMessage(plan: string | undefined, capSec: number): string {
+  const duration = humanDuration(capSec);
+  return plan
+    ? t("Your {plan} plan allows a link to stay active for up to {duration}.", { plan, duration })
+    : t("Your current plan allows a link to stay active for up to {duration}.", { duration });
 }
 
 // Remember the campaign + status filters across refreshes and navigation (go to another page and
@@ -331,7 +339,7 @@ export default function Links() {
       });
       setRows((prev) => prev.map((r) => (r.key in totals ? { ...r, clicks: totals[r.key] } : r)));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to load links.");
+      setError(e instanceof Error ? e.message : t("Failed to load links."));
       setLoading(false);
     }
   }, [isLoggedIn, resetSchedule]);
@@ -385,15 +393,11 @@ export default function Links() {
     const fromDate = new Date(validFrom);
     const untilDate = new Date(validUntil);
     if (untilDate <= fromDate) {
-      setError("The expiry must be after the start time.");
+      setError(t("The expiry must be after the start time."));
       return;
     }
     if (capSec > 0 && (untilDate.getTime() - fromDate.getTime()) / 1000 > capSec) {
-      setError(
-        `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(
-          capSec,
-        )}. Choose an earlier expiry or upgrade your plan.`,
-      );
+      setError(`${capMessage(ent?.name, capSec)} ${t("Choose an earlier expiry or upgrade your plan.")}`);
       return;
     }
 
@@ -431,7 +435,7 @@ export default function Links() {
       setCustomKey("");
       resetSchedule(capSec);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't shorten that link.");
+      setError(e instanceof Error ? e.message : t("Couldn't shorten that link."));
     } finally {
       setCreating(false);
     }
@@ -439,13 +443,14 @@ export default function Links() {
 
   async function del(key: string, full: string) {
     const ok = await confirm({
-      title: "Delete this short link?",
+      title: t("Delete this short link?"),
       body: (
         <>
-          <strong>{full}</strong> will stop working immediately and its click history is removed. This can’t be undone.
+          <strong dir="ltr">{full}</strong>{" "}
+          {t("will stop working immediately and its click history is removed. This can’t be undone.")}
         </>
       ),
-      confirmLabel: "Delete",
+      confirmLabel: t("Delete"),
       danger: true,
     });
     if (!ok) return;
@@ -454,7 +459,7 @@ export default function Links() {
       else anonStore.remove(key);
       setRows((prev) => prev.filter((r) => r.key !== key));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't delete that link.");
+      setError(e instanceof Error ? e.message : t("Couldn't delete that link."));
     }
   }
 
@@ -463,7 +468,7 @@ export default function Links() {
       const su = await api.getShortURL(key); // full record — the update replaces everything but the owner
       setEditing({ key, from: toLocalInput(new Date(su.validFrom)), until: toLocalInput(new Date(su.validUntil)), full: su, saving: false, error: null });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load that link.");
+      setError(e instanceof Error ? e.message : t("Couldn't load that link."));
     }
   }
 
@@ -472,11 +477,11 @@ export default function Links() {
     const from = new Date(editing.from);
     const until = new Date(editing.until);
     if (until <= from) {
-      setEditing({ ...editing, error: "The expiry must be after the start time." });
+      setEditing({ ...editing, error: t("The expiry must be after the start time.") });
       return;
     }
     if (capSec > 0 && (until.getTime() - from.getTime()) / 1000 > capSec) {
-      setEditing({ ...editing, error: `Your ${ent?.name ?? "current"} plan allows up to ${humanDuration(capSec)}.` });
+      setEditing({ ...editing, error: capMessage(ent?.name, capSec) });
       return;
     }
     setEditing({ ...editing, saving: true, error: null });
@@ -485,7 +490,7 @@ export default function Links() {
       setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
       setEditing(null);
     } catch (e) {
-      setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : "Couldn't save." });
+      setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : t("Couldn't save.") });
     }
   }
 
@@ -494,7 +499,7 @@ export default function Links() {
       const p = await api.refreshPreview(key);
       setPreviews((m) => ({ ...m, [key]: p }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't refresh the preview.");
+      setError(e instanceof Error ? e.message : t("Couldn't refresh the preview."));
     }
   }
 
@@ -606,7 +611,7 @@ export default function Links() {
       className={`iconbtn icon bulk-btn ${extra} ${hasSelection ? "" : "is-disabled"}`.trim()}
       aria-disabled={!hasSelection}
       aria-label={label}
-      title={hasSelection ? label : NEED_SELECTION}
+      title={hasSelection ? label : t("Select one or more links for bulk actions")}
       onClick={hasSelection ? run : undefined}
     >
       {icon}
@@ -616,9 +621,9 @@ export default function Links() {
   async function bulkDelete() {
     const keys = selectedVisible.map((r) => r.key);
     const ok = await confirm({
-      title: `Delete ${keys.length} link${keys.length > 1 ? "s" : ""}?`,
-      body: <>They will stop working immediately and their click history is removed. This can’t be undone.</>,
-      confirmLabel: "Delete",
+      title: t("Delete {count} links?", { count: keys.length }),
+      body: <>{t("They will stop working immediately and their click history is removed. This can’t be undone.")}</>,
+      confirmLabel: t("Delete"),
       danger: true,
     });
     if (!ok) return;
@@ -626,7 +631,7 @@ export default function Links() {
     const deleted = new Set(keys.filter((_, i) => results[i].status === "fulfilled"));
     setRows((prev) => prev.filter((r) => !deleted.has(r.key)));
     setSelected(new Set());
-    if (deleted.size < keys.length) setError(`Couldn't delete ${keys.length - deleted.size} of ${keys.length} link(s).`);
+    if (deleted.size < keys.length) setError(t("Couldn't delete {failed} of {count} links.", { failed: keys.length - deleted.size, count: keys.length }));
   }
 
   async function bulkRefresh() {
@@ -648,7 +653,7 @@ export default function Links() {
       setCopiedN(urls.length);
       setTimeout(() => setCopiedN(0), 1600);
     } catch {
-      setError("Couldn't copy to the clipboard.");
+      setError(t("Couldn't copy to the clipboard."));
     }
   }
 
@@ -671,7 +676,7 @@ export default function Links() {
       setRows((prev) => prev.map((r) => (selected.has(r.key) ? { ...r, campaignId } : r)));
       setMoving(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't move the links.");
+      setError(e instanceof Error ? e.message : t("Couldn't move the links."));
     }
   }
 
@@ -683,42 +688,42 @@ export default function Links() {
     return (
       <>
         {isLoggedIn && (
-          <button className="iconbtn icon" title="Analytics" aria-label="Analytics" onClick={() => navigate(`/analytics/${key}`)}>📊</button>
+          <button className="iconbtn icon" title={t("Analytics")} aria-label={t("Analytics")} onClick={() => navigate(`/analytics/${key}`)}>📊</button>
         )}
         {isLoggedIn && (
           <button
             className={"iconbtn icon" + (landingPageId ? " on" : "")}
-            title={landingPageId ? "Edit landing page" : "Attach a landing page"}
-            aria-label={landingPageId ? "Edit landing page" : "Attach a landing page"}
+            title={landingPageId ? t("Edit landing page") : t("Attach a landing page")}
+            aria-label={landingPageId ? t("Edit landing page") : t("Attach a landing page")}
             onClick={() => navigate(landingPageId ? `/pages/${landingPageId}?from=${encodeURIComponent(key)}` : `/pages?attachTo=${encodeURIComponent(key)}`)}
           >🪪</button>
         )}
         {isLoggedIn && (
           <button
             className={"iconbtn icon" + (routerId ? " on" : "")}
-            title={routerId ? "Edit smart route" : "Smart route (by device / country / language)"}
-            aria-label="Smart route"
+            title={routerId ? t("Edit smart route") : t("Smart route (by device / country / language)")}
+            aria-label={t("Smart route")}
             onClick={() => { leave(); setSmart({ key, routerId, target }); }}
           >🔀</button>
         )}
-        <button className="iconbtn icon" title="QR code" aria-label="QR code" onClick={() => { leave(); setQr({ url: full, key }); }}>{QrIcon}</button>
+        <button className="iconbtn icon" title={t("QR code")} aria-label={t("QR code")} onClick={() => { leave(); setQr({ url: full, key }); }}>{QrIcon}</button>
         {isLoggedIn && !routerId && (
-          <button className="iconbtn icon" title="Refresh link preview (thumbnail)" aria-label="Refresh preview" onClick={() => void refreshPreview(key)}>🔄</button>
+          <button className="iconbtn icon" title={t("Refresh link preview (thumbnail)")} aria-label={t("Refresh preview")} onClick={() => void refreshPreview(key)}>🔄</button>
         )}
-        <button className="iconbtn icon" title={"Copy " + full} aria-label="Copy short link" onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
-        <button className="iconbtn icon" title="Share" aria-label="Share" onClick={() => { leave(); setSharing({ urls: [full], dest: target }); setShareMsg(""); }}>{ShareIcon}</button>
+        <button className="iconbtn icon" title={t("Copy {url}", { url: full })} aria-label={t("Copy short link")} onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
+        <button className="iconbtn icon" title={t("Share")} aria-label={t("Share")} onClick={() => { leave(); setSharing({ urls: [full], dest: target }); setShareMsg(""); }}>{ShareIcon}</button>
         {isLoggedIn && !inEdit && (
-          <button className="iconbtn icon" title="Edit active/expiry dates" aria-label="Edit dates" onClick={() => void openEdit(key)}>✏️</button>
+          <button className="iconbtn icon" title={t("Edit active/expiry dates")} aria-label={t("Edit dates")} onClick={() => void openEdit(key)}>✏️</button>
         )}
-        <button className="iconbtn icon danger" title="Delete link" aria-label="Delete link" onClick={() => { leave(); void del(key, full); }}>🗑</button>
+        <button className="iconbtn icon danger" title={t("Delete link")} aria-label={t("Delete link")} onClick={() => { leave(); void del(key, full); }}>🗑</button>
       </>
     );
   }
 
   const capHint =
     capSec > 0
-      ? `Your ${ent?.name ?? "current"} plan allows a link to stay active for up to ${humanDuration(capSec)}.`
-      : "Links can stay active indefinitely on your plan.";
+      ? capMessage(ent?.name, capSec)
+      : t("Links can stay active indefinitely on your plan.");
 
   function Th({ col, label }: { col: SortCol; label: string }) {
     const active = sort.col === col;
@@ -736,49 +741,53 @@ export default function Links() {
     <>
       <div className="page-head">
         <div>
-          <h1>Links</h1>
-          <div className="sub">{isLoggedIn ? "Signed in" : "Saved in this browser"}</div>
+          <h1>{t("Links")}</h1>
+          <div className="sub">{isLoggedIn ? t("Signed in") : t("Saved in this browser")}</div>
         </div>
       </div>
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
           {isLoggedIn && campaigns.length > 0 && (
-            <label className="field campaign-field" aria-label="Campaign">
+            <label className="field campaign-field" aria-label={t("Campaign")}>
               <span className="glyph">🎯</span>
               <select value={campaignFilter} onChange={(e) => setCampaignFilter(e.target.value)}>
-                <option value="">All campaigns</option>
-                <option value="none">No campaign</option>
+                <option value="">{t("All campaigns")}</option>
+                <option value="none">{t("No campaign")}</option>
                 {campaigns.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
             </label>
           )}
-          <label className="field" aria-label="URL to shorten">
+          <label className="field" aria-label={t("URL to shorten")}>
             <span className="glyph">↳</span>
             <input
               type="text"
-              placeholder="Paste a long URL to shorten…"
+              dir="ltr"
+              placeholder={t("Paste a long URL to shorten…")}
               value={input}
               onChange={(e) => setInput(e.target.value)}
             />
           </label>
           <button className="btn btn-primary" disabled={creating}>
-            {creating ? <span className="spinner" /> : "Shorten"}
+            {creating ? <span className="spinner" /> : t("Shorten")}
           </button>
         </div>
         {isLoggedIn && campaignFilter && campaignFilter !== "none" && (
-          <div className="create-campaign-hint">New links join <strong>{campaignName.get(campaignFilter) ?? "this campaign"}</strong>, and the list below shows it.</div>
+          <div className="create-campaign-hint">
+            {t("New links join the campaign “{campaign}”, and the list below shows it.", { campaign: campaignName.get(campaignFilter) ?? "" })}
+          </div>
         )}
 
         <div className="schedule">
           {customAllowed ? (
             <label className="sched-field">
-              <span>Custom code</span>
+              <span>{t("Custom code")}</span>
               <input
                 type="text"
-                placeholder="my-code (optional)"
+                dir="ltr"
+                placeholder={t("my-code (optional)")}
                 value={customKey}
                 onChange={(e) => setCustomKey(e.target.value)}
               />
@@ -786,24 +795,24 @@ export default function Links() {
           ) : (
             <div
               className="locked-field"
-              title="Custom short codes are a premium feature — upgrade to choose your own."
+              title={t("Custom short codes are a premium feature — upgrade to choose your own.")}
             >
               <label className="sched-field">
                 <span>
-                  Custom code <span className="lk">🔒</span>
+                  {t("Custom code")} <span className="lk">🔒</span>
                 </span>
-                <input type="text" placeholder="Premium feature" disabled />
+                <input type="text" placeholder={t("Premium feature")} disabled />
               </label>
-              <UpgradeButton label="Upgrade" />
+              <UpgradeButton label={t("Upgrade")} />
             </div>
           )}
 
           <label className="sched-field">
-            <span>Active from</span>
+            <span>{t("Active from")}</span>
             <input type="datetime-local" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} />
           </label>
           <label className="sched-field">
-            <span>Expires</span>
+            <span>{t("Expires")}</span>
             <input type="datetime-local" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
           </label>
         </div>
@@ -814,11 +823,11 @@ export default function Links() {
         <div className="banner">
           <span className="ico">🗂️</span>
           <div>
-            <h3>These links live in this browser only.</h3>
-            <p>Create a free account to keep them, see where your clicks come from, and change where a link points.</p>
+            <h3>{t("These links live in this browser only.")}</h3>
+            <p>{t("Create a free account to keep them, see where your clicks come from, and change where a link points.")}</p>
           </div>
           <button className="btn btn-coral cta" onClick={() => navigate("/login")}>
-            Keep my links
+            {t("Keep my links")}
           </button>
         </div>
       )}
@@ -828,10 +837,10 @@ export default function Links() {
       <div className="card">
         {loading ? (
           <div className="empty">
-            <span className="spinner" /> Loading…
+            <span className="spinner" /> {t("Loading…")}
           </div>
         ) : rows.length === 0 ? (
-          <div className="empty">No links yet — paste a URL above to make your first one.</div>
+          <div className="empty">{t("No links yet — paste a URL above to make your first one.")}</div>
         ) : (
           <>
             <div className="list-toolbar">
@@ -839,41 +848,41 @@ export default function Links() {
                 <input
                   className="search"
                   type="search"
-                  placeholder="Search short or long URL…"
+                  placeholder={t("Search short or long URL…")}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
                 {isLoggedIn && (
                   <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | LinkStatus)}>
-                    <option value="">Any status</option>
-                    <option value="active">Active</option>
-                    <option value="scheduled">Scheduled</option>
-                    <option value="expired">Expired</option>
+                    <option value="">{t("Any status")}</option>
+                    <option value="active">{t("Active")}</option>
+                    <option value="scheduled">{t("Scheduled")}</option>
+                    <option value="expired">{t("Expired")}</option>
                   </select>
                 )}
                 {isLoggedIn && campaignFilter && (
                   <span className="filter-chip">
-                    {campaignFilter === "none" ? "No campaign" : campaignName.get(campaignFilter) ?? "Campaign"}
-                    <button type="button" aria-label="Clear campaign filter" onClick={() => setCampaignFilter("")}>✕</button>
+                    {campaignFilter === "none" ? t("No campaign") : campaignName.get(campaignFilter) ?? t("Campaign")}
+                    <button type="button" aria-label={t("Clear campaign filter")} onClick={() => setCampaignFilter("")}>✕</button>
                   </span>
                 )}
               </div>
               <span className="muted" style={{ fontSize: 13 }}>
-                {visibleRows.length} of {rows.length}
+                {t("{shown} of {total}", { shown: visibleRows.length, total: rows.length })}
               </span>
             </div>
             <div className="bulk-bar">
-              <span className="bulk-count">{hasSelection ? `${selectedVisible.length} selected` : "Select links for bulk actions"}</span>
+              <span className="bulk-count">{hasSelection ? t("{count} selected", { count: selectedVisible.length }) : t("Select links for bulk actions")}</span>
               <div className="bulk-actions">
-                {bulkBtn(copiedN ? <span className="bulk-check">✓</span> : "⧉", copiedN ? `Copied ${copiedN}` : "Copy links to clipboard", () => void bulkCopy())}
-                {bulkBtn(ShareIcon, "Share links", bulkShare)}
-                {isLoggedIn && bulkBtn("🔄", "Refresh preview thumbnails", () => void bulkRefresh())}
-                {isLoggedIn && bulkBtn("🗂", "Move to campaign", () => { setMoveTarget(""); setMoving(true); })}
-                {isLoggedIn && bulkBtn("📊", "Combined analytics", bulkAnalytics)}
-                {bulkBtn("🗑", "Delete links", () => void bulkDelete(), "danger")}
+                {bulkBtn(copiedN ? <span className="bulk-check">✓</span> : "⧉", copiedN ? t("Copied {count}", { count: copiedN }) : t("Copy links to clipboard"), () => void bulkCopy())}
+                {bulkBtn(ShareIcon, t("Share links"), bulkShare)}
+                {isLoggedIn && bulkBtn("🔄", t("Refresh preview thumbnails"), () => void bulkRefresh())}
+                {isLoggedIn && bulkBtn("🗂", t("Move to campaign"), () => { setMoveTarget(""); setMoving(true); })}
+                {isLoggedIn && bulkBtn("📊", t("Combined analytics"), bulkAnalytics)}
+                {bulkBtn("🗑", t("Delete links"), () => void bulkDelete(), "danger")}
               </div>
               {hasSelection && (
-                <button type="button" className="bulk-clear" onClick={clearSelection}>Clear</button>
+                <button type="button" className="bulk-clear" onClick={clearSelection}>{t("Clear")}</button>
               )}
             </div>
             <div className="table-wrap">
@@ -883,7 +892,7 @@ export default function Links() {
                     <th className="col-sel">
                       <input
                         type="checkbox"
-                        aria-label="Select all shown"
+                        aria-label={t("Select all shown")}
                         checked={allVisibleSelected}
                         ref={(el) => {
                           if (el) el.indeterminate = someVisibleSelected;
@@ -891,13 +900,13 @@ export default function Links() {
                         onChange={toggleAllVisible}
                       />
                     </th>
-                    <th className="col-thumb" aria-label="Preview" />
-                    <Th col="short" label="Short link" />
-                    <Th col="target" label="Points to" />
-                    <Th col="campaign" label="Campaign" />
-                    <Th col="clicks" label="Clicks" />
-                    <Th col="created" label="Created" />
-                    <Th col="expires" label="Expires" />
+                    <th className="col-thumb" aria-label={t("Preview")} />
+                    <Th col="short" label={t("Short link")} />
+                    <Th col="target" label={t("Points to")} />
+                    <Th col="campaign" label={t("Campaign")} />
+                    <Th col="clicks" label={t("Clicks")} />
+                    <Th col="created" label={t("Created")} />
+                    <Th col="expires" label={t("Expires")} />
                     <th />
                   </tr>
                 </thead>
@@ -919,7 +928,7 @@ export default function Links() {
                         <td className="col-sel">
                           <input
                             type="checkbox"
-                            aria-label={`Select ${r.key}`}
+                            aria-label={t("Select {key}", { key: r.key })}
                             checked={selected.has(r.key)}
                             onChange={() => toggleRow(r.key)}
                             onClick={(e) => e.stopPropagation()}
@@ -933,23 +942,23 @@ export default function Links() {
                           )}
                         </td>
                         <td className="col-key">
-                          <a className="lk-short" href={full} target="_blank" rel="noreferrer" title={full}>
+                          <a className="lk-short" dir="ltr" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
                           </a>
                         </td>
                         <td className="col-target">
                           {r.landingPageId ? (
                             <div className="lk-target">
-                              <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? "Landing page"}</span>
+                              <span className="pagepill" title={r.target}>🪪 {pageName.get(r.landingPageId) ?? t("Landing page")}</span>
                             </div>
                           ) : r.routerId ? (
-                            <div className="lk-target" title={"Smart route — resolves by device / country / language; falls back to " + r.target}>
+                            <div className="lk-target" title={t("Smart route — resolves by device / country / language; falls back to {url}", { url: r.target })}>
                               <RouteThumbs targets={routeTargets(r.routerId)} />
-                              <span className="pagepill">🔀 Smart route</span>
+                              <span className="pagepill">🔀 {t("Smart route")}</span>
                             </div>
                           ) : (
                             <div className="lk-target" title={previews[r.key]?.title ? `${previews[r.key].title}\n${r.target}` : r.target}>
-                              <span className="lk-target-text">{r.target}</span>
+                              <span className="lk-target-text" dir="ltr">{r.target}</span>
                             </div>
                           )}
                         </td>
@@ -958,26 +967,26 @@ export default function Links() {
                         </td>
                         <td>
                           {r.clicks === null ? (
-                            <span className="pending">Sign in to see</span>
+                            <span className="pending">{t("Sign in to see")}</span>
                           ) : r.clicks === undefined ? (
                             <span className="pending">…</span>
                           ) : (
-                            <span className="clicks">{r.clicks.toLocaleString()}</span>
+                            <span className="clicks">{fmtNum(r.clicks)}</span>
                           )}
                         </td>
                         <td>
-                          <span className="muted" title={new Date(r.created).toLocaleString()}>
-                            {new Date(r.created).toLocaleDateString()}
+                          <span className="muted" title={fmtDateTime(r.created)}>
+                            {fmtDate(r.created)}
                           </span>
                         </td>
                         <td>
                           {r.validUntil ? (
                             <span
                               className="expiry"
-                              title={`Active from ${new Date(r.validFrom).toLocaleString()}\nExpires ${new Date(r.validUntil).toLocaleString()}`}
+                              title={`${t("Active from {date}", { date: fmtDateTime(r.validFrom) })}\n${t("Expires {date}", { date: fmtDateTime(r.validUntil) })}`}
                             >
                               <span className={"status-dot " + linkStatus(r.validFrom, r.validUntil, now)} />
-                              <span className="muted">{new Date(r.validUntil).toLocaleDateString()}</span>
+                              <span className="muted">{fmtDate(r.validUntil)}</span>
                             </span>
                           ) : (
                             <span className="muted">—</span>
@@ -986,8 +995,8 @@ export default function Links() {
                         <td className="actions-cell">
                           <button
                             className="iconbtn icon actions-more"
-                            aria-label="Actions"
-                            title="Actions"
+                            aria-label={t("Actions")}
+                            title={t("Actions")}
                             onClick={() => setActiveRow((k) => (k === r.key ? null : r.key))}
                           >
                             ⋯
@@ -1005,37 +1014,37 @@ export default function Links() {
             {visibleRows.length > 0 && (
               <div className="pager">
                 <label className="pager-size">
-                  <span className="muted">Rows per page</span>
+                  <span className="muted">{t("Rows per page")}</span>
                   <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
                     {PAGE_SIZES.map((n) => (
-                      <option key={n} value={n}>{n}</option>
+                      <option key={n} value={n}>{fmtNum(n)}</option>
                     ))}
                   </select>
                 </label>
                 <span className="pager-range muted">
-                  {pageStart + 1}–{Math.min(pageStart + pageSize, visibleRows.length)} of {visibleRows.length}
+                  {t("{from}–{to} of {total}", { from: pageStart + 1, to: Math.min(pageStart + pageSize, visibleRows.length), total: visibleRows.length })}
                 </span>
                 {pageCount > 1 && (
                   <div className="pager-nav">
-                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage(1)} aria-label="First page">«</button>
-                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label="Previous page">‹</button>
-                    <span className="pager-pos">Page {pageClamped} of {pageCount}</span>
-                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))} aria-label="Next page">›</button>
-                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage(pageCount)} aria-label="Last page">»</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage(1)} aria-label={t("First page")}>«</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label={t("Previous page")}>‹</button>
+                    <span className="pager-pos">{t("Page {page} of {pages}", { page: pageClamped, pages: pageCount })}</span>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage((p) => Math.min(pageCount, p + 1))} aria-label={t("Next page")}>›</button>
+                    <button type="button" className="iconbtn icon" disabled={pageClamped >= pageCount} onClick={() => setPage(pageCount)} aria-label={t("Last page")}>»</button>
                   </div>
                 )}
               </div>
             )}
-            {visibleRows.length === 0 && <div className="empty">No links match “{query}”.</div>}
+            {visibleRows.length === 0 && <div className="empty">{t("No links match “{query}”.", { query })}</div>}
           </>
         )}
       </div>
       {qr && <QRPanel url={qr.url} shortKey={qr.key} canBrand={(ent?.plan ?? 0) > 0} maxCodes={ent?.maxQRCodesPerLink ?? 1} onClose={() => setQr(null)} />}
       {smart && (
         <RouterEditor
-          title="Smart route"
-          subtitle="Send this one link to different destinations by device, country or language. The first matching rule wins; otherwise the fallback is used."
-          name={`Smart route ${smart.key}`}
+          title={t("Smart route")}
+          subtitle={t("Send this one link to different destinations by device, country or language. The first matching rule wins; otherwise the fallback is used.")}
+          name={t("Smart route {key}", { key: smart.key })}
           mode="auto"
           routerId={smart.routerId}
           entryTarget={smart.target}
@@ -1049,10 +1058,10 @@ export default function Links() {
           <div className="modal edit-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h2>Active window</h2>
-                <div className="sub mono">{editing.key}</div>
+                <h2>{t("Active window")}</h2>
+                <div className="sub mono" dir="ltr">{editing.key}</div>
               </div>
-              <button className="iconbtn" onClick={() => setEditing(null)} aria-label="Close">✕</button>
+              <button className="iconbtn" onClick={() => setEditing(null)} aria-label={t("Close")}>✕</button>
             </div>
             <div className="edit-body">
               {editing.error && <div className="err">{editing.error}</div>}
@@ -1066,12 +1075,12 @@ export default function Links() {
                   className="edit-iframe-wrap"
                   role="button"
                   tabIndex={0}
-                  title="Open the landing-page editor"
+                  title={t("Open the landing-page editor")}
                   onClick={() => navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`); }}
                 >
-                  <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title="Landing page preview" />
-                  <span className="edit-iframe-hint">Edit page →</span>
+                  <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title={t("Landing page preview")} />
+                  <span className="edit-iframe-hint">{t("Edit page →")}</span>
                 </div>
               ) : previews[editing.key]?.image ? (
                 <div className="edit-preview">
@@ -1085,19 +1094,19 @@ export default function Links() {
                 </div>
               ) : null}
               <label className="sched-field">
-                <span>Active from</span>
+                <span>{t("Active from")}</span>
                 <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />
               </label>
               <label className="sched-field">
-                <span>Expires</span>
+                <span>{t("Expires")}</span>
                 <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
               </label>
               <div className="sched-hint">{capHint}</div>
             </div>
             <div className="links-foot">
-              <button className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
+              <button className="btn btn-ghost" onClick={() => setEditing(null)}>{t("Cancel")}</button>
               <button className="btn btn-primary" onClick={() => void saveEdit()} disabled={editing.saving}>
-                {editing.saving ? <span className="spinner" /> : "Save"}
+                {editing.saving ? <span className="spinner" /> : t("Save")}
               </button>
             </div>
           </div>
@@ -1108,22 +1117,22 @@ export default function Links() {
           <div className="modal" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h2>Move {selectedVisible.length} link{selectedVisible.length > 1 ? "s" : ""}</h2>
-                <div className="sub">Reassign the selected links to a campaign in this organization.</div>
+                <h2>{t("Move {count} links", { count: selectedVisible.length })}</h2>
+                <div className="sub">{t("Reassign the selected links to a campaign in this organization.")}</div>
               </div>
-              <button className="iconbtn" onClick={() => setMoving(false)} aria-label="Close">✕</button>
+              <button className="iconbtn" onClick={() => setMoving(false)} aria-label={t("Close")}>✕</button>
             </div>
             <div style={{ padding: "4px 2px 10px" }}>
               <select className="filter-select" value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)} style={{ width: "100%" }}>
-                <option value="">No campaign</option>
+                <option value="">{t("No campaign")}</option>
                 {campaigns.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
                 ))}
               </select>
             </div>
             <div className="links-foot">
-              <button className="btn btn-ghost" onClick={() => setMoving(false)}>Cancel</button>
-              <button className="btn btn-primary" onClick={() => void bulkMove(moveTarget || null)}>Move</button>
+              <button className="btn btn-ghost" onClick={() => setMoving(false)}>{t("Cancel")}</button>
+              <button className="btn btn-primary" onClick={() => void bulkMove(moveTarget || null)}>{t("Move")}</button>
             </div>
           </div>
         </div>
@@ -1134,27 +1143,34 @@ export default function Links() {
           <div className="modal share-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h2>{sharing.urls.length > 1 ? `Share ${sharing.urls.length} links` : "Share link"}</h2>
-                <div className="sub mono">
+                <h2>{sharing.urls.length > 1 ? t("Share {count} links", { count: sharing.urls.length }) : t("Share link")}</h2>
+                <div className="sub mono" dir={sharing.urls.length > 1 ? undefined : "ltr"}>
                   {sharing.urls.length > 1
-                    ? `${sharing.urls.length} links selected`
+                    ? t("{count} links selected", { count: sharing.urls.length })
                     : `${sharing.urls[0]}${hostOf(sharing.dest) ? ` → ${hostOf(sharing.dest)}` : ""}`}
                 </div>
               </div>
-              <button className="iconbtn" onClick={() => setSharing(null)} aria-label="Close">✕</button>
+              <button className="iconbtn" onClick={() => setSharing(null)} aria-label={t("Close")}>✕</button>
             </div>
             <div className="share-body">
               <label className="share-msg">
-                <span>Your message <span className="muted">— optional, but a note makes {sharing.urls.length > 1 ? "them" : "the link"} look trustworthy, not like spam</span></span>
+                <span>
+                  {t("Your message")}{" "}
+                  <span className="muted">
+                    {sharing.urls.length > 1
+                      ? t("— optional, but a note makes the links look trustworthy, not like spam")
+                      : t("— optional, but a note makes the link look trustworthy, not like spam")}
+                  </span>
+                </span>
                 <textarea
                   className="fld-input"
                   rows={2}
-                  placeholder={hostOf(sharing.dest) ? `e.g. Here's the ${hostOf(sharing.dest)} page I mentioned…` : "e.g. Here are the links I mentioned…"}
+                  placeholder={hostOf(sharing.dest) ? t("e.g. Here's the {host} page I mentioned…", { host: hostOf(sharing.dest) }) : t("e.g. Here are the links I mentioned…")}
                   value={shareMsg}
                   onChange={(e) => setShareMsg(e.target.value)}
                 />
               </label>
-              {sharing.urls.length > 1 && <pre className="share-list">{sharing.urls.join("\n")}</pre>}
+              {sharing.urls.length > 1 && <pre className="share-list" dir="ltr">{sharing.urls.join("\n")}</pre>}
               <ShareButtons
                 content={sharing.urls.length > 1 ? bulkShareContent(sharing.urls, shareMsg) : shareContent(sharing.urls[0], sharing.dest, shareMsg)}
                 social={sharing.urls.length === 1}

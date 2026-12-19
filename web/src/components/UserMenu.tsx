@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { avatarColor, initials } from "../lib/avatar";
 import type { Me } from "../api/types";
+import { t } from "../lib/i18n";
 
 // The top-right account menu: an initials avatar that opens a dropdown (identity + navigation +
 // sign out), the way most "standard" web apps present the signed-in user.
@@ -43,16 +44,16 @@ export function UserMenu({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
             <span className="avatar lg" style={{ background: bg }}>{ini}</span>
             <div className="usermenu-id">
               <strong title={display}>{display}</strong>
-              <span className="muted" title={me.email}>{me.email}</span>
+              <span className="muted" title={me.email} dir="ltr">{me.email}</span>
             </div>
           </div>
-          <button className="usermenu-item" role="menuitem" onClick={() => go("/settings")}><span className="g">⚙️</span> Settings</button>
-          <button className="usermenu-item" role="menuitem" onClick={() => go("/organizations")}><span className="g">🏢</span> Organizations</button>
+          <button className="usermenu-item" role="menuitem" onClick={() => go("/settings")}><span className="g">⚙️</span> {t("Settings")}</button>
+          <button className="usermenu-item" role="menuitem" onClick={() => go("/organizations")}><span className="g">🏢</span> {t("Organizations")}</button>
           {me.superadmin && (
-            <button className="usermenu-item" role="menuitem" onClick={() => go("/admin/settings")}><span className="g">🛡️</span> System settings</button>
+            <button className="usermenu-item" role="menuitem" onClick={() => go("/admin/settings")}><span className="g">🛡️</span> {t("System settings")}</button>
           )}
           <div className="usermenu-sep" />
-          <button className="usermenu-item" role="menuitem" onClick={() => { setOpen(false); onSignOut(); }}><span className="g">↩</span> Sign out</button>
+          <button className="usermenu-item" role="menuitem" onClick={() => { setOpen(false); onSignOut(); }}><span className="g">↩</span> {t("Sign out")}</button>
         </div>
       )}
     </div>

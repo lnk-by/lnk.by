@@ -1,13 +1,12 @@
 import { useState } from "react";
 import type { Schedule } from "../lib/schedule";
-import { LOCAL_TZ, scheduleToCEL, WEEKDAYS } from "../lib/schedule";
+import { LOCAL_TZ, monthNames, scheduleToCEL, weekdayNames } from "../lib/schedule";
+import { t } from "../lib/i18n";
 
 // ScheduleEditor builds a time-based condition from optional facets (days / time-of-day / months /
 // an absolute date window), ANDed together and evaluated in one zone. It is fully controlled: it owns
 // no state, it just patches the Schedule its parent holds. The parent stores the Schedule in the
 // branch's condition_ui and the generated CEL in condition_cel.
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const ZONES = [LOCAL_TZ, "UTC", "America/New_York", "America/Los_Angeles", "America/Sao_Paulo",
   "Europe/London", "Europe/Berlin", "Asia/Jerusalem", "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai",
@@ -42,27 +41,28 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
     v === "visitor" ? set({ visitorZone: true }) : set({ visitorZone: false, zone: v });
 
   const cel = scheduleToCEL(schedule);
+  const MONTHS = monthNames();
 
   return (
     <div className="sched">
       <div className="sched-row">
-        <label className="sched-label">Time zone</label>
+        <label className="sched-label">{t("Time zone")}</label>
         <select className="fld-input" value={zoneValue} onChange={(e) => onZone(e.target.value)}>
-          <option value="visitor">Visitor's zone (approx. from country)</option>
+          <option value="visitor">{t("Visitor's zone (approx. from country)")}</option>
           {ZONES.map((z) => (
-            <option key={z} value={z}>{z === LOCAL_TZ ? `${z} (yours)` : z}</option>
+            <option key={z} value={z}>{z === LOCAL_TZ ? t("{zone} (yours)", { zone: z }) : z}</option>
           ))}
         </select>
       </div>
 
       <div className="sched-row">
-        <label className="sched-label">On days</label>
+        <label className="sched-label">{t("On days")}</label>
         <div className="sched-days">
-          {WEEKDAYS.map((name, d) => (
+          {weekdayNames().map((name, d) => (
             <button
               type="button"
               key={d}
-              title="Shift-click to select a range"
+              title={t("Shift-click to select a range")}
               className={"sched-day" + (schedule.days.includes(d) ? " on" : "")}
               onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); }}
               onClick={(e) => clickDay(d, e.shiftKey)}
@@ -70,7 +70,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
               {name}
             </button>
           ))}
-          <span className="sched-note">{schedule.days.length === 0 ? "any day · shift-click for a range" : ""}</span>
+          <span className="sched-note">{schedule.days.length === 0 ? t("any day · shift-click for a range") : ""}</span>
         </div>
       </div>
 
@@ -81,7 +81,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
             checked={!!schedule.time}
             onChange={(e) => set({ time: e.target.checked ? { from: "09:00", to: "17:00" } : null })}
           />{" "}
-          Time of day
+          {t("Time of day")}
         </label>
         {schedule.time && (
           <div className="sched-range">
@@ -90,7 +90,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
             <span>→</span>
             <input type="time" className="fld-input" value={schedule.time.to}
               onChange={(e) => set({ time: { ...schedule.time!, to: e.target.value } })} />
-            {toMin(schedule.time.to) <= toMin(schedule.time.from) && <span className="sched-note">crosses midnight</span>}
+            {toMin(schedule.time.to) <= toMin(schedule.time.from) && <span className="sched-note">{t("crosses midnight")}</span>}
           </div>
         )}
       </div>
@@ -102,20 +102,20 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
             checked={!!schedule.months}
             onChange={(e) => set({ months: e.target.checked ? { from: 1, to: 12 } : null })}
           />{" "}
-          Months
+          {t("Months")}
         </label>
         {schedule.months && (
           <div className="sched-range">
             <select className="fld-input" value={schedule.months.from}
               onChange={(e) => set({ months: { ...schedule.months!, from: Number(e.target.value) } })}>
-              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
             </select>
             <span>→</span>
             <select className="fld-input" value={schedule.months.to}
               onChange={(e) => set({ months: { ...schedule.months!, to: Number(e.target.value) } })}>
-              {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
+              {MONTHS.map((m, i) => <option key={i} value={i + 1}>{m}</option>)}
             </select>
-            {schedule.months.to < schedule.months.from && <span className="sched-note">wraps over New Year</span>}
+            {schedule.months.to < schedule.months.from && <span className="sched-note">{t("wraps over New Year")}</span>}
           </div>
         )}
       </div>
@@ -127,7 +127,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
             checked={!!schedule.dates}
             onChange={(e) => set({ dates: e.target.checked ? { from: today(), to: FAR_FUTURE } : null })}
           />{" "}
-          Only between dates
+          {t("Only between dates")}
         </label>
         {schedule.dates && (
           <div className="sched-range">
@@ -141,7 +141,7 @@ export function ScheduleEditor({ schedule, onChange }: { schedule: Schedule; onC
       </div>
 
       <div className="sched-preview">
-        <span>Matches:</span> {cel ? <code>{cel}</code> : <em>always (no limits set)</em>}
+        <span>{t("Matches:")}</span> {cel ? <code dir="ltr">{cel}</code> : <em>{t("always (no limits set)")}</em>}
       </div>
     </div>
   );

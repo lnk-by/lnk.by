@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams, Link } from "react-router-dom";
 import { api } from "../api/client";
 import { session } from "../lib/session";
+import { t } from "../lib/i18n";
 
 // Opened from the verification email (/verify?token=…): verifies and logs the user in.
 export default function VerifyEmail() {
@@ -23,13 +24,13 @@ export default function VerifyEmail() {
   return (
     <div className="auth-wrap">
       <div className="card auth-card">
-        <h1 style={{ marginTop: 0 }}>Email verification</h1>
-        {state === "working" && <p className="sub"><span className="spinner" /> Verifying…</p>}
-        {state === "ok" && <p className="sub">Verified! Signing you in…</p>}
+        <h1 style={{ marginTop: 0 }}>{t("Email verification")}</h1>
+        {state === "working" && <p className="sub"><span className="spinner" /> {t("Verifying…")}</p>}
+        {state === "ok" && <p className="sub">{t("Verified! Signing you in…")}</p>}
         {state === "error" && (
           <>
-            <div className="err">This verification link is invalid or has expired.</div>
-            <Link className="btn btn-ghost" style={{ width: "100%", textAlign: "center" }} to="/login">Back to sign in</Link>
+            <div className="err">{t("This verification link is invalid or has expired.")}</div>
+            <Link className="btn btn-ghost" style={{ width: "100%", textAlign: "center" }} to="/login">{t("Back to sign in")}</Link>
           </>
         )}
       </div>

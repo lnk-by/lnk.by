@@ -1,3 +1,5 @@
+import { t } from "../lib/i18n";
+
 // A from/to date picker with presets (UTC dates), used by the fraud trend chart.
 
 const DAY_MS = 86_400_000;
@@ -31,11 +33,11 @@ export function RangePicker({
   return (
     <div className="range-bar">
       <label className="range-field">
-        <span>From</span>
+        <span>{t("From")}</span>
         <input type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
       </label>
       <label className="range-field">
-        <span>To</span>
+        <span>{t("To")}</span>
         <input type="date" value={to} min={from} max={today} onChange={(e) => setTo(e.target.value)} />
       </label>
       {presets && (

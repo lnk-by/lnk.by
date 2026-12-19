@@ -1,3 +1,5 @@
+import { fmtNum, t } from "../lib/i18n";
+
 // Tiny dependency-free charts (CSS/flex bars) for the analytics view.
 
 export interface Datum {
@@ -9,13 +11,13 @@ export interface Datum {
 
 /** A vertical bar chart. Bars scale to the max value; the last bar is emphasized. Pass minWidth
  * (px) to keep bars legible for dense series — the caller wraps it in a horizontally-scrolling box. */
-export function BarChart({ data, emptyText = "No data yet", minWidth, tone }: { data: Datum[]; emptyText?: string; minWidth?: number; tone?: "danger" }) {
-  if (data.length === 0) return <div className="chart-empty">{emptyText}</div>;
+export function BarChart({ data, emptyText, minWidth, tone }: { data: Datum[]; emptyText?: string; minWidth?: number; tone?: "danger" }) {
+  if (data.length === 0) return <div className="chart-empty">{emptyText ?? t("No data yet")}</div>;
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
     <div className={`vbars${tone ? ` vbars-${tone}` : ""}`} style={minWidth ? { minWidth } : undefined}>
       {data.map((d, i) => (
-        <div className="vbar" key={d.label} title={`${d.label}: ${d.value.toLocaleString()}`}>
+        <div className="vbar" key={d.label} title={`${d.label}: ${fmtNum(d.value)}`}>
           <span className="vbar-fill" style={{ height: `${Math.round((d.value / max) * 100)}%` }} data-last={i === data.length - 1 || undefined} />
           {d.tick !== undefined && <em className="vbar-tick">{d.tick}</em>}
         </div>
@@ -25,8 +27,8 @@ export function BarChart({ data, emptyText = "No data yet", minWidth, tone }: { 
 }
 
 /** A ranked list of horizontal bars (country / device breakdowns). */
-export function RankedBars({ data, emptyText = "No data yet" }: { data: Datum[]; emptyText?: string }) {
-  if (data.length === 0) return <div className="chart-empty">{emptyText}</div>;
+export function RankedBars({ data, emptyText }: { data: Datum[]; emptyText?: string }) {
+  if (data.length === 0) return <div className="chart-empty">{emptyText ?? t("No data yet")}</div>;
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
     <div className="hbars">
@@ -36,7 +38,7 @@ export function RankedBars({ data, emptyText = "No data yet" }: { data: Datum[];
           <span className="hbar-track">
             <span className="hbar-fill" style={{ width: `${Math.round((d.value / max) * 100)}%` }} />
           </span>
-          <span className="hbar-value tnum">{d.value.toLocaleString()}</span>
+          <span className="hbar-value tnum">{fmtNum(d.value)}</span>
         </div>
       ))}
     </div>
