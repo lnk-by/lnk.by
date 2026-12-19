@@ -55,7 +55,7 @@ type Summary struct {
 	ByHour     map[string]int            `json:"byHour,omitempty"`     // local hour of day "00".."23" -> clicks
 	ByHourDate map[string][]int          `json:"byHourDate,omitempty"` // local date -> [24] clicks
 	Dims       map[string]map[string]int `json:"dims,omitempty"`       // dim -> value -> clicks
-	// DimsByDay splits the source (QR vs link) and qr (code ref) breakdowns by day: dim -> value -> date
+	// DimsByDay splits the source (QR vs link), qr (code ref) and campaign tag breakdowns by day: dim -> value -> date
 	// -> clicks. Dates are local from DimsHourlySince on and UTC days before it. Only values in Dims appear,
 	// so a value folded into (other) there is folded here too.
 	DimsByDay map[string]map[string]map[string]int `json:"dimsByDay,omitempty"`
@@ -81,8 +81,14 @@ type CampaignClicks struct {
 }
 
 // dailyDims are the breakdowns also returned per day and hour (DimsByDay, DimsByHourDate, DimsByHour), for
-// the time charts; click_dim_hourly holds exactly these.
-var dailyDims = map[string]bool{DimSource: true, DimQR: true}
+// the time charts: the HourlyDims, which click_dim_hourly holds.
+var dailyDims = func() map[string]bool {
+	m := map[string]bool{}
+	for _, d := range HourlyDims {
+		m[d] = true
+	}
+	return m
+}()
 
 // maxDimValues bounds each breakdown in a response; the long tail is summed into (other).
 const maxDimValues = 100
@@ -303,7 +309,7 @@ GROUP BY r.key, k.campaign_id HAVING sum(r.n - r.bots) > 0 ORDER BY c DESC, r.ke
 }
 
 // dims fills the breakdowns. They are stored per UTC day, so the local range is read as UTC days; with a
-// non-UTC zone the edges can be off by the zone's offset. The source and qr breakdowns are also stored per
+// non-UTC zone the edges can be off by the zone's offset. The source, qr and tag breakdowns are also stored per
 // UTC hour (click_dim_hourly, from migration 0035 on): from the first full day of those, their per-day
 // series is built from the hours in the viewer's zone, and their hour series come only from there.
 //

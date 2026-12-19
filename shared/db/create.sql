@@ -524,8 +524,8 @@ CREATE TABLE IF NOT EXISTS click_dim_daily (
 );
 CREATE INDEX IF NOT EXISTS idx_click_dim_daily_day ON click_dim_daily (day);
 
--- The source (qr | link) and qr (code ref) breakdowns again, per UTC hour, so QR scans can be shown by
--- hour and in the viewer's time zone. Same values as click_dim_daily; written in the same statement.
+-- The source (qr | link), qr (code ref) and campaign tag (ref, utm_*) breakdowns again, per UTC hour, so
+-- they can be shown over time, by hour and in the viewer's time zone (stats.HourlyDims). Same values as click_dim_daily; written in the same statement.
 CREATE TABLE IF NOT EXISTS click_dim_hourly (
 	key    VARCHAR(32)  NOT NULL,
 	at     TIMESTAMP    NOT NULL,  -- start of the UTC hour

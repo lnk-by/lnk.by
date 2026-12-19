@@ -96,10 +96,11 @@ stays as is.
 clicks before this migration). Range-based breakdowns come from `click_dim_daily`, so they start at migration day;
 the UI says so for ranges that begin earlier. They can be dropped once history in the new table is long enough.
 
-**Hourly QR breakdowns (migration 0035).** `click_dim_hourly (key, at, dim, value, clicks)`: the `source` and
-`qr` breakdowns again, per UTC hour (`at` = start of the hour), written in the same statement as `click_dim_daily`
-(one more data-modifying CTE, no extra round trip). It lets QR scans be shown by hour of day, on hourly charts and in
-the viewer's time zone. It starts at migration day: the summary builds the per-day QR/link series from it from its
+**Hourly QR and tag breakdowns (migration 0035).** `click_dim_hourly (key, at, dim, value, clicks)`: the `source`,
+`qr` and campaign tag (`ref`, `utm_source`, `utm_medium`, `utm_campaign`) breakdowns again (`stats.HourlyDims`), per UTC hour (`at` = start of the hour), written in the same statement as `click_dim_daily`
+(one more data-modifying CTE, no extra round trip). It lets QR scans and tags be shown as lines over time, by hour of day,
+on hourly charts and in the viewer's time zone. A tag value new for the day past the per-day cap (200) is stored as
+`(other)` in both tables, so visitor-made tags cannot grow the hourly table without bound. It starts at migration day: the summary builds the per-day QR/link series from it from its
 first full UTC day on and from `click_dim_daily` (UTC days) before; hour series exist only from it. Purged with the
 other per-day tables.
 
@@ -155,7 +156,7 @@ The receivers classify bot vs human with the user-agent parser already in use.
   "byHourDate": {"2026-12-01": [0, 1, "..."]},
   "dims": {"referrer": {"x.com": 40}, "country": {}, "device": {}, "os": {}, "browser": {},
            "source": {"qr": 10, "link": 1190}, "qr": {"flyer": 7}, "ref": {}, "utm_source": {}},
-  "dimsByDay": {"source": {"qr": {"2026-12-01": 3}, "link": {"2026-12-01": 37}},   // source and qr only; local dates
+  "dimsByDay": {"source": {"qr": {"2026-12-01": 3}, "link": {"2026-12-01": 37}},   // source, qr and tags; local dates
                 "qr": {"flyer": {"2026-12-01": 3}}},                                // from dimsHourlySince, UTC days before
   "dimsByHourDate": {"source": {"qr": {"2026-12-01": [0, 1, "..."]}}, "qr": {}},    // local date -> 24 hours
   "dimsByHour": {"source": {"qr": {"18": 2}}, "qr": {"flyer": {"18": 2}}},          // local hour of day

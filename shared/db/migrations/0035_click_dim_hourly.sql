@@ -1,5 +1,6 @@
--- 0035_click_dim_hourly: the source (qr | link) and qr (code ref) click breakdowns per UTC hour, so
--- QR scans can be shown by hour of day, on hourly charts, and in the viewer's time zone. Recorded from
+-- 0035_click_dim_hourly: the source (qr | link), qr (code ref) and campaign tag (ref, utm_source,
+-- utm_medium, utm_campaign) click breakdowns per UTC hour, so QR scans and tags can be shown over time,
+-- by hour of day, on hourly charts, and in the viewer's time zone. Recorded from
 -- this migration on; earlier periods keep the per-day breakdowns only (click_dim_daily). Safe to re-run.
 
 CREATE TABLE IF NOT EXISTS click_dim_hourly (

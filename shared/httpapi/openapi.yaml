@@ -1864,7 +1864,7 @@ components:
           additionalProperties: { type: object, additionalProperties: { type: integer } }
         dimsByDay:
           type: object
-          description: "The source (qr, link) and qr (code ref) breakdowns per day: dimension -> value -> date -> clicks. Local dates from dimsHourlySince on, UTC days before. Same values as dims."
+          description: "The source (qr, link), qr (code ref) and campaign tag (ref, utm_source, utm_medium, utm_campaign) breakdowns per day: dimension -> value -> date -> clicks. Local dates from dimsHourlySince on, UTC days before. Same values as dims."
           additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
         dimsByHourDate:
           type: object
