@@ -6,7 +6,7 @@ package landingpage
 type Field struct {
 	Key     string   `json:"key"`
 	Label   string   `json:"label"`
-	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | language | channels | list
+	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | language | channels | list | categoryGroups | categories
 	Item    []Field  `json:"item,omitempty"`    // for Type=="list": the fields of one repeated item
 	Options []string `json:"options,omitempty"` // for Type=="select": the choices
 }
@@ -173,7 +173,11 @@ var Templates = []TemplateInfo{
 				{Key: "text", Label: "Description", Type: "textarea"},
 				{Key: "price", Label: "Price / note", Type: "text"},
 				{Key: "href", Label: "Link (optional)", Type: "url"},
+				// the ids of the item's categories (see categories.go)
+				{Key: "categories", Label: "Categories", Type: "categories"},
 			}},
+			// the category groups dishes can be filtered by: [{id, name, categories: [{id, name}]}]
+			{Key: "categoryGroups", Label: "Categories", Type: "categoryGroups"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
@@ -181,8 +185,13 @@ var Templates = []TemplateInfo{
 		Defaults: map[string]any{
 			"name": "Our menu",
 			"items": []any{
-				map[string]any{"title": "Dish one", "text": "A short, tasty description.", "price": "$12"},
-				map[string]any{"title": "Dish two", "text": "A short, tasty description.", "price": "$14"},
+				map[string]any{"title": "Dish one", "text": "A short, tasty description.", "price": "$12", "categories": []any{"appetizers", "vegetarian"}},
+				map[string]any{"title": "Dish two", "text": "A short, tasty description.", "price": "$14", "categories": []any{"mains", "meat"}},
+			},
+			"categoryGroups": []any{
+				categoryGroup("course", "Course", "appetizers", "Appetizers", "soups", "Soups", "salads", "Salads", "mains", "Main dishes",
+					"desserts", "Desserts", "cold-drinks", "Cold drinks", "hot-drinks", "Hot drinks", "alcohol", "Alcohol"),
+				categoryGroup("diet", "Diet", "meat", "Meat", "fish", "Fish", "vegetarian", "Vegetarian", "vegan", "Vegan", "spicy", "Spicy"),
 			},
 			"bg": "#fffdf8", "textColor": "#201a12", "accent": "#c2410c",
 		},
@@ -249,6 +258,15 @@ var Templates = []TemplateInfo{
 			"bg": "#f7f5f0", "textColor": "#1d1b16", "buttonBg": "#1d1b16", "buttonColor": "#ffffff",
 		},
 	},
+}
+
+// categoryGroup builds a default menu category group from its id, name and (id, name) pairs.
+func categoryGroup(id, name string, cats ...string) map[string]any {
+	list := make([]any, 0, len(cats)/2)
+	for i := 0; i+1 < len(cats); i += 2 {
+		list = append(list, map[string]any{"id": cats[i], "name": cats[i+1]})
+	}
+	return map[string]any{"id": id, "name": name, "categories": list}
 }
 
 // TemplateByName returns the registry entry for a template name.

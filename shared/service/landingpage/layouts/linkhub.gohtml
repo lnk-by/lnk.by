@@ -20,10 +20,10 @@
 </head>
 <body>
   <main class="hub">
-    {{if .avatar}}<img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">{{end}}
+    {{if or .avatar editing}}<img class="avatar" src="{{.avatar}}" alt="" data-field="avatar">{{end}}
     <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
     <p class="bio" dir="auto" data-field="bio">{{.bio}}</p>
-    <div class="links" data-page="{{.pageId}}"></div>
+    <div class="links" data-page="{{.pageId}}"{{if editing}} data-lnkby-add="links"{{end}}></div>
   </main>
   <script>
   // Buttons come from the page's attached router, resolved live by page id (no re-bake on change).

@@ -458,15 +458,16 @@ export const api = {
   deleteRouter: (id: string) => request<unknown>(`/routers/${id}`, { method: "DELETE", orgScoped: true }),
 
   // preview returns raw HTML (not JSON), so it bypasses the JSON wrapper
-  // lang: which of the page's languages to render ("" = its default).
-  previewPage: async (template: string, configuration: Record<string, unknown>, lang = ""): Promise<string> => {
+  // lang: which of the page's languages to render ("" = its default). editing: the page editor's preview,
+  // with in-place editing marks and placeholders for empty fields.
+  previewPage: async (template: string, configuration: Record<string, unknown>, lang = "", editing = false): Promise<string> => {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
     if (session.orgId) headers["X-Org-Id"] = session.orgId;
     const res = await fetch(BASE + "/page-preview", {
       method: "POST",
       headers,
-      body: JSON.stringify({ template, configuration, lang }),
+      body: JSON.stringify({ template, configuration, lang, editing }),
     });
     if (!res.ok) throw new ApiError(res.status, t("Preview failed."));
     return res.text();

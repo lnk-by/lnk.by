@@ -103,6 +103,10 @@
     "one": "{count} day",
     "other": "{count} days"
   },
+  "{count} dishes lose it.": {
+    "one": "{count} dish loses it.",
+    "other": "{count} dishes lose it."
+  },
   "{count} hours": {
     "one": "{count} hour",
     "other": "{count} hours"

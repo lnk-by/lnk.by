@@ -23,15 +23,24 @@
     .f-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
     .f-opt input { width: 17px; height: 17px; accent-color: var(--accent, #1b35e0); }
     .f-submit { margin-top: 6px; align-self: flex-start; font: inherit; font-weight: 650; font-size: 15px; background: var(--btn, #1b35e0); color: var(--btnText, #fff); border: 0; border-radius: 10px; padding: 12px 26px; cursor: pointer; }
-    .f-submit:hover { filter: brightness(1.05); }
+    .f-submit:hover { filter: brightness(1.05); }{{if editing}}
+    .f-q[data-list] { padding: 6px 10px; margin: -6px -10px; border-radius: 10px; }{{end}}
   </style>
 </head>
 <body>
   <main class="form-wrap">
     <h1 class="f-title" dir="auto" data-field="name">{{.name}}</h1>
-    {{if .subtitle}}<p class="f-sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
-    <form class="f-form" method="post" action="/landingpages/{{.pageId}}/submit">
-      {{range .questions}}{{if .label}}{{$label := .label}}
+    {{if or .subtitle editing}}<p class="f-sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
+    <form class="f-form" method="post" action="/landingpages/{{.pageId}}/submit"{{if editing}} data-list-box="questions"{{end}}>
+      {{range $i, $q := .questions}}{{if editing}}
+      <div class="f-q" data-list="questions" data-index="{{$i}}" data-type-field="type" data-type="{{.type}}">
+        <label class="f-q-label" dir="auto" data-item-field="label">{{.label}}</label>
+        {{if eq .type "textarea"}}<textarea class="f-input" rows="3" tabindex="-1" readonly></textarea>
+        {{else if or (eq .type "radio") (eq .type "checkbox")}}{{$type := .type}}<div class="f-opts" data-choices="options">{{range lines .options}}<div class="f-opt"><input type="{{$type}}" tabindex="-1" disabled> <span dir="auto" data-choice>{{.}}</span></div>{{else}}<div class="f-opt"><input type="{{$type}}" tabindex="-1" disabled> <span dir="auto" data-choice></span></div>{{end}}</div>
+        {{else}}<input class="f-input" type="text" tabindex="-1" readonly>
+        {{end}}
+      </div>
+      {{else if .label}}{{$label := .label}}
       <div class="f-q">
         <label class="f-q-label">{{.label}}</label>
         {{if eq .type "textarea"}}<textarea class="f-input" name="{{$label}}" rows="3"></textarea>
@@ -41,7 +50,7 @@
         {{end}}
       </div>
       {{end}}{{end}}
-      <button class="f-submit" type="submit">{{with .submitLabel}}{{.}}{{else}}{{t "Submit"}}{{end}}</button>
+      {{if editing}}<span class="f-submit" dir="auto" data-field="submitLabel" data-placeholder="{{t "Submit"}}">{{.submitLabel}}</span>{{else}}<button class="f-submit" type="submit">{{with .submitLabel}}{{.}}{{else}}{{t "Submit"}}{{end}}</button>{{end}}
     </form>
   </main>
   {{template "langbar" .}}

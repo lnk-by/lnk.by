@@ -1314,12 +1314,18 @@ func previewPage(c *gin.Context) {
 		Template      string             `json:"template"`
 		Configuration landingpage.Config `json:"configuration"`
 		Lang          string             `json:"lang"` // which of the page's languages; "" = its default
+		// Editing renders the editor's in-place editing marks and placeholders (never in published pages).
+		Editing bool `json:"editing"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid preview request", service.ErrValidation))
 		return
 	}
-	html, err := landingpage.GenerateLang(&landingpage.LandingPage{Template: body.Template, Configuration: body.Configuration}, body.Lang)
+	render := landingpage.GenerateLang
+	if body.Editing {
+		render = landingpage.GenerateEditing
+	}
+	html, err := render(&landingpage.LandingPage{Template: body.Template, Configuration: body.Configuration}, body.Lang)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err) // maps ErrValidation -> 400
 		return

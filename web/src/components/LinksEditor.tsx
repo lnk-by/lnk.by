@@ -1,99 +1,82 @@
-import { useState } from "react";
-import { useEscape } from "../lib/useEscape";
-import { useOverlayClose } from "../lib/useOverlayClose";
 import { t } from "../lib/i18n";
+import { MAX_LINKS, type LinkRow, type ListOp } from "../lib/pageLists";
+import type { PreviewTarget } from "../lib/previewEditor";
+import { ItemCard, ItemOps } from "./ListEditor";
 
-export interface LinkRow {
-  text: string;
-  url: string;
-}
-
-const MAX = 5;
-
-// LinksEditor edits a link-in-bio page's buttons as rows — each a Text (🔤) and a URL (🔗) field
-// together — so the destination can't be confused with the label. Writes back to the page config.
+// A link-in-bio page's buttons in the page editor's side panel: each a text (🔤, what visitors see) and
+// a URL (🔗, where it goes), so the two can't be confused. A row's index is its slot (link1 … link5).
+// With lang (a translation) only the texts are edited. Also edited in place in the preview.
 export function LinksEditor({
-  initial,
-  onApply,
-  onClose,
+  rows,
+  lang,
+  openItem,
+  setOpenItem,
+  onField,
+  onOp,
+  onHighlight,
 }: {
-  initial: LinkRow[];
-  onApply: (rows: LinkRow[]) => void;
-  onClose: () => void;
+  rows: LinkRow[];
+  lang?: string;
+  openItem: number | null;
+  setOpenItem: (slot: number | null) => void;
+  onField: (slot: number, key: string, value: string) => void;
+  onOp: (op: ListOp, slot: number, to?: number) => void;
+  onHighlight: (target: PreviewTarget) => void;
 }) {
-  useEscape(onClose);
-  const overlay = useOverlayClose(onClose);
-  const [rows, setRows] = useState<LinkRow[]>(initial.length ? initial : [{ text: "", url: "" }]);
-
-  const setRow = (i: number, patch: Partial<LinkRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const addRow = () => setRows((rs) => (rs.length < MAX ? [...rs, { text: "", url: "" }] : rs));
-  const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
-  const move = (i: number, d: number) =>
-    setRows((rs) => {
-      const j = i + d;
-      if (j < 0 || j >= rs.length) return rs;
-      const copy = [...rs];
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-      return copy;
-    });
-
-  function done() {
-    onApply(rows.filter((r) => r.url.trim() || r.text.trim()));
-    onClose();
-  }
-
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
   return (
-    <div className="modal-overlay" {...overlay}>
-      <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div>
-            <h2>{t("Links")}</h2>
-            <div className="sub">{t("Each button has a text (what visitors see) and a URL (where it goes).")}</div>
-          </div>
-          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
-        </div>
-
-        <div className="links-body">
-          {rows.map((row, i) => (
-            <div className="link-card" key={i}>
-              <div className="link-card-head">
-                <span className="link-num">{t("Link {n}", { n: i + 1 })}</span>
-                <div className="link-reorder">
-                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
-                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label={t("Move down")}>▼</button>
-                </div>
-                <button className="iconbtn icon danger" onClick={() => removeRow(i)} aria-label={t("Remove link")}>✕</button>
-              </div>
-              <div className="link-field">
-                <span className="link-field-ico" title={t("Button text")} aria-hidden="true">🔤</span>
-                <input
-                  className="link-field-input"
-                  placeholder={t("Button text (e.g. My website)")}
-                  value={row.text}
-                  onChange={(e) => setRow(i, { text: e.target.value })}
-                />
-              </div>
+    <div className="pitems">
+      {!lang && <div className="muted pitems-hint">{t("Each button has a text (what visitors see) and a URL (where it goes).")}</div>}
+      {rows.length === 0 && <div className="muted pitems-empty">{t("Nothing yet — add your first below.")}</div>}
+      {rows.map((row, pos) => {
+        const labelKey = lang ? `label@${lang}` : "label";
+        return (
+          <ItemCard
+            key={row.slot}
+            id={`li-links-${row.slot}`}
+            n={pos + 1}
+            summary={row.label || <bdi dir="ltr">{row.url}</bdi>}
+            open={openItem === row.slot}
+            onToggle={() => {
+              setOpenItem(openItem === row.slot ? null : row.slot);
+              onHighlight({ list: "links", index: row.slot });
+            }}
+            ops={!lang && <ItemOps index={row.slot} pos={pos} count={rows.length} max={MAX_LINKS} onOp={onOp} />}
+            dnd={lang ? undefined : { list: "links", index: row.slot, pos, onMove: (slot, to) => onOp("move", slot, to) }}
+          >
+            <div className="link-field">
+              <span className="link-field-ico" title={t("Button text")} aria-hidden="true">🔤</span>
+              <input
+                className="link-field-input"
+                dir="auto"
+                aria-label={t("Button text")}
+                placeholder={lang ? row.label : t("Button text (e.g. My website)")}
+                value={str(row[labelKey])}
+                onFocus={() => onHighlight({ list: "links", index: row.slot, field: "label" })}
+                onChange={(e) => onField(row.slot, labelKey, e.target.value)}
+              />
+            </div>
+            {!lang && (
               <div className="link-field">
                 <span className="link-field-ico" title={t("Destination URL")} aria-hidden="true">🔗</span>
                 <input
                   className="link-field-input"
                   type="url"
                   dir="ltr"
+                  aria-label={t("Destination URL")}
                   placeholder="https://example.com"
                   value={row.url}
-                  onChange={(e) => setRow(i, { url: e.target.value })}
+                  onFocus={() => onHighlight({ list: "links", index: row.slot })}
+                  onChange={(e) => onField(row.slot, "url", e.target.value)}
                 />
               </div>
-            </div>
-          ))}
-          {rows.length < MAX && <button className="btn btn-ghost btn-sm" onClick={addRow}>{t("+ Add link")}</button>}
-        </div>
-
-        <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
-          <button className="btn btn-primary" onClick={done}>{t("Done")}</button>
-        </div>
-      </div>
+            )}
+          </ItemCard>
+        );
+      })}
+      {!lang && rows.length < MAX_LINKS && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOp("add", rows.length)}>{t("+ Add link")}</button>
+      )}
     </div>
   );
 }

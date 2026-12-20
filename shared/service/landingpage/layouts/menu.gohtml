@@ -22,25 +22,79 @@
     .m-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
     .m-name { font-size: 17px; font-weight: 680; }
     .m-price { font-weight: 700; color: var(--accent, #c2410c); white-space: nowrap; }
-    .m-text { margin: 4px 0 0; font-size: 14px; opacity: 0.8; }
+    .m-text { margin: 4px 0 0; font-size: 14px; opacity: 0.8; }{{if menuFilters .}}
+    .m-filters { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 22px; }
+    .m-title + .m-filters { margin-top: 20px; }
+    .m-filters[hidden], .m-item[hidden], .m-none[hidden] { display: none; }
+    .m-group { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; }
+    .m-group-name { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.6; margin-inline-end: 2px; }
+    .m-chip { font: inherit; font-size: 13.5px; font-weight: 600; line-height: 1.2; min-height: 34px; padding: 7px 13px; border-radius: 999px; cursor: pointer; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, var(--text, #201a12) 22%, transparent); }
+    .m-chip:hover { border-color: var(--accent, #c2410c); }
+    .m-chip:focus-visible { outline: 2px solid var(--accent, #c2410c); outline-offset: 2px; }
+    .m-chip[aria-pressed="true"] { background: var(--accent, #c2410c); border-color: var(--accent, #c2410c); color: var(--bg, #fffdf8); }
+    .m-none { text-align: center; opacity: 0.7; margin: 8px 0 0; }{{end}}
   </style>
 </head>
 <body>
   <main class="menu">
     <h1 class="m-title" dir="auto" data-field="name">{{.name}}</h1>
-    {{if .subtitle}}<p class="m-sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
-    <div class="m-items">
-      {{range .items}}{{if or .title .text .image}}
-      {{if .href}}<a class="m-item" href="{{.href}}" target="_blank" rel="noopener">{{else}}<div class="m-item">{{end}}
-        {{if .image}}<img class="m-img" src="{{.image}}" alt="">{{end}}
+    {{if or .subtitle editing}}<p class="m-sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}{{with menuFilters .}}
+    <nav class="m-filters" aria-label="{{t "Filter dishes"}}" hidden>
+      <div class="m-group"><button type="button" class="m-chip m-all" aria-pressed="true">{{t "All"}}</button></div>
+      {{range .}}<div class="m-group" role="group"{{with .Name}} aria-label="{{.}}"{{end}}>{{with .Name}}<span class="m-group-name" dir="auto">{{.}}</span>{{end}}{{range .Cats}}<button type="button" class="m-chip" data-group="{{.Group}}" data-cat="{{.ID}}" aria-pressed="false" dir="auto">{{.Name}}</button>{{end}}</div>
+      {{end}}
+    </nav>{{end}}
+    <div class="m-items"{{if editing}} data-list-box="items"{{end}}>
+      {{range $i, $it := .items}}{{if or .title .text .image editing}}
+      {{if and .href (not editing)}}<a class="m-item" href="{{.href}}" target="_blank" rel="noopener"{{with catIDs .categories}} data-cats="{{.}}"{{end}}>{{else}}<div class="m-item"{{with catIDs .categories}} data-cats="{{.}}"{{end}}{{if editing}} data-list="items" data-index="{{$i}}" data-url-field="href" data-url="{{.href}}" data-image-field="image" data-cats-field="categories"{{end}}>{{end}}
+        {{if .image}}<img class="m-img" src="{{.image}}" alt=""{{if editing}} data-item-image="image"{{end}}>{{end}}
         <div class="m-body">
-          <div class="m-row"><span class="m-name" dir="auto">{{.title}}</span>{{if .price}}<span class="m-price">{{.price}}</span>{{end}}</div>
-          {{if .text}}<p class="m-text" dir="auto">{{.text}}</p>{{end}}
+          <div class="m-row"><span class="m-name" dir="auto"{{if editing}} data-item-field="title"{{end}}>{{.title}}</span>{{if or .price editing}}<span class="m-price"{{if editing}} dir="auto" data-item-field="price" data-optional{{end}}>{{.price}}</span>{{end}}</div>
+          {{if or .text editing}}<p class="m-text" dir="auto"{{if editing}} data-item-field="text" data-optional{{end}}>{{.text}}</p>{{end}}
         </div>
-      {{if .href}}</a>{{else}}</div>{{end}}
+      {{if and .href (not editing)}}</a>{{else}}</div>{{end}}
       {{end}}{{end}}
-    </div>
-  </main>
+    </div>{{if menuFilters .}}
+    <p class="m-none" hidden>{{t "No dishes match the chosen categories."}}</p>{{end}}
+  </main>{{if menuFilters .}}
+  <script>
+  // Category filter: OR within a group, AND across groups ("Soups" + "Salads" + "Vegan" = vegan soups
+  // and vegan salads). Without JavaScript the chips stay hidden and every dish shows.
+  (function () {
+    var nav = document.querySelector(".m-filters");
+    if (!nav) return;
+    var all = nav.querySelector(".m-all");
+    var chips = Array.prototype.slice.call(nav.querySelectorAll("[data-cat]"));
+    var items = Array.prototype.slice.call(document.querySelectorAll(".m-items > .m-item"));
+    var none = document.querySelector(".m-none");
+    function apply() {
+      var sel = {}, groups = [];
+      chips.forEach(function (c) {
+        if (c.getAttribute("aria-pressed") !== "true") return;
+        var g = c.getAttribute("data-group");
+        if (!sel[g]) { sel[g] = []; groups.push(g); }
+        sel[g].push(c.getAttribute("data-cat"));
+      });
+      all.setAttribute("aria-pressed", groups.length ? "false" : "true");
+      var shown = 0;
+      items.forEach(function (it) {
+        var cats = (it.getAttribute("data-cats") || "").split(" ");
+        var ok = groups.every(function (g) { return sel[g].some(function (c) { return cats.indexOf(c) >= 0; }); });
+        it.hidden = !ok;
+        if (ok) shown++;
+      });
+      if (none) none.hidden = shown > 0;
+    }
+    nav.addEventListener("click", function (e) {
+      var b = e.target.closest ? e.target.closest("button") : null;
+      if (!b) return;
+      if (b === all) chips.forEach(function (c) { c.setAttribute("aria-pressed", "false"); });
+      else b.setAttribute("aria-pressed", b.getAttribute("aria-pressed") === "true" ? "false" : "true");
+      apply();
+    });
+    nav.hidden = false;
+  })();
+  </script>{{end}}
   {{template "langbar" .}}
 </body>
 </html>
