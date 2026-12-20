@@ -204,15 +204,15 @@ type auditSpec struct {
 	action     string
 	objectType string
 	kind       specKind
-	twin       string                                       // GET route (":param" filled from this request) returning the object's state
-	pick       func(c *gin.Context, v any) map[string]any   // picks the object out of a twin that returns a list
-	idParam    string                                       // route param holding the object id ("id" by default; "-" = none)
+	twin       string                                                    // GET route (":param" filled from this request) returning the object's state
+	pick       func(c *gin.Context, v any) map[string]any                // picks the object out of a twin that returns a list
+	idParam    string                                                    // route param holding the object id ("id" by default; "-" = none)
 	id         func(c *gin.Context, before, after map[string]any) string // computes the object id instead
-	body       []string                                     // request fields recorded as the action's parameters
-	platform   bool                                         // a platform-level entry (no organization)
-	opts       []audit.DiffOption                           // marks fields as secret / omitted / skipped
-	dynamic    func(c *gin.Context, resp map[string]any) string // the action, decided after the fact
-	self       bool                                         // the object is the actor (accepting an invitation)
+	body       []string                                                  // request fields recorded as the action's parameters
+	platform   bool                                                      // a platform-level entry (no organization)
+	opts       []audit.DiffOption                                        // marks fields as secret / omitted / skipped
+	dynamic    func(c *gin.Context, resp map[string]any) string          // the action, decided after the fact
+	self       bool                                                      // the object is the actor (accepting an invitation)
 }
 
 var landingPageOpts = []audit.DiffOption{audit.Omit("configuration"), audit.Skip("url")}
@@ -293,30 +293,30 @@ var orgPlanSkip = []audit.DiffOption{audit.Skip("blockedAttempts")}
 // auditSpecs: the actions recorded explicitly, by "METHOD route".
 var auditSpecs = map[string]auditSpec{
 	// organizations
-	"POST /organizations":                       {action: "org.created", objectType: "organization", kind: kindCreate},
-	"PUT /organizations/:id":                    {action: "org.updated", objectType: "organization", twin: "/organizations/:id", opts: orgPlanSkip},
-	"PUT /organizations/:id/status":             {action: "org.status_changed", objectType: "organization", twin: "/admin/organizations", pick: byField("id", "id"), opts: orgPlanSkip},
-	"PUT /organizations/:id/plan":               {action: "plan.changed", objectType: "organization", twin: "/organizations/:id/entitlements"},
-	"PUT /organizations/:id/expected-country":   {action: "org.settings_changed", objectType: "organization", twin: "/organizations/:id/expected-country"},
+	"POST /organizations":                         {action: "org.created", objectType: "organization", kind: kindCreate},
+	"PUT /organizations/:id":                      {action: "org.updated", objectType: "organization", twin: "/organizations/:id", opts: orgPlanSkip},
+	"PUT /organizations/:id/status":               {action: "org.status_changed", objectType: "organization", twin: "/admin/organizations", pick: byField("id", "id"), opts: orgPlanSkip},
+	"PUT /organizations/:id/plan":                 {action: "plan.changed", objectType: "organization", twin: "/organizations/:id/entitlements"},
+	"PUT /organizations/:id/expected-country":     {action: "org.settings_changed", objectType: "organization", twin: "/organizations/:id/expected-country"},
 	"PUT /organizations/:id/entitlement-override": {action: "org.entitlements_changed", objectType: "organization", twin: "/organizations/:id/entitlement-override"},
-	"POST /organizations/:id/move-content":      {action: "org.content_moved", objectType: "organization", kind: kindAct, body: []string{"targetOrgId", "newOrgName"}},
+	"POST /organizations/:id/move-content":        {action: "org.content_moved", objectType: "organization", kind: kindAct, body: []string{"targetOrgId", "newOrgName"}},
 	// DELETE /organizations/:id is recorded inside the deleting transaction (tenant.DeleteCascade: org.deleted).
 
 	// members and invitations
 	"PUT /organizations/:id/members/:cid/entitlement-override": {action: "member.entitlements_changed", objectType: "user", idParam: "cid", twin: "/organizations/:id/members/:cid/entitlement-override"},
-	"PATCH /organizations/:id/members/:cid":  {action: "member.role_changed", objectType: "user", idParam: "cid", twin: "/organizations/:id/members", pick: byField("customerId", "cid")},
-	"DELETE /organizations/:id/members/:cid": {action: "member.removed", dynamic: memberRemovedAction, objectType: "user", idParam: "cid", kind: kindDelete, twin: "/organizations/:id/members", pick: byField("customerId", "cid")},
-	"POST /invitations":                      {action: "member.invited", objectType: "invitation", kind: kindCreate, body: []string{"email", "role"}, id: fromRespToken},
-	"POST /invitations/:token/send":          {action: "member.invite_sent", objectType: "invitation", kind: kindAct, twin: "/invitations", pick: byField("token", "token"), id: fromParamToken},
-	"DELETE /invitations/:token":             {action: "member.invite_canceled", objectType: "invitation", kind: kindDelete, twin: "/invitations", pick: byField("token", "token"), id: fromParamToken},
-	"POST /invitations/accept":               {action: "member.added", objectType: "user", kind: kindAct, self: true},
+	"PATCH /organizations/:id/members/:cid":                    {action: "member.role_changed", objectType: "user", idParam: "cid", twin: "/organizations/:id/members", pick: byField("customerId", "cid")},
+	"DELETE /organizations/:id/members/:cid":                   {action: "member.removed", dynamic: memberRemovedAction, objectType: "user", idParam: "cid", kind: kindDelete, twin: "/organizations/:id/members", pick: byField("customerId", "cid")},
+	"POST /invitations":                                        {action: "member.invited", objectType: "invitation", kind: kindCreate, body: []string{"email", "role"}, id: fromRespToken},
+	"POST /invitations/:token/send":                            {action: "member.invite_sent", objectType: "invitation", kind: kindAct, twin: "/invitations", pick: byField("token", "token"), id: fromParamToken},
+	"DELETE /invitations/:token":                               {action: "member.invite_canceled", objectType: "invitation", kind: kindDelete, twin: "/invitations", pick: byField("token", "token"), id: fromParamToken},
+	"POST /invitations/accept":                                 {action: "member.added", objectType: "user", kind: kindAct, self: true},
 
 	// superadmins
-	"POST /superadmin-invites":              {action: "superadmin.invited", dynamic: superadminInviteAction, objectType: "user", kind: kindCreate, body: []string{"email"}, platform: true, id: fromRespToken},
-	"POST /superadmin-invites/:token/send":   {action: "superadmin.invite_sent", objectType: "invitation", kind: kindAct, platform: true, twin: "/superadmin-invites", pick: byField("token", "token"), id: fromParamToken},
-	"DELETE /superadmin-invites/:token":      {action: "superadmin.invite_canceled", objectType: "invitation", kind: kindDelete, platform: true, twin: "/superadmin-invites", pick: byField("token", "token"), id: fromParamToken},
-	"POST /superadmin-invites/accept":        {action: "superadmin.granted", objectType: "user", kind: kindAct, platform: true, self: true},
-	"DELETE /superadmins/:cid":               {action: "superadmin.revoked", objectType: "user", idParam: "cid", kind: kindDelete, platform: true, twin: "/superadmins", pick: byField("customerId", "cid")},
+	"POST /superadmin-invites":             {action: "superadmin.invited", dynamic: superadminInviteAction, objectType: "user", kind: kindCreate, body: []string{"email"}, platform: true, id: fromRespToken},
+	"POST /superadmin-invites/:token/send": {action: "superadmin.invite_sent", objectType: "invitation", kind: kindAct, platform: true, twin: "/superadmin-invites", pick: byField("token", "token"), id: fromParamToken},
+	"DELETE /superadmin-invites/:token":    {action: "superadmin.invite_canceled", objectType: "invitation", kind: kindDelete, platform: true, twin: "/superadmin-invites", pick: byField("token", "token"), id: fromParamToken},
+	"POST /superadmin-invites/accept":      {action: "superadmin.granted", objectType: "user", kind: kindAct, platform: true, self: true},
+	"DELETE /superadmins/:cid":             {action: "superadmin.revoked", objectType: "user", idParam: "cid", kind: kindDelete, platform: true, twin: "/superadmins", pick: byField("customerId", "cid")},
 
 	// user accounts and capability bundles
 	"POST /customers":                         {action: "user.created", objectType: "user", kind: kindCreate, platform: true},
@@ -328,19 +328,19 @@ var auditSpecs = map[string]auditSpec{
 	"PUT /entitlements/:id":                   {action: "entitlement.bundle_changed", objectType: "entitlement_bundle", twin: "/entitlements/:id", platform: true},
 
 	// plans, prices, billing
-	"POST /plans":                           {action: "plan.created", objectType: "plan", kind: kindCreate, platform: true, id: fieldID("plan")},
-	"PUT /plans/:plan":                      {action: "plan.updated", objectType: "plan", idParam: "plan", twin: "/plans", pick: byField("plan", "plan"), platform: true},
-	"DELETE /plans/:plan":                   {action: "plan.deleted", objectType: "plan", idParam: "plan", kind: kindDelete, twin: "/plans", pick: byField("plan", "plan"), platform: true},
-	"PUT /plans/:plan/prices":               {action: "plan.prices_changed", objectType: "plan", idParam: "plan", twin: "/billing/plan-prices", pick: allByField("plan", "plan", "prices"), platform: true},
-	"PUT /plans/:plan/access":               {action: "plan.access_changed", objectType: "plan", idParam: "plan", twin: "/plans", pick: byField("plan", "plan"), platform: true},
-	"POST /billing/plans":                   {action: "plan.created", objectType: "plan", kind: kindCreate, id: fieldID("plan")},
-	"PUT /billing/plans/:plan":              {action: "plan.updated", objectType: "plan", idParam: "plan", twin: "/billing/plans/:plan/composition"},
-	"DELETE /billing/plans/:plan":           {action: "plan.deleted", objectType: "plan", idParam: "plan", kind: kindDelete, twin: "/billing/plans/:plan/composition"},
+	"POST /plans":                            {action: "plan.created", objectType: "plan", kind: kindCreate, platform: true, id: fieldID("plan")},
+	"PUT /plans/:plan":                       {action: "plan.updated", objectType: "plan", idParam: "plan", twin: "/plans", pick: byField("plan", "plan"), platform: true},
+	"DELETE /plans/:plan":                    {action: "plan.deleted", objectType: "plan", idParam: "plan", kind: kindDelete, twin: "/plans", pick: byField("plan", "plan"), platform: true},
+	"PUT /plans/:plan/prices":                {action: "plan.prices_changed", objectType: "plan", idParam: "plan", twin: "/billing/plan-prices", pick: allByField("plan", "plan", "prices"), platform: true},
+	"PUT /plans/:plan/access":                {action: "plan.access_changed", objectType: "plan", idParam: "plan", twin: "/plans", pick: byField("plan", "plan"), platform: true},
+	"POST /billing/plans":                    {action: "plan.created", objectType: "plan", kind: kindCreate, id: fieldID("plan")},
+	"PUT /billing/plans/:plan":               {action: "plan.updated", objectType: "plan", idParam: "plan", twin: "/billing/plans/:plan/composition"},
+	"DELETE /billing/plans/:plan":            {action: "plan.deleted", objectType: "plan", idParam: "plan", kind: kindDelete, twin: "/billing/plans/:plan/composition"},
 	"PUT /billing/features/:feature/options": {action: "billing.feature_prices_changed", objectType: "feature", idParam: "feature", twin: "/billing/features", pick: byField("feature", "feature"), platform: true},
-	"PUT /billing/settings":                 {action: "billing.settings_changed", objectType: "billing_settings", idParam: "-", twin: "/billing/settings", platform: true},
-	"POST /billing/checkout":                {action: "subscription.checkout", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription", body: []string{"plan", "currency", "period"}},
-	"POST /billing/subscription/cancel":     {action: "subscription.canceled", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription"},
-	"POST /billing/subscription/resume":     {action: "subscription.resumed", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription"},
+	"PUT /billing/settings":                  {action: "billing.settings_changed", objectType: "billing_settings", idParam: "-", twin: "/billing/settings", platform: true},
+	"POST /billing/checkout":                 {action: "subscription.checkout", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription", body: []string{"plan", "currency", "period"}},
+	"POST /billing/subscription/cancel":      {action: "subscription.canceled", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription"},
+	"POST /billing/subscription/resume":      {action: "subscription.resumed", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription"},
 
 	// platform settings
 	"PUT /settings/:key": {action: "setting.changed", objectType: "setting", idParam: "key", twin: "/settings", pick: byField("key", "key"), platform: true},

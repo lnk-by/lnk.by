@@ -2,12 +2,12 @@ package httpapi_test
 
 import (
 	"bytes"
-	"net/http/httptest"
 	"context"
 	"encoding/csv"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
