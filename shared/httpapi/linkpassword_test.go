@@ -1,0 +1,263 @@
+package httpapi_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/linkpassword"
+	"github.com/lnk.by/shared/service/preview"
+	testdb "github.com/lnk.by/shared/test/db"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// visitResult is one request to the public redirect, without following redirects.
+type visitResult struct {
+	status   int
+	location string
+	body     string
+	cookies  []*http.Cookie
+}
+
+// visit GETs (password == nil) or POSTs the password form to /go/<key>, sending the given cookies.
+func visit(t *testing.T, key string, password *string, ua string, cookies ...*http.Cookie) visitResult {
+	t.Helper()
+	var req *http.Request
+	var err error
+	if password == nil {
+		req, err = http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+	} else {
+		form := url.Values{"password": {*password}}
+		req, err = http.NewRequest(http.MethodPost, srv.URL+"/go/"+key, strings.NewReader(form.Encode()))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+	}
+	require.NoError(t, err)
+	if ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := noFollow.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, _ := io.ReadAll(resp.Body)
+	return visitResult{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(body), cookies: resp.Cookies()}
+}
+
+func pw(s string) *string { return &s }
+
+// totalClicks reads a link's total click counter.
+func totalClicks(t *testing.T, key string) int {
+	t.Helper()
+	conn, err := db.Get(context.Background())
+	require.NoError(t, err)
+	defer conn.Release()
+	var n int
+	require.NoError(t, conn.QueryRow(context.Background(), "SELECT COALESCE((SELECT total FROM total_count WHERE key = $1), 0)", key).Scan(&n))
+	return n
+}
+
+func TestLinkPasswordFlow(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pw.test")
+		org := createOrg(t, alice, "PwCorp")
+
+		// the free plan has no password-protected links; ownerless (guest) links can't have one either
+		status, _ := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://secret.example/doc", "password": "letmein"})
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodPost, "/shorturls", "", "", map[string]any{"target": "https://secret.example/doc", "password": "letmein"})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		setPlan(t, org, 1)
+
+		// too short a password is a validation error
+		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://secret.example/doc", "password": "abc"})
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://secret.example/doc", "password": "letmein"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		assert.Equal(t, true, su["hasPassword"])
+		assert.NotContains(t, su, "password", "the password is never echoed")
+		assert.NotContains(t, su, "passwordHash")
+
+		status, got := do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, true, got["hasPassword"])
+		_, list := doListOrg(t, http.MethodGet, "/shorturls", alice, org)
+		require.Len(t, list, 1)
+		assert.Equal(t, true, list[0]["hasPassword"])
+
+		// a visitor gets the form; no click is counted for showing it
+		r := visit(t, key, nil, "Mozilla/5.0")
+		assert.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, `name="password"`)
+		assert.NotContains(t, r.body, "secret.example")
+		assert.Equal(t, 0, totalClicks(t, key))
+
+		// a crawler gets a neutral card — no target, no preview — and nothing is counted
+		r = visit(t, key, nil, "WhatsApp/2.23.20.0 A")
+		assert.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, "Protected link")
+		assert.NotContains(t, r.body, "secret.example")
+		assert.Equal(t, 0, totalClicks(t, key))
+		// ...and no target preview can be cached for a protected link
+		require.NoError(t, preview.Store(context.Background(), key, preview.Meta{Title: "Secret doc", Image: "https://secret.example/x.png"}))
+		_, cached := preview.Load(context.Background(), key)
+		assert.False(t, cached)
+
+		// wrong password → the form again with an error, still nothing counted
+		r = visit(t, key, pw("nope"), "Mozilla/5.0")
+		assert.Equal(t, http.StatusForbidden, r.status)
+		assert.Contains(t, r.body, "Wrong password")
+		assert.Empty(t, r.cookies)
+		assert.Equal(t, 0, totalClicks(t, key))
+
+		// right password → 303 to the target with the unlock cookie; the click is counted now
+		r = visit(t, key, pw("letmein"), "Mozilla/5.0")
+		require.Equal(t, http.StatusSeeOther, r.status)
+		assert.Equal(t, "https://secret.example/doc", r.location)
+		require.Len(t, r.cookies, 1)
+		unlock := r.cookies[0]
+		assert.Equal(t, linkpassword.CookieName(key), unlock.Name)
+		assert.True(t, unlock.HttpOnly)
+		assert.Equal(t, http.SameSiteLaxMode, unlock.SameSite)
+		assert.False(t, unlock.Secure, "plain-HTTP test server")
+		assert.Equal(t, 1, totalClicks(t, key))
+
+		// with the cookie the link redirects straight away (and counts)
+		r = visit(t, key, nil, "Mozilla/5.0", unlock)
+		assert.Equal(t, http.StatusFound, r.status)
+		assert.Equal(t, "https://secret.example/doc", r.location)
+		assert.Equal(t, 2, totalClicks(t, key))
+
+		// an edit that doesn't touch the password keeps it (and reports it)
+		status, upd := do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://secret.example/doc2"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, true, upd["hasPassword"])
+		r = visit(t, key, nil, "Mozilla/5.0", unlock)
+		assert.Equal(t, "https://secret.example/doc2", r.location, "same password version: the cookie still works")
+
+		// changing the password invalidates the cookie
+		status, upd = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://secret.example/doc2", "password": "new-secret"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, true, upd["hasPassword"])
+		assert.NotContains(t, upd, "password")
+		r = visit(t, key, nil, "Mozilla/5.0", unlock)
+		assert.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, `name="password"`)
+		assert.Equal(t, http.StatusForbidden, visit(t, key, pw("letmein"), "Mozilla/5.0").status)
+		assert.Equal(t, http.StatusSeeOther, visit(t, key, pw("new-secret"), "Mozilla/5.0").status)
+
+		// removing the password: plain redirect again; the form POST is no longer accepted
+		status, upd = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://secret.example/doc2", "clearPassword": true})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, false, upd["hasPassword"])
+		r = visit(t, key, nil, "Mozilla/5.0")
+		assert.Equal(t, http.StatusFound, r.status)
+		assert.Equal(t, http.StatusMethodNotAllowed, visit(t, key, pw("new-secret"), "Mozilla/5.0").status)
+
+		// setting a password on an existing link (update) is plan-gated too
+		setPlan(t, org, 0)
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://secret.example/doc2", "password": "letmein"})
+		assert.Equal(t, http.StatusForbidden, status)
+	})
+}
+
+// An expired or exhausted protected link answers like any other (404 / 429), never with a form.
+func TestLinkPasswordChecksValidityAndLimitsFirst(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pwv.test")
+		org := createOrg(t, alice, "PwvCorp")
+		setPlan(t, org, 1)
+
+		now := time.Now().UTC()
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{
+			"target": "https://expired.example", "password": "letmein",
+			"validFrom": now.Add(-2 * time.Hour).Format(time.RFC3339), "validUntil": now.Add(-time.Hour).Format(time.RFC3339),
+		})
+		require.Equal(t, http.StatusCreated, status)
+		r := visit(t, su["key"].(string), nil, "Mozilla/5.0")
+		assert.Equal(t, http.StatusNotFound, r.status)
+		assert.NotContains(t, r.body, `name="password"`)
+
+		status, su = do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://limited.example", "password": "letmein", "totalLimit": 1})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		require.Equal(t, http.StatusSeeOther, visit(t, key, pw("letmein"), "Mozilla/5.0").status) // uses the only click
+		r = visit(t, key, nil, "Mozilla/5.0")
+		assert.Equal(t, http.StatusTooManyRequests, r.status)
+		assert.NotContains(t, r.body, `name="password"`)
+	})
+}
+
+func TestLinkPasswordRateLimit(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pwrl.test")
+		org := createOrg(t, alice, "PwrlCorp")
+		setPlan(t, org, 1)
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://rl.example", "password": "letmein"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		for i := 0; i < 10; i++ {
+			require.Equal(t, http.StatusForbidden, visit(t, key, pw("guess"), "Mozilla/5.0").status, "attempt %d", i+1)
+		}
+		r := visit(t, key, pw("letmein"), "Mozilla/5.0")
+		assert.Equal(t, http.StatusTooManyRequests, r.status, "throttled even with the right password")
+		assert.Contains(t, r.body, "Too many attempts")
+		assert.Equal(t, 0, totalClicks(t, key))
+	})
+}
+
+// A protected link with an interstitial page: the page's onward target lookup needs the unlock token
+// the redirect hands to the page, so the key alone doesn't reveal the target.
+func TestLinkPasswordLandingPageTarget(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pwlp.test")
+		org := createOrg(t, alice, "PwlpCorp")
+		setPlan(t, org, 1)
+		status, page := do(t, http.MethodPost, "/landingpages", alice, org, map[string]any{"name": "Promo", "template": "landing", "configuration": map[string]any{"headline": "Hi"}})
+		require.Equal(t, http.StatusCreated, status)
+		pageID := page["id"].(string)
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://onward.example", "landingPageId": pageID, "password": "letmein"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		status, _ = do(t, http.MethodGet, "/shorturls/"+key+"/target", "", "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodGet, "/shorturls/"+key+"/target?u=forged", "", "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		r := visit(t, key, pw("letmein"), "Mozilla/5.0")
+		require.Equal(t, http.StatusSeeOther, r.status)
+		loc, err := url.Parse(r.location)
+		require.NoError(t, err)
+		assert.Equal(t, "/landingpages/pages/"+pageID+".html", loc.Path)
+		assert.Equal(t, key, loc.Query().Get("s"))
+		u := loc.Query().Get("u")
+		require.NotEmpty(t, u)
+
+		status, tgt := do(t, http.MethodGet, "/shorturls/"+key+"/target?u="+url.QueryEscape(u), "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "https://onward.example", tgt["target"])
+	})
+}

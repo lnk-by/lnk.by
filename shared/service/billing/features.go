@@ -54,6 +54,7 @@ var Features = []Feature{
 	{"custom_qr", KindBool, func(e entitlement.Entitlements) string { return btoa(e.CustomQR) }},
 	{"max_qr_codes_per_link", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxQRCodesPerLink) }},
 	{"custom_qr_refs", KindBool, func(e entitlement.Entitlements) string { return btoa(e.CustomQRRefs) }},
+	{"link_passwords", KindBool, func(e entitlement.Entitlements) string { return btoa(e.LinkPasswords) }},
 	{"brand_protection", KindBool, func(e entitlement.Entitlements) string { return btoa(e.BrandProtection) }},
 	{"max_brand_protections", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxBrandProtections) }},
 	{"max_api_tokens", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxAPITokens) }},
