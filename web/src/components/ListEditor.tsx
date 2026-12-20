@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type DragEvent, type ReactNode } from "react";
 import { FieldControl, serverLabel } from "./FieldControl";
 import { fmtNum, t } from "../lib/i18n";
 import { translatable } from "../lib/pageLangs";
@@ -36,11 +36,75 @@ export function ItemOps({ index, count, onOp, max, pos = index }: { index: numbe
   );
 }
 
-// One collapsible item card: a head with its number and summary (click to expand) and the ops.
-export function ItemCard({ id, n, summary, open, onToggle, ops, children, onFocus }: { id: string; n: number; summary: ReactNode; open: boolean; onToggle: () => void; ops?: ReactNode; children: ReactNode; onFocus?: () => void }) {
+// Drag and drop between the cards of one list: what is being dragged (list, index for the op, position).
+let dragging: { list: string; index: number; pos: number } | null = null;
+
+// The drag-and-drop part of a card: its list, its index (what ops address: a link-in-bio button's slot),
+// its position, and what to do when a card of the same list is dropped on it (index, final position).
+export interface CardDnd {
+  list: string;
+  index: number;
+  pos: number;
+  onMove: (index: number, to: number) => void;
+}
+
+// One collapsible item card: a head with a drag handle (with dnd), its number and summary (click to
+// expand) and the ops.
+export function ItemCard({ id, n, summary, open, onToggle, ops, children, onFocus, dnd }: { id: string; n: number; summary: ReactNode; open: boolean; onToggle: () => void; ops?: ReactNode; children: ReactNode; onFocus?: () => void; dnd?: CardDnd }) {
+  const [drop, setDrop] = useState<"" | "before" | "after">("");
+  const [self, setSelf] = useState(false);
+  const accepts = () => !!dnd && !!dragging && dragging.list === dnd.list && dragging.pos !== dnd.pos;
+  const side = (e: DragEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2 ? "before" : "after";
+  };
   return (
-    <div className={"pitem" + (open ? " open" : "")} id={id} onFocusCapture={onFocus}>
+    <div
+      className={"pitem" + (open ? " open" : "") + (drop ? ` drop-${drop}` : "") + (self ? " dragging" : "")}
+      id={id}
+      onFocusCapture={onFocus}
+      onDragOver={(e) => {
+        if (!accepts()) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        setDrop(side(e));
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop("");
+      }}
+      onDrop={(e) => {
+        const from = dragging;
+        setDrop("");
+        if (!dnd || !from || !accepts()) return;
+        e.preventDefault();
+        let to = side(e) === "before" ? dnd.pos : dnd.pos + 1;
+        if (to > from.pos) to--;
+        if (to !== from.pos) dnd.onMove(from.index, to);
+      }}
+    >
       <div className="pitem-head">
+        {dnd && (
+          <span
+            className="pitem-grip"
+            draggable
+            title={t("Drag to move")}
+            aria-hidden="true"
+            onDragStart={(e) => {
+              dragging = { list: dnd.list, index: dnd.index, pos: dnd.pos };
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", "");
+              const card = e.currentTarget.closest(".pitem");
+              if (card) e.dataTransfer.setDragImage(card, 16, 16);
+              setSelf(true);
+            }}
+            onDragEnd={() => {
+              dragging = null;
+              setSelf(false);
+            }}
+          >
+            ⠿
+          </span>
+        )}
         <button type="button" className="pitem-toggle" aria-expanded={open} onClick={onToggle}>
           <span className="pitem-n">{fmtNum(n)}</span>
           <span className="pitem-sum" dir="auto">{summary}</span>
@@ -79,7 +143,7 @@ export function ListEditor({
   openItem: number | null;
   setOpenItem: (i: number | null) => void;
   onField: (index: number, key: string, value: string) => void;
-  onOp: (op: ListOp, index: number) => void;
+  onOp: (op: ListOp, index: number, to?: number) => void;
   onHighlight: (target: PreviewTarget) => void;
   addLabel: string;
   summary: (item: Item, lang?: string) => string;
@@ -102,6 +166,7 @@ export function ListEditor({
             onHighlight({ list, index: i });
           }}
           ops={!lang && <ItemOps index={i} count={items.length} onOp={onOp} />}
+          dnd={lang ? undefined : { list, index: i, pos: i, onMove: (index, to) => onOp("move", index, to) }}
         >
           {shown.map((f) => {
             const key = lang ? `${f.key}@${lang}` : f.key;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
@@ -31,9 +31,25 @@ type PreviewMsg = PreviewTarget & {
   on?: boolean;
   groupId?: string;
   name?: string;
+  to?: number; // "move": the position the item ends up at
 };
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+// The side panel's width: standard, wide, any width dragged to, or collapsed; remembered per browser.
+const PANEL_KEY = "lnkby.editor.panel";
+const PANEL_STD = 340;
+const PANEL_MIN = 260;
+const PANEL_COLLAPSED = 46;
+function loadPanel(): { w: number; collapsed: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PANEL_KEY) || "null") as { w?: unknown; collapsed?: unknown } | null;
+    if (v && typeof v.w === "number" && v.w >= PANEL_MIN) return { w: Math.round(v.w), collapsed: !!v.collapsed };
+  } catch {
+    /* a bad value: use the default */
+  }
+  return { w: PANEL_STD, collapsed: false };
+}
 
 function toHex(v: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#1b35e0";
@@ -78,6 +94,40 @@ export default function PageEditor() {
   const imgInput = useRef<HTMLInputElement>(null);
   const pendingImg = useRef<PreviewTarget | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+
+  // ---- side panel size ----
+  const [panel, setPanel] = useState(loadPanel);
+  const [resizing, setResizing] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    localStorage.setItem(PANEL_KEY, JSON.stringify(panel));
+  }, [panel]);
+  const bodyW = () => bodyRef.current?.clientWidth ?? window.innerWidth;
+  const maxPanel = () => Math.max(PANEL_MIN, bodyW() - 360); // leave the preview room
+  const widePanel = () => Math.max(PANEL_STD + 120, Math.min(760, Math.round(bodyW() * 0.5)));
+  const panelW = panel.collapsed ? PANEL_COLLAPSED : Math.min(panel.w, maxPanel());
+  // Dragging the panel's edge: listen on the whole document until the button is released (the preview
+  // stops taking pointer events meanwhile, so the drag isn't lost over it).
+  function resizeStart(e: ReactPointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    setResizing(true);
+    const move = (ev: PointerEvent) => {
+      if (!bodyRef.current) return;
+      const r = bodyRef.current.getBoundingClientRect();
+      const w = uiDir() === "rtl" ? ev.clientX - r.left : r.right - ev.clientX; // the panel is on the inline end
+      setPanel({ w: Math.round(Math.max(PANEL_MIN, Math.min(maxPanel(), w))), collapsed: false });
+    };
+    const end = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", end);
+      document.removeEventListener("pointercancel", end);
+      setResizing(false);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", end);
+    document.addEventListener("pointercancel", end);
+  }
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -182,6 +232,8 @@ export default function PageEditor() {
         noGroups: t("Add category groups in the Categories section of the side panel."),
         addLink: t("+ Add link"),
         linkTitle: t("Each button points at one of your short links."),
+        drag: t("Drag to move"),
+        dropRemove: t("Drop here to remove"),
       },
     };
   }
@@ -196,7 +248,8 @@ export default function PageEditor() {
       try {
         const html = await api.previewPage(page.template, config, lang, true);
         const script = previewEditorScript(previewCfg(config));
-        setPreviewHtml(html.includes("</body>") ? html.replace("</body>", script + "</body>") : html + script);
+        // a replacer function, so "$&" / "$'" in the (minified) script are inserted literally
+        setPreviewHtml(html.includes("</body>") ? html.replace("</body>", () => script + "</body>") : html + script);
         setPreviewErr(null);
       } catch {
         setPreviewErr(t("Preview unavailable — is the server running?"));
@@ -269,7 +322,7 @@ export default function PageEditor() {
     return itemFields(list).find((f) => f.type === "text")?.key;
   }
 
-  async function listOp(list: string, op: ListOp, index: number, kind?: string) {
+  async function listOp(list: string, op: ListOp, index: number, kind?: string, to?: number) {
     const cur = configRef.current;
     if (op === "remove") {
       const it = list === LINKS ? linkRows(cur).find((r) => r.slot === index) : listItems(cur, list)[index];
@@ -278,7 +331,7 @@ export default function PageEditor() {
         if (!ok) return;
       }
     }
-    const res = applyListOp(configRef.current, list, op, index, op === "add" ? newItem(list, kind) : undefined);
+    const res = applyListOp(configRef.current, list, op, index, op === "add" ? newItem(list, kind) : undefined, to);
     if (res.config === configRef.current) return;
     setConfig(res.config);
     setDirty(true);
@@ -316,7 +369,7 @@ export default function PageEditor() {
         imgInput.current?.click();
         return;
       case "op":
-        if (m.list !== undefined && m.op) void listOp(m.list, m.op as ListOp, m.index ?? 0, m.kind);
+        if (m.list !== undefined && m.op) void listOp(m.list, m.op as ListOp, m.index ?? 0, m.kind, m.to);
         return;
       case "focus":
         showInPanel(m);
@@ -551,7 +604,7 @@ export default function PageEditor() {
 
       {error && <div className="err" style={{ margin: "10px 16px 0" }}>{error}</div>}
 
-      <div className="editor-body">
+      <div className={"editor-body" + (resizing ? " resizing" : "")} ref={bodyRef} style={{ "--panel-w": `${panelW}px` } as CSSProperties}>
         <div className="editor-canvas">
           <div className="hint-pill">✏️ {t("Click any text to edit · hover an item for its tools · a swatch below to recolor")}</div>
           {previewErr ? (
@@ -575,7 +628,31 @@ export default function PageEditor() {
           <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
         </div>
 
-        <aside className="editor-panel">
+        {!panel.collapsed && (
+          <div
+            className="panel-resizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t("Panel width")}
+            title={t("Drag to resize · double-click for standard or wide")}
+            onPointerDown={resizeStart}
+            onDoubleClick={() => setPanel({ w: panel.w >= widePanel() - 4 ? PANEL_STD : widePanel(), collapsed: false })}
+          />
+        )}
+        <aside className={"editor-panel" + (panel.collapsed ? " collapsed" : "")}>
+          <div className="panel-size">
+            {panel.collapsed ? (
+              <button type="button" className="iconbtn" onClick={() => setPanel({ ...panel, collapsed: false })} title={t("Show the panel")} aria-label={t("Show the panel")}>
+                {"«" /* « and » are mirrored in right-to-left text, so they point the right way in both */}
+              </button>
+            ) : (
+              <div className="seg" role="group" aria-label={t("Panel width")}>
+                <button type="button" onClick={() => setPanel({ ...panel, collapsed: true })} title={t("Hide the panel")}>» {t("Hide")}</button>
+                <button type="button" aria-pressed={panelW === PANEL_STD} onClick={() => setPanel({ w: PANEL_STD, collapsed: false })}>{t("Standard")}</button>
+                <button type="button" aria-pressed={panelW === Math.min(widePanel(), maxPanel())} onClick={() => setPanel({ w: widePanel(), collapsed: false })}>{t("Wide")}</button>
+              </div>
+            )}
+          </div>
           {schema && page.template !== "languages" && (
             <div className="fld page-langs">
               <label>{t("Languages")}</label>
@@ -640,7 +717,7 @@ export default function PageEditor() {
                 openItem={itemOpen(LINKS)}
                 setOpenItem={setItemOpen(LINKS)}
                 onField={(slot, key, v) => setItem(LINKS, slot, key, v)}
-                onOp={(op, slot) => void listOp(LINKS, op, slot)}
+                onOp={(op, slot, to) => void listOp(LINKS, op, slot, undefined, to)}
                 onHighlight={highlight}
               />
             </PanelSection>
@@ -658,7 +735,7 @@ export default function PageEditor() {
                     openItem={itemOpen(f.key)}
                     setOpenItem={setItemOpen(f.key)}
                     onPatch={(i, patch) => edit((c) => ({ ...c, [f.key]: listItems(c, f.key).map((it, j) => (j === i ? { ...it, ...patch } : it)) }))}
-                    onOp={(op, i) => void listOp(f.key, op, i)}
+                    onOp={(op, i, to) => void listOp(f.key, op, i, undefined, to)}
                     onHighlight={highlight}
                   />
                 </PanelSection>
@@ -672,7 +749,7 @@ export default function PageEditor() {
                     openItem={itemOpen(f.key)}
                     setOpenItem={setItemOpen(f.key)}
                     onField={(i, key, v) => setItem(f.key, i, key, v)}
-                    onOp={(op, i) => void listOp(f.key, op, i)}
+                    onOp={(op, i, to) => void listOp(f.key, op, i, undefined, to)}
                     onHighlight={highlight}
                     addLabel={page.template === "menu" ? t("+ Add dish") : page.template === "form" ? t("+ Add question") : page.template === "languages" ? t("+ Add language") : t("+ Add item")}
                     summary={summary(f.key)}

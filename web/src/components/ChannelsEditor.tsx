@@ -78,7 +78,7 @@ export function ChannelsEditor({
   openItem: number | null;
   setOpenItem: (i: number | null) => void;
   onPatch: (index: number, patch: Record<string, unknown>) => void;
-  onOp: (op: ListOp, index: number) => void;
+  onOp: (op: ListOp, index: number, to?: number) => void;
   onHighlight: (target: PreviewTarget) => void;
 }) {
   const toggleAction = (i: number, action: string) => {
@@ -116,6 +116,7 @@ export function ChannelsEditor({
               onHighlight({ list, index: i });
             }}
             ops={!lang && <ItemOps index={i} count={channels.length} onOp={onOp} />}
+            dnd={lang ? undefined : { list, index: i, pos: i, onMove: (index, to) => onOp("move", index, to) }}
           >
             {!lang && (
               <>

@@ -47,7 +47,7 @@ export interface PreviewCfg {
   cats: PreviewCats[] | null; // a menu's category groups (null: not a menu)
   str: Record<
     | "photo" | "picture" | "link" | "answerType" | "categories" | "moveUp" | "moveDown" | "duplicate" | "remove"
-    | "ok" | "choice" | "newCategory" | "rename" | "delete" | "noGroups" | "addLink" | "linkTitle",
+    | "ok" | "choice" | "newCategory" | "rename" | "delete" | "noGroups" | "addLink" | "linkTitle" | "drag" | "dropRemove",
     string
   >;
 }
@@ -102,6 +102,13 @@ export function previewEditor(cfg: PreviewCfg): void {
     ".lnkby-pop-line{display:flex;gap:6px;align-items:center}",
     ".lnkby-pop-prefix{font:13px system-ui,sans-serif;color:#677189;white-space:nowrap;margin-inline-end:-4px}",
     ".lnkby-pop.wide{max-width:min(420px,calc(100vw - 16px))}",
+    ".lnkby-tools button.lnkby-grip{cursor:grab;touch-action:none;font-size:14px;padding:2px 5px}",
+    ".lnkby-dragging{opacity:.35}",
+    "html.lnkby-grabbing,html.lnkby-grabbing *{cursor:grabbing!important;user-select:none!important}",
+    ".lnkby-drop{position:absolute;z-index:70;background:#1b35e0;border-radius:2px;pointer-events:none;box-shadow:0 0 0 2px rgba(255,255,255,.7)}",
+    ".lnkby-bin{position:fixed;left:50%;transform:translateX(-50%);z-index:80;padding:10px 18px;border-radius:12px;border:2px dashed #c9302c;background:rgba(255,255,255,.95);color:#c9302c;font:600 13px system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.2);pointer-events:none;white-space:nowrap}",
+    ".lnkby-bin.over{background:#c9302c;color:#fff;border-style:solid}",
+    "[data-list].lnkby-sel{outline:2px solid #1b35e0!important;outline-offset:4px}",
     ".lnkby-pop-line input[type=text]{flex:1 1 140px;min-width:140px;box-sizing:border-box}",
     ".lnkby-pop-hint{font:11.5px system-ui,sans-serif;color:#677189;margin:5px 2px 0}",
     ".lnkby-pop-ok{all:unset;cursor:pointer;padding:6px 10px;border-radius:7px;background:#1b35e0;color:#fff;font-weight:600}",
@@ -482,6 +489,176 @@ export function previewEditor(cfg: PreviewCfg): void {
     });
   }
 
+  // ---- selecting an item (click outside its texts): Delete / Backspace then removes it ----
+  let selected: { item: HTMLElement; list: string; index: number } | null = null;
+  function select(item: HTMLElement, list: string, index: number) {
+    if (cfg.translating) return; // items are added, moved and removed in the default language only
+    if (selected) selected.item.classList.remove("lnkby-sel");
+    selected = { item, list, index };
+    item.classList.add("lnkby-sel");
+  }
+  function unselect() {
+    if (selected) selected.item.classList.remove("lnkby-sel");
+    selected = null;
+  }
+  doc.addEventListener(
+    "mousedown",
+    (e) => {
+      const t = e.target as Element;
+      if (selected && !(t.closest && t.closest("[data-list]"))) unselect();
+    },
+    true,
+  );
+  doc.addEventListener("keydown", (e) => {
+    if (!selected || (e.key !== "Delete" && e.key !== "Backspace")) return;
+    const a = doc.activeElement as HTMLElement | null;
+    if (a && (a.isContentEditable || a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT")) return;
+    e.preventDefault();
+    const s = selected;
+    unselect();
+    send({ type: "op", op: "remove", list: s.list, index: s.index });
+  });
+  doc.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && selected && !pop) unselect();
+  });
+
+  // ---- drag and drop: the ⠿ grip moves an item within its list; dropping on the bin removes it ----
+  interface Drag {
+    item: HTMLElement;
+    list: string;
+    index: number;
+    from: number; // the item's position in its list
+    sibs: HTMLElement[];
+    horiz: boolean; // items flow in a row (wrap) rather than a column
+    line: HTMLElement;
+    bin: HTMLElement;
+    to: number; // the position it would end up at (-1: nowhere new)
+    overBin: boolean;
+    grip: HTMLElement;
+    pid: number;
+  }
+  let drag: Drag | null = null;
+  function startDrag(e: PointerEvent, item: HTMLElement, list: string, index: number) {
+    if (e.button !== 0 || cfg.translating) return;
+    e.preventDefault();
+    e.stopPropagation();
+    closePop();
+    unselect();
+    const sibs = itemsOf(list);
+    const r0 = sibs[0] && sibs[0].getBoundingClientRect();
+    const r1 = sibs[1] && sibs[1].getBoundingClientRect();
+    const line = make("div", "lnkby-drop");
+    line.style.display = "none";
+    const bin = make("div", "lnkby-bin");
+    bin.textContent = "🗑 " + cfg.str.dropRemove;
+    bin.style.bottom = cfg.bottomInset + 14 + "px";
+    doc.body.append(line, bin);
+    const grip = e.currentTarget as HTMLElement;
+    try {
+      grip.setPointerCapture(e.pointerId);
+    } catch {
+      /* not capturable: document listeners still work inside the preview */
+    }
+    item.classList.add("lnkby-dragging");
+    doc.documentElement.classList.add("lnkby-grabbing");
+    drag = { item, list, index, from: sibs.indexOf(item), sibs, horiz: !!(r0 && r1 && Math.abs(r0.top - r1.top) < 4), line, bin, to: -1, overBin: false, grip, pid: e.pointerId };
+    doc.addEventListener("pointermove", dragMove, true);
+    doc.addEventListener("pointerup", dragEnd, true);
+    doc.addEventListener("pointercancel", dragCancel, true);
+    doc.addEventListener("keydown", dragKey, true);
+  }
+  function dragMove(e: PointerEvent) {
+    const d = drag;
+    if (!d) return;
+    e.preventDefault();
+    // keep the pointer's surroundings in view
+    const bottom = innerHeight - cfg.bottomInset;
+    if (e.clientY < 40) scrollBy(0, -14);
+    else if (e.clientY > bottom - 40) scrollBy(0, 14);
+    const b = d.bin.getBoundingClientRect();
+    d.overBin = e.clientX >= b.left - 8 && e.clientX <= b.right + 8 && e.clientY >= b.top - 8 && e.clientY <= b.bottom + 8;
+    d.bin.classList.toggle("over", d.overBin);
+    if (d.overBin) {
+      d.line.style.display = "none";
+      d.to = -1;
+      return;
+    }
+    // the nearest item along the list's direction, and which side of it
+    let best = -1;
+    let dist = Infinity;
+    let before = true;
+    d.sibs.forEach((s, i) => {
+      const r = s.getBoundingClientRect();
+      const inside = d.horiz ? e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom : e.clientY >= r.top && e.clientY <= r.bottom;
+      const c = d.horiz ? Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) : Math.abs(e.clientY - (r.top + r.height / 2));
+      const dd = inside ? -1 : c;
+      if (dd < dist) {
+        dist = dd;
+        best = i;
+        before = d.horiz ? (pageRtl ? e.clientX > r.left + r.width / 2 : e.clientX < r.left + r.width / 2) : e.clientY < r.top + r.height / 2;
+      }
+    });
+    if (best < 0) return;
+    let to = before ? best : best + 1;
+    if (to > d.from) to--;
+    if (to === d.from) {
+      d.line.style.display = "none";
+      d.to = -1;
+      return;
+    }
+    d.to = to;
+    const r = d.sibs[best].getBoundingClientRect();
+    const ls = d.line.style;
+    ls.display = "block";
+    if (d.horiz) {
+      const atStart = before !== pageRtl; // the line goes on the item's left edge
+      ls.width = "3px";
+      ls.height = r.height + "px";
+      ls.top = r.top + scrollY + "px";
+      ls.left = (atStart ? r.left - 5 : r.right + 2) + scrollX + "px";
+    } else {
+      ls.height = "3px";
+      ls.width = r.width + "px";
+      ls.left = r.left + scrollX + "px";
+      ls.top = (before ? r.top - 5 : r.bottom + 2) + scrollY + "px";
+    }
+  }
+  function stopDrag(): Drag | null {
+    const d = drag;
+    drag = null;
+    doc.removeEventListener("pointermove", dragMove, true);
+    doc.removeEventListener("pointerup", dragEnd, true);
+    doc.removeEventListener("pointercancel", dragCancel, true);
+    doc.removeEventListener("keydown", dragKey, true);
+    if (!d) return null;
+    try {
+      d.grip.releasePointerCapture(d.pid);
+    } catch {
+      /* already released */
+    }
+    d.item.classList.remove("lnkby-dragging");
+    doc.documentElement.classList.remove("lnkby-grabbing");
+    d.line.remove();
+    d.bin.remove();
+    return d;
+  }
+  function dragEnd(e: PointerEvent) {
+    e.preventDefault();
+    const d = stopDrag();
+    if (!d) return;
+    if (d.overBin) send({ type: "op", op: "remove", list: d.list, index: d.index });
+    else if (d.to >= 0) send({ type: "op", op: "move", list: d.list, index: d.index, to: d.to });
+  }
+  function dragCancel() {
+    stopDrag();
+  }
+  function dragKey(e: KeyboardEvent) {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    stopDrag();
+  }
+
   // ---- per-item toolbar ----
   function tools(item: HTMLElement, list: string, index: number) {
     const bar = make("div", "lnkby-tools");
@@ -501,6 +678,17 @@ export function previewEditor(cfg: PreviewCfg): void {
       bar.appendChild(b);
       return b;
     };
+    const grip = make("button", "lnkby-grip");
+    grip.type = "button";
+    grip.textContent = "⠿";
+    grip.title = cfg.str.drag;
+    grip.setAttribute("aria-label", cfg.str.drag);
+    grip.addEventListener("pointerdown", (e) => startDrag(e, item, list, index));
+    grip.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    bar.appendChild(grip);
     const imageField = item.getAttribute("data-image-field");
     if (imageField) btn("🖼", cfg.str.picture, () => send({ type: "itemImage", list, index, field: imageField }));
     if (item.hasAttribute("data-url-field")) btn("🔗", cfg.str.link, (b) => urlPopover(b, item, list, index));
@@ -562,6 +750,7 @@ export function previewEditor(cfg: PreviewCfg): void {
     item.addEventListener("click", (e) => {
       const t = e.target as Element;
       if (t.closest("[contenteditable=true],.lnkby-tools,.lnkby-tags,.lnkby-img")) return;
+      select(item, list, index);
       send({ type: "focus", list, index });
       if (!cfg.translating && item.getAttribute("data-url-field") === "value" && !item.querySelector('[data-item-field="value"]')) {
         urlPopover(item, item, list, index);

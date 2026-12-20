@@ -5,7 +5,7 @@
 import type { PageConfig } from "../api/types";
 
 export type Item = Record<string, unknown>;
-export type ListOp = "up" | "down" | "dup" | "remove" | "add";
+export type ListOp = "up" | "down" | "dup" | "remove" | "add" | "move";
 
 export const LINKS = "links";
 export const MAX_LINKS = 5;
@@ -71,9 +71,10 @@ export function setItemField(config: PageConfig, list: string, index: number, ke
   return { ...config, [list]: listItems(config, list).map((it, i) => (i === index ? { ...it, [key]: value } : it)) };
 }
 
-// Applies a structural change: move up/down, duplicate, remove, or add newItem at the end. Returns the
-// new config and the index of the item to focus (the moved, copied or added one).
-export function applyListOp(config: PageConfig, list: string, op: ListOp, index: number, newItem: Item = {}): { config: PageConfig; focus: number } {
+// Applies a structural change: move up/down, move to position `to` (drag and drop; the position the
+// item ends up at, counted among the list's items), duplicate, remove, or add newItem at the end.
+// Returns the new config and the index of the item to focus (the moved, copied or added one).
+export function applyListOp(config: PageConfig, list: string, op: ListOp, index: number, newItem: Item = {}, to = -1): { config: PageConfig; focus: number } {
   const links = list === LINKS;
   const items = links ? linkRows(config).map((r) => ({ ...r })) : [...listItems(config, list)];
   // for links, index is a slot: find its position among the used slots
@@ -85,6 +86,14 @@ export function applyListOp(config: PageConfig, list: string, op: ListOp, index:
       const j = pos + (op === "up" ? -1 : 1);
       if (pos < 0 || j < 0 || j >= items.length) return { config, focus: index };
       [items[pos], items[j]] = [items[j], items[pos]];
+      focus = j;
+      break;
+    }
+    case "move": {
+      const j = Math.max(0, Math.min(to, items.length - 1));
+      if (pos < 0 || to < 0 || j === pos) return { config, focus: index };
+      const [it] = items.splice(pos, 1);
+      items.splice(j, 0, it);
       focus = j;
       break;
     }

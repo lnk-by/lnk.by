@@ -20,7 +20,7 @@ export function LinksEditor({
   openItem: number | null;
   setOpenItem: (slot: number | null) => void;
   onField: (slot: number, key: string, value: string) => void;
-  onOp: (op: ListOp, slot: number) => void;
+  onOp: (op: ListOp, slot: number, to?: number) => void;
   onHighlight: (target: PreviewTarget) => void;
 }) {
   const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -42,6 +42,7 @@ export function LinksEditor({
               onHighlight({ list: "links", index: row.slot });
             }}
             ops={!lang && <ItemOps index={row.slot} pos={pos} count={rows.length} max={MAX_LINKS} onOp={onOp} />}
+            dnd={lang ? undefined : { list: "links", index: row.slot, pos, onMove: (slot, to) => onOp("move", slot, to) }}
           >
             <div className="link-field">
               <span className="link-field-ico" title={t("Button text")} aria-hidden="true">🔤</span>
