@@ -65,7 +65,7 @@ export function previewEditor(cfg: PreviewCfg): void {
     "[data-field],[data-item-field],[data-choice]{outline:1px dashed transparent;outline-offset:3px;transition:outline-color .12s, box-shadow .12s}",
     ".lnkby-text{cursor:text;min-width:1ch}",
     ".lnkby-text:hover{outline-color:rgba(27,53,224,.45)}",
-    ".lnkby-text:focus{outline:2px solid #1b35e0;outline-offset:3px}",
+    ".lnkby-text:focus{outline:2px solid #1b35e0;outline-offset:3px;text-transform:none}",
     ".lnkby-text:empty::before{content:attr(data-placeholder);color:inherit;opacity:.45;font-style:italic;font-weight:400}",
     ".lnkby-img{cursor:pointer;min-width:64px;min-height:64px}",
     ".lnkby-img:hover{outline:1px dashed rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}",
@@ -530,10 +530,16 @@ export function previewEditor(cfg: PreviewCfg): void {
       });
     });
     choices(item, list, index);
-    // a click on the item outside its texts shows it in the side panel
+    // a click on the item outside its texts shows it in the side panel; on a contact whose address
+    // isn't shown on the card (LinkedIn, Telegram, WhatsApp…) it also opens the address field, so the
+    // address isn't typed into the label by mistake
     item.addEventListener("click", (e) => {
       const t = e.target as Element;
-      if (!t.closest("[contenteditable=true],.lnkby-tools,.lnkby-tags,.lnkby-img")) send({ type: "focus", list, index });
+      if (t.closest("[contenteditable=true],.lnkby-tools,.lnkby-tags,.lnkby-img")) return;
+      send({ type: "focus", list, index });
+      if (!cfg.translating && item.getAttribute("data-url-field") === "value" && !item.querySelector('[data-item-field="value"]')) {
+        urlPopover(item, item, list, index);
+      }
     });
     if (item.hasAttribute("data-cats-field") && cfg.cats) renderTags(item, index);
     if (!cfg.translating) tools(item, list, index);
