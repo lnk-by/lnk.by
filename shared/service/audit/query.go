@@ -37,6 +37,9 @@ type Filter struct {
 	IP         string
 	RequestID  string
 	Org        string // organization name (substring) or id — superadmin view
+	// Masked: the organization's own view, where support staff are anonymous (MaskSupport): the actor and
+	// IP filters don't match support entries, and sorting by actor or IP treats them as empty.
+	Masked bool
 }
 
 // Sortable columns (API names → SQL).
@@ -141,6 +144,9 @@ func (f Filter) where() (string, []any, error) {
 		} else {
 			add("(actor_email ILIKE '%' || $? || '%' OR token_name ILIKE '%' || $?::text || '%' OR actor_system ILIKE '%' || $?::text || '%')", likeEscape(s))
 		}
+		if f.Masked {
+			add("actor_kind <> $?", string(ActorSupport))
+		}
 	}
 	if s := strings.TrimSpace(f.ActorKind); s != "" {
 		add("actor_kind = $?", s)
@@ -161,6 +167,9 @@ func (f Filter) where() (string, []any, error) {
 		add("result = $?", s)
 	}
 	if s := strings.TrimSpace(f.IP); s != "" {
+		if f.Masked {
+			add("actor_kind <> $?", string(ActorSupport))
+		}
 		if p, err := netip.ParsePrefix(s); err == nil {
 			add("client_ip <<= $?::inet", p.String())
 		} else if a, err := netip.ParseAddr(s); err == nil {
@@ -186,7 +195,7 @@ func likeEscape(s string) string {
 	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(s)
 }
 
-func (s Sort) orderBy() (string, error) {
+func (s Sort) orderBy(masked bool) (string, error) {
 	col := "occurred_at"
 	if s.Column != "" {
 		c, ok := sortColumns[s.Column]
@@ -194,6 +203,9 @@ func (s Sort) orderBy() (string, error) {
 			return "", fmt.Errorf("%w: can't sort by %q", service.ErrValidation, s.Column)
 		}
 		col = c
+		if masked && (c == "actor_email" || c == "client_ip") {
+			col = "(CASE WHEN actor_kind = 'support' THEN NULL ELSE " + c + " END)"
+		}
 	}
 	dir := "ASC"
 	if s.Desc {
@@ -238,7 +250,7 @@ func Query(ctx context.Context, f Filter, s Sort, p Page) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	order, err := s.orderBy()
+	order, err := s.orderBy(f.Masked)
 	if err != nil {
 		return Result{}, err
 	}
@@ -302,7 +314,7 @@ func Stream(ctx context.Context, f Filter, s Sort, fn func(Entry) error) error {
 	if err != nil {
 		return err
 	}
-	order, err := s.orderBy()
+	order, err := s.orderBy(f.Masked)
 	if err != nil {
 		return err
 	}
@@ -395,6 +407,6 @@ func Validate(f Filter, s Sort) error {
 	if _, _, err := f.where(); err != nil {
 		return err
 	}
-	_, err := s.orderBy()
+	_, err := s.orderBy(f.Masked)
 	return err
 }

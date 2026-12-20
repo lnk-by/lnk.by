@@ -22,6 +22,8 @@ import AcceptInvite from "./routes/AcceptInvite";
 import BrandProtection from "./routes/BrandProtection";
 import AdminSafety from "./routes/AdminSafety";
 import AdminSettings from "./routes/AdminSettings";
+import AdminAudit from "./routes/AdminAudit";
+import OrgAudit from "./routes/OrgAudit";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
 import ExtensionConnect from "./routes/ExtensionConnect";
@@ -71,6 +73,8 @@ export default function App() {
         <Route path="/admin/users" element={<AdminUsers />} />
         <Route path="/admin/safety" element={<AdminSafety />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
+        <Route path="/admin/audit" element={<AdminAudit />} />
+        <Route path="/audit" element={<OrgAudit />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

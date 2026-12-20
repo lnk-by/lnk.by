@@ -302,6 +302,7 @@ export interface Entitlements {
   previewRefreshMinDays: number; // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
   linkPasswords: boolean; // may protect a short link with a password
   maxNotificationSubscriptions: number; // notification subscriptions (webhooks, chat) per org; 0 = none, -1 = unlimited
+  auditDays: number; // days of the organization's audit log its admins see; 0 = no audit view, -1 = unlimited
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -356,6 +357,7 @@ export interface EntitlementBundle {
   previewRefreshMinDays: number | null;
   linkPasswords: boolean | null;
   maxNotificationSubscriptions: number | null;
+  auditDays: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -807,4 +809,83 @@ export interface FormSubmission {
   eventId?: string;
   createdAt: string;
   relay?: { status: DeliveryStatus; attempts: number; lastError?: string; statusCode?: number };
+}
+
+// ---- audit log (docs/AUDIT.md) ----
+
+export type AuditActorKind = "user" | "api_token" | "system" | "support" | "anonymous";
+
+// One field's change; note "redacted" = a secret (before/after only say whether it was set),
+// "omitted" = content not recorded.
+export interface AuditChange {
+  before?: unknown;
+  after?: unknown;
+  note?: "redacted" | "omitted";
+}
+
+export interface AuditEntry {
+  id: string;
+  occurredAt: string;
+  orgId?: string | null; // absent = platform-level
+  orgName?: string;
+  actorKind: AuditActorKind;
+  actorId?: string;
+  actorEmail?: string; // absent for "support" in an organization's own view
+  tokenId?: string;
+  tokenName?: string;
+  actorSystem?: string;
+  action: string;
+  objectType?: string;
+  objectId?: string;
+  objectLabel?: string;
+  changes?: Record<string, AuditChange>;
+  result: "success" | "failure";
+  httpStatus?: number;
+  route?: string;
+  clientIp?: string;
+  userAgent?: string;
+  requestId?: string;
+}
+
+export interface AuditPage {
+  entries: AuditEntry[];
+  nextCursor?: string;
+  nextOffset?: number;
+  windowDays?: number; // the plan's window applied to an org admin; -1 = none
+}
+
+export type AuditSortColumn =
+  | "occurredAt" | "org" | "actor" | "actorKind" | "action" | "objectType" | "objectId" | "objectLabel" | "result" | "httpStatus" | "clientIp";
+
+// GET /audit and /organizations/:id/audit query: every key optional.
+export interface AuditQuery {
+  from?: string;
+  to?: string;
+  actor?: string;
+  actorKind?: string;
+  action?: string;
+  objectType?: string;
+  objectId?: string;
+  object?: string;
+  result?: string;
+  ip?: string;
+  requestId?: string;
+  org?: string;
+  sort?: AuditSortColumn;
+  order?: "asc" | "desc";
+  limit?: number;
+  cursor?: string;
+  offset?: number;
+}
+
+export interface AuditArchiveFile {
+  id: string;
+  month: string; // YYYY-MM
+  orgId?: string | null; // absent = the platform file
+  orgName?: string;
+  location: string;
+  entries: number;
+  sha256: string;
+  bytes: number;
+  createdAt: string;
 }

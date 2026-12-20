@@ -296,6 +296,11 @@ func TestAuditViews(t *testing.T) {
 		}
 		assert.Equal(t, []string{"A", "B", "C", "Support"}, labels, "sorted by object label; the 40-day-old entry is outside the window")
 
+		// support's identity can't be searched for in the org's view either
+		status, _, raw = doReq(t, http.MethodGet, "/organizations/"+org+"/audit?actor=root@", alice, "", nil, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Contains(t, string(raw), `"entries":[]`)
+
 		// the superadmin sees everything, including the old entry and support's identity
 		es := auditEntries(t, "org="+org+"&action=campaign.")
 		assert.Len(t, es, 5)

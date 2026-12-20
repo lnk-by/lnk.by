@@ -180,6 +180,7 @@ export default function AppShell() {
             <SideLink to="/plan" icon="⭐" label={t("Plan")} />
             <SideLink to="/api-tokens" icon="🔑" label={t("API tokens")} />
             <SideLink to="/settings/notifications" icon="🔔" label={t("Notifications")} />
+            {isLoggedIn && <SideLink to="/audit" icon="📜" label={t("Audit log")} />}
             <span className="navlabel">{t("Grow")}</span>
             <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
             <SideLink to="/protections" icon="🛡️" label={t("Brand protection")} />
@@ -193,6 +194,7 @@ export default function AppShell() {
                 <SideLink to="/admin/users" icon="⚖️" label={t("Moderation")} />
                 <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
                 <SideLink to="/admin/settings" icon="⚙️" label={t("System settings")} />
+                <SideLink to="/admin/audit" icon="🗂️" label={t("Platform audit log")} />
               </>
             )}
           </nav>

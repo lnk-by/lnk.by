@@ -107,6 +107,7 @@ func auditView(c *gin.Context, org *uuid.UUID, orgAdmin bool) {
 			abort(c, http.StatusForbidden, audit.ErrNoAccess.Error())
 			return
 		}
+		f.Masked = true
 		if !entitlement.Unlimited(windowDays) {
 			nb := time.Now().UTC().AddDate(0, 0, -windowDays)
 			f.NotBefore = &nb

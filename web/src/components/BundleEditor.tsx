@@ -10,7 +10,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays";
   label: string;
   kind: "int" | "bool" | "text";
   unlimited?: number;
@@ -35,6 +35,7 @@ const fields = (): Field[] => [
   { key: "maxQRCodesPerLink", label: t("Max QR codes per short link"), kind: "int", unlimited: -1 },
   { key: "statsHistoryDays", label: t("Stats history, days"), kind: "int", unlimited: -1 },
   { key: "maxApiTokens", label: t("Max API tokens"), kind: "int", unlimited: -1, help: t("0 = no API access") },
+  { key: "auditDays", label: t("Audit log, days"), kind: "int", unlimited: -1, help: t("0 = no audit log view") },
   { key: "apiTokenTtls", label: t("API token lifetimes"), kind: "text", help: t("e.g. 24h,72h or 30d,90d,never; the first is the default") },
   { key: "maxNotificationSubscriptions", label: t("Max notification subscriptions"), kind: "int", unlimited: -1, help: t("Webhooks and chat notifications; 0 = none") },
   { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },
