@@ -23,7 +23,8 @@
     .f-opt { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
     .f-opt input { width: 17px; height: 17px; accent-color: var(--accent, #1b35e0); }
     .f-submit { margin-top: 6px; align-self: flex-start; font: inherit; font-weight: 650; font-size: 15px; background: var(--btn, #1b35e0); color: var(--btnText, #fff); border: 0; border-radius: 10px; padding: 12px 26px; cursor: pointer; }
-    .f-submit:hover { filter: brightness(1.05); }
+    .f-submit:hover { filter: brightness(1.05); }{{if editing}}
+    .f-q[data-list] { padding: 6px 10px; margin: -6px -10px; border-radius: 10px; }{{end}}
   </style>
 </head>
 <body>

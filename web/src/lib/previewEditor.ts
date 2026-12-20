@@ -110,6 +110,9 @@ export function previewEditor(cfg: PreviewCfg): void {
     ".lnkby-bin.over{background:#c9302c;color:#fff;border-style:solid}",
     "[data-list].lnkby-sel{outline:2px solid #1b35e0!important;outline-offset:4px}",
     cfg.translating ? "" : "[data-list]{cursor:grab}",
+    // a survey question's sample answer fields are only a picture of the form: a press on them is a
+    // press on the question (so it can be dragged from there)
+    "[data-list] input[readonly],[data-list] textarea[readonly],[data-list] input[disabled]{pointer-events:none}",
     ".lnkby-pop-line input[type=text]{flex:1 1 140px;min-width:140px;box-sizing:border-box}",
     ".lnkby-pop-hint{font:11.5px system-ui,sans-serif;color:#677189;margin:5px 2px 0}",
     ".lnkby-pop-ok{all:unset;cursor:pointer;padding:6px 10px;border-radius:7px;background:#1b35e0;color:#fff;font-weight:600}",
