@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	custom_qr_refs        BOOLEAN,  -- may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
 	max_api_tokens        INT,      -- API tokens per organization; 0 = no API access, -1 = unlimited
 	api_token_ttls        VARCHAR(128), -- lifetimes a new API token may get, comma-separated <n>h / <n>d / never; the first is the default
+	qr_stats              BOOLEAN,  -- QR scans vs link clicks and scans per QR code (also below stats_level 3)
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -55,17 +56,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d'),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d'),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d'),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d'),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never'),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never'),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never'),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never'),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never'),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never')
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -522,6 +523,18 @@ CREATE TABLE IF NOT EXISTS click_dim_daily (
 	PRIMARY KEY (key, day, dim, value)
 );
 CREATE INDEX IF NOT EXISTS idx_click_dim_daily_day ON click_dim_daily (day);
+
+-- The source (qr | link), qr (code ref) and campaign tag (ref, utm_*) breakdowns again, per UTC hour, so
+-- they can be shown over time, by hour and in the viewer's time zone (stats.HourlyDims). Same values as click_dim_daily; written in the same statement.
+CREATE TABLE IF NOT EXISTS click_dim_hourly (
+	key    VARCHAR(32)  NOT NULL,
+	at     TIMESTAMP    NOT NULL,  -- start of the UTC hour
+	dim    VARCHAR(16)  NOT NULL,
+	value  VARCHAR(128) NOT NULL,
+	clicks INT          NOT NULL DEFAULT 0,
+	PRIMARY KEY (key, at, dim, value)
+);
+CREATE INDEX IF NOT EXISTS idx_click_dim_hourly_at ON click_dim_hourly (at);
 
 -- Same shape as hourly_count, but only bot clicks: human = hourly_count - bot_hourly_count.
 CREATE TABLE IF NOT EXISTS bot_hourly_count (

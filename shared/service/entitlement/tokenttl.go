@@ -22,7 +22,7 @@ type TokenTTL struct {
 const (
 	TokenTTLNever    = "never"
 	DefaultTokenTTLs = "30d,90d,365d" // where nothing is set (the resolution floor)
-	maxTokenTTLHours = 87600 // 10 years
+	maxTokenTTLHours = 87600          // 10 years
 	maxTokenTTLDays  = 3650
 )
 

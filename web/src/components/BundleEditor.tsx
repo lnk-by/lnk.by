@@ -10,7 +10,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats";
   label: string;
   kind: "int" | "bool" | "text";
   unlimited?: number;
@@ -40,6 +40,7 @@ const fields = (): Field[] => [
   { key: "formRelay", label: t("Form relay"), kind: "bool" },
   { key: "brandProtection", label: t("Brand protection"), kind: "bool" },
   { key: "customQRRefs", label: t("Custom QR refs"), kind: "bool" },
+  { key: "qrStats", label: t("QR statistics"), kind: "bool", help: t("QR scans vs link clicks and per QR code, on any stats level") },
 ];
 
 function fmtEffective(v: number | boolean | string | undefined, f: Field): string {

@@ -223,14 +223,21 @@ func browserOf(ua useragent.UserAgent) string {
 	return "other"
 }
 
-// dimStmt records one human click in click_dim_daily: +1 for each (dim, value) of the click, all in one
-// statement. Arguments: $1 key, $2 day, $3 dims[], $4 values[].
+// HourlyDims are the breakdowns also kept per UTC hour (click_dim_hourly), for the time charts: the
+// source (link vs QR), the QR code, and the campaign tags.
+var HourlyDims = []string{DimSource, DimQR, DimRef, DimUTMSource, DimUTMMedium, DimUTMCampaign}
+
+// dimStmt records one human click in click_dim_daily, and the HourlyDims of it in click_dim_hourly: +1
+// for each (dim, value) of the click, all in one statement. Arguments: $1 key, $2 day, $3 dims[],
+// $4 values[], $5 hour, $6 hourly dims[].
 //
 //  1. v: the click's pairs; a qr ref not registered on the link becomes (unknown).
-//  2. up: bump the rows that already exist (the common case: an in-place UPDATE, no index insert).
-//  3. the rest are new values for the day: insert them, or (other) once the dim already has
-//     maxDistinctPerDay values for the link that day. ON CONFLICT covers a concurrent first click and
-//     an (other) row that already exists.
+//  2. f: a value new for the day becomes (other) once the dim already has maxDistinctPerDay values for
+//     the link that day (tags come from the visitor; this bounds the hourly rows too).
+//  3. up: bump the daily rows that already exist (the common case: an in-place UPDATE, no index insert).
+//  4. hourly: upsert the hour's rows.
+//  5. the rest are new daily rows: insert them. ON CONFLICT covers a concurrent first click and an
+//     (other) row that already exists.
 //
 // Each dim appears once per click, so no row is touched twice in the statement.
 func dimStmt(e Event) db.Stmt {
@@ -246,19 +253,28 @@ WITH v AS (
 	SELECT d AS dim,
 		CASE WHEN d = '%[1]s' AND NOT EXISTS (SELECT 1 FROM qr_code q WHERE q.key = $1 AND q.ref = x) THEN '%[2]s' ELSE x END AS value
 	FROM unnest($3::text[], $4::text[]) AS t(d, x)
+), f AS (
+	SELECT v.dim,
+		CASE WHEN EXISTS (SELECT 1 FROM click_dim_daily c WHERE c.key = $1 AND c.day = $2::date AND c.dim = v.dim AND c.value = v.value)
+			OR (SELECT count(*) FROM click_dim_daily c WHERE c.key = $1 AND c.day = $2::date AND c.dim = v.dim) < %[3]d
+		THEN v.value ELSE '%[4]s' END AS value
+	FROM v
 ), up AS (
 	UPDATE click_dim_daily c SET clicks = c.clicks + 1
-	FROM v WHERE c.key = $1 AND c.day = $2::date AND c.dim = v.dim AND c.value = v.value
+	FROM f WHERE c.key = $1 AND c.day = $2::date AND c.dim = f.dim AND c.value = f.value
 	RETURNING c.dim
+), hourly AS (
+	INSERT INTO click_dim_hourly (key, at, dim, value, clicks)
+	SELECT $1, $5::timestamp, f.dim, f.value, 1 FROM f WHERE f.dim = ANY($6::text[])
+	ON CONFLICT (key, at, dim, value) DO UPDATE SET clicks = click_dim_hourly.clicks + 1
 )
 INSERT INTO click_dim_daily (key, day, dim, value, clicks)
-SELECT $1, $2::date, v.dim,
-	CASE WHEN (SELECT count(*) FROM click_dim_daily c WHERE c.key = $1 AND c.day = $2::date AND c.dim = v.dim) >= %[3]d
-		THEN '%[4]s' ELSE v.value END, 1
-FROM v WHERE v.dim NOT IN (SELECT dim FROM up)
+SELECT $1, $2::date, f.dim, f.value, 1
+FROM f WHERE f.dim NOT IN (SELECT dim FROM up)
 ON CONFLICT (key, day, dim, value) DO UPDATE SET clicks = click_dim_daily.clicks + 1`,
 		DimQR, ValueUnknown, maxDistinctPerDay, ValueOther)
-	return db.Stmt{SQL: sql, Args: []any{e.Key, day, dims, vals}}
+	hour := e.Timestamp.UTC().Truncate(time.Hour).Format("2006-01-02 15:04:05")
+	return db.Stmt{SQL: sql, Args: []any{e.Key, day, dims, vals, hour, HourlyDims}}
 }
 
 // botHourlyStmt counts a bot click in bot_hourly_count (same shape and upsert as hourly_count).

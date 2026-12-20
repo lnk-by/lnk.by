@@ -212,6 +212,7 @@ export interface Entitlements {
   customQRRefs: boolean; // may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
   maxApiTokens: number; // API tokens per organization; 0 = no API access, -1 = unlimited
   apiTokenTtls: string; // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
+  qrStats: boolean; // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
 }
 
 // A plan tier in the catalog has the same shape as resolved Entitlements.
@@ -245,6 +246,7 @@ export interface EntitlementBundle {
   customQRRefs: boolean | null;
   maxApiTokens: number | null;
   apiTokenTtls: string | null;
+  qrStats: boolean | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -287,6 +289,12 @@ export interface StatsSummary {
   byHour?: Record<string, number>;
   byHourDate?: Record<string, number[]>;
   dims?: Record<string, Record<string, number>>;
+  // source and qr only, dim -> value -> ...: per date (local from dimsHourlySince on, UTC days before),
+  // per local date and hour, per local hour of day
+  dimsByDay?: Record<string, Record<string, Record<string, number>>>;
+  dimsByHourDate?: Record<string, Record<string, Record<string, number[]>>>;
+  dimsByHour?: Record<string, Record<string, Record<string, number>>>;
+  dimsHourlySince?: string;
   links: { key: string; clicks: number }[];
   linkCount: number;
   campaigns: { id: string | null; clicks: number }[];

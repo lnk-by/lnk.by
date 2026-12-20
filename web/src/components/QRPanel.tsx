@@ -152,6 +152,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
   const [codes, setCodes] = useState<QRCode[] | null>(null);
   const [active, setActive] = useState<string | null>(null); // ref of the code being edited
   const [scans, setScans] = useState<Record<string, number>>({});
+  const [scansLocked, setScansLocked] = useState(false); // the plan has no breakdowns: per-code scans are a tease
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -178,12 +179,16 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
         setActive(list[0]?.ref ?? null);
       })
       .catch(() => alive && setCodes([]));
-    // scans per code over the last year (needs the plan's breakdowns; otherwise just not shown)
+    // scans per code over the last year (needs the plan's breakdowns; otherwise shown locked)
     const to = new Date().toISOString().slice(0, 10);
     const from = new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
     api
       .statsSummary({ keys: [shortKey], from, to, tz: "UTC", top: 1 })
-      .then((s) => alive && setScans(s.dims?.qr ?? {}))
+      .then((s) => {
+        if (!alive) return;
+        setScans(s.dims?.qr ?? {});
+        setScansLocked(!s.dims);
+      })
       .catch(() => {});
     return () => { alive = false; };
   }, [shortKey]);
@@ -366,6 +371,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
                   <span className="qr-code-name">{c.name || c.ref}</span>
                   <span className="mono muted" dir="ltr">?qr={c.ref}</span>
                   {scans[c.ref] !== undefined && <span className="muted">{t("{count} scans", { count: scans[c.ref] })}</span>}
+                  {scansLocked && <span className="qr-lock" title={t("Scans per QR code are available on a higher plan")}>🔒 {t("scans")}</span>}
                   <button className="iconbtn" title={t("Rename")} onClick={(e) => { e.stopPropagation(); void renameCode(c); }}>✎</button>
                   <button className="iconbtn" title={t("Delete")} onClick={(e) => { e.stopPropagation(); void deleteCode(c); }}>✕</button>
                 </div>

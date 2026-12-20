@@ -2,6 +2,8 @@ DROP INDEX IF EXISTS idx_api_token_org;
 DROP TABLE IF EXISTS api_token;
 DROP TABLE IF EXISTS qr_code;
 
+DROP TABLE IF EXISTS click_dim_hourly;
+
 DROP TABLE IF EXISTS click_dim_daily;
 
 DROP TABLE IF EXISTS bot_hourly_count;

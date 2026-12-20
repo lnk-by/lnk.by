@@ -14,7 +14,7 @@ import (
 )
 
 func TestRetrieveAndCSV(t *testing.T) {
-	tables := []string{"total_count", "daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+	tables := []string{"total_count", "daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
 	testdb.WithTables(t, tables, func() {
 		ctx := context.Background()
 		const key = "abc123"

@@ -96,6 +96,14 @@ stays as is.
 clicks before this migration). Range-based breakdowns come from `click_dim_daily`, so they start at migration day;
 the UI says so for ranges that begin earlier. They can be dropped once history in the new table is long enough.
 
+**Hourly QR and tag breakdowns (migration 0035).** `click_dim_hourly (key, at, dim, value, clicks)`: the `source`,
+`qr` and campaign tag (`ref`, `utm_source`, `utm_medium`, `utm_campaign`) breakdowns again (`stats.HourlyDims`), per UTC hour (`at` = start of the hour), written in the same statement as `click_dim_daily`
+(one more data-modifying CTE, no extra round trip). It lets QR scans and tags be shown as lines over time, by hour of day,
+on hourly charts and in the viewer's time zone. A tag value new for the day past the per-day cap (200) is stored as
+`(other)` in both tables, so visitor-made tags cannot grow the hourly table without bound. It starts at migration day: the summary builds the per-day QR/link series from it from its
+first full UTC day on and from `click_dim_daily` (UTC days) before; hour series exist only from it. Purged with the
+other per-day tables.
+
 **QR codes.** New `qr_code` table; the old `shorturl_qr` row becomes the link's first QR code (ref `qr`).
 
 ```sql
@@ -148,6 +156,11 @@ The receivers classify bot vs human with the user-agent parser already in use.
   "byHourDate": {"2026-12-01": [0, 1, "..."]},
   "dims": {"referrer": {"x.com": 40}, "country": {}, "device": {}, "os": {}, "browser": {},
            "source": {"qr": 10, "link": 1190}, "qr": {"flyer": 7}, "ref": {}, "utm_source": {}},
+  "dimsByDay": {"source": {"qr": {"2026-12-01": 3}, "link": {"2026-12-01": 37}},   // source, qr and tags; local dates
+                "qr": {"flyer": {"2026-12-01": 3}}},                                // from dimsHourlySince, UTC days before
+  "dimsByHourDate": {"source": {"qr": {"2026-12-01": [0, 1, "..."]}}, "qr": {}},    // local date -> 24 hours
+  "dimsByHour": {"source": {"qr": {"18": 2}}, "qr": {"flyer": {"18": 2}}},          // local hour of day
+  "dimsHourlySince": "2026-12-20",                                                   // hourly breakdowns start
   "links": [{"key": "abc", "clicks": 600}], "campaigns": [{"id": "...", "clicks": 900}],
   "dimsSince": "2026-12-19"                // first day the breakdown table has data
 }
@@ -178,7 +191,9 @@ older history only if it has not been purged yet (the grace period covers prompt
   comparison series (drawn faint), multi-series with a legend, hover tooltip, accessible labels.
 - **Analytics page**: one range picker for the whole page (presets 7d/30d/90d/12m + custom); **Compare to**:
   none / previous period / same period last year / custom; tiles with deltas ("+18% vs previous 30 days");
-  clicks-over-time; hour of day; breakdown panels (Referrers, Sources incl. QR by ref, Ref/UTM, Countries with the
+  clicks-over-time and hour of day share checkboxes that add lines for link clicks, QR scans and, for one link,
+  each QR code (up to 5 lines; from `dimsByDay` / `dimsByHourDate` / `dimsByHour`, with a note when the range starts
+  before the hourly breakdowns); breakdown panels (Referrers, Sources incl. QR by ref, Ref/UTM, Countries with the
   map, Devices/OS/Browsers), all range-aware; top links / campaigns. **Compare items**: pick 2-5 links or campaigns
   to see them as separate series.
 - Superadmin: scope selector **All organizations** / a specific org.

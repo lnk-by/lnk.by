@@ -64,7 +64,9 @@ func TestSummarize(t *testing.T) {
 		exec(t, "INSERT INTO hourly_count (key, bucket_date, hour10) VALUES ('a2', $1, 3), ('b1', $1, 7)", day)
 		exec(t, `INSERT INTO click_dim_daily (key, day, dim, value, clicks) VALUES
 			('a1', $1, 'referrer', 'x.com', 3), ('a2', $1, 'referrer', 'x.com', 1), ('a2', $1, 'referrer', '(direct)', 2),
-			('b1', $1, 'referrer', 'secret.example', 7)`, day)
+			('b1', $1, 'referrer', 'secret.example', 7),
+			('a1', $1, 'source', 'qr', 2), ('a1', $1, 'source', 'link', 1), ('a1', $1, 'qr', 'flyer', 2),
+			('a1', $2, 'source', 'qr', 1), ('a1', $2, 'qr', 'poster', 1)`, day, d.AddDate(0, 0, 1).Format(time.DateOnly))
 
 		utcDay := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
 		q := func(s Scope, loc *time.Location, from, to time.Time) SummaryQuery {
@@ -81,6 +83,10 @@ func TestSummarize(t *testing.T) {
 		assert.Equal(t, []LinkClicks{{"a1", 3}, {"a2", 3}}, s.Links)
 		assert.Equal(t, map[string]int{"x.com": 4, "(direct)": 2}, s.Dims[DimReferrer])
 		assert.Len(t, s.Campaigns, 2)
+		// QR vs link and per-code scans per UTC day, for the clicks-over-time chart; other dims are not split
+		assert.Equal(t, map[string]map[string]int{"qr": {day: 2}, "link": {day: 1}}, s.DimsByDay[DimSource])
+		assert.Equal(t, map[string]map[string]int{"flyer": {day: 2}}, s.DimsByDay[DimQR])
+		assert.NotContains(t, s.DimsByDay, DimReferrer)
 
 		// in Tokyo (UTC+9) a1's 22:00 UTC is 07:00 the next local day
 		tokyo, _ := time.LoadLocation("Asia/Tokyo")
@@ -90,6 +96,47 @@ func TestSummarize(t *testing.T) {
 		assert.Equal(t, 3, s.Total)
 		assert.Equal(t, map[string]int{"07": 3}, s.ByHour)
 		assert.Equal(t, map[string]int{next.Format(time.DateOnly): 3}, s.ByDay)
+
+		// hourly QR breakdowns (from migration 0035): they start at D 22:00 UTC, so day D still comes from
+		// the daily rows and D+1 on from the hours, in the viewer's zone; hours come only from them
+		next1 := d.AddDate(0, 0, 1).Format(time.DateOnly)
+		exec(t, `INSERT INTO click_dim_hourly (key, at, dim, value, clicks) VALUES
+			('a1', $1::date + interval '22 hours', 'source', 'qr', 2), ('a1', $1::date + interval '22 hours', 'qr', 'flyer', 2),
+			('a1', $2::date + interval '3 hours', 'source', 'qr', 1), ('a1', $2::date + interval '3 hours', 'qr', 'poster', 1),
+			('b1', $2::date + interval '3 hours', 'source', 'qr', 9)`, day, next1)
+		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay.AddDate(0, 0, 1)), 3)
+		require.NoError(t, err)
+		assert.Equal(t, day, s.DimsHourlySince)
+		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"], "day D from daily rows, D+1 from hours")
+		assert.Equal(t, map[string]int{"22": 2, "03": 1}, s.DimsByHour[DimSource]["qr"])
+		assert.Equal(t, 1, s.DimsByHourDate[DimQR]["poster"][next1][3])
+		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, tokyo, next, next), 3)
+		require.NoError(t, err)
+		nextT := next.Format(time.DateOnly)
+		assert.Equal(t, map[string]int{"07": 2, "12": 1}, s.DimsByHour[DimSource]["qr"], "hours in Tokyo")
+		assert.Equal(t, map[string]int{nextT: 1}, s.DimsByDay[DimSource]["qr"])
+		assert.Equal(t, 2, s.DimsByHourDate[DimQR]["flyer"][nextT][7])
+		// below level 3 there are no breakdowns at all...
+		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay), 2)
+		require.NoError(t, err)
+		assert.Nil(t, s.Dims)
+		assert.Nil(t, s.DimsByHour)
+		assert.Nil(t, s.DimsByDay)
+		// ...unless the plan has QR statistics: then only the QR ones, per day, without hours
+		qq := q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay.AddDate(0, 0, 1))
+		qq.QRStats = true
+		s, err = Summarize(ctx, qq, 2)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int{"qr": 3, "link": 1}, s.Dims[DimSource])
+		assert.Equal(t, map[string]int{"flyer": 2, "poster": 1}, s.Dims[DimQR])
+		assert.NotContains(t, s.Dims, DimReferrer)
+		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"])
+		assert.Nil(t, s.DimsByHour)
+		assert.Nil(t, s.DimsByHourDate)
+		assert.Nil(t, s.ByHour, "hours need level 3")
+		s, err = Summarize(ctx, qq, 1)
+		require.NoError(t, err)
+		assert.NotNil(t, s.Dims[DimSource], "totals-only plans can have QR statistics too")
 
 		// scopes: campaign, no campaign, keys, platform
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA, CampaignID: &camp}, time.UTC, utcDay, utcDay), 3)

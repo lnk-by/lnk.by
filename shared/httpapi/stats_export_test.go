@@ -44,7 +44,7 @@ func parseCSV(t *testing.T, b []byte) [][]string {
 
 func TestStatsExport(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "bot_hourly_count"}
+		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@export.test")
 		org := createOrg(t, alice, "ExportCorp")
@@ -111,6 +111,10 @@ func TestStatsExport(t *testing.T) {
 		daily := js["daily"].([]any)
 		require.Len(t, daily, 1)
 		assert.Equal(t, float64(2), daily[0].(map[string]any)["clicks"])
+		assert.NotContains(t, daily[0].(map[string]any), "qr_scans")
+		hourly := js["hourly"].([]any)
+		require.Len(t, hourly, 1)
+		assert.Equal(t, float64(2), hourly[0].(map[string]any)["qr_scans"], "QR scans per hour")
 		var devices []string
 		for _, r := range js["breakdowns"].([]any) {
 			if m := r.(map[string]any); m["dimension"] == "device" {
@@ -138,5 +142,25 @@ func TestStatsExport(t *testing.T) {
 			}
 		}
 		assert.Equal(t, []string{"links.csv", "daily.csv", "hourly.csv", "breakdowns.csv"}, names)
+
+		// the qrStats switch alone (still totals only): the links table gets QR scans, the summary the
+		// QR breakdowns and nothing else
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"qrStats": true})
+		require.Equal(t, http.StatusOK, status)
+		status, _, body = raw(t, "/stats/export?format=csv&table=links", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		recs = parseCSV(t, body)
+		assert.Equal(t, "qr_scans", recs[0][len(recs[0])-1])
+		assert.Equal(t, "2", recs[1][len(recs[1])-1])
+		status, _, body = raw(t, "/stats/summary", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		var sum struct {
+			Dims map[string]map[string]int `json:"dims"`
+		}
+		require.NoError(t, json.Unmarshal(body, &sum))
+		assert.Equal(t, 2, sum.Dims["source"]["qr"])
+		assert.NotContains(t, sum.Dims, "device")
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{})
+		require.Equal(t, http.StatusOK, status)
 	})
 }

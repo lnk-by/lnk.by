@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { StatsSummary, SummaryParams } from "../api/types";
 import { ExportMenu } from "./ExportMenu";
 import { Gated } from "./Gated";
+import { LockOverlay, UpgradeButton } from "./Upgrade";
 import { WorldMap } from "./WorldMap";
 import { countryName, flagEmoji } from "./CountryBreakdown";
 import { DeltaChip, RankedCompare, SeriesChart, type RankedRow, type Series } from "./svgcharts";
@@ -86,6 +87,33 @@ function rowsOf(cur?: Record<string, number>, prev?: Record<string, number> | nu
     .filter((r) => r.value > 0 || (r.prev ?? 0) > 0);
 }
 
+// The click breakdowns kept per day and hour: link vs QR, the QR code (?qr=) and the campaign tags. They
+// work alike: each value can be a line on the time charts, and the breakdown card ranks them. Only the
+// plan feature that unlocks them differs (dimLocked in the dashboard).
+type ClickDim = "source" | "qr" | "ref" | "utm_source" | "utm_medium" | "utm_campaign";
+const CLICK_DIMS: ClickDim[] = ["source", "qr", "ref", "utm_source", "utm_medium", "utm_campaign"];
+const dimName = (d: ClickDim) => (d === "source" ? t("Link or QR") : d === "qr" ? t("QR code") : d);
+// the link parameter a breakdown comes from
+const dimParam = (d: ClickDim) => (d === "ref" ? "?ref= / ?via=" : `?${d}=`);
+const splitLine = (id: string): [ClickDim, string] => {
+  const i = id.indexOf(":");
+  return [id.slice(0, i) as ClickDim, id.slice(i + 1)];
+};
+// values of one breakdown offered as lines at a time (the most clicked in the period)
+const MAX_PICK_VALUES = 10;
+// stand-in rows of a locked breakdown (blurred)
+const SAMPLE_ROWS: RankedRow[] = [
+  { key: "a", label: "newsletter", value: 42 },
+  { key: "b", label: "facebook", value: 27 },
+  { key: "c", label: "poster", value: 12 },
+];
+
+// The time charts show all clicks and, picked by the viewer, values of the breakdowns above. A line keeps
+// its colour slot while it is shown; at most one line per slot.
+const SLOTS = [1, 2, 3, 4, 5];
+type Lines = Record<string, number>; // line id ("all" or "<dim>:<value>") -> colour slot
+const ALL_ONLY: Lines = { all: 1 };
+
 const sum = (m?: Record<string, number>) => Object.values(m ?? {}).reduce((a, b) => a + b, 0);
 
 /** A segmented toggle. */
@@ -96,6 +124,15 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
         <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>{l}</button>
       ))}
     </div>
+  );
+}
+
+/** The breakdown picker (of CLICK_DIMS): a compact list, as six names do not fit a segmented toggle. */
+function DimSelect({ value, onChange, label }: { value: ClickDim; onChange: (d: ClickDim) => void; label: string }) {
+  return (
+    <select className="dim-select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value as ClickDim)}>
+      {CLICK_DIMS.map((d) => <option key={d} value={d}>{dimName(d)}</option>)}
+    </select>
   );
 }
 
@@ -179,6 +216,79 @@ export function StatsDashboard({
   }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi]);
 
   const gran = granularityOf(range);
+
+  // lines of the clicks-over-time chart (see Lines); QR code names come from the link's codes
+  const oneKey = scope.keys?.length === 1 ? scope.keys[0] : null;
+  const [lines, setLines] = useState<Lines>(ALL_ONLY);
+  const [codeNames, setCodeNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setLines(ALL_ONLY);
+    setCodeNames({});
+    if (!oneKey) return;
+    let alive = true;
+    api
+      .listQRCodes(oneKey)
+      .then((list) => alive && setCodeNames(Object.fromEntries(list.map((c) => [c.ref, c.name || c.ref]))))
+      .catch(() => {}); // e.g. another org's link on the platform view: refs are shown instead
+    return () => { alive = false; };
+  }, [scopeKey, oneKey, level]);
+  // QR statistics come with stats level 3 or the plan's qrStats switch; the server decides, so below level
+  // 3 they are on when the summary carries the (QR-only) breakdowns. Tags need level 3. A locked
+  // breakdown is still offered: its lines blur the chart and its list is blurred, with an upgrade nudge.
+  const qrOk = level >= 3 || !!cur?.dims;
+  const showPicks = !multi;
+  const dimLocked = (d: ClickDim) => (d === "source" || d === "qr" ? !qrOk : level < 3);
+  const lineLocked = (id: string) => id !== "all" && dimLocked(splitLine(id)[0]);
+  const valueLabel = (d: ClickDim, v: string) =>
+    d === "source" ? sourceLabel(v) : d === "qr" ? (codeNames[v] ?? special(v)) : special(v);
+  // a line's name: link/QR and QR codes read on their own, a tag goes with its parameter
+  const lineLabel = (id: string) => {
+    if (id === "all") return t("All clicks");
+    const [d, v] = splitLine(id);
+    if (v === "*") return t("Each {param} value", { param: dimName(d) });
+    return d === "source" || d === "qr" ? valueLabel(d, v) : `${d}=${special(v)}`;
+  };
+  const [pickDim, setPickDim] = useState<ClickDim>("source");
+  // the picked breakdown's values offered as lines: the most clicked in the period, plus the link's QR
+  // codes even without scans; a locked breakdown with no known values gets one locked stand-in
+  const pickValues = useMemo(() => {
+    if (pickDim === "source") return ["link", "qr"];
+    const counts = cur?.dims?.[pickDim] ?? {};
+    const vals = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, MAX_PICK_VALUES);
+    if (pickDim === "qr") for (const r of Object.keys(codeNames)) if (!vals.includes(r)) vals.push(r);
+    if (vals.length === 0 && dimLocked(pickDim)) vals.push("*");
+    return vals;
+  }, [pickDim, cur, codeNames, qrOk, level]);
+  // the chips: all clicks, the shown lines of other breakdowns (so they can be turned off), the picked one's values
+  const pickIds = [
+    "all",
+    ...Object.keys(lines).filter((id) => id !== "all" && splitLine(id)[0] !== pickDim),
+    ...pickValues.map((v) => `${pickDim}:${v}`),
+  ];
+  const toggleLine = (id: string) =>
+    setLines((ls) => {
+      if (id in ls) {
+        if (Object.keys(ls).length === 1) return ls; // keep at least one line
+        const rest = { ...ls };
+        delete rest[id];
+        return rest;
+      }
+      const used = new Set(Object.values(ls));
+      const slot = SLOTS.find((x) => !used.has(x));
+      return slot ? { ...ls, [id]: slot } : ls;
+    });
+  const linesFull = Object.keys(lines).length >= SLOTS.length;
+  const lineData = <T,>(m: Record<string, Record<string, T>> | undefined, id: string): T | undefined => {
+    const [d, v] = splitLine(id);
+    return m?.[d]?.[v];
+  };
+  // the lines drawn: the picked ones a plan allows, in slot order (a locked pick blurs the chart instead)
+  const drawn = useMemo((): [string, number][] => {
+    if (multi) return [];
+    const ok = Object.entries(lines).filter(([id]) => !lineLocked(id));
+    return (ok.length ? ok : Object.entries(ALL_ONLY)).sort((a, b) => a[1] - b[1]);
+  }, [lines, multi, qrOk, level]);
+
   const timeChart = useMemo(() => {
     if (!cur) return null;
     const p = points(range, gran, cur.byDay, cur.byHourDate);
@@ -188,29 +298,47 @@ export function StatsDashboard({
         series.push({ id: items![i].id, label: items![i].label, slot: i + 1, values: points(range, gran, s.byDay, s.byHourDate).values });
       });
     } else {
-      series.push({ id: "cur", label: cmpRange ? t("This period") : t("Clicks"), values: p.values });
-      if (cmpRange && prev) {
+      for (const [id, slot] of drawn) {
+        if (id === "all") {
+          const label = drawn.length > 1 ? t("All clicks") : cmpRange ? t("This period") : t("Clicks");
+          series.push({ id: "cur", label, slot, values: p.values });
+        } else {
+          const values = points(range, gran, lineData(cur.dimsByDay, id), lineData(cur.dimsByHourDate, id)).values;
+          series.push({ id, label: lineLabel(id), slot, values });
+        }
+      }
+      const all = drawn.find(([id]) => id === "all");
+      if (cmpRange && prev && all) {
         const q = points(cmpRange, gran, prev.byDay, prev.byHourDate);
-        series.push({ id: "prev", label: view.compare === "year" ? t("A year earlier") : t("Compared period"), values: q.values, pointLabels: q.labels, compare: true });
+        series.push({ id: "prev", label: view.compare === "year" ? t("A year earlier") : t("Compared period"), slot: all[1], values: q.values, pointLabels: q.labels, compare: true });
       }
     }
     return { labels: p.labels, ticks: p.ticks, series };
-  }, [cur, prev, itemSums, range, gran, multi, items, cmpRange, view.compare]);
+  }, [cur, prev, itemSums, range, gran, multi, items, cmpRange, view.compare, drawn, codeNames]);
 
   const hourChart = useMemo(() => {
     if (!cur) return null;
     const labels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
     const ticks = labels.map((l, h) => (h % 3 === 0 ? l.slice(0, 2) : undefined));
-    const series: Series[] = multi
-      ? itemSums.map((s, i) => ({ id: items![i].id, label: items![i].label, slot: i + 1, values: hourOfDay(s.byHour) }))
-      : [
-          { id: "cur", label: cmpRange ? t("This period") : t("Clicks"), values: hourOfDay(cur.byHour) },
-          ...(cmpRange && prev ? [{ id: "prev", label: t("Compared period"), values: hourOfDay(prev.byHour), compare: true }] : []),
-        ];
+    let series: Series[];
+    if (multi) {
+      series = itemSums.map((s, i) => ({ id: items![i].id, label: items![i].label, slot: i + 1, values: hourOfDay(s.byHour) }));
+    } else {
+      // the same lines as clicks over time
+      series = drawn.map(([id, slot]) =>
+        id === "all"
+          ? { id: "cur", label: drawn.length > 1 ? t("All clicks") : cmpRange ? t("This period") : t("Clicks"), slot, values: hourOfDay(cur.byHour) }
+          : { id, label: lineLabel(id), slot, values: hourOfDay(lineData(cur.dimsByHour, id)) },
+      );
+      const all = drawn.find(([id]) => id === "all");
+      if (cmpRange && prev && all) {
+        series.push({ id: "prev", label: t("Compared period"), slot: all[1], values: hourOfDay(prev.byHour), compare: true });
+      }
+    }
     return { labels, ticks, series };
-  }, [cur, prev, itemSums, multi, items, cmpRange]);
+  }, [cur, prev, itemSums, multi, items, cmpRange, drawn, codeNames]);
 
-  const [tagDim, setTagDim] = useState<"ref" | "utm_source" | "utm_medium" | "utm_campaign">("ref");
+  const [cardDim, setCardDim] = useState<ClickDim>("source");
   const [techDim, setTechDim] = useState<"device" | "os" | "browser">("device");
 
   const setRange = (r: Range, preset = "custom") => setView((v) => ({ ...v, range: r, preset }));
@@ -222,6 +350,77 @@ export function StatsDashboard({
   // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
+
+  // one card for all the breakdowns of CLICK_DIMS, as a share of all clicks
+  const breakdownCard = (
+    <Card
+      title={t("Sources and tags")}
+      sub={cardDim === "source" ? t("link clicks vs QR scans") : t("{param} on the link", { param: dimParam(cardDim) })}
+      tools={<DimSelect label={t("Breakdown")} value={cardDim} onChange={setCardDim} />}
+    >
+      {dimLocked(cardDim) ? (
+        <div className="locked-wrap">
+          <div className="locked-content" aria-hidden="true"><RankedCompare rows={SAMPLE_ROWS} /></div>
+          <LockOverlay note={t("Available on a higher plan")} />
+        </div>
+      ) : (
+        <RankedCompare
+          rows={rowsOf(dims?.[cardDim], pdims?.[cardDim], (v) => valueLabel(cardDim, v))}
+          total={sum(dims?.source)}
+          emptyText={t("Nothing recorded in this period")}
+        />
+      )}
+    </Card>
+  );
+
+  // breakdown lines have hours (and local days) only from dimsHourlySince on; before it, days are UTC days
+  const hourlySince = cur?.dimsHourlySince ?? today;
+  const splitOn = Object.keys(lines).some((id) => id !== "all");
+  const teaser = !multi && Object.keys(lines).some(lineLocked);
+  const beforeHourly = splitOn && range.from < hourlySince;
+  const sinceText = fmtDate(hourlySince + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" });
+  const hourlyNote = beforeHourly ? t("Lines by source, QR code and tag have hours from {date} on.", { date: sinceText }) : null;
+  const timeNote = gran === "hour" ? hourlyNote : beforeHourly && !view.utc ? t("Before {date}, lines by source, QR code and tag are grouped by UTC day.", { date: sinceText }) : null;
+
+  // checkboxes that pick the lines of the time charts (shared by both); they are the charts' legend too
+  const linePicks = (note: string | null, bars: boolean) => (
+    <div className="line-picks" role="group" aria-label={t("Lines on the chart")}>
+      <label className="line-dim">
+        <span className="muted">{t("Lines by")}</span>
+        <DimSelect label={t("Lines by")} value={pickDim} onChange={setPickDim} />
+      </label>
+      {pickIds.map((id) => {
+        const on = id in lines;
+        const off = !on && linesFull;
+        const [d, v] = id === "all" ? ["source" as ClickDim, ""] : splitLine(id);
+        return (
+          <label
+            key={id}
+            className={"line-pick" + (on ? " on" : "") + (off ? " off" : "")}
+            title={off ? t("Up to 5 lines at a time") : id !== "all" && d !== "source" && v !== "*" ? `?${d}=${v}` : undefined}
+          >
+            <input type="checkbox" checked={on} disabled={off || (on && Object.keys(lines).length === 1)} onChange={() => toggleLine(id)} />
+            <span className="line-swatch" style={on ? { background: `var(--series-${lines[id]})` } : undefined} aria-hidden="true" />
+            {lineLabel(id)}
+            {lineLocked(id) && <span className="line-lock" aria-label={t("Available on a higher plan")}>🔒</span>}
+          </label>
+        );
+      })}
+      {cmpRange && prev && "all" in lines && (
+        <span className="chart-legend-item line-cmp">
+          <svg width="18" height="10" aria-hidden="true">
+            {bars ? (
+              <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} opacity={0.35} />
+            ) : (
+              <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
+            )}
+          </svg>
+          {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")}
+        </span>
+      )}
+      {note && !teaser && <span className="muted line-note">{note}</span>}
+    </div>
+  );
 
   return (
     <>
@@ -293,11 +492,18 @@ export function StatsDashboard({
           <div className="t-num tnum">{fmtNum(cur?.total ?? 0)}</div>
           <div className="t-sub">{cmpRange && prev ? <><DeltaChip cur={cur?.total ?? 0} prev={prev.total} title={`${cmpTitle}: ${fmtNum(prev.total)}`} /> {view.compare === "year" ? t("vs last year") : t("vs compared period")}</> : <span dir="ltr">{range.from} → {range.to}</span>}</div>
         </div>
-        {level >= 3 && (
+        {qrOk ? (
           <div className="card tile">
             <div className="t-label">{t("QR scans")}</div>
             <div className="t-num tnum">{fmtNum(qrScans)}</div>
             <div className="t-sub">{pdims ? <DeltaChip cur={qrScans} prev={pdims.source?.qr ?? 0} /> : null}</div>
+          </div>
+        ) : (
+          // a tease: the count is not sent below level 3, so the blurred number is a placeholder
+          <div className="card tile">
+            <div className="t-label">{t("QR scans")}</div>
+            <div className="t-num tnum locked-content" aria-hidden="true">128</div>
+            <div className="t-sub"><UpgradeButton label={t("Upgrade to unlock")} /></div>
           </div>
         )}
         {scope.keys?.length !== 1 && <div className="card tile">
@@ -322,17 +528,41 @@ export function StatsDashboard({
               {cmpTitle && !multi ? <> · {t("compared with {period}", { period: cmpTitle })}</> : ""}
             </span>
           </div>
-          {timeChart && <SeriesChart labels={timeChart.labels} ticks={timeChart.ticks} series={timeChart.series} kind={gran === "hour" && !multi ? "bar" : "line"} height={220} />}
+          {timeChart && teaser && <div className="chart-tools">{linePicks(null, gran === "hour")}</div>}
+          {timeChart && (
+            <div className={teaser ? "locked-wrap" : undefined}>
+              <div className={teaser ? "locked-content" : undefined} aria-hidden={teaser || undefined}>
+                <SeriesChart
+                  labels={timeChart.labels}
+                  ticks={timeChart.ticks}
+                  series={timeChart.series}
+                  kind={gran === "hour" && !multi ? "bar" : "line"}
+                  height={220}
+                  legend={teaser ? <span /> : showPicks ? linePicks(timeNote, gran === "hour") : undefined}
+                />
+              </div>
+              {teaser && <LockOverlay note={t("These lines are available on a higher plan")} />}
+            </div>
+          )}
         </div>
       </Gated>
 
       <Gated need={3} level={level}>
         <div className="card pad" style={{ marginBottom: 16 }}>
           <div className="chart-head"><h2>{t("By hour of day")}</h2><span className="muted">{t("summed over the period")} · <span dir="ltr">{tz}</span></span></div>
-          {hourChart && <SeriesChart labels={hourChart.labels} ticks={hourChart.ticks} series={hourChart.series} kind="bar" />}
+          {hourChart && (
+            <SeriesChart
+              labels={hourChart.labels}
+              ticks={hourChart.ticks}
+              series={hourChart.series}
+              kind="bar"
+              legend={showPicks ? linePicks(hourlyNote, true) : undefined}
+            />
+          )}
         </div>
       </Gated>
 
+      {level < 3 && !multi && <div className="dash-grid">{breakdownCard}</div>}
       <Gated need={3} level={level}>
         <>
           {dimsLate && (
@@ -345,21 +575,13 @@ export function StatsDashboard({
             <Card title={t("Referrers")} sub={t("where clicks came from")}>
               <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} />
             </Card>
-            <Card title={t("QR codes vs links")}>
-              <RankedCompare rows={rowsOf(dims?.source, pdims?.source, sourceLabel)} total={sum(dims?.source)} />
-              {dims?.qr && Object.keys(dims.qr).length > 0 && (
-                <>
-                  <div className="chart-sub" style={{ marginTop: 14 }}>{t("Scans by QR code (ref)")}</div>
-                  <RankedCompare rows={rowsOf(dims.qr, pdims?.qr)} />
-                </>
-              )}
-            </Card>
-            <Card
-              title={t("Campaign tags")}
-              sub={t("{param} on the link", { param: tagDim === "ref" ? "?ref= / ?via=" : tagDim })}
-              tools={<Seg label={t("Tag")} value={tagDim} onChange={setTagDim} options={[["ref", "ref"], ["utm_source", "source"], ["utm_medium", "medium"], ["utm_campaign", "campaign"]]} />}
-            >
-              <RankedCompare rows={rowsOf(dims?.[tagDim], pdims?.[tagDim])} emptyText={t("No tagged clicks in this period")} />
+            {level >= 3 && breakdownCard}
+            <Card title={t("Countries")}>
+              <RankedCompare
+                rows={rowsOf(dims?.country, pdims?.country, (c) => <>{flagEmoji(c)} {countryName(c)}</>)}
+                total={sum(dims?.country)}
+                top={12}
+              />
             </Card>
             <Card
               title={t("Technology")}
@@ -369,15 +591,6 @@ export function StatsDashboard({
             </Card>
           </div>
           {mapped && <div style={{ marginBottom: 16 }}><WorldMap byCountry={mapped} /></div>}
-          <div className="dash-grid">
-            <Card title={t("Countries")}>
-              <RankedCompare
-                rows={rowsOf(dims?.country, pdims?.country, (c) => <>{flagEmoji(c)} {countryName(c)}</>)}
-                total={sum(dims?.country)}
-                top={12}
-              />
-            </Card>
-          </div>
         </>
       </Gated>
     </>

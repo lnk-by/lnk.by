@@ -908,7 +908,8 @@ paths:
       description: |
         Humans only (bot clicks are counted in `bots`). Day/hour series are in the viewer's time zone;
         breakdowns (`dims`) are stored per UTC day. The org's plan sets the depth (statsLevel: 1 totals,
-        2 +days, 3 +hours and breakdowns) and how far back it may look (statsHistoryDays; `historyFrom` is set
+        2 +days, 3 +hours and breakdowns; the qrStats switch adds the QR breakdowns, source and qr, per day at
+        any level) and how far back it may look (statsHistoryDays; `historyFrom` is set
         when the range was clamped). A superadmin must send X-Org-Id or platform=1.
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
@@ -931,7 +932,7 @@ paths:
       summary: Click statistics of the same scope as /stats/summary, as granular rows (CSV, JSON or ZIP)
       description: |
         Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
-        statsLevel 3, QR scans), `daily` (local date × link), `hourly` (local hour × link) and `breakdowns`
+        statsLevel 3 or with qrStats, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
         (UTC day × link × dimension × value). The plan's statsLevel decides which tables are allowed (1 links,
         2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
         (`table` required; UTF-8 with a BOM); `json` returns `{from, to, tz, historyFrom?, <table>: [rows]}` with
@@ -1861,6 +1862,19 @@ components:
           type: object
           description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other)"
           additionalProperties: { type: object, additionalProperties: { type: integer } }
+        dimsByDay:
+          type: object
+          description: "The source (qr, link), qr (code ref) and campaign tag (ref, utm_source, utm_medium, utm_campaign) breakdowns per day: dimension -> value -> date -> clicks. Local dates from dimsHourlySince on, UTC days before. Same values as dims."
+          additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        dimsByHourDate:
+          type: object
+          description: "The same breakdowns by local date and hour: dimension -> value -> date -> 24 clicks per hour. From dimsHourlySince on."
+          additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } } }
+        dimsByHour:
+          type: object
+          description: "The same breakdowns by local hour of day: dimension -> value -> \"00\"..\"23\" -> clicks. From dimsHourlySince on."
+          additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        dimsHourlySince: { type: string, format: date, description: First local date the hourly breakdowns were recorded }
         links: { type: array, items: { type: object, properties: { key: { type: string }, clicks: { type: integer } } } }
         linkCount: { type: integer, description: Links with clicks in range }
         campaigns: { type: array, items: { type: object, properties: { id: { type: string, format: uuid, nullable: true, description: null for links without a campaign }, clicks: { type: integer } } } }
