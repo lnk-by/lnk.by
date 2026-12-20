@@ -55,7 +55,10 @@ CREATE TABLE plan (
 );
 ```
 
-Billing owns this. It has **zero** capability columns.
+Billing owns this. It has **zero** capability columns. Prices have since moved to `plan_price` (per
+currency, monthly and optional annual; see `BILLING.md`); `price_cents` / `currency` are kept, mirroring
+the USD price, until a later migration drops them. Editing a plan's limits (`PUT /plans/:plan`) no
+longer changes its price.
 
 ### `entitlement` — the capability tree
 

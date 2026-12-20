@@ -4,7 +4,9 @@ How lnk.by decides **what a customer pays**: plan prices in several currencies, 
 composes from priced features, special plans and prices for one customer, promo codes, monthly vs
 annual billing, and the payment provider that takes the money.
 
-Status: **design, not built.** Read `ENTITLEMENTS.md` first: it describes what a plan *grants*.
+Status: **phase 2 (foundations) implemented** — see *Implementation notes (phase 2)* at the end for
+what was built and where it differs from this design. Phases 3–5 are design only.
+Read `ENTITLEMENTS.md` first: it describes what a plan *grants*.
 This document adds what a plan *costs*. The two stay separate: entitlements never look at prices,
 and billing never decides a capability by itself; it only chooses which plan an organization is on.
 
@@ -440,9 +442,9 @@ Superadmin side:
 ## Phases
 
 1. **This document.**
-2. **Foundations**: money, `plan_price`, feature options and prices, the annual discount, the quote,
-   subscriptions with the price lock, the payment interface and the fake provider, checkout, the
-   renewal loop. The plans page switches to checkout.
+2. **Foundations** (implemented): money, `plan_price`, feature options and prices, the annual discount,
+   the quote, subscriptions with the price lock, the payment interface and the fake provider, checkout,
+   the renewal loop. The plans page switches to checkout.
 3. **Custom plans**: the composer, plan access (publish, make standard, special plans).
 4. **Discounts**: personal prices, promo codes, trials.
 5. **A real provider**.
@@ -457,3 +459,68 @@ Superadmin side:
 - Whether plans offer self-service trials at signup.
 - Independent (org-less) users: billed the same way through `customer.plan`, or required to create an
   organization before paying.
+
+## Implementation notes (phase 2)
+
+Code: `shared/payment` (Money, the Provider interface, `PAYMENT_PROVIDER` selection, the fake provider),
+`shared/service/billing` (price lists, feature prices, settings, the quote, subscriptions, checkout,
+events, renewals), `shared/httpapi/billing.go` (routes), migration `0037_billing.sql`. Web: `/plan`,
+`/billing/fake/checkout/:id`, the past-due banner, and the Plan catalog's prices, **Feature prices** and
+**Billing settings** tabs.
+
+Configuration: `PAYMENT_PROVIDER` (empty = `fake`), `BILLING_LIVE=true` on production (a test provider
+then refuses to start: the server and the API lambda exit), `BILLING_RENEWAL_INTERVAL` (default `1h`;
+`0`/`off` disables the loop, like `STATS_PURGE_INTERVAL`).
+
+Where it differs from the design above, and why:
+
+- **Extra columns.** `subscription` has `retry_count` and `next_retry_at` (the retry schedule) and
+  `created_at`; `payment` has `provider`, `idempotency_key` (unique: subscription + renewal date +
+  attempt, so a retry never charges twice and each retry is a new provider call), `message` (the
+  provider's failure reason), `created_by` and `updated_at`. A dev-only table `billing_fake_decline`
+  holds the fake provider's "decline renewals" switch.
+- **Provider interface.** Adds `Test() bool` (drives the "Test payments" badge and the `BILLING_LIVE`
+  refusal). For a later manual-invoice provider: `Checkout.URL` may be empty with a `Message`, `Charge`
+  may return `pending`, and the outcome arrives as an `Event`. A pending renewal marks the subscription
+  past due and looks again a day later. Providers register by name (`payment.Register`).
+- **The fake checkout page** is a web-app route (`/billing/fake/checkout/:id`); its data and Pay /
+  Decline go through authenticated endpoints (`GET /billing/fake/checkouts/:id`, `POST …/pay`,
+  `POST …/decline`, admins of the payment's organization only). The fake provider has no webhooks
+  (`POST /billing/webhook/fake` → 400), so nobody can mark a payment paid without signing in.
+- **Upgrades of a paid subscription** charge the saved payment method (`Charge`) and apply at once; only
+  a first paid plan goes to the provider's page.
+- **Rounding.** Each percentage step rounds the *discount* half-up in minor units; the price is what is
+  left (so the quote lines always add up to the total).
+- **Proration.** By whole days: the days left in the period (a started day counts) over the period's
+  length. Same period: `(new − old) × left / length`. Monthly → annual: the new year starts today and
+  the unused part of the month is credited (`old × left / length`).
+- **Choosing the current plan again** while a downgrade or cancellation is scheduled drops it (change
+  kind `resume`); there is also `POST /billing/subscription/resume`.
+- **Past due.** Plan changes are refused until the payment is settled (cancelling still works). Retries
+  happen at renewal date + 1, 3 and 7 days; after the third failed retry the subscription is
+  `canceled` and the organization moves to plan 0 (Free).
+- **Downgrading to a free plan** ends the subscription at the renewal date (no $0 renewals).
+- **Currency lock** holds while the subscription is live (active / past due). After it ends, the
+  organization may pick another offered currency. Changing a locked currency (superadmin) is phase 4.
+- **The quote engine already does the adjustment, promo and cap arithmetic** (with tests); in phase 2
+  their inputs are always empty (`discountsFor` is the hook).
+- **Billing settings** are platform settings (`billing.annual_discount_percent`,
+  `billing.max_combined_discount`, `billing.currencies`), so they also appear in System settings. `PUT
+  /billing/settings` refuses a currency some plan has no price in; the generic settings screen doesn't,
+  but the catalog offers only currencies whose price list is complete.
+- **Default currency**: the organization's `expected_country`, the request's geo country, the browser's
+  language, then USD — mapped to a currency through a small country → currency table, and only if
+  that currency is offered.
+- **Old price columns.** `plan.price_cents` / `currency` are kept and mirror the USD (else first) price
+  when prices are saved; `PUT /plans/:plan` no longer changes them; `POST /plans` also writes the new
+  plan's first `plan_price`. A later migration drops them.
+- **Extra endpoints**: `GET /billing/plan-prices`, `GET /billing/composition?currency=` (the Plan
+  catalog's comparison), `GET /billing/features` (public, for the future composer), and the superadmin
+  dev switches `PUT /billing/fake/decline/:orgId` and `POST /billing/fake/renew/:orgId` (make the
+  renewal, or the next retry, due now; test providers only).
+
+Not built yet (beyond phases 3–5): `billing_audit`, `currency_setting.prices_include_tax` (checkout
+passes `false`), the renewal loop as a scheduled Lambda (the API lambda only checks the provider at
+startup), billing independent (org-less) users, emails about renewals and failed payments, refunds
+beyond the interface.
+
