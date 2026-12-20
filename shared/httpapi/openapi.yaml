@@ -1256,12 +1256,64 @@ paths:
 
   /shorturls/{id}/preview:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [shorturls]
+      summary: The link's preview card — captured (automatic), the owner's custom values, and the effective result
+      responses:
+        "200": { description: Preview state, content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
     post:
       tags: [shorturls]
-      summary: Re-fetch the link target's Open Graph preview now
+      summary: Re-capture the link's automatic preview now (target Open Graph tags, or the landing page's card); custom values are kept
       responses:
-        "200": { description: The refreshed preview, content: { application/json: { schema: { type: object, properties: { title: { type: string }, description: { type: string }, image: { type: string } } } } } }
+        "200": { description: The refreshed effective preview, content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreview" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [shorturls]
+      summary: Set the custom preview title/description (creator or org admin)
+      description: >-
+        Each field independently: an empty string resets it to the captured value. image may only be "" (remove the
+        custom image) or the current custom image path (keep it); upload a new one with POST /shorturls/{id}/preview/image.
+        When the automatic image is a generated card, it is redrawn with the custom text.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewOverride" } } }
+      responses:
+        "200": { description: The new preview state, content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewState" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [shorturls]
+      summary: Reset the preview to automatic — drop all custom values and the custom image (creator or org admin)
+      responses:
+        "200": { description: The new preview state, content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewState" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /shorturls/{id}/preview/image:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [shorturls]
+      summary: Upload a custom preview image (JPEG/PNG/GIF/WebP, ≤5 MiB; resized to a messenger-safe JPEG ≤1200px, <300 KB)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: The new preview state, content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewState" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /link-previews:
@@ -1908,6 +1960,26 @@ components:
     OrgRole:
       type: string
       enum: [admin, member]
+    LinkPreview:
+      type: object
+      properties:
+        title: { type: string }
+        description: { type: string }
+        image: { type: string, description: "Absolute URL, or a root-relative path to our re-hosted/custom image" }
+    LinkPreviewOverride:
+      type: object
+      description: The owner's custom preview; each field "" = use the captured value.
+      properties:
+        title: { type: string, maxLength: 300 }
+        description: { type: string, maxLength: 1000 }
+        image: { type: string, description: "Root-relative path of the uploaded custom image; read-only except \"\" to remove it" }
+    LinkPreviewState:
+      type: object
+      properties:
+        automatic: { $ref: "#/components/schemas/LinkPreview" }
+        custom: { $ref: "#/components/schemas/LinkPreviewOverride" }
+        effective: { $ref: "#/components/schemas/LinkPreview" }
+        generated: { type: boolean, description: "The automatic image is a generated card, drawn with the custom title/description" }
     Error:
       type: object
       properties:
