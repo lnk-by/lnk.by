@@ -2595,6 +2595,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
 		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
 		over("maxNotificationSubscriptions", b.MaxNotificationSubscriptions, org.MaxNotificationSubscriptions),
+		over("auditDays", b.AuditDays, org.AuditDays),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
