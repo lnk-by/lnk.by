@@ -29,7 +29,8 @@ func versionedImage(image string, fetchedAt time.Time) string {
 	return image + sep + "v=" + strconv.FormatInt(fetchedAt.Unix(), 10)
 }
 
-// Store upserts a short link's cached preview.
+// Store upserts a short link's captured (automatic) preview. It never touches the link owner's
+// overrides (link_preview_override), so they survive every re-capture.
 func Store(ctx context.Context, key string, m Meta) error {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -37,31 +38,24 @@ func Store(ctx context.Context, key string, m Meta) error {
 	}
 	defer conn.Release()
 	_, err = conn.Exec(ctx,
-		`INSERT INTO link_preview (key, title, description, image) VALUES ($1, $2, $3, $4)
-		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, fetched_at = now()`,
-		key, m.Title, m.Description, m.Image)
+		`INSERT INTO link_preview (key, title, description, image, generated) VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, generated = $5, fetched_at = now()`,
+		key, m.Title, m.Description, m.Image, m.Generated)
 	return err
 }
 
-// Load returns a short link's cached preview, or ok=false if there isn't a usable one.
+// Load returns a short link's effective preview — the captured one with the owner's overrides on top
+// (what crawlers are served) — or ok=false if there isn't a usable one.
 func Load(ctx context.Context, key string) (Meta, bool) {
-	conn, err := db.Get(ctx)
+	st, err := LoadState(ctx, key)
 	if err != nil {
 		return Meta{}, false
 	}
-	defer conn.Release()
-	var m Meta
-	var fetchedAt time.Time
-	if err := conn.QueryRow(ctx, `SELECT title, description, image, fetched_at FROM link_preview WHERE key = $1`, key).
-		Scan(&m.Title, &m.Description, &m.Image, &fetchedAt); err != nil {
-		return Meta{}, false
-	}
-	m.Image = versionedImage(m.Image, fetchedAt)
-	return m, !m.Empty()
+	return st.Effective, !st.Effective.Empty()
 }
 
-// LoadMany returns cached previews for the given keys, scoped to an org (orgScope nil = all, for a
-// superadmin). One query; keys without a usable preview are simply absent from the map.
+// LoadMany returns the effective previews (captured + overrides) for the given keys, scoped to an org
+// (orgScope nil = all, for a superadmin). One query; keys without a usable preview are simply absent.
 func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[string]Meta, error) {
 	out := make(map[string]Meta, len(keys))
 	if len(keys) == 0 {
@@ -73,9 +67,11 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 	}
 	defer conn.Release()
 	rows, err := conn.Query(ctx,
-		`SELECT lp.key, lp.title, lp.description, lp.image, lp.fetched_at FROM link_preview lp
-		 JOIN shorturl s ON s.key = lp.key
-		 WHERE lp.key = ANY($1) AND ($2::uuid IS NULL OR s.organization_id = $2)`,
+		`SELECT s.key, `+stateColumns+` FROM shorturl s
+		 LEFT JOIN link_preview lp ON lp.key = s.key
+		 LEFT JOIN link_preview_override o ON o.key = s.key
+		 WHERE s.key = ANY($1) AND ($2::uuid IS NULL OR s.organization_id = $2)
+		   AND (lp.key IS NOT NULL OR o.key IS NOT NULL)`,
 		keys, orgScope)
 	if err != nil {
 		return out, err
@@ -83,13 +79,11 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 	defer rows.Close()
 	for rows.Next() {
 		var k string
-		var m Meta
-		var fetchedAt time.Time
-		if err := rows.Scan(&k, &m.Title, &m.Description, &m.Image, &fetchedAt); err != nil {
+		var r stateRow
+		if err := rows.Scan(append([]any{&k}, r.dest()...)...); err != nil {
 			continue
 		}
-		m.Image = versionedImage(m.Image, fetchedAt)
-		if !m.Empty() {
+		if m := r.state().Effective; !m.Empty() {
 			out[k] = m
 		}
 	}
@@ -105,12 +99,14 @@ func Refresh(ctx context.Context, key, target string) (Meta, error) {
 		slog.Debug("preview fetch failed; using a domain card", "key", key, "error", err)
 		m = Meta{}
 	}
-	resolveImage(ctx, key, target, &m)
+	ov, _ := LoadOverride(ctx, key)
+	resolveImage(ctx, key, target, &m, ov)
 	if err := Store(ctx, key, m); err != nil {
 		return Meta{}, err
 	}
 	m.Image = versionedImage(m.Image, time.Now()) // just stored → bust the cache for the returned preview
-	return m, nil
+	// the effective preview: the owner's overrides still win
+	return Apply(m, ov), nil
 }
 
 // Capture fetches and caches a target's preview in the background (call as `go Capture(...)`). Best
@@ -125,7 +121,8 @@ func Capture(key, target string) {
 		slog.Debug("preview fetch failed; using a domain card", "key", key, "error", err)
 		m = Meta{}
 	}
-	resolveImage(ctx, key, target, &m)
+	ov, _ := LoadOverride(ctx, key)
+	resolveImage(ctx, key, target, &m, ov)
 	if m.Image == "" {
 		return // even the card couldn't be produced (e.g. the store is down) — nothing to cache
 	}
@@ -137,8 +134,10 @@ func Capture(key, target string) {
 // resolveImage makes a parsed preview's image messenger-ready in place: re-host a real og:image, or —
 // when the target shipped none, or the fetch failed entirely — render our own branded card from
 // whatever we have (title + description + favicon), falling back to just the domain (a monogram card)
-// so every link still gets a thumbnail.
-func resolveImage(ctx context.Context, key, target string, m *Meta) {
+// so every link still gets a thumbnail. A generated card is drawn with the owner's custom title and
+// description when set (ov), so a custom text shows on the card too; the captured text in m stays
+// automatic.
+func resolveImage(ctx context.Context, key, target string, m *Meta, ov Override) {
 	if m.Image != "" {
 		if p := Rehost(ctx, key, m.Image); p != "" {
 			m.Image = p
@@ -149,8 +148,11 @@ func resolveImage(ctx context.Context, key, target string, m *Meta) {
 	if m.Title == "" {
 		m.Title = domain // give the card a headline (and the served og:title something better than empty)
 	}
-	if p := generateCardImage(ctx, key, domain, *m); p != "" {
+	card := *m
+	card.Title, card.Description = firstNonEmpty(ov.Title, m.Title), firstNonEmpty(ov.Description, m.Description)
+	if p := generateCardImage(ctx, key, domain, card); p != "" {
 		m.Image = p
+		m.Generated = true
 	}
 }
 

@@ -276,7 +276,18 @@ CREATE TABLE IF NOT EXISTS link_preview (
 	title TEXT NOT NULL DEFAULT '',
 	description TEXT NOT NULL DEFAULT '',
 	image TEXT NOT NULL DEFAULT '',
-	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	generated BOOLEAN  -- the image is our generated card (not a re-hosted og:image); NULL = unknown (pre-0040)
+);
+
+-- The link owner's custom preview (title/description/image), each '' = use the captured value. Separate
+-- from link_preview so an automatic re-capture never overwrites it. See docs/LINK_PREVIEW.md.
+CREATE TABLE IF NOT EXISTS link_preview_override (
+	key VARCHAR(32) PRIMARY KEY REFERENCES shorturl(key) ON DELETE CASCADE,
+	title TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	image TEXT NOT NULL DEFAULT '',
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS landingpage (

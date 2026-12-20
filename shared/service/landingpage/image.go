@@ -97,3 +97,34 @@ func DeletePreviewImage(ctx context.Context, key string) (err error) {
 	}()
 	return store.Delete(ctx, previewImageKey(key))
 }
+
+// customPreviewImageKey is the store key of the image a link owner uploaded for the link's preview.
+// Kept apart from the captured thumbnail, so a re-capture (which overwrites that one) never touches it.
+func customPreviewImageKey(key string) string {
+	return "landingpages/images/previews/" + key + "-custom.jpg"
+}
+
+// SaveCustomPreviewImage stores a link owner's (already resized) preview image for a short-link key
+// and returns its public root-relative URL. Overwrites the previous custom image of that key.
+func SaveCustomPreviewImage(ctx context.Context, key string, jpeg []byte) (path string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("custom preview image store failed: %v", r)
+		}
+	}()
+	if perr := store.PutBytes(ctx, customPreviewImageKey(key), jpeg, "image/jpeg"); perr != nil {
+		return "", fmt.Errorf("failed to store custom preview image: %w", perr)
+	}
+	return "/" + customPreviewImageKey(key), nil
+}
+
+// DeleteCustomPreviewImage removes a short link's custom preview image (no-op if there is none).
+// Best-effort and panic-safe, like DeletePreviewImage.
+func DeleteCustomPreviewImage(ctx context.Context, key string) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("custom preview image delete failed: %v", r)
+		}
+	}()
+	return store.Delete(ctx, customPreviewImageKey(key))
+}

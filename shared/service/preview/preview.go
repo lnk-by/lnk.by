@@ -19,6 +19,10 @@ type Meta struct {
 	// Favicon is the target's resolved icon URL. Transient — set by parse, used only during capture to
 	// render a fallback card when the target ships no og:image; it is never persisted or served.
 	Favicon string `json:"-"`
+	// Generated marks a captured image that is our own rendered card (the target had no og:image, or a
+	// landing page), not a re-hosted og:image — such a card is redrawn with the owner's custom text.
+	// Persisted in link_preview.generated; never served.
+	Generated bool `json:"-"`
 }
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }
