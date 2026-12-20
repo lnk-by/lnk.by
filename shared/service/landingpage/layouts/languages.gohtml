@@ -25,14 +25,14 @@
 </head>
 <body>
   <main class="chooser">
-    {{if .logo}}<img class="logo" src="{{.logo}}" alt="" data-field="logo">{{end}}
+    {{if or .logo editing}}<img class="logo" src="{{.logo}}" alt="" data-field="logo">{{end}}
     <h1 class="title" dir="auto" data-field="name">{{.name}}</h1>
-    {{if .subtitle}}<p class="sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
-    <nav class="langs" aria-label="{{t "Language"}}">
-      {{range .items}}{{if and .lang .href}}<a href="{{.href}}" data-lang="{{.lang}}" lang="{{.lang}}" hreflang="{{.lang}}" dir="auto">{{nativeName .lang}}</a>{{end}}{{end}}
+    {{if or .subtitle editing}}<p class="sub" dir="auto" data-field="subtitle">{{.subtitle}}</p>{{end}}
+    <nav class="langs" aria-label="{{t "Language"}}"{{if editing}} data-list-box="items"{{end}}>
+      {{range $i, $it := .items}}{{if editing}}<a data-list="items" data-index="{{$i}}" data-url-field="href" data-url="{{.href}}"{{with .lang}} lang="{{.}}"{{end}} dir="auto">{{if .lang}}{{nativeName .lang}}{{else}}…{{end}}</a>{{else if and .lang .href}}<a href="{{.href}}" data-lang="{{.lang}}" lang="{{.lang}}" hreflang="{{.lang}}" dir="auto">{{nativeName .lang}}</a>{{end}}{{end}}
     </nav>
   </main>
-  {{template "langpick" .}}
+  {{if not editing}}{{template "langpick" .}}
   <script>
   // The visitor's own languages are big buttons, preferred first (a language picked here before is
   // first of all); the rest are in the drop-down. The choice is remembered for this site's pages, so a
@@ -50,6 +50,6 @@
       },
     });
   })();
-  </script>
+  </script>{{end}}
 </body>
 </html>

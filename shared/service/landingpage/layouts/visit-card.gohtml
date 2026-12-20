@@ -26,7 +26,9 @@
     .phone-group .ptag { color: var(--accent, #6e8bff); opacity: 0.9; margin-bottom: -2px; }
     .phone-group .acts { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
     .phone-group .act { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; text-decoration: none; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
-    .phone-group .act svg { width: 22px; height: 22px; display: block; }
+    .phone-group .act svg { width: 22px; height: 22px; display: block; }{{if editing}}
+    .lnkby-ch { display: flex; flex-direction: column; }
+    .lnkby-ch[data-off] { opacity: 0.45; }{{end}}
   </style>
 </head>
 <body>
@@ -35,8 +37,14 @@
     <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
     <p class="title"><span dir="auto" data-field="title">{{.title}}</span> · <span dir="auto" data-field="company">{{.company}}</span></p>
     <p class="subtitle" dir="auto" data-field="subtitle">{{.subtitle}}</p>
-    <div class="contact">
-      {{range .channels}}{{if and .value .enabled}}
+    <div class="contact"{{if editing}} data-list-box="channels"{{end}}>
+      {{range $i, $c := .channels}}{{if editing}}
+      <div class="lnkby-ch" data-list="channels" data-index="{{$i}}" data-kind="{{.type}}"{{if not .enabled}} data-off{{end}}{{if not (or (eq .type "phone") (eq .type "email"))}} data-url-field="value" data-url="{{.value}}"{{end}}>
+      {{if and (eq .type "phone") .actions}}<div class="phone-group"><span class="ptag" dir="auto" data-item-field="label" data-optional>{{.label}}</span><span class="num" dir="ltr" data-item-field="value">{{.value}}</span><div class="acts">{{range .actions}}<span class="act" style="background:{{phoneColor .}}" title="{{t (phoneLabel .)}}">{{phoneSVG .}}</span>{{end}}</div></div>
+      {{else}}<a>{{if eq .type "phone"}}<span class="ic">📞</span><bdi dir="ltr" data-item-field="value">{{.value}}</bdi>{{else if eq .type "email"}}<span class="ic">📧</span><bdi dir="ltr" data-item-field="value">{{.value}}</bdi>{{else if eq .type "whatsapp"}}<span class="ic">🟢</span>WhatsApp{{else if eq .type "sms"}}<span class="ic">💬</span>{{t "Text message"}}{{else if eq .type "telegram"}}<span class="ic">✈️</span>Telegram{{else if eq .type "linkedin"}}<span class="ic">in</span>LinkedIn{{else if eq .type "slack"}}<span class="ic">#</span>Slack{{else if eq .type "teams"}}<span class="ic">T</span>Teams{{else}}<span class="ic">🔗</span>{{end}}{{if or (eq .type "phone") (eq .type "email") (eq .type "whatsapp") (eq .type "sms") (eq .type "telegram") (eq .type "linkedin") (eq .type "slack") (eq .type "teams")}} <span class="ptag" dir="auto" data-item-field="label" data-optional>{{.label}}</span>{{else}}<span dir="auto" data-item-field="label" data-placeholder="{{t "Website"}}">{{.label}}</span>{{end}}</a>
+      {{end}}
+      </div>
+      {{else if and .value .enabled}}
       {{if eq .type "phone"}}{{if .actions}}<div class="phone-group">{{with .label}}<span class="ptag">{{.}}</span>{{end}}<span class="num" dir="ltr">{{.value}}</span><div class="acts">{{$n := .value}}{{range .actions}}<a class="act" data-act="{{.}}" href="{{phoneURL . $n}}" style="background:{{phoneColor .}}"{{if or (eq . "whatsapp") (eq . "signal")}} target="_blank" rel="noopener"{{end}} title="{{t (phoneLabel .)}}" aria-label="{{t (phoneLabel .)}}">{{phoneSVG .}}</a>{{end}}</div></div>{{else}}<a href="tel:{{.value}}"><span class="ic">📞</span><bdi dir="ltr">{{.value}}</bdi>{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>{{end}}
       {{else if eq .type "whatsapp"}}<a href="https://wa.me/{{digits .value}}" target="_blank" rel="noopener"><span class="ic">🟢</span>WhatsApp{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>
       {{else if eq .type "sms"}}<a href="sms:{{.value}}"><span class="ic">💬</span>{{t "Text message"}}{{with .label}} <span class="ptag">{{.}}</span>{{end}}</a>

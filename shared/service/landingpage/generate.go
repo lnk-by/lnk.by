@@ -31,6 +31,16 @@ var layoutFuncs = template.FuncMap{
 	// t translates a built-in text of the layout into the page language being rendered; bound per render
 	// (see render), this placeholder only lets the layouts parse.
 	"t": func(s string) string { return s },
+	// editing is true only in the page editor's preview (see GenerateEditing): layouts then render empty
+	// optional fields as clickable placeholders and mark list items for in-place editing. Bound per
+	// render, never from the page's config, so a published page can't switch it on.
+	"editing": func() bool { return false },
+	// catIDs joins a menu item's category ids ("soups vegan") for its data-cats attribute.
+	"catIDs": catIDs,
+	// linkSlots lists a link-in-bio page's used link slots (link1..link5), for the editor preview.
+	"linkSlots": linkSlots,
+	// menuFilters is the menu's category filter (see categories.go); bound per render.
+	"menuFilters": func(map[string]any) []FilterGroup { return nil },
 	// nativeName is a language's own name ("Русский"), for the language chooser's buttons.
 	"nativeName": NativeName,
 	"lines": func(s string) []string {
@@ -131,6 +141,17 @@ func Generate(p *LandingPage) (string, error) {
 // languages), using the template for the page's type (p.Template). The page's values for that language
 // replace the default ones (see Localize); a page with several languages gets a language bar.
 func GenerateLang(p *LandingPage, lang string) (string, error) {
+	return render(p, lang, false)
+}
+
+// GenerateEditing renders a language of a page for the editor's preview: like GenerateLang, but empty
+// optional fields render as clickable placeholders and list items carry data-list / data-index /
+// data-item-field marks the editor uses to edit them in place. Never published.
+func GenerateEditing(p *LandingPage, lang string) (string, error) {
+	return render(p, lang, true)
+}
+
+func render(p *LandingPage, lang string, editing bool) (string, error) {
 	langs := Languages(p.Configuration)
 	if !slices.Contains(langs, lang) {
 		lang = langs[0]
@@ -144,7 +165,11 @@ func GenerateLang(p *LandingPage, lang string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("cloning page templates: %w", err)
 	}
-	set.Funcs(template.FuncMap{"t": func(s string) string { return translate(lang, s) }})
+	set.Funcs(template.FuncMap{
+		"t":           func(s string) string { return translate(lang, s) },
+		"editing":     func() bool { return editing },
+		"menuFilters": func(data map[string]any) []FilterGroup { return menuFilters(data, editing) },
+	})
 
 	// Hand the template the config plus pageId, so a page can resolve its router-backed buttons
 	// live by id (GET /landingpages/:id/buttons) without baking the branch list into the HTML.

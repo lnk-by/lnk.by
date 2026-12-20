@@ -27,12 +27,13 @@
     <h1 class="name" dir="auto" data-field="name">{{.name}}</h1>
     <p class="bio" dir="auto" data-field="bio">{{.bio}}</p>
     <!-- Links are edited in the editor's Links modal (grouped text + URL rows), not inline. -->
-    <div class="links">
+    <div class="links"{{if editing}} data-list-box="links" data-list-max="5"{{end}}>{{if editing}}{{range linkSlots .}}
+      <a class="lnk" data-list="links" data-index="{{.Index}}" data-url-field="url" data-url="{{.URL}}"><span dir="auto" data-item-field="label" data-placeholder="{{.URL}}">{{.Label}}</span></a>{{end}}{{else}}
       {{if .link1Url}}<a class="lnk" href="{{.link1Url}}">{{if .link1Label}}{{.link1Label}}{{else}}{{.link1Url}}{{end}}</a>{{end}}
       {{if .link2Url}}<a class="lnk" href="{{.link2Url}}">{{if .link2Label}}{{.link2Label}}{{else}}{{.link2Url}}{{end}}</a>{{end}}
       {{if .link3Url}}<a class="lnk" href="{{.link3Url}}">{{if .link3Label}}{{.link3Label}}{{else}}{{.link3Url}}{{end}}</a>{{end}}
       {{if .link4Url}}<a class="lnk" href="{{.link4Url}}">{{if .link4Label}}{{.link4Label}}{{else}}{{.link4Url}}{{end}}</a>{{end}}
-      {{if .link5Url}}<a class="lnk" href="{{.link5Url}}">{{if .link5Label}}{{.link5Label}}{{else}}{{.link5Url}}{{end}}</a>{{end}}
+      {{if .link5Url}}<a class="lnk" href="{{.link5Url}}">{{if .link5Label}}{{.link5Label}}{{else}}{{.link5Url}}{{end}}</a>{{end}}{{end}}
     </div>
   </main>
   {{template "langbar" .}}
