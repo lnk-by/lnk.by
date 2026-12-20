@@ -267,13 +267,14 @@ the set was frozen (migration 0021):
 | `max_routers` | int | org | router create |
 | `max_brand_protections` | int | org | protection request |
 | `custom_qr` | bool | org | QR save (only when a logo is embedded) |
-| `form_relay` | bool | org | form submit (log-only when unentitled) |
+| `form_relay` | bool | org | form submit: deliver the answers to the page's Submit URL (stored only when unentitled; docs/NOTIFICATIONS.md) |
 | `brand_protection` | bool | org | protection request |
 | `max_blocked_attempts` | int | org | flagged URL creation (auto-block past it; migration 0024) |
 | `max_qr_codes_per_link` | int | org | QR code create (`POST /shorturls/:id/qrcodes`; migration 0032) |
 | `custom_qr_refs` | bool | org | QR code create: choose the ref, or derive it from the name; without it refs are `qr`, `qr-2`, … (migration 0033) |
 | `max_api_tokens` | int | org | API token create (`POST /apitokens`); 0 also disables existing tokens (migration 0034, docs/API_TOKENS.md) |
 | `api_token_ttls` | text | org | API token create: the lifetimes offered, comma-separated `<n>h` / `<n>d` / `never`, first = default (paid `30d,90d,365d,never`; floor `30d,90d,365d`; migration 0034, re-runnable) |
+| `max_notification_subscriptions` | int | org | notification subscription create (`POST /notifications/subscriptions`); Free 1, Starter 5, Pro 25, Enterprise -1, anonymous 0 (migration 0043, docs/NOTIFICATIONS.md) |
 | `qr_stats` | bool | org | `/stats/summary` and the links export: QR scans vs link clicks and scans per QR code, per day, also below `stats_level` 3 (hours still need 3), so QR statistics can be sold on their own (migration 0036) |
 | `link_passwords` | bool | org | setting or changing a short link's password on create/update (removing one never is; links protected before a downgrade stay protected). Off on Free, on from Starter (migration 0041, docs/LINK_PASSWORD.md) |
 | `stats_history_days` | int | org | `GET /stats/summary` clamps `from`; the daily purge deletes older stats (+30 days grace; migration 0032) |
