@@ -38,6 +38,22 @@ export interface LinkPreview {
   image: string;
 }
 
+// The link owner's custom preview: each field "" = use the captured value. image is set only by upload.
+export interface LinkPreviewOverride {
+  title: string;
+  description: string;
+  image: string;
+}
+
+// A link's whole preview: captured (automatic), custom, and the effective card crawlers get.
+// generated: the automatic image is our rendered card, so custom text is drawn on it.
+export interface LinkPreviewState {
+  automatic: LinkPreview;
+  custom: LinkPreviewOverride;
+  effective: LinkPreview;
+  generated: boolean;
+}
+
 export interface Customer {
   id: string;
   email: string;
