@@ -1073,6 +1073,38 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .billing-tbl th { font-size: 11.5px; font-weight: 650; color: var(--slate-2); text-transform: uppercase; letter-spacing: 0.04em; }
 .billing-tbl input { width: 100%; min-width: 70px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
 .billing-warn { color: var(--bad); }
+/* plans page sections and the composer (custom plans) */
+.plan-section { margin-top: 26px; }
+.plan-section h2 { font-size: 16px; font-weight: 650; color: var(--ink); margin: 0 0 12px; }
+.plan-more > summary { cursor: pointer; font-size: 15px; font-weight: 650; color: var(--ink); margin-bottom: 12px; }
+.plan-build { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 18px; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); }
+.plan-build h2 { margin-bottom: 4px; }
+.plan-build .muted { font-size: 13.5px; }
+.plan-card-links { display: flex; gap: 14px; justify-content: center; margin-top: 10px; font-size: 13px; }
+.plan-card-links a, .plan-card-links .link-btn { color: var(--slate); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.plan-card-links a:hover, .plan-card-links .link-btn:hover { color: var(--ink); }
+.composer { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+@media (max-width: 860px) { .composer { grid-template-columns: 1fr; } }
+.composer-features { display: flex; flex-direction: column; }
+.composer-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+.composer-row:last-child { border-bottom: 0; }
+.composer-name { font-size: 14px; font-weight: 600; color: var(--ink); min-width: 160px; }
+.composer-row select { min-width: 220px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.composer-seg button { display: inline-flex; flex-direction: column; align-items: center; gap: 1px; min-width: 64px; }
+.composer-seg button small { font-size: 11px; color: var(--slate-2); font-weight: 400; }
+.composer-summary { position: sticky; top: 16px; display: flex; flex-direction: column; gap: 12px; }
+.composer-total { font-size: 26px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; display: flex; align-items: center; }
+.composer-summary .plan-price-note { margin: -8px 0 0; }
+.composer-cheaper { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--primary-wash); font-size: 13px; color: var(--ink); }
+.composer-cheaper-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.composer-actions { display: flex; flex-direction: column; gap: 8px; }
+.composer-actions .btn { width: 100%; justify-content: center; }
+.composer-hint { font-size: 12.5px; }
+.plan-access { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.plan-access label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--slate); }
+.plan-access select, .plan-access input { padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; }
+.plan-kind { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; padding: 2px 7px; border-radius: 999px; background: var(--primary-wash); color: var(--primary); margin-inline-start: 8px; vertical-align: middle; }
+.plan-filters { margin-bottom: 14px; }
 .fake-checkout { max-width: 420px; margin: 8vh auto; padding: 26px 24px; display: flex; flex-direction: column; gap: 14px; }
 .fake-checkout .amount { font-size: 30px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
 .fake-checkout .actions { display: flex; gap: 10px; }

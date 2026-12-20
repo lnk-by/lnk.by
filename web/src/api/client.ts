@@ -9,13 +9,17 @@ import type {
   BillingPeriod,
   BillingPreview,
   BillingSettings,
+  Choices,
   BillingState,
   CheckoutResult,
   FeatureInfo,
   FeatureOption,
   Payment,
+  PlanAccess,
   PlanComparison,
+  PlanComposition,
   PlanPrice,
+  SavedPlan,
   Subscription,
   APIToken,
   APITokenList,
@@ -336,6 +340,22 @@ export const api = {
   billingQuote: (plan: number, currency: string, period: BillingPeriod) =>
     request<BillingPreview>("/billing/quote", { method: "POST", body: { plan, currency, period }, orgScoped: true }),
 
+  // price an unsaved composition (plan -1 in the quote) and list cheaper plans for everyone
+  billingQuoteComposition: (choices: Choices, name: string, currency: string, period: BillingPeriod) =>
+    request<BillingPreview>("/billing/quote", { method: "POST", body: { choices, name, currency, period }, orgScoped: true }),
+
+  // custom plans of the active org (org admin): save new, change (a new version when in use), delete a draft
+  saveComposedPlan: (name: string, choices: Choices) =>
+    request<SavedPlan>("/billing/plans", { method: "POST", body: { name, choices }, orgScoped: true }),
+
+  updateComposedPlan: (plan: number, name: string, choices: Choices) =>
+    request<SavedPlan>(`/billing/plans/${plan}`, { method: "PUT", body: { name, choices }, orgScoped: true }),
+
+  deleteComposedPlan: (plan: number) => request<unknown>(`/billing/plans/${plan}`, { method: "DELETE", orgScoped: true }),
+
+  // a plan as composer options (Customize)
+  planCompositionOf: (plan: number) => request<PlanComposition>(`/billing/plans/${plan}/composition`, { orgScoped: true }),
+
   billingCheckout: (plan: number, currency: string, period: BillingPeriod) =>
     request<CheckoutResult>("/billing/checkout", { method: "POST", body: { plan, currency, period }, orgScoped: true }),
 
@@ -378,7 +398,12 @@ export const api = {
   setBillingSettings: (s: BillingSettings) => request<BillingSettings>("/billing/settings", { method: "PUT", body: s }),
 
   // superadmin-only plan catalog management
-  createPlan: (p: Plan) => request<Plan>("/plans", { method: "POST", body: p }),
+  // without a plan id the server takes the next one from 1000 up
+  createPlan: (p: Omit<Plan, "plan"> & { plan?: number }) => request<Plan>("/plans", { method: "POST", body: p }),
+
+  // who owns, sees and edits a plan, where it is shown, how it is priced, and its name
+  setPlanAccess: (plan: number, access: PlanAccess & { name?: string }) =>
+    request<Plan>(`/plans/${plan}/access`, { method: "PUT", body: access }),
 
   updatePlan: (level: number, p: Plan) => request<Plan>(`/plans/${level}`, { method: "PUT", body: p }),
 

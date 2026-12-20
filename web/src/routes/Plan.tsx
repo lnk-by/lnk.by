@@ -1,186 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useConfirm } from "../components/Confirm";
-import { useOverlayClose } from "../lib/useOverlayClose";
-import type {
-  BillingCatalog,
-  BillingPeriod,
-  BillingPreview,
-  BillingState,
-  CatalogPlan,
-  Payment,
-  Quote,
-  Subscription,
-} from "../api/types";
+import { BillingControls, QuoteDialog, TestBadge } from "../components/BillingQuote";
+import { checkoutChoice, ensureOrg, perPeriod, periodName, statsLabel } from "../lib/plans";
+import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Payment, Subscription } from "../api/types";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
-
-// Ensure the signed-in caller has an active org (create one if they have none).
-async function ensureOrg(): Promise<void> {
-  if (session.orgId) return;
-  const orgs = await api.listOrganizations();
-  const org = orgs[0] ?? (await api.createOrganization(t("My organization")));
-  session.setActiveOrg(org.id);
-}
-
-function statsLabel(level: number): string {
-  switch (level) {
-    case 0:
-      return t("No analytics");
-    case 1:
-      return t("Total clicks");
-    case 2:
-      return t("Daily analytics");
-    case 3:
-      return t("Hourly + geo analytics");
-    default:
-      return t("Analytics");
-  }
-}
-
-function perPeriod(minor: number, currency: string, period: BillingPeriod): string {
-  const amount = formatMoney(minor, currency);
-  return period === "year" ? t("{price}/yr", { price: amount }) : t("{price}/mo", { price: amount });
-}
-
-function periodName(p: BillingPeriod): string {
-  return p === "year" ? t("yearly") : t("monthly");
-}
-
-// "Annual · 2 months free" at 17 % (12 × 17 % ≈ 2 months), else "Annual · save N%".
-function annualLabel(discount: number): string {
-  if (discount === 17) return t("Annual · 2 months free");
-  if (discount > 0) return t("Annual · save {percent}%", { percent: discount });
-  return t("Annual");
-}
-
-function TestBadge() {
-  return (
-    <span className="pill pill-pending" title={t("No real money is charged: the fake payment provider is active.")}>
-      {t("Test payments")}
-    </span>
-  );
-}
-
-// The quote, line by line.
-function QuoteLines({ quote }: { quote: Quote }) {
-  const cur = quote.currency;
-  return (
-    <table className="quote-lines">
-      <tbody>
-        {quote.lines.map((l, i) => (
-          <tr key={i}>
-            <td>
-              {l.kind === "list"
-                ? quote.period === "year"
-                  ? t("List price, 12 months")
-                  : t("List price")
-                : l.kind === "annual"
-                  ? l.percent
-                    ? t("Annual discount ({percent}%)", { percent: l.percent })
-                    : t("Annual price")
-                  : l.kind === "adjustment"
-                    ? t("Special price")
-                    : l.kind === "promo"
-                      ? t("Promo code {code}", { code: l.code ?? "" })
-                      : t("Combined discount limit")}
-            </td>
-            <td className="num">{formatMoney(l.amountMinor, cur, true)}</td>
-          </tr>
-        ))}
-        <tr className="total">
-          <td>{quote.period === "year" ? t("Total per year") : t("Total per month")}</td>
-          <td className="num">{formatMoney(quote.amountMinor, cur, true)}</td>
-        </tr>
-      </tbody>
-    </table>
-  );
-}
-
-function QuoteDialog({
-  preview,
-  test,
-  busy,
-  onConfirm,
-  onClose,
-}: {
-  preview: BillingPreview;
-  test: boolean;
-  busy: boolean;
-  onConfirm: () => void;
-  onClose: () => void;
-}) {
-  const overlay = useOverlayClose(onClose);
-  const { quote, change, subscription } = preview;
-  const cur = quote.currency;
-  const endDate = subscription ? fmtDate(subscription.periodEnd) : "";
-  let explain: string;
-  let confirmLabel: string;
-  switch (change.kind) {
-    case "new":
-      if (change.chargeMinor === 0) {
-        explain = t("The plan changes now. Nothing is charged.");
-        confirmLabel = t("Switch plan");
-      } else {
-        explain =
-          quote.period === "year"
-            ? t("You pay {amount} now, then every year until you cancel.", { amount: formatMoney(quote.amountMinor, cur, true) })
-            : t("You pay {amount} now, then every month until you cancel.", { amount: formatMoney(quote.amountMinor, cur, true) });
-        confirmLabel = t("Continue to payment");
-      }
-      break;
-    case "upgrade":
-      explain =
-        change.chargeMinor === 0
-          ? t("The plan changes now. Nothing more is charged for this period.")
-          : t("The plan changes now. You pay {amount} for the rest of the current period, charged to your saved payment method.", {
-              amount: formatMoney(change.chargeMinor, cur, true),
-            });
-      confirmLabel = change.chargeMinor === 0 ? t("Upgrade") : t("Pay {amount} and upgrade", { amount: formatMoney(change.chargeMinor, cur, true) });
-      break;
-    case "downgrade":
-      explain = t("The change takes effect on {date}. Until then you keep your current plan.", { date: endDate });
-      confirmLabel = t("Schedule the change");
-      break;
-    default:
-      explain = t("You keep your current plan; the scheduled change or cancellation is dropped.");
-      confirmLabel = t("Keep current plan");
-  }
-  return (
-    <div className="modal-overlay" {...overlay}>
-      <div className="modal confirm-modal quote-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
-        <div className="confirm-body">
-          <h2>
-            {t("{plan}, {period}", { plan: quote.planName, period: periodName(quote.period) })} {test && change.chargeMinor > 0 && <TestBadge />}
-          </h2>
-          <QuoteLines quote={quote} />
-          {change.creditMinor > 0 && (
-            <div className="quote-note">
-              {t("Credit for the unused part of the current period: {amount}", { amount: formatMoney(-change.creditMinor, cur, true) })}
-            </div>
-          )}
-          {change.kind === "upgrade" && change.chargeMinor > 0 && (
-            <div className="quote-note">
-              <strong>{t("Due now: {amount}", { amount: formatMoney(change.chargeMinor, cur, true) })}</strong>
-            </div>
-          )}
-          <p className="confirm-text">{explain}</p>
-        </div>
-        <div className="confirm-actions">
-          <button className="btn btn-ghost" onClick={onClose} disabled={busy}>
-            {t("Cancel")}
-          </button>
-          <button className="btn btn-primary" onClick={onConfirm} disabled={busy}>
-            {busy ? <span className="spinner" /> : confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function statusText(s: Subscription): string {
   switch (s.status) {
@@ -348,9 +175,16 @@ function SubscriptionCard({
   );
 }
 
+// Plans for everyone in a section, cheapest first (plans without a price in this currency last).
+function byPrice(a: CatalogPlan, b: CatalogPlan): number {
+  if (a.hasPrice !== b.hasPrice) return a.hasPrice ? -1 : 1;
+  return a.monthlyMinor - b.monthlyMinor || a.sort - b.sort || a.plan - b.plan;
+}
+
 export default function Plan() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [params, setParams] = useSearchParams();
 
   const [catalog, setCatalog] = useState<BillingCatalog | null>(null);
@@ -366,11 +200,14 @@ export default function Plan() {
   const [preview, setPreview] = useState<BillingPreview | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // The result of a return from the payment page.
+  // The result of a return from the payment page, or a note from the composer.
   useEffect(() => {
     const r = params.get("checkout");
-    if (!r) return;
-    setNotice(r === "success" ? t("Payment received. Your plan is active.") : t("Payment canceled. Nothing was charged."));
+    const n = params.get("notice");
+    if (!r && !n) return;
+    if (r) setNotice(r === "success" ? t("Payment received. Your plan is active.") : t("Payment canceled. Nothing was charged."));
+    else if (n === "saved") setNotice(t("Your plan is saved. Choose it below when you are ready."));
+    else if (n) setNotice(n);
     setParams({}, { replace: true });
   }, [params, setParams]);
 
@@ -406,6 +243,17 @@ export default function Plan() {
   const live = sub && (sub.status === "active" || sub.status === "past_due") ? sub : null;
   const currentPlan = state?.plan ?? null;
   const currentPrice = catalog?.plans.find((p) => p.plan === currentPlan)?.monthlyMinor ?? 0;
+  const isAdmin = state ? state.subscription !== undefined : false; // members don't get the subscription
+
+  // Sections of the page: the main plans, the organization's own, the plan it is on (when it is in
+  // neither), and the collapsed "Custom plans".
+  const plans = catalog?.plans ?? [];
+  const forEveryone = (p: CatalogPlan) => p.audience === "everyone";
+  const main = plans.filter((p) => forEveryone(p) && p.section === "main").sort(byPrice);
+  const more = plans.filter((p) => forEveryone(p) && p.section === "more").sort(byPrice);
+  const own = plans.filter((p) => !forEveryone(p) && p.own);
+  const yours = plans.filter((p) => !forEveryone(p) && !p.own && p.plan === currentPlan);
+  const moreHasCurrent = more.some((p) => p.plan === currentPlan);
 
   async function choose(p: CatalogPlan) {
     if (!isLoggedIn) {
@@ -429,28 +277,34 @@ export default function Plan() {
     setBusy(true);
     setError(null);
     try {
-      const res = await api.billingCheckout(preview.quote.plan, preview.quote.currency, preview.quote.period);
+      const note = await checkoutChoice(preview, navigate);
       setPreview(null);
-      switch (res.status) {
-        case "redirect":
-          if (res.url?.startsWith("/")) navigate(res.url);
-          else if (res.url) window.location.href = res.url;
-          return;
-        case "scheduled":
-          setNotice(t("The change is scheduled for the end of the current period."));
-          break;
-        case "pending":
-          setNotice(res.message || t("The payment is being processed."));
-          break;
-        default:
-          setNotice(t("Your plan has changed."));
-      }
+      if (note === null) return;
+      setNotice(note);
       await load();
     } catch (e) {
       setPreview(null);
       setError(e instanceof Error ? e.message : t("Couldn't switch plan."));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function remove(p: CatalogPlan) {
+    const ok = await confirm({
+      title: t("Delete this plan?"),
+      body: t("“{name}” will be removed from your organization's plans.", { name: p.name }),
+      confirmLabel: t("Delete"),
+      danger: true,
+    });
+    if (!ok) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await api.deleteComposedPlan(p.plan);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("Delete failed."));
     }
   }
 
@@ -492,6 +346,50 @@ export default function Plan() {
     );
   }
 
+  function card(p: CatalogPlan) {
+    const isCurrent = currentPlan === p.plan;
+    const amount = period === "year" ? p.annualMinor : p.monthlyMinor;
+    const inUse = isCurrent || live?.pendingPlan === p.plan;
+    return (
+      <div key={p.plan} className={"plan-card" + (isCurrent ? " current" : "")}>
+        {isCurrent ? (
+          <span className="plan-tag">{t("Current")}</span>
+        ) : (
+          p.replaces !== undefined && <span className="plan-tag">{t("New version")}</span>
+        )}
+        <div className="plan-name">{p.name}</div>
+        <div className="plan-price">{!p.hasPrice ? "—" : amount === 0 ? t("Free") : perPeriod(amount, cur, period)}</div>
+        {period === "year" && p.hasPrice && p.annualMinor > 0 && p.annualMinor < p.monthlyMinor * 12 && (
+          <div className="plan-price-note">{t("instead of {price}", { price: formatMoney(p.monthlyMinor * 12, cur) })}</div>
+        )}
+        <ul className="plan-feats">
+          <li>{p.maxShortURLs < 0 ? t("Unlimited short links") : t("{count} short links", { count: p.maxShortURLs })}</li>
+          <li>{p.maxCampaigns < 0 ? t("Unlimited campaigns") : t("{count} campaigns", { count: p.maxCampaigns })}</li>
+          <li>
+            {p.maxUrlsPerCampaign < 0 ? t("Unlimited links / campaign") : t("{count} links / campaign", { count: p.maxUrlsPerCampaign })}
+          </li>
+          <li className={p.customKeys ? "" : "off"}>{p.customKeys ? t("Custom short codes") : t("Random short codes only")}</li>
+          <li>{statsLabel(p.statsLevel)}</li>
+        </ul>
+        {buttonFor(p)}
+        <div className="plan-card-links">
+          {p.editable && isAdmin ? (
+            <Link to={`/plan/compose?edit=${p.plan}`}>{t("Edit")}</Link>
+          ) : (
+            <Link to={`/plan/compose?from=${p.plan}`} title={t("Build your own plan starting from these limits")}>
+              {t("Customize")}
+            </Link>
+          )}
+          {p.editable && isAdmin && !inUse && (
+            <button type="button" className="link-btn" onClick={() => void remove(p)}>
+              {t("Delete")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <>
       <div className="page-head">
@@ -501,34 +399,7 @@ export default function Plan() {
           </h1>
           <div className="sub">{t("Pick the plan that fits. Upgrades apply at once; downgrades at the end of the period.")}</div>
         </div>
-        {catalog && (
-          <div className="plan-controls">
-            {catalog.currencies.length > 1 && (
-              <select
-                className="currency-select"
-                aria-label={t("Currency")}
-                value={cur}
-                disabled={catalog.lockedCurrency !== null}
-                title={catalog.lockedCurrency ? t("Billed in {currency} · contact support to change", { currency: catalog.lockedCurrency }) : undefined}
-                onChange={(e) => setCurrency(e.target.value)}
-              >
-                {catalog.currencies.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            )}
-            <div className="seg" role="group" aria-label={t("Billing period")}>
-              <button type="button" aria-pressed={period === "month"} onClick={() => setPeriod("month")}>
-                {t("Monthly")}
-              </button>
-              <button type="button" aria-pressed={period === "year"} onClick={() => setPeriod("year")}>
-                {annualLabel(catalog.annualDiscountPercent)}
-              </button>
-            </div>
-          </div>
-        )}
+        {catalog && <BillingControls catalog={catalog} period={period} onPeriod={setPeriod} onCurrency={setCurrency} />}
       </div>
 
       {error && <div className="err">{error}</div>}
@@ -550,38 +421,42 @@ export default function Plan() {
           </div>
         </div>
       ) : (
-        <div className="plan-grid">
-          {catalog.plans.map((p) => {
-            const isCurrent = currentPlan === p.plan;
-            const amount = period === "year" ? p.annualMinor : p.monthlyMinor;
-            return (
-              <div key={p.plan} className={"plan-card" + (isCurrent ? " current" : "")}>
-                {isCurrent && <span className="plan-tag">{t("Current")}</span>}
-                <div className="plan-name">{p.name}</div>
-                <div className="plan-price">
-                  {!p.hasPrice ? "—" : amount === 0 ? t("Free") : perPeriod(amount, cur, period)}
-                </div>
-                {period === "year" && p.hasPrice && p.annualMinor > 0 && p.annualMinor < p.monthlyMinor * 12 && (
-                  <div className="plan-price-note">
-                    {t("instead of {price}", { price: formatMoney(p.monthlyMinor * 12, cur) })}
-                  </div>
-                )}
-                <ul className="plan-feats">
-                  <li>{p.maxShortURLs < 0 ? t("Unlimited short links") : t("{count} short links", { count: p.maxShortURLs })}</li>
-                  <li>{p.maxCampaigns < 0 ? t("Unlimited campaigns") : t("{count} campaigns", { count: p.maxCampaigns })}</li>
-                  <li>
-                    {p.maxUrlsPerCampaign < 0
-                      ? t("Unlimited links / campaign")
-                      : t("{count} links / campaign", { count: p.maxUrlsPerCampaign })}
-                  </li>
-                  <li className={p.customKeys ? "" : "off"}>{p.customKeys ? t("Custom short codes") : t("Random short codes only")}</li>
-                  <li>{statsLabel(p.statsLevel)}</li>
-                </ul>
-                {buttonFor(p)}
-              </div>
-            );
-          })}
-        </div>
+        <>
+          <div className="plan-grid">{main.map(card)}</div>
+
+          {yours.length > 0 && (
+            <section className="plan-section">
+              <h2>{t("Your plan")}</h2>
+              <div className="plan-grid">{yours.map(card)}</div>
+            </section>
+          )}
+
+          {own.length > 0 && (
+            <section className="plan-section">
+              <h2>{t("Your organization's plans")}</h2>
+              <div className="plan-grid">{own.map(card)}</div>
+            </section>
+          )}
+
+          {more.length > 0 && (
+            <details className="plan-section plan-more" open={moreHasCurrent}>
+              <summary>
+                {t("Custom plans")} ({more.length})
+              </summary>
+              <div className="plan-grid">{more.map(card)}</div>
+            </details>
+          )}
+
+          <section className="plan-section plan-build">
+            <div>
+              <h2>{t("Build your own")}</h2>
+              <div className="muted">{t("Pick exactly the limits you need; the price is the sum of the options.")}</div>
+            </div>
+            <Link className="btn btn-primary" to="/plan/compose">
+              {t("Build your own plan")}
+            </Link>
+          </section>
+        </>
       )}
 
       {preview && (

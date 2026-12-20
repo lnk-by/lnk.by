@@ -172,7 +172,7 @@ export function PlanPricesEditor({
 // --- feature prices ---
 
 // Display names of the composable features (entitlement columns).
-function featureName(f: string): string {
+export function featureName(f: string): string {
   const names: Record<string, string> = {
     max_short_urls: t("Short links"),
     custom_keys: t("Custom short codes"),

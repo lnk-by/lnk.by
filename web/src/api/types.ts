@@ -216,8 +216,25 @@ export interface Entitlements {
   qrStats: boolean; // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
 }
 
-// A plan tier in the catalog has the same shape as resolved Entitlements.
-export type Plan = Entitlements;
+// Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
+export type PlanAudience = "owner" | "everyone";
+export type PlanEditors = "owner" | "superadmin";
+export type PlanSection = "main" | "more";
+export type PlanPricing = "fixed" | "composed";
+
+export interface PlanAccess {
+  ownerOrgId?: string | null; // superadmins only; absent = a platform plan
+  ownerOrgName?: string | null; // superadmins only
+  audience: PlanAudience;
+  editors: PlanEditors;
+  section: PlanSection;
+  pricing: PlanPricing;
+  sort: number;
+  replacedBy?: number | null; // superadmins only: the organization's newer version
+}
+
+// A plan in the catalog: what its default bundle grants, plus its access.
+export type Plan = Entitlements & PlanAccess;
 
 // A sparse capability OVERRIDE bundle: every capability is nullable — null = "inherit from parent",
 // a set value pins it (a nullable boolean is tri-state: null inherit, true grant, false deny). The
@@ -422,7 +439,11 @@ export interface PaymentProviderInfo {
   test: boolean; // moves no real money: show "Test payments"
 }
 
-export interface CatalogPlan extends Entitlements {
+export interface CatalogPlan extends Entitlements, PlanAccess {
+  own: boolean; // the active organization's own plan
+  current: boolean; // the plan the active organization is on
+  editable: boolean; // the organization's admins may change it in the composer
+  replaces?: number; // the organization's plan this one is a newer version of
   hasPrice: boolean;
   monthlyMinor: number;
   annualMinor: number; // effective annual price
@@ -489,6 +510,31 @@ export interface BillingPreview {
   quote: Quote;
   change: PlanChange;
   subscription: Subscription | null;
+  cheaper?: CheaperPlan[]; // quote of a composition: plans for everyone with these limits for less
+}
+
+export interface CheaperPlan {
+  plan: number;
+  name: string;
+  monthlyMinor: number;
+}
+
+// A composed plan: feature → the chosen option's value.
+export type Choices = Record<string, string>;
+
+export interface SavedPlan {
+  plan: Plan;
+  versioned: boolean; // the edited plan was in use, so this is a new plan
+  replaces?: number;
+}
+
+// A plan as composer options (Customize / edit).
+export interface PlanComposition {
+  plan: number;
+  name: string;
+  choices: Choices;
+  inexact: string[]; // features no option covers
+  editable: boolean;
 }
 
 export interface CheckoutResult {

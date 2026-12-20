@@ -13,6 +13,7 @@ import Pages from "./routes/Pages";
 import PageEditor from "./routes/PageEditor";
 import Plan from "./routes/Plan";
 import PlanAdmin from "./routes/PlanAdmin";
+import PlanComposer from "./routes/PlanComposer";
 import AdminUsers from "./routes/AdminUsers";
 import Campaigns from "./routes/Campaigns";
 import CampaignDetail from "./routes/CampaignDetail";
@@ -63,6 +64,7 @@ export default function App() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
+        <Route path="/plan/compose" element={<PlanComposer />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
         <Route path="/admin/users" element={<AdminUsers />} />
         <Route path="/admin/safety" element={<AdminSafety />} />
