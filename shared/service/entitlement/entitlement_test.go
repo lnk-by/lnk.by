@@ -47,6 +47,7 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	assert.False(t, free.CustomQRRefs)
 	assert.Equal(t, "30d,90d,365d", free.APITokenTTLs)
 	assert.False(t, free.QRStats)
+	assert.False(t, free.LinkPasswords)
 	assert.Equal(t, 30, free.StatsHistoryDays)
 
 	// the top seeded tier unlocks everything
@@ -64,6 +65,7 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	assert.True(t, starter.CustomQRRefs)
 	assert.Equal(t, "30d,90d,365d,never", starter.APITokenTTLs)
 	assert.True(t, starter.QRStats, "QR statistics from Starter, below statsLevel 3")
+	assert.True(t, starter.LinkPasswords, "password-protected links from Starter")
 	assert.Equal(t, 365, starter.StatsHistoryDays)
 
 	// the top seeded tier is unlimited

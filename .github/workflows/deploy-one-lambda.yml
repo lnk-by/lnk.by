@@ -160,7 +160,8 @@ jobs:
             suffix=""
             ;;
           redirect)
-            method="GET"
+            # ANY, not GET: a password-protected link's form POSTs back to the link (docs/LINK_PASSWORD.md).
+            method="ANY"
             suffix="/{id}"
             route="/go"
             authorize=false

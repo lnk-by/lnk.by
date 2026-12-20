@@ -10,6 +10,7 @@
   var delay = parseInt("{{.autoRedirectSeconds}}", 10) || 0;
   var inIframe = window.top !== window.self;
   var s = new URLSearchParams(location.search).get("s");
+  var u = new URLSearchParams(location.search).get("u"); // unlock token of a password-protected entry link
   var API = window.__API_BASE__ || ""; // same-origin by default; baked in for split-origin prod
 
   if (inIframe) {
@@ -34,10 +35,12 @@
   var explicit = cta ? cta.getAttribute("href") : "";
   if (s && !explicit) {
     // Button link left blank → inherit the entry short link's own target. Pass on any utm_* the redirect
-    // forwarded onto this page; the server merges them into the target if the link forwards them.
-    var utm = new URLSearchParams();
-    new URLSearchParams(location.search).forEach(function (v, k) { if (k.indexOf("utm_") === 0) utm.append(k, v); });
-    var qs = utm.toString();
+    // forwarded onto this page (the server merges them into the target if the link forwards them), and the
+    // unlock token u of a password-protected entry link.
+    var q = new URLSearchParams();
+    new URLSearchParams(location.search).forEach(function (v, k) { if (k.indexOf("utm_") === 0) q.append(k, v); });
+    if (u) q.set("u", u);
+    var qs = q.toString();
     fetch(API + "/shorturls/" + encodeURIComponent(s) + "/target" + (qs ? "?" + qs : ""))
       .then(function (r) { return r.ok ? r.json() : {}; })
       .then(function (d) { finish(d && d.target ? d.target : ""); })

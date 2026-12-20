@@ -70,6 +70,7 @@ type Entitlements struct {
 	APITokenTTLs          string `json:"apiTokenTtls"`       // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
 	QRStats               bool   `json:"qrStats"`            // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
 	PreviewRefreshMinDays int    `json:"previewRefreshMinDays"` // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
+	LinkPasswords         bool   `json:"linkPasswords"`      // may protect a short link with a password (docs/LINK_PASSWORD.md)
 }
 
 // DefaultPreviewRefreshMinDays is the root (Free) value of previewRefreshMinDays: automatic link-preview
@@ -83,12 +84,12 @@ const resolveCapsSQL = `
 WITH RECURSIVE chain AS (
     SELECT id, parent_id, 0 AS depth,
            max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days
+           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords
       FROM entitlement WHERE id = $1
   UNION ALL
     SELECT e.id, e.parent_id, c.depth + 1,
            e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing,
-           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days
+           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords
       FROM entitlement e JOIN chain c ON e.id = c.parent_id
      WHERE c.depth < 16
 )
@@ -115,7 +116,8 @@ SELECT
     COALESCE((SELECT max_api_tokens FROM chain WHERE max_api_tokens IS NOT NULL ORDER BY depth LIMIT 1), 0),
     COALESCE((SELECT api_token_ttls FROM chain WHERE api_token_ttls IS NOT NULL ORDER BY depth LIMIT 1), '30d,90d,365d'),
     COALESCE((SELECT qr_stats       FROM chain WHERE qr_stats       IS NOT NULL ORDER BY depth LIMIT 1), false),
-    COALESCE((SELECT preview_refresh_min_days FROM chain WHERE preview_refresh_min_days IS NOT NULL ORDER BY depth LIMIT 1), 30)
+    COALESCE((SELECT preview_refresh_min_days FROM chain WHERE preview_refresh_min_days IS NOT NULL ORDER BY depth LIMIT 1), 30),
+    COALESCE((SELECT link_passwords FROM chain WHERE link_passwords IS NOT NULL ORDER BY depth LIMIT 1), false)
 `
 
 // capQuerier is satisfied by both *pgxpool.Conn and pgx.Tx, so resolution works inside a tx.
@@ -130,7 +132,7 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
 		&e.MaxSeats, &e.MaxOwnedOrganizations, &e.MaxLandingPages, &e.MaxRouters,
 		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection, &e.MaxBlockedAttempts,
-		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays)
+		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords)
 }
 
 // clampSQL picks the plan $1 itself when it exists. A missing plan below 1000 (the hand-numbered
