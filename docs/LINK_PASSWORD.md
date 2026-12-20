@@ -1,0 +1,119 @@
+# Password-protected links
+
+A short link can carry a password. Visitors see a small password page; once they enter the password they
+are redirected to the target (or the link's landing page / router), and the browser remembers the unlock
+for that link for 12 hours.
+
+Code: `shared/service/linkpassword` (the gate, token, limiter and pages, transport-agnostic),
+`shared/service/shorturl` (storage, plan gate), `shared/httpapi` (`/go/:id` GET+POST, API) and
+`aws/redirect` (the lambda). Migration `0041_link_password.sql`.
+
+## Storage and API
+
+- `shorturl.password_hash` — bcrypt (cost 12, the same `auth.HashPassword` as local-auth accounts); NULL =
+  not protected. The password itself is never stored or returned.
+- `shorturl.password_version` — bumped on every set / change / remove.
+- Create / update (`POST /shorturls`, `PUT /shorturls/:id`) accept the write-only fields `password` (a
+  non-empty value sets or changes it; empty or omitted keeps the current one) and `clearPassword: true`
+  (removes it). Sending both is a 400. Responses carry only `hasPassword`.
+- Length: 4–72 (characters at least 4, bytes at most 72 — bcrypt's input limit; longer is rejected, not
+  truncated). Link passwords are shared access codes, so the account password policy doesn't apply.
+
+## Plan gate
+
+The entitlement switch `link_passwords` (bool, org): off on Free, on from Starter, a composable billing
+feature (placeholder price $2/month). It gates *setting or changing* a password. Removing one is always
+allowed, and links protected before a downgrade stay protected — we never silently unprotect a link.
+Guest ("quick shorten") links can't have a password: they have no owner who could change it.
+
+## Visit flow
+
+The order of checks on `/go/:id` (server) and the redirect lambda is the same:
+
+1. The link must resolve: unknown, deleted, not-yet-active or **expired** → 404 (never a form).
+2. Click limits: exhausted → 429 (never a form).
+3. Password gate (`linkpassword.Gate`), only for protected links:
+   - a social/messenger crawler (`preview.IsCrawler`) → a neutral "Protected link" OG page (no target
+     title, description or image, no redirect);
+   - a valid unlock cookie → continue;
+   - `GET` → the password form (200);
+   - `POST` (form field `password`) → rate limit, then check: correct → set the cookie and continue with a
+     **303**; wrong → the form again with an error (403); throttled → the form with an error (429 +
+     `Retry-After`).
+4. Count the click and redirect (302 on the server; the lambda keeps 301 for unprotected links but uses
+   302 for protected ones, so a browser never caches a permanent redirect past the password).
+
+A link without a password answers `POST` with 405.
+
+The form posts back to the link's own address (no `action`), so it works behind a short-domain rewrite
+(`https://short/<key>` → `/go/<key>`) and keeps the query string (UTM parameters reach the stats).
+
+**Pages.** The form is a self-contained, mobile-friendly HTML page (light/dark, show-password toggle,
+`Cache-Control: no-store`, `X-Frame-Options: DENY`, `noindex`). Server-side i18n (I8 in docs/I18N.md)
+isn't built yet, so the page carries its own small catalog in the web app's languages (en, ru, he, RTL for
+Hebrew) chosen from `Accept-Language`; fold it into the shared catalog when I8 lands. The crawler page is
+English.
+
+## Unlock cookie
+
+- Name `lnk_unlock_<16 hex of sha256(key)>` (any key gives a valid name), `Path=/` (the link's public path
+  differs between deployments), `HttpOnly`, `SameSite=Lax`, `Secure` when the request came over HTTPS
+  (`TLS` or `X-Forwarded-Proto: https`; always on the lambda), `Max-Age` 12 h.
+- Value `v1.<password_version>.<expiry unix>.<HMAC-SHA256>` over `(key, version, expiry)`, keyed with
+  `SESSION_SECRET`. Bound to the link (another link's cookie doesn't verify) and to the password version
+  (changing or removing the password invalidates every outstanding cookie).
+- Without `SESSION_SECRET` (e.g. `AUTH_MODE=jwt`, or the lambda without it) a random per-process secret
+  is used: unlocks then don't survive a restart or move between instances — visitors are simply asked
+  again. Set `SESSION_SECRET` on the redirect lambda for a stable experience.
+
+## Brute force
+
+`ratelimit` (in-memory fixed window): 10 password POSTs per 15 minutes per client IP + link, checked before
+bcrypt. The client IP is gin's `ClientIP()` (honours `TRUSTED_PROXIES` / `TRUSTED_PLATFORM`) on the server
+and API Gateway's `sourceIp` on the lambda. Showing the form is never throttled. bcrypt itself costs ~0.25 s
+per guess. The limiter is per process: one budget on the standalone server, one per warm instance on the
+lambda.
+
+## Statistics
+
+A click is counted only when the visitor is actually redirected (after unlocking, or with a valid cookie).
+Showing the form, a wrong password, a throttled attempt and a crawler visit count nothing. Validity windows
+and click limits work as before.
+
+## Previews
+
+Protected links never get a target preview: `preview.Capture`, `Refresh` and `CaptureLandingPage` skip
+them, and `preview.Store` refuses to write one in the same statement (so a capture in flight when the
+password is set can't slip it in). Setting a password drops the cached preview and thumbnail. Crawlers get
+the neutral page described above.
+
+## Landing pages (interstitials)
+
+The interstitial's CTA looks up the entry link's onward target with `GET /shorturls/:id/target`. For a
+protected link that lookup would bypass the password, so it requires `?u=<unlock token>`. After unlocking,
+the redirect to the page appends `&u=<token>` next to `?s=<key>`, and the interstitial script forwards it.
+Pages baked before this change don't forward `u`: their CTA stays hidden for protected links until the page
+is saved (re-baked) again.
+
+## API clients
+
+Clients that follow redirects (curl `-L`, SDKs, link checkers, the API's own consumers) get the password
+form page (HTML, 200) for a protected link, not the target. That is intended: the password is for people.
+An API client that owns the link reads its target from `GET /shorturls/:id` instead.
+
+## Deployment
+
+The redirect lambda's API Gateway route becomes `ANY /go/{id}` (was `GET`) so the form can POST
+(`.github/workflows/deploy-one-lambda.yml`). An existing deployment keeps its old `GET` route next to the
+new one (both point at the same lambda); the workflow's *Remove* step now looks for `ANY` only.
+
+## Not done
+
+- The link-create form (quick shorten) has no password field; set it in the link editor afterwards (or via
+  the API on create).
+- Router chains: a router's branch targets are resolved server-side without their own passwords (the
+  owner's own links in the same org). Protecting the entry link protects the whole route.
+- The limiter isn't shared between instances (see Brute force); a shared store is the multi-instance
+  follow-up, as for login.
+- The form page isn't in the shared server i18n catalog yet (I8), and the crawler card is English only.
+- No "remember on this device" choice or per-link unlock duration; 12 h is fixed (`linkpassword.UnlockTTL`).

@@ -123,6 +123,7 @@ from than a free number. Examples:
 | `max_short_urls` | 25 free · 500 $3 · 10,000 $12 · unlimited $40 |
 | `stats_level` | 1 free · 2 $2 · 3 $5 |
 | `qr_stats` | off free · on $2 |
+| `link_passwords` | off free · on $2 |
 | `max_api_tokens` | 0 free · 2 $3 · 10 $8 · unlimited $20 |
 | `custom_keys` | off free · on $2 |
 
