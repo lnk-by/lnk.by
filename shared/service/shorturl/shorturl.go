@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"os"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/stats"
+	"github.com/lnk.by/shared/service/utm"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -35,16 +37,22 @@ type ShortURL struct {
 	// RouterID resolves the link through a router (transparent station); read-only here (set via a
 	// dedicated attach endpoint, so a normal create/update never touches it). Precedence over page.
 	RouterID *uuid.UUID `json:"routerId"`
-	custom   bool
+	// UTMPassthrough forwards the click's utm_* (and a QR scan's qr=<ref>) to the target:
+	// "inherit" (the org default), "on" or "off". Omitted on update = unchanged. See docs/UTM.md.
+	UTMPassthrough Passthrough `json:"utmPassthrough"`
+	// forwardParams is the EFFECTIVE passthrough (per-link override, else the org default, else off),
+	// resolved by the read queries so the redirect needn't look the org up.
+	forwardParams bool
+	custom        bool
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID}
+	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough)}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -129,6 +137,9 @@ func (u *ShortURL) Validate() error {
 	if !u.ValidUntil.After(u.ValidFrom) {
 		return errors.New("validUntil must be after validFrom")
 	}
+	if !u.UTMPassthrough.valid() {
+		return fmt.Errorf("utmPassthrough must be %q, %q or %q", PassthroughInherit, PassthroughOn, PassthroughOff)
+	}
 
 	return nil
 }
@@ -155,16 +166,28 @@ func (u *ShortURL) MaxAttempts() int {
 	return 10
 }
 
+// utmColumns reads utm_passthrough as the API's inherit/on/off plus the EFFECTIVE value (the link's
+// override, else its org's default, else off). %s is the shorturl table reference ("shorturl" or an alias).
+const utmColumns = `CASE WHEN %[1]s.utm_passthrough IS NULL THEN 'inherit' WHEN %[1]s.utm_passthrough THEN 'on' ELSE 'off' END,
+	COALESCE(%[1]s.utm_passthrough, (SELECT o.utm_passthrough FROM organization o WHERE o.id = %[1]s.organization_id), false)`
+
+// utmCreate/utmUpdate map the API value to the column: on/off pin it, inherit clears it. On update, an omitted
+// value ("") keeps the current setting, so clients that don't know the field can't reset it.
+const (
+	utmCreate = "CASE $14::text WHEN 'on' THEN true WHEN 'off' THEN false ELSE NULL END"
+	utmUpdate = "CASE $14::text WHEN 'on' THEN true WHEN 'off' THEN false WHEN 'inherit' THEN NULL ELSE utm_passthrough END"
+)
+
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
-	CreateSQL   service.CreateSQL[*ShortURL]   = "INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)"
-	RetrieveSQL service.RetrieveSQL[*ShortURL] = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ")")
+	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
 	// %[5]s = 'YYYY-MM-DD' — all computed in UTC by the redirect and injected by RetrieveValue.
-	RetrieveValidSQL service.RetrieveSQL[*ShortURL] = `
+	RetrieveValidSQL = service.RetrieveSQL[*ShortURL](`
 		SELECT
 			u.key, is_custom, target, u.valid_from, u.valid_until, campaign_id, organization_id, customer_id, status,
 			u.total_limit - COALESCE(t.total, 0) as total_limit,
@@ -172,17 +195,18 @@ var (
 			u.hourly_limit - COALESCE(h.%[2]s, 0) as hourly_limit,
 			u.landing_page_id,
 			u.router_id,
+			` + fmt.Sprintf(utmColumns, "u") + `,
 			u.created_at, u.updated_at
 		FROM shorturl u
 		LEFT JOIN total_count t on t.key=u.key
 		LEFT JOIN daily_count d on d.key=u.key AND d.yr=%[3]s AND d.mon=%[4]s
 		LEFT JOIN hourly_count h on h.key=u.key AND h.bucket_date='%[5]s'
-		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`
-	UpdateSQL service.UpdateSQL[*ShortURL] = "UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12, landing_page_id = $13 WHERE key = $1 AND ($14::uuid IS NULL OR organization_id = $14)"
+		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`)
+	UpdateSQL = service.UpdateSQL[*ShortURL]("UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12, landing_page_id = $13, utm_passthrough = " + utmUpdate + " WHERE key = $1 AND ($15::uuid IS NULL OR organization_id = $15)")
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   service.ListSQL[*ShortURL]   = "SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
+	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -269,7 +293,11 @@ func ValidateKeysInOrg(ctx context.Context, keys []string, orgScope *uuid.UUID) 
 // link's own (already-screened) target. The second return is false for an unknown key (→ 404);
 // true with an empty target means "no onward step" (no page attached, or the page itself is the
 // destination), so the page simply hides its CTA. Public — the redirect already reveals the target.
-func OnwardTarget(ctx context.Context, key string) (target string, found bool, err error) {
+//
+// query is the page's own query string: when the link forwards UTM parameters (docs/UTM.md), the
+// redirect carried them onto the page URL (?s=<key>&utm_source=…), and they are merged into the
+// onward target here exactly as the redirect would merge them into a plain target.
+func OnwardTarget(ctx context.Context, key string, query url.Values) (target string, found bool, err error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return "", false, fmt.Errorf("failed to get DB connection: %w", err)
@@ -277,7 +305,8 @@ func OnwardTarget(ctx context.Context, key string) (target string, found bool, e
 	defer conn.Release()
 
 	var pageID *uuid.UUID
-	switch err := conn.QueryRow(ctx, "SELECT target, landing_page_id FROM shorturl WHERE key = $1 AND status = 'active'", key).Scan(&target, &pageID); {
+	var forward bool
+	switch err := conn.QueryRow(ctx, "SELECT target, landing_page_id, COALESCE(utm_passthrough, (SELECT o.utm_passthrough FROM organization o WHERE o.id = shorturl.organization_id), false) FROM shorturl WHERE key = $1 AND status = 'active'", key).Scan(&target, &pageID, &forward); {
 	case errors.Is(err, pgx.ErrNoRows):
 		return "", false, nil
 	case err != nil:
@@ -286,6 +315,16 @@ func OnwardTarget(ctx context.Context, key string) (target string, found bool, e
 	// No page, or a terminal page link (target is the page's own baked path) → nothing onward.
 	if pageID == nil || target == (&ShortURL{LandingPageID: pageID}).Destination() {
 		return "", true, nil
+	}
+	if forward {
+		// qr= was already translated by the redirect (and isn't forwarded), so only utm_* matter here.
+		utmOnly := url.Values{}
+		for k, v := range query {
+			if k != utm.QRParam {
+				utmOnly[k] = v
+			}
+		}
+		target = utm.Merge(target, utm.Params(utmOnly, nil))
 	}
 	return target, true, nil
 }
@@ -437,6 +476,9 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	}
 
 	url.SetOwner(orgID, userID)
+	if url.UTMPassthrough == "" {
+		url.UTMPassthrough = PassthroughInherit // new links follow the org default
+	}
 
 	// A short URL may point at one of the org's landing pages; verify ownership so a link can't
 	// be wired to another org's (or a non-existent) page — which would also trip the FK on insert.

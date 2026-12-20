@@ -33,8 +33,12 @@
 
   var explicit = cta ? cta.getAttribute("href") : "";
   if (s && !explicit) {
-    // Button link left blank → inherit the entry short link's own target.
-    fetch(API + "/shorturls/" + encodeURIComponent(s) + "/target")
+    // Button link left blank → inherit the entry short link's own target. Pass on any utm_* the redirect
+    // forwarded onto this page; the server merges them into the target if the link forwards them.
+    var utm = new URLSearchParams();
+    new URLSearchParams(location.search).forEach(function (v, k) { if (k.indexOf("utm_") === 0) utm.append(k, v); });
+    var qs = utm.toString();
+    fetch(API + "/shorturls/" + encodeURIComponent(s) + "/target" + (qs ? "?" + qs : ""))
       .then(function (r) { return r.ok ? r.json() : {}; })
       .then(function (d) { finish(d && d.target ? d.target : ""); })
       .catch(function () { finish(""); });

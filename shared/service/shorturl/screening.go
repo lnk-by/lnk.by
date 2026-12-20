@@ -103,6 +103,11 @@ func screenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) 
 		service.ErrUnsafeURL, v.Reason, supportContact())
 }
 
+// ScreenTarget is screenTarget for a link update that changes its target.
+func ScreenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) error {
+	return screenTarget(ctx, target, orgID, userID)
+}
+
 // screenCustomKey blocks a custom short code that a brand has reserved (approved protection),
 // unless the creating org is the one that reserved it. Prevents impersonation like a stranger
 // registering 302.ws/cnn. Ownerless (anonymous) creates can never use a reserved code.
