@@ -625,6 +625,12 @@ func TestSendTestAndPreview(t *testing.T) {
 	p, err = Preview(ctx, PreviewInput{EventType: TypeFormSubmitted, Preset: PresetGeneric, Transform: `error("nope")`})
 	require.NoError(t, err)
 	assert.Contains(t, p.Error, "nope")
+
+	// a click filter sees one click, as in the worker
+	p, err = Preview(ctx, PreviewInput{EventType: TypeLinkClicked, Preset: PresetSlack, Filter: `data.country == "DE" && data.qr == "flyer"`})
+	require.NoError(t, err)
+	assert.Empty(t, p.Error)
+	assert.True(t, p.Matches)
 }
 
 func TestDisabledSubscriptionCancelsDeliveries(t *testing.T) {

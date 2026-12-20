@@ -567,7 +567,7 @@ func Preview(ctx context.Context, in PreviewInput) (*PreviewResult, error) {
 		return nil, validationErr("the event is not valid JSON")
 	}
 	res := &PreviewResult{}
-	ok, err := filter.Match(ctx, in.Filter, ev)
+	ok, err := filter.Match(ctx, in.Filter, filterSubject(ev))
 	if err != nil {
 		res.Error = "filter: " + err.Error()
 		return res, nil
@@ -602,4 +602,25 @@ func Preview(ctx context.Context, in PreviewInput) (*PreviewResult, error) {
 		}
 	}
 	return res, nil
+}
+
+// filterSubject is what a filter sees of ev: itself, except for a batch of clicks, where (as in the
+// worker) the filter is applied to each click as a single-click event, here the first.
+func filterSubject(ev []byte) []byte {
+	var env map[string]json.RawMessage
+	if json.Unmarshal(ev, &env) != nil || string(env["type"]) != `"`+TypeLinkClicked+`"` {
+		return ev
+	}
+	var batch struct {
+		Clicks []json.RawMessage `json:"clicks"`
+	}
+	if json.Unmarshal(env["data"], &batch) != nil || len(batch.Clicks) == 0 {
+		return ev
+	}
+	env["data"] = batch.Clicks[0]
+	out, err := json.Marshal(env)
+	if err != nil {
+		return ev
+	}
+	return out
 }

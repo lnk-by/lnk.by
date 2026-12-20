@@ -165,6 +165,12 @@ export default function Settings() {
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/organizations")}>{t("Manage organizations →")}</button>
         </div>
 
+        <div className="card pad">
+          <div className="chart-head"><h2>{t("Notifications")}</h2></div>
+          <div className="muted" style={{ marginBottom: 12 }}>{t("Slack, Teams, Telegram, Discord or your own webhook, when a form is submitted or a link changes.")}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/settings/notifications")}>{t("Manage notifications →")}</button>
+        </div>
+
         <ConnectedAccounts />
 
         {orgGeo && (

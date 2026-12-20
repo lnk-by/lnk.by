@@ -30,7 +30,7 @@ export function serverLabels(): string[] {
     t("Message"), t("Logo"), t("Card color"), t("Fallback link text"), t("Destination (blank = inherit the short link's target)"),
     t("Auto-redirect after (seconds)"), t("Title"), t("Items"), t("Picture"), t("Price / note"), t("Link (optional)"),
     t("Intro text"), t("Questions"), t("Question"), t("Answer type"), t("Choices (one per line, for radio/checkbox)"),
-    t("Submit button"), t("Send answers to (URL — blank = just logged)"), t("HTTP method"),
+    t("Submit button"), t("Send answers to (URL — blank = only stored)"), t("HTTP method"),
     t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
     t("Languages"), t("Language"), t("Opens (your short link or any URL)"),
     t("Categories"),

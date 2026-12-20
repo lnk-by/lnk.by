@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { SubmissionsDialog } from "../components/SubmissionsDialog";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { useConfirm } from "../components/Confirm";
@@ -68,6 +69,7 @@ export default function Pages() {
   const [shortBase, setShortBase] = useState("");
   const [linking, setLinking] = useState<string | null>(null);
   const [linkResult, setLinkResult] = useState<Record<string, string>>({});
+  const [answersOf, setAnswersOf] = useState<LandingPage | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -396,6 +398,7 @@ export default function Pages() {
                         {linking === page.id ? "…" : t("🔗 Short link")}
                       </button>
                     )}
+                    {page.template === "form" && <button className="iconbtn" onClick={() => setAnswersOf(page)}>{t("Submissions")}</button>}
                     <button className="iconbtn" onClick={() => void duplicate(page)}>{t("Duplicate")}</button>
                     <button className="iconbtn danger" onClick={() => void remove(page)}>{t("Delete")}</button>
                   </>
@@ -419,6 +422,8 @@ export default function Pages() {
           </div>
         </>
       )}
+
+      {answersOf && <SubmissionsDialog page={answersOf} onClose={() => setAnswersOf(null)} />}
 
       {picking && (
         <TemplatePicker
