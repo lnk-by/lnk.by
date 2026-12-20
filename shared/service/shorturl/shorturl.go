@@ -8,7 +8,10 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -111,6 +114,12 @@ func (u *ShortURL) Validate() error {
 	if u.Target == "" && u.LandingPageID == nil {
 		return errors.New("a target URL or landing page is required")
 	}
+	if err := validateKey(u.Key); err != nil {
+		return err
+	}
+	if utf8.RuneCountInString(u.Target) > MaxTargetLen {
+		return fmt.Errorf("the target URL is longer than %d characters", MaxTargetLen)
+	}
 
 	// A zero limit means "unset"; treat it as unlimited. Applied here (rather than
 	// only on create) so an update that omits a limit does not zero it out.
@@ -141,6 +150,28 @@ func (u *ShortURL) Validate() error {
 		return fmt.Errorf("utmPassthrough must be %q, %q or %q", PassthroughInherit, PassthroughOn, PassthroughOff)
 	}
 
+	return nil
+}
+
+// MaxKeyLen and MaxTargetLen mirror the shorturl.key / shorturl.target column sizes, so an over-long
+// value is a validation error instead of a failed insert.
+const (
+	MaxKeyLen    = 32
+	MaxTargetLen = 2048
+)
+
+// validateKey checks a custom short code ("" = generated): it must fit the column and be usable as
+// one path segment of the short link — no whitespace, '/', '?', '#' or '%'.
+func validateKey(key string) error {
+	if key == "" {
+		return nil
+	}
+	if utf8.RuneCountInString(key) > MaxKeyLen {
+		return fmt.Errorf("the short code is longer than %d characters", MaxKeyLen)
+	}
+	if strings.ContainsFunc(key, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("/?#%", r) }) {
+		return errors.New("the short code can't contain spaces or any of / ? # %")
+	}
 	return nil
 }
 
@@ -405,17 +436,50 @@ func LoadActive(ctx context.Context, key string) (*ShortURL, error) {
 	return service.Retrieve(ctx, RetrieveSQL, key, nil, func(u *ShortURL) (*ShortURL, error) { return u, nil })
 }
 
+// QuotaError is a create refused because the owning organization is at a plan quota (its total
+// short-URL count, or a campaign's). It unwraps to service.ErrForbidden — so the HTTP status and the
+// message are unchanged — while letting a bulk import tell "plan limit reached" from other refusals
+// and stop early once the org-wide quota is hit (OrgWide).
+type QuotaError struct {
+	OrgWide bool
+	msg     string
+}
+
+func (e *QuotaError) Error() string { return service.ErrForbidden.Error() + ": " + e.msg }
+func (e *QuotaError) Unwrap() error { return service.ErrForbidden }
+
+// usage supplies what the create path checks against: the org's effective entitlements and its
+// current link counts. A single create reads them from the DB each time (dbUsage); a bulk import
+// reads them once and adds the links it accepted so far, so a dry run projects the quota correctly.
+type usage interface {
+	entitlements(ctx context.Context, orgID uuid.UUID) (entitlement.Entitlements, error)
+	orgCount(ctx context.Context, orgID uuid.UUID) (int, error)
+	campaignCount(ctx context.Context, campaignID uuid.UUID) (int, error)
+}
+
+type dbUsage struct{}
+
+func (dbUsage) entitlements(ctx context.Context, orgID uuid.UUID) (entitlement.Entitlements, error) {
+	// The org's EFFECTIVE entitlements (plan default + any superadmin override), not just the raw
+	// plan tier, so a comped org is enforced against what it was actually granted.
+	return entitlement.ForOrg(ctx, orgID)
+}
+func (dbUsage) orgCount(ctx context.Context, orgID uuid.UUID) (int, error) {
+	return CountForOrg(ctx, orgID)
+}
+func (dbUsage) campaignCount(ctx context.Context, campaignID uuid.UUID) (int, error) {
+	return CountForCampaign(ctx, campaignID)
+}
+
 // enforceEntitlements rejects a create that the owning organization's plan does not
 // allow: a custom short code on a plan without it, or exceeding the plan's short-URL
 // quota. Entitlements attach to organizations; ownerless ("quick shorten") links have no
 // plan to enforce and are left untouched.
-func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) error {
+func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID, use usage) error {
 	if orgID == nil {
 		return nil
 	}
-	// Resolve the org's EFFECTIVE entitlements (plan default + any superadmin override), not just
-	// the raw plan tier, so a comped org is enforced against what it was actually granted.
-	ent, err := entitlement.ForOrg(ctx, *orgID)
+	ent, err := use.entitlements(ctx, *orgID)
 	if err != nil {
 		return err
 	}
@@ -424,21 +488,21 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 		return fmt.Errorf("%w: a custom short code is not available on plan %d", service.ErrForbidden, ent.Plan)
 	}
 	if !entitlement.Unlimited(ent.MaxShortURLs) {
-		n, err := CountForOrg(ctx, *orgID)
+		n, err := use.orgCount(ctx, *orgID)
 		if err != nil {
 			return err
 		}
 		if n >= ent.MaxShortURLs {
-			return fmt.Errorf("%w: short-URL quota of %d reached for plan %d", service.ErrForbidden, ent.MaxShortURLs, ent.Plan)
+			return &QuotaError{OrgWide: true, msg: fmt.Sprintf("short-URL quota of %d reached for plan %d", ent.MaxShortURLs, ent.Plan)}
 		}
 	}
 	if url.CampaignID != nil && !entitlement.Unlimited(ent.MaxURLsPerCampaign) {
-		n, err := CountForCampaign(ctx, *url.CampaignID)
+		n, err := use.campaignCount(ctx, *url.CampaignID)
 		if err != nil {
 			return err
 		}
 		if n >= ent.MaxURLsPerCampaign {
-			return fmt.Errorf("%w: per-campaign quota of %d reached for plan %d", service.ErrForbidden, ent.MaxURLsPerCampaign, ent.Plan)
+			return &QuotaError{msg: fmt.Sprintf("per-campaign quota of %d reached for plan %d", ent.MaxURLsPerCampaign, ent.Plan)}
 		}
 	}
 	// Cap the link lifetime to the plan's maximum. We CLAMP rather than reject: the default
@@ -453,25 +517,45 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID) e
 	return nil
 }
 
+// createEnv parameterizes the shared create path for its two callers: a single create (POST
+// /shorturls) and a bulk import. Both run the SAME rules (prepareCreate); only where usage counts
+// come from and how a flagged target is penalized differ.
+type createEnv struct {
+	use      usage
+	moderate func(ctx context.Context, orgID, userID *uuid.UUID, reason string)
+}
+
+var singleCreate = createEnv{use: dbUsage{}, moderate: autoModerate}
+
 func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid.UUID) (*ShortURL, error) {
 	url, err := service.Parse[*ShortURL](ctx, requestBody)
 	if err != nil {
 		return nil, err
 	}
+	if err := prepareCreate(ctx, url, orgID, userID, singleCreate); err != nil {
+		return nil, err
+	}
+	return insert(ctx, url)
+}
 
+// prepareCreate applies every business rule of creating a (validated) short URL, without writing it:
+// URL-risk screening, reserved-code screening, ownership stamping, landing-page ownership and the
+// plan's entitlements (custom codes, quotas, TTL clamp). It may adjust url (owner, derived target,
+// clamped validUntil). Shared by the single create and the bulk import (dry run and real).
+func prepareCreate(ctx context.Context, url *ShortURL, orgID, userID *uuid.UUID, env createEnv) error {
 	// Refuse phishing/malware targets up front — a known-bad link must never live under our
 	// domain (it would get the whole domain blocklisted). A link pointing at one of our own
 	// landing pages has no external target to screen (its stored target is derived below).
 	if url.LandingPageID == nil {
-		if err := screenTarget(ctx, url.Target, orgID, userID); err != nil {
-			return nil, err
+		if err := screenTargetWith(ctx, url.Target, orgID, userID, env.moderate); err != nil {
+			return err
 		}
 	}
 
 	// Block custom codes reserved by a brand (unless this org is the owner).
 	if url.IsCustom() {
 		if err := screenCustomKey(ctx, url.Key, orgID); err != nil {
-			return nil, err
+			return err
 		}
 	}
 
@@ -484,7 +568,7 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 	// be wired to another org's (or a non-existent) page — which would also trip the FK on insert.
 	if url.LandingPageID != nil {
 		if err := ValidateLandingPage(ctx, *url.LandingPageID, orgID); err != nil {
-			return nil, err
+			return err
 		}
 		// The destination is the page; store its path as the target so the row has a sensible value
 		// (and a fallback if the page is later detached). Destination() ignores target while a page
@@ -494,10 +578,12 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 		}
 	}
 
-	if err := enforceEntitlements(ctx, url, orgID); err != nil {
-		return nil, err
-	}
+	return enforceEntitlements(ctx, url, orgID, env.use)
+}
 
+// insert writes a prepared short URL and seeds its stats counters. A custom key that already exists
+// fails with service.ErrConflict.
+func insert(ctx context.Context, url *ShortURL) (*ShortURL, error) {
 	created, err := service.CreateRecord(ctx, CreateSQL, url, 0)
 	if err != nil {
 		return nil, err
