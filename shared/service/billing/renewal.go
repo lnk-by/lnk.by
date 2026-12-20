@@ -1,0 +1,250 @@
+package billing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/payment"
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/entitlement"
+)
+
+// RetryDays: after a failed renewal the charge is tried again this many days after the renewal date;
+// when the last retry fails too, the organization moves to the Free plan (its data is kept).
+var RetryDays = []int{1, 3, 7}
+
+// RunRenewalLoop runs RenewDue now and then every interval until ctx is done. Errors are logged.
+func RunRenewalLoop(ctx context.Context, interval time.Duration) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		if n, err := RenewDue(ctx, time.Now()); err != nil {
+			slog.Warn("billing renewals failed", "error", err, "processed", n)
+		} else if n > 0 {
+			slog.Info("billing renewals", "processed", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// RenewDue processes every subscription whose renewal date (or, past due, whose next retry) has come:
+// it applies a scheduled change or cancellation, computes the new quote, charges it and moves the
+// period forward, or schedules a retry. Each subscription is handled in its own transaction, locked
+// with SKIP LOCKED so several instances can run the loop. Returns how many were processed.
+func RenewDue(ctx context.Context, now time.Time) (int, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	processed := []uuid.UUID{}
+	n := 0
+	for {
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		tx, err := conn.Begin(ctx)
+		if err != nil {
+			return n, fmt.Errorf("failed to begin transaction: %w", err)
+		}
+		sub, err := scanSubscription(tx.QueryRow(ctx, "SELECT "+subscriptionCols+subscriptionFrom+`
+			WHERE ((s.status = 'active' AND s.period_end <= $1) OR (s.status = 'past_due' AND s.next_retry_at <= $1))
+			  AND NOT (s.id = ANY($2))
+			ORDER BY s.period_end LIMIT 1 FOR UPDATE OF s SKIP LOCKED`, now, processed))
+		if errors.Is(err, pgx.ErrNoRows) {
+			_ = tx.Rollback(ctx)
+			return n, nil
+		}
+		if err != nil {
+			_ = tx.Rollback(ctx)
+			return n, fmt.Errorf("failed to pick a due subscription: %w", err)
+		}
+		processed = append(processed, sub.ID)
+		if err := renewOne(ctx, tx, sub, now); err != nil {
+			_ = tx.Rollback(ctx)
+			slog.Warn("billing renewal failed", "subscription", sub.ID, "org", sub.OrgID, "error", err)
+			continue
+		}
+		if err := tx.Commit(ctx); err != nil {
+			slog.Warn("billing renewal commit failed", "subscription", sub.ID, "error", err)
+			continue
+		}
+		n++
+	}
+}
+
+func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) error {
+	q := sub.Quote
+	if sub.Status == StatusActive {
+		// 1. a cancellation or a scheduled change takes effect
+		if sub.CancelAtEnd {
+			return end(ctx, tx, sub, FreePlan)
+		}
+		if sub.PendingPlan != nil || sub.PendingPeriod != nil {
+			if sub.PendingPlan != nil {
+				sub.Plan = *sub.PendingPlan
+			}
+			if sub.PendingPeriod != nil {
+				sub.Period = *sub.PendingPeriod
+			}
+			if _, err := tx.Exec(ctx, "UPDATE subscription SET plan = $2, period = $3, pending_plan = NULL, pending_period = NULL WHERE id = $1",
+				sub.ID, sub.Plan, string(sub.Period)); err != nil {
+				return fmt.Errorf("failed to apply the scheduled change: %w", err)
+			}
+			if err := entitlement.SetOrgPlanTx(ctx, tx, sub.OrgID, sub.Plan); err != nil {
+				return err
+			}
+		}
+		// 2. the new price: catalog, personal price and promo as of now
+		var err error
+		if q, err = quoteIn(ctx, tx, &sub.OrgID, sub.Plan, sub.Currency, sub.Period, now); err != nil {
+			slog.Warn("billing: can't price a renewal", "subscription", sub.ID, "error", err)
+			return renewalFailed(ctx, tx, sub, now)
+		}
+		if q.ListMinor == 0 {
+			// moved to a free plan: nothing more to bill
+			return end(ctx, tx, sub, sub.Plan)
+		}
+		raw, err := json.Marshal(q)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "UPDATE subscription SET quote = $2 WHERE id = $1", sub.ID, raw); err != nil {
+			return fmt.Errorf("failed to save the renewal quote: %w", err)
+		}
+	}
+	if q.AmountMinor == 0 {
+		return renewed(ctx, tx, sub, q)
+	}
+
+	// 3. charge it
+	prov, err := providerFor(sub.Provider)
+	if err != nil {
+		return err
+	}
+	key := fmt.Sprintf("%s:%d:%d", sub.ID, sub.PeriodEnd.Unix(), sub.RetryCount)
+	pid, err := insertPayment(ctx, tx, sub.OrgID, &sub.ID, KindRenewal, q, q.AmountMinor, prov.Name(), &key, nil)
+	if err != nil {
+		return err
+	}
+	ref := ""
+	if sub.ProviderRef != nil {
+		ref = *sub.ProviderRef
+	}
+	r, err := prov.Charge(ctx, payment.ChargeRequest{
+		PaymentID: pid, OrgID: sub.OrgID, ProviderRef: ref, Amount: q.Money(), Description: describe(q) + " (renewal)", IdempotencyKey: key,
+	})
+	if err != nil {
+		r = payment.Result{Status: payment.StatusFailed, Message: err.Error()}
+	}
+	// 4. move the period forward, or schedule a retry
+	switch r.Status {
+	case payment.StatusSucceeded:
+		if err := finishPayment(ctx, tx, pid, "succeeded", r.ProviderRef, ""); err != nil {
+			return err
+		}
+		return renewed(ctx, tx, sub, q)
+	case payment.StatusPending:
+		// the outcome arrives later as an event (e.g. an invoice paid by bank transfer); look again tomorrow
+		_, err := tx.Exec(ctx, "UPDATE subscription SET status = 'past_due', next_retry_at = $2 WHERE id = $1", sub.ID, now.Add(24*time.Hour))
+		return err
+	default:
+		if err := finishPayment(ctx, tx, pid, "failed", r.ProviderRef, r.Message); err != nil {
+			return err
+		}
+		return renewalFailed(ctx, tx, sub, now)
+	}
+}
+
+// renewed starts the next period at the old renewal date with the quote that was paid.
+func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote) error {
+	raw, err := json.Marshal(q)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'active', quote = $2, period_start = period_end, period_end = $3,
+		retry_count = 0, next_retry_at = NULL WHERE id = $1`, sub.ID, raw, sub.Period.AddTo(sub.PeriodEnd)); err != nil {
+		return fmt.Errorf("failed to renew the subscription: %w", err)
+	}
+	return nil
+}
+
+// renewalFailed schedules the next retry, or after the last one moves the organization to Free.
+func renewalFailed(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) error {
+	attempt := sub.RetryCount + 1
+	if sub.Status == StatusActive {
+		attempt = 1
+	}
+	if attempt > len(RetryDays) {
+		slog.Info("billing: last renewal retry failed; moving to the Free plan", "org", sub.OrgID)
+		return end(ctx, tx, sub, FreePlan)
+	}
+	next := sub.PeriodEnd.AddDate(0, 0, RetryDays[attempt-1])
+	if next.Before(now) {
+		next = now.Add(time.Hour)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE subscription SET status = 'past_due', retry_count = $2, next_retry_at = $3 WHERE id = $1",
+		sub.ID, attempt, next); err != nil {
+		return fmt.Errorf("failed to schedule a retry: %w", err)
+	}
+	return nil
+}
+
+// end closes a subscription and puts the organization on plan (data is kept; limits apply as for any
+// downgrade).
+func end(ctx context.Context, tx pgx.Tx, sub *Subscription, plan int) error {
+	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'canceled', cancel_at_end = false, pending_plan = NULL,
+		pending_period = NULL, next_retry_at = NULL WHERE id = $1`, sub.ID); err != nil {
+		return fmt.Errorf("failed to end the subscription: %w", err)
+	}
+	err := entitlement.SetOrgPlanTx(ctx, tx, sub.OrgID, plan)
+	if errors.Is(err, service.ErrNotFound) {
+		return nil // a blocked or deleted organization keeps its plan pointer; nothing to bill either way
+	}
+	return err
+}
+
+// ExpireNow is a development aid for the fake provider: it makes an organization's renewal (or, past
+// due, its next retry) due now and runs the renewals.
+func ExpireNow(ctx context.Context, orgID uuid.UUID, now time.Time) (*Subscription, error) {
+	prov, err := ActiveProvider()
+	if err != nil {
+		return nil, err
+	}
+	if !prov.Test() {
+		return nil, fmt.Errorf("%w: only with a test payment provider", service.ErrForbidden)
+	}
+	err = withTx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE subscription SET
+				period_start = CASE WHEN status = 'active' THEN period_start - (period_end - $2) ELSE period_start END,
+				period_end   = CASE WHEN status = 'active' THEN $2 ELSE period_end END,
+				next_retry_at = CASE WHEN status = 'past_due' THEN $2 ELSE next_retry_at END
+			WHERE org_id = $1 AND status IN ('active', 'past_due')`, orgID, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("%w: the organization has no paid subscription", service.ErrNotFound)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := RenewDue(ctx, now); err != nil {
+		return nil, err
+	}
+	return GetSubscription(ctx, orgID)
+}

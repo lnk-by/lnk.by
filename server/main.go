@@ -20,6 +20,8 @@ import (
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
+	"github.com/lnk.by/shared/payment"
+	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
@@ -135,6 +137,17 @@ func run() error {
 		return fmt.Errorf("failed to configure authenticator: %w", err)
 	}
 
+	// The payment provider (PAYMENT_PROVIDER, empty = the fake one). A test provider refuses to start
+	// when BILLING_LIVE=true, so a production deployment without a real provider fails here.
+	provider, err := payment.FromEnv()
+	if err != nil {
+		return fmt.Errorf("failed to configure the payment provider: %w", err)
+	}
+	billing.UseProvider(provider)
+	if provider.Test() {
+		slog.Warn("payment provider moves no real money (test payments)", "provider", provider.Name())
+	}
+
 	router := httpapi.BuildRouter(authenticator)
 
 	// Static assets are server-only; on AWS they are served from S3/CloudFront. On the
@@ -171,6 +184,14 @@ func run() error {
 		go stats.RunPurgeLoop(context.Background(), every)
 	}
 
+	// Renew subscriptions whose period has ended and retry failed payments, hourly.
+	// BILLING_RENEWAL_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
+	if every, err := loopInterval("BILLING_RENEWAL_INTERVAL", os.Getenv("BILLING_RENEWAL_INTERVAL"), time.Hour, "1h"); err != nil {
+		return err
+	} else if every > 0 {
+		go billing.RunRenewalLoop(context.Background(), every)
+	}
+
 	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
 	var handler http.Handler = router
 	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
@@ -191,15 +212,20 @@ func run() error {
 
 // purgeInterval parses STATS_PURGE_INTERVAL: empty means 24h, "0"/"off" means disabled.
 func purgeInterval(v string) (time.Duration, error) {
+	return loopInterval("STATS_PURGE_INTERVAL", v, 24*time.Hour, "24h")
+}
+
+// loopInterval parses a background loop's interval env var: empty means def, "0"/"off" disabled.
+func loopInterval(name, v string, def time.Duration, example string) (time.Duration, error) {
 	switch v {
 	case "":
-		return 24 * time.Hour, nil
+		return def, nil
 	case "0", "off":
 		return 0, nil
 	}
 	d, err := time.ParseDuration(v)
 	if err != nil || d < time.Minute {
-		return 0, fmt.Errorf("STATS_PURGE_INTERVAL must be a duration of at least 1m (e.g. 24h), or off: %q", v)
+		return 0, fmt.Errorf("%s must be a duration of at least 1m (e.g. %s), or off: %q", name, example, v)
 	}
 	return d, nil
 }

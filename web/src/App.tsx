@@ -13,6 +13,7 @@ import Pages from "./routes/Pages";
 import PageEditor from "./routes/PageEditor";
 import Plan from "./routes/Plan";
 import PlanAdmin from "./routes/PlanAdmin";
+import PlanComposer from "./routes/PlanComposer";
 import AdminUsers from "./routes/AdminUsers";
 import Campaigns from "./routes/Campaigns";
 import CampaignDetail from "./routes/CampaignDetail";
@@ -24,6 +25,7 @@ import AdminSettings from "./routes/AdminSettings";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
 import ExtensionConnect from "./routes/ExtensionConnect";
+import FakeCheckout from "./routes/FakeCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import { BlockedOverlay } from "./components/BlockedOverlay";
 import { LanguageSelect } from "./components/LanguageSelect";
@@ -49,6 +51,7 @@ export default function App() {
       <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route path="/superadmin-invite/:token" element={<SuperadminAccept />} />
       <Route path="/extension/connect" element={<ExtensionConnect />} />
+      <Route path="/billing/fake/checkout/:id" element={<FakeCheckout />} />
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />
@@ -61,6 +64,7 @@ export default function App() {
         <Route path="/settings" element={<Settings />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
+        <Route path="/plan/compose" element={<PlanComposer />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
         <Route path="/admin/users" element={<AdminUsers />} />
         <Route path="/admin/safety" element={<AdminSafety />} />

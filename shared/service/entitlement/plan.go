@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
@@ -76,7 +77,7 @@ func List(ctx context.Context) ([]Entitlements, error) {
 	}
 	defer conn.Release()
 
-	rows, err := conn.Query(ctx, "SELECT plan, name, price_cents, currency FROM plan ORDER BY plan")
+	rows, err := conn.Query(ctx, "SELECT plan, name, price_cents, currency FROM plan ORDER BY sort, plan")
 	if err != nil {
 		return nil, fmt.Errorf("failed to list plans: %w", err)
 	}
@@ -102,43 +103,80 @@ func List(ctx context.Context) ([]Entitlements, error) {
 	return out, nil
 }
 
-// Create inserts a new billing tier plus its default bundles; the level must not already exist.
-func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
+// Create inserts a new plan with its access and default bundles. With autoID the id comes from
+// plan_id_seq (1000 up); otherwise e.Plan must not already exist.
+func Create(ctx context.Context, e Entitlements, a Access, autoID bool) (PlanInfo, error) {
+	if autoID {
+		e.Plan = 0
+	}
 	if err := validate(&e); err != nil {
-		return Entitlements{}, err
+		return PlanInfo{}, err
+	}
+	if err := normalizeAccess(&a); err != nil {
+		return PlanInfo{}, err
 	}
 	if e.Currency == "" {
 		e.Currency = "USD"
 	}
 	conn, err := db.Get(ctx)
 	if err != nil {
-		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
+		return PlanInfo{}, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 	tx, err := conn.Begin(ctx)
 	if err != nil {
-		return Entitlements{}, fmt.Errorf("failed to begin transaction: %w", err)
+		return PlanInfo{}, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after commit
 
-	tag, err := tx.Exec(ctx, "INSERT INTO plan (plan, name, price_cents, currency) VALUES ($1, $2, $3, $4) ON CONFLICT (plan) DO NOTHING",
-		e.Plan, e.Name, e.PriceCents, e.Currency)
+	if autoID {
+		if e.Plan, err = nextPlanID(ctx, tx); err != nil {
+			return PlanInfo{}, err
+		}
+	}
+	if a.OwnerOrgID != nil {
+		var exists bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM organization WHERE id = $1)", *a.OwnerOrgID).Scan(&exists); err != nil {
+			return PlanInfo{}, err
+		}
+		if !exists {
+			return PlanInfo{}, fmt.Errorf("%w: organization %v", service.ErrValidation, *a.OwnerOrgID)
+		}
+	}
+	if a.Sort == 0 && e.Plan < FirstPlanID {
+		a.Sort = e.Plan
+	}
+	tag, err := tx.Exec(ctx, `INSERT INTO plan (plan, name, price_cents, currency, owner_org_id, audience, editors, section, pricing, sort)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (plan) DO NOTHING`,
+		e.Plan, e.Name, e.PriceCents, e.Currency, a.OwnerOrgID, a.Audience, a.Editors, a.Section, a.Pricing, a.Sort)
 	if err != nil {
-		return Entitlements{}, fmt.Errorf("failed to create plan: %w", err)
+		return PlanInfo{}, fmt.Errorf("failed to create plan: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return Entitlements{}, fmt.Errorf("%w: plan %d already exists", service.ErrConflict, e.Plan)
+		return PlanInfo{}, fmt.Errorf("%w: plan %d already exists", service.ErrConflict, e.Plan)
+	}
+	// The price list (docs/BILLING.md) starts with the given price in the given currency.
+	if a.Pricing == PricingFixed {
+		if _, err := tx.Exec(ctx, "INSERT INTO plan_price (plan, currency, monthly_minor) VALUES ($1, $2, $3) ON CONFLICT (plan, currency) DO NOTHING",
+			e.Plan, e.Currency, e.PriceCents); err != nil {
+			return PlanInfo{}, fmt.Errorf("failed to create plan price: %w", err)
+		}
 	}
 	if err := upsertDefaults(ctx, tx, e); err != nil {
-		return Entitlements{}, err
+		return PlanInfo{}, err
+	}
+	out, err := GetPlanIn(ctx, tx, e.Plan, false)
+	if err != nil {
+		return PlanInfo{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return Entitlements{}, fmt.Errorf("failed to commit plan: %w", err)
+		return PlanInfo{}, fmt.Errorf("failed to commit plan: %w", err)
 	}
-	return e, nil
+	return out, nil
 }
 
-// Update replaces an existing tier's billing fields and default-bundle capabilities.
+// Update replaces an existing tier's name and default-bundle capabilities. Prices are not changed
+// here: they live in plan_price and are edited through the billing catalog (PUT /plans/:plan/prices).
 func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error) {
 	e.Plan = plan
 	if err := validate(&e); err != nil {
@@ -158,13 +196,13 @@ func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	tag, err := tx.Exec(ctx, "UPDATE plan SET name = $2, price_cents = $3, currency = $4 WHERE plan = $1",
-		e.Plan, e.Name, e.PriceCents, e.Currency)
+	err = tx.QueryRow(ctx, "UPDATE plan SET name = $2 WHERE plan = $1 RETURNING price_cents, currency", e.Plan, e.Name).
+		Scan(&e.PriceCents, &e.Currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entitlements{}, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
+	}
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to update plan: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return Entitlements{}, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
 	}
 	if err := upsertDefaults(ctx, tx, e); err != nil {
 		return Entitlements{}, err
@@ -185,6 +223,10 @@ func Delete(ctx context.Context, plan int) error {
 	}
 	defer conn.Release()
 	tag, err := conn.Exec(ctx, "DELETE FROM plan WHERE plan = $1", plan)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign_key_violation: a subscription uses it
+		return fmt.Errorf("%w: plan %d has subscriptions; move them to another plan first", service.ErrConflict, plan)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to delete plan: %w", err)
 	}

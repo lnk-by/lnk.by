@@ -337,7 +337,22 @@ func changePlan(ctx context.Context, table string, id uuid.UUID, plan int, defau
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
+	if err := changePlanIn(ctx, tx, table, id, plan, defaultID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
 
+// SetOrgPlanTx is ChangeOrgPlan inside the caller's transaction (billing applies a paid plan together
+// with the subscription it records). It does not resolve the result.
+func SetOrgPlanTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, plan int) error {
+	if plan < 0 {
+		return fmt.Errorf("%w: plan must be >= 0", service.ErrValidation)
+	}
+	return changePlanIn(ctx, tx, "organization", orgID, plan, OrgDefault(plan))
+}
+
+func changePlanIn(ctx context.Context, tx execQuerier, table string, id uuid.UUID, plan int, defaultID string) error {
 	tag, err := tx.Exec(ctx, "UPDATE "+table+" SET plan = $2 WHERE id = $1 AND status = 'active'", id, plan)
 	if err != nil {
 		return fmt.Errorf("failed to set plan on %s %v: %w", table, id, err)
@@ -350,5 +365,5 @@ func changePlan(ctx context.Context, table string, id uuid.UUID, plan int, defau
 		defaultID, id); err != nil {
 		return fmt.Errorf("failed to repoint bundle for %s %v: %w", table, id, err)
 	}
-	return tx.Commit(ctx)
+	return nil
 }

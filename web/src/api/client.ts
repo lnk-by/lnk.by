@@ -5,6 +5,22 @@ import { session } from "../lib/session";
 import { t } from "../lib/i18n";
 import type {
   AdminOrg,
+  BillingCatalog,
+  BillingPeriod,
+  BillingPreview,
+  BillingSettings,
+  Choices,
+  BillingState,
+  CheckoutResult,
+  FeatureInfo,
+  FeatureOption,
+  Payment,
+  PlanAccess,
+  PlanComparison,
+  PlanComposition,
+  PlanPrice,
+  SavedPlan,
+  Subscription,
   APIToken,
   APITokenList,
   AdminUser,
@@ -310,14 +326,84 @@ export const api = {
 
   reblockBlocked: (id: string) => request<unknown>(`/admin/blocked/${id}/block`, { method: "POST" }),
 
-  // the plan catalog (public) and self-service plan selection (org admin; pre-billing)
+  // the plan catalog (public)
   listPlans: () => request<Plan[]>("/plans"),
 
+  // put an org on a plan directly, without payment (superadmin only; customers use billingCheckout)
   setPlan: (orgId: string, plan: number) =>
     request<Entitlements>(`/organizations/${orgId}/plan`, { method: "PUT", body: { plan }, orgScoped: true }),
 
+  // --- billing: prices, quotes, checkout and the subscription of the active org ---
+  billingCatalog: (currency?: string) =>
+    request<BillingCatalog>(`/billing/catalog${currency ? `?currency=${encodeURIComponent(currency)}` : ""}`, { orgScoped: true }),
+
+  billingQuote: (plan: number, currency: string, period: BillingPeriod) =>
+    request<BillingPreview>("/billing/quote", { method: "POST", body: { plan, currency, period }, orgScoped: true }),
+
+  // price an unsaved composition (plan -1 in the quote) and list cheaper plans for everyone
+  billingQuoteComposition: (choices: Choices, name: string, currency: string, period: BillingPeriod) =>
+    request<BillingPreview>("/billing/quote", { method: "POST", body: { choices, name, currency, period }, orgScoped: true }),
+
+  // custom plans of the active org (org admin): save new, change (a new version when in use), delete a draft
+  saveComposedPlan: (name: string, choices: Choices) =>
+    request<SavedPlan>("/billing/plans", { method: "POST", body: { name, choices }, orgScoped: true }),
+
+  updateComposedPlan: (plan: number, name: string, choices: Choices) =>
+    request<SavedPlan>(`/billing/plans/${plan}`, { method: "PUT", body: { name, choices }, orgScoped: true }),
+
+  deleteComposedPlan: (plan: number) => request<unknown>(`/billing/plans/${plan}`, { method: "DELETE", orgScoped: true }),
+
+  // a plan as composer options (Customize)
+  planCompositionOf: (plan: number) => request<PlanComposition>(`/billing/plans/${plan}/composition`, { orgScoped: true }),
+
+  billingCheckout: (plan: number, currency: string, period: BillingPeriod) =>
+    request<CheckoutResult>("/billing/checkout", { method: "POST", body: { plan, currency, period }, orgScoped: true }),
+
+  billingState: () => request<BillingState>("/billing/subscription", { orgScoped: true }),
+
+  cancelSubscription: () => request<Subscription>("/billing/subscription/cancel", { method: "POST", orgScoped: true }),
+
+  resumeSubscription: () => request<Subscription>("/billing/subscription/resume", { method: "POST", orgScoped: true }),
+
+  billingPayments: () => request<Payment[]>("/billing/payments", { orgScoped: true }),
+
+  // the fake payment provider's checkout page (development)
+  fakeCheckout: (paymentId: string) => request<{ payment: Payment; test: boolean }>(`/billing/fake/checkouts/${paymentId}`),
+
+  fakeCheckoutResult: (paymentId: string, pay: boolean) =>
+    request<{ status: "success" | "cancel"; returnPath: string }>(`/billing/fake/checkouts/${paymentId}/${pay ? "pay" : "decline"}`, { method: "POST" }),
+
+  // superadmin dev switches for the fake provider
+  setFakeDeclines: (orgId: string, decline: boolean) =>
+    request<unknown>(`/billing/fake/decline/${orgId}`, { method: "PUT", body: { decline } }),
+
+  fakeRenewNow: (orgId: string) => request<Subscription>(`/billing/fake/renew/${orgId}`, { method: "POST" }),
+
+  // superadmin: price lists and billing settings
+  listPlanPrices: () => request<PlanPrice[]>("/billing/plan-prices"),
+
+  setPlanPrices: (plan: number, prices: PlanPrice[]) =>
+    request<PlanPrice[]>(`/plans/${plan}/prices`, { method: "PUT", body: prices }),
+
+  listFeatures: () => request<FeatureInfo[]>("/billing/features"),
+
+  setFeatureOptions: (feature: string, options: FeatureOption[]) =>
+    request<FeatureInfo>(`/billing/features/${feature}/options`, { method: "PUT", body: options }),
+
+  planComposition: (currency: string) =>
+    request<PlanComparison[]>(`/billing/composition?currency=${encodeURIComponent(currency)}`),
+
+  billingSettings: () => request<BillingSettings>("/billing/settings"),
+
+  setBillingSettings: (s: BillingSettings) => request<BillingSettings>("/billing/settings", { method: "PUT", body: s }),
+
   // superadmin-only plan catalog management
-  createPlan: (p: Plan) => request<Plan>("/plans", { method: "POST", body: p }),
+  // without a plan id the server takes the next one from 1000 up
+  createPlan: (p: Omit<Plan, "plan"> & { plan?: number }) => request<Plan>("/plans", { method: "POST", body: p }),
+
+  // who owns, sees and edits a plan, where it is shown, how it is priced, and its name
+  setPlanAccess: (plan: number, access: PlanAccess & { name?: string }) =>
+    request<Plan>(`/plans/${plan}/access`, { method: "PUT", body: access }),
 
   updatePlan: (level: number, p: Plan) => request<Plan>(`/plans/${level}`, { method: "PUT", body: p }),
 

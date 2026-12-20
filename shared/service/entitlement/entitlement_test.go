@@ -80,12 +80,12 @@ func TestPlanCRUD(t *testing.T) {
 	ctx := context.Background()
 	const lvl = 7
 
-	created, err := Create(ctx, Entitlements{Plan: lvl, Name: "Team", PriceCents: 4900, MaxShortURLs: 2500, CustomKeys: true})
+	created, err := Create(ctx, Entitlements{Plan: lvl, Name: "Team", PriceCents: 4900, MaxShortURLs: 2500, CustomKeys: true}, Access{}, false)
 	require.NoError(t, err)
 	assert.Equal(t, "USD", created.Currency) // defaulted
 
 	// duplicate level -> conflict
-	_, err = Create(ctx, Entitlements{Plan: lvl, Name: "Dup"})
+	_, err = Create(ctx, Entitlements{Plan: lvl, Name: "Dup"}, Access{}, false)
 	assert.ErrorIs(t, err, service.ErrConflict)
 
 	// it shows up in the catalog
@@ -117,11 +117,11 @@ func TestPlanCRUD(t *testing.T) {
 // validation is enforced before any DB write
 func TestPlanValidation(t *testing.T) {
 	ctx := context.Background()
-	_, err := Create(ctx, Entitlements{Plan: -1, Name: "x"})
+	_, err := Create(ctx, Entitlements{Plan: -1, Name: "x"}, Access{}, false)
 	assert.ErrorIs(t, err, service.ErrValidation)
-	_, err = Create(ctx, Entitlements{Plan: 50, Name: ""})
+	_, err = Create(ctx, Entitlements{Plan: 50, Name: ""}, Access{}, false)
 	assert.ErrorIs(t, err, service.ErrValidation)
-	_, err = Create(ctx, Entitlements{Plan: 50, Name: "x", StatsLevel: 9}) // out of 0..3
+	_, err = Create(ctx, Entitlements{Plan: 50, Name: "x", StatsLevel: 9}, Access{}, false) // out of 0..3
 	assert.ErrorIs(t, err, service.ErrValidation)
 
 	// updating a non-existent level is a not-found, not a silent create

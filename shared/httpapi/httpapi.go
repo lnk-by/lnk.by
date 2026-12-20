@@ -279,12 +279,10 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			orgEntitlements(c, orgID)
 		}
 	})
-	// Set the org's plan. Allowed for a superadmin (override) OR an org admin (self-service).
-	// The self-service path stands in for billing checkout until Stripe lands — re-gate to
-	// superadmin-only, and route selection through checkout, when billing is real.
+	// Set the org's plan directly, without payment: a superadmin override (comps, moving an org by
+	// hand). Customers change plan through billing checkout (POST /billing/checkout).
 	router.PUT("/organizations/:id/plan", func(c *gin.Context) {
-		orgID, ok := parseUUIDParam(c, "id")
-		if ok && requireOrgAdmin(c, orgID) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
 			setOrgPlan(c, orgID)
 		}
 	})
@@ -416,6 +414,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			deletePlan(c, level)
 		}
 	})
+
+	registerBillingRoutes(router)
 
 	// Brand/short-code protections. An org admin requests + views its own; a superadmin
 	// reviews all and approves/rejects.
@@ -2173,8 +2173,8 @@ func orgEntitlements(c *gin.Context, orgID uuid.UUID) {
 	respond(c, http.StatusOK, ent, err)
 }
 
-// setOrgPlan changes an organization's plan level (superadmin only — stands in for the
-// billing system until Stripe is wired up) and returns the resulting entitlements. Repoints
+// setOrgPlan changes an organization's plan level (superadmin only; customers go through billing
+// checkout) and returns the resulting entitlements. Repoints
 // the org's override bundle at the new tier default so inherited capabilities follow.
 func setOrgPlan(c *gin.Context, orgID uuid.UUID) {
 	var body struct {
@@ -2658,19 +2658,46 @@ func whoami(c *gin.Context) {
 // (a pricing page needs it); mutating it is superadmin-only.
 
 // listPlans returns the full plan catalog, ascending by level.
+// listPlans: superadmins get every plan with its access; everyone else the plans for everyone plus
+// the active organization's own, without who owns them.
 func listPlans(c *gin.Context) {
-	plans, err := entitlement.List(c.Request.Context())
-	respond(c, http.StatusOK, plans, err)
+	plans, err := entitlement.ListPlans(c.Request.Context())
+	if err != nil || authzOf(c).IsSuperadmin() {
+		respond(c, http.StatusOK, plans, err)
+		return
+	}
+	var org *uuid.UUID
+	if !principalOf(c).IsAnonymous() {
+		org = authzOf(c).OwnerOrg()
+	}
+	out := []entitlement.PlanInfo{}
+	for _, p := range plans {
+		if p.VisibleTo(org) {
+			p.OwnerOrgID, p.OwnerOrgName, p.ReplacedBy = nil, nil, nil
+			out = append(out, p)
+		}
+	}
+	respond(c, http.StatusOK, out, nil)
 }
 
-// createPlan adds a new plan tier (superadmin). The level must not already exist.
+// createPlan adds a new plan (superadmin): with a "plan" id that must not exist yet, or without one to
+// take the next id from 1000 up. Access fields (ownerOrgId, audience, editors, section, pricing, sort)
+// default to a standard plan; an owner with editors=superadmin makes a special plan for one organization.
 func createPlan(c *gin.Context) {
-	var e entitlement.Entitlements
-	if err := c.ShouldBindJSON(&e); err != nil {
+	var body struct {
+		entitlement.Entitlements
+		entitlement.Access
+		Plan *int `json:"plan"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid plan", service.ErrValidation))
 		return
 	}
-	created, err := entitlement.Create(c.Request.Context(), e)
+	if body.Plan != nil {
+		body.Entitlements.Plan = *body.Plan
+	}
+	body.OwnerOrgName, body.ReplacedBy = nil, nil
+	created, err := entitlement.Create(c.Request.Context(), body.Entitlements, body.Access, body.Plan == nil)
 	respond(c, http.StatusCreated, created, err)
 }
 

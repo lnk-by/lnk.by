@@ -8,6 +8,7 @@ import { setTheme, themes, type ThemeChoice } from "../lib/theme";
 import { t } from "../lib/i18n";
 import { UserMenu } from "./UserMenu";
 import { LanguageSelect } from "./LanguageSelect";
+import { PastDueBanner } from "./PastDueBanner";
 import type { Me, Organization } from "../api/types";
 
 function switchActiveOrg(id: string) {
@@ -196,6 +197,7 @@ export default function AppShell() {
           </nav>
         </aside>
         <main className="main">
+          {isLoggedIn && <PastDueBanner />}
           <Outlet />
         </main>
       </div>
