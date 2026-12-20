@@ -148,8 +148,8 @@ export default function PageEditor() {
       }
     }
     if (page?.template === "links") lists[LINKS] = { labels: { label: t("Button text") }, multiline: [], add: t("+ Add link") };
-    const urlPh: Record<string, string> = { "": "https://…" };
-    channelTypes().forEach((c) => { urlPh[c.value] = c.placeholder; });
+    const urls: PreviewCfg["urls"] = { "": { ph: "https://…" } };
+    channelTypes().forEach((c) => { urls[c.value] = { title: c.label, ph: c.placeholder, prefix: c.prefix, hint: c.hint, strip: c.value === "telegram" ? "@" : undefined }; });
     const focus = pendingFocus.current;
     pendingFocus.current = null;
     return {
@@ -162,7 +162,7 @@ export default function PageEditor() {
       multiline: fields.filter((f) => f.type === "textarea").map((f) => f.key),
       lists,
       types: (itemFields("questions").find((f) => f.key === "type")?.options ?? []).map((o) => ({ value: o, label: serverLabel(o) })),
-      urlPh,
+      urls,
       cats: isMenu ? catsView(cfg, lang) : null,
       str: {
         photo: t("Click to add or replace the photo"),

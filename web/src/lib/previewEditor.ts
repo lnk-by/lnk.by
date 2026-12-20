@@ -40,7 +40,10 @@ export interface PreviewCfg {
   multiline: string[]; // page fields that keep line breaks
   lists: Record<string, PreviewList>;
   types: { value: string; label: string }[]; // a form question's answer types
-  urlPh: Record<string, string>; // address placeholder by item kind ("" = default)
+  // The address field by item kind ("" = default). prefix: the fixed start the page builds the address
+  // from (shown before the box; a pasted whole address is cut down to what follows it). strip: a
+  // leading character to drop (Telegram's "@").
+  urls: Record<string, { title?: string; ph: string; prefix?: string; hint?: string; strip?: string }>;
   cats: PreviewCats[] | null; // a menu's category groups (null: not a menu)
   str: Record<
     | "photo" | "picture" | "link" | "answerType" | "categories" | "moveUp" | "moveDown" | "duplicate" | "remove"
@@ -97,6 +100,10 @@ export function previewEditor(cfg: PreviewCfg): void {
     ".lnkby-pop input[type=text]{width:100%;font:13px system-ui,sans-serif;padding:6px 8px;border:1px solid #cfd5e2;border-radius:7px;color:#1b2030;background:#fff}",
     ".lnkby-pop input[type=text]:focus{outline:0;border-color:#1b35e0;box-shadow:0 0 0 3px rgba(27,53,224,.15)}",
     ".lnkby-pop-line{display:flex;gap:6px;align-items:center}",
+    ".lnkby-pop-prefix{font:13px system-ui,sans-serif;color:#677189;white-space:nowrap;margin-inline-end:-4px}",
+    ".lnkby-pop.wide{max-width:min(420px,calc(100vw - 16px))}",
+    ".lnkby-pop-line input[type=text]{flex:1 1 140px;min-width:140px;box-sizing:border-box}",
+    ".lnkby-pop-hint{font:11.5px system-ui,sans-serif;color:#677189;margin:5px 2px 0}",
     ".lnkby-pop-ok{all:unset;cursor:pointer;padding:6px 10px;border-radius:7px;background:#1b35e0;color:#fff;font-weight:600}",
     ".lnkby-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}",
     ".lnkby-tag{all:unset;cursor:pointer;font:600 11px/1.2 system-ui,sans-serif;padding:3px 8px;border-radius:999px;border:1px solid currentColor;opacity:.6}",
@@ -280,18 +287,25 @@ export function previewEditor(cfg: PreviewCfg): void {
     const kind = item.getAttribute("data-kind") || "";
     openPop(anchor, (p) => {
       const h = make("div", "lnkby-pop-h");
-      h.textContent = cfg.str.link;
+      const u = cfg.urls[kind] || cfg.urls[""] || { ph: "https://…" };
+      h.textContent = u.title || cfg.str.link;
       const line = make("div", "lnkby-pop-line");
       const input = make("input");
       input.type = "text";
       input.dir = "ltr";
       input.value = item.getAttribute("data-url") || "";
-      input.placeholder = cfg.urlPh[kind] || cfg.urlPh[""] || "https://…";
+      input.placeholder = u.ph;
       const ok = make("button", "lnkby-pop-ok");
       ok.type = "button";
       ok.textContent = cfg.str.ok;
       const commit = () => {
-        const v = input.value.trim();
+        let v = input.value.trim();
+        if (u.prefix) {
+          const bare = u.prefix.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
+          const low = v.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+          if (low.toLowerCase().indexOf(bare) === 0) v = low.slice(bare.length).replace(/\/+$/, "");
+        }
+        if (u.strip && v.indexOf(u.strip) === 0) v = v.slice(u.strip.length);
         closePop();
         if (v !== (item.getAttribute("data-url") || "")) send({ type: "item", list, index, field, value: v, reload: true });
       };
@@ -302,8 +316,20 @@ export function previewEditor(cfg: PreviewCfg): void {
         }
       });
       ok.addEventListener("click", commit);
+      if (u.prefix) {
+        p.classList.add("wide");
+        const pre = make("span", "lnkby-pop-prefix");
+        pre.textContent = u.prefix;
+        line.dir = "ltr";
+        line.append(pre);
+      }
       line.append(input, ok);
       p.append(h, line);
+      if (u.hint) {
+        const hint = make("div", "lnkby-pop-hint");
+        hint.textContent = u.hint;
+        p.append(hint);
+      }
       setTimeout(() => {
         input.focus();
         input.select();

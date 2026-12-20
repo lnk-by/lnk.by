@@ -8,16 +8,31 @@ import { ItemCard, ItemOps } from "./ListEditor";
 // what you enter is the id (number / username / email), except teams/website which take a full link.
 // "phone" is a group: enter the number once and tick the phone-based actions (PHONE_ACTIONS) below.
 // Functions, not constants: the labels are translated, and the UI language can change at runtime.
-export const channelTypes = (): { value: string; label: string; icon: string; placeholder: string; hint?: string }[] => [
+// prefix: the fixed start of the address the card builds from what's typed (shown before the box).
+export const channelTypes = (): { value: string; label: string; icon: string; placeholder: string; hint?: string; prefix?: string }[] => [
   { value: "phone", label: t("Phone"), icon: "📞", placeholder: "+1 555 123 4567" },
   { value: "email", label: t("Email"), icon: "📧", placeholder: "you@example.com" },
-  { value: "telegram", label: "Telegram", icon: "✈", placeholder: t("username"), hint: t("without the @") },
-  { value: "linkedin", label: "LinkedIn", icon: "in", placeholder: t("username"), hint: t("the part after /in/") },
+  { value: "telegram", label: "Telegram", icon: "✈", placeholder: t("username"), hint: t("without the @"), prefix: "https://t.me/" },
+  { value: "linkedin", label: "LinkedIn", icon: "in", placeholder: t("username"), hint: t("the part after /in/"), prefix: "https://www.linkedin.com/in/" },
   // Slack is intentionally omitted until it works cleanly (needs a workspace team-ID setting) — see
   // backlog. visit-card.gohtml still renders a "slack" channel if one exists, so nothing breaks.
   { value: "teams", label: "Teams", icon: "T", placeholder: "you@example.com", hint: t("your email — opens a Teams chat") },
   { value: "website", label: t("Website / link"), icon: "🔗", placeholder: "https://…" },
 ];
+
+// channelValue keeps only the part the card needs when a whole address is pasted: the username
+// after a known prefix (https://www.linkedin.com/in/…, https://t.me/…), and drops a Telegram "@".
+export function channelValue(type: string, v: string): string {
+  const prefix = channelTypes().find((c) => c.value === type)?.prefix;
+  let out = v;
+  if (prefix) {
+    const bare = prefix.replace(/^https?:\/\/(www\.)?/i, "").toLowerCase();
+    const low = out.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+    if (low.toLowerCase().startsWith(bare)) out = low.slice(bare.length).replace(/\/+$/, "");
+  }
+  if (type === "telegram") out = out.replace(/^@/, "");
+  return out;
+}
 
 // The actions one phone number can drive. tel:/sms: are universal; wa.me/signal.me are https links
 // that open the app if installed (else a web fallback); viber needs the app; FaceTime is Apple-only
@@ -117,15 +132,18 @@ export function ChannelsEditor({
                     <input type="checkbox" checked={row.enabled} onChange={(e) => onPatch(i, { enabled: e.target.checked })} /> {t("Shown")}
                   </label>
                 </div>
-                <input
-                  className="fld-input"
-                  dir="ltr"
-                  aria-label={info.label}
-                  placeholder={info.placeholder}
-                  value={row.value}
-                  onFocus={() => onHighlight({ list, index: i, field: "value" })}
-                  onChange={(e) => onPatch(i, { value: e.target.value })}
-                />
+                <div className="ch-value" dir="ltr">
+                  {info.prefix && <span className="ch-prefix">{info.prefix}</span>}
+                  <input
+                    className="fld-input"
+                    dir="ltr"
+                    aria-label={info.label}
+                    placeholder={info.placeholder}
+                    value={row.value}
+                    onFocus={() => onHighlight({ list, index: i, field: "value" })}
+                    onChange={(e) => onPatch(i, { value: channelValue(row.type, e.target.value) })}
+                  />
+                </div>
               </>
             )}
             <input
