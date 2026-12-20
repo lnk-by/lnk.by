@@ -282,13 +282,13 @@ func TestCheckoutAndUpgradeWithProration(t *testing.T) {
 func TestDowngradeAtPeriodEndAndPriceLock(t *testing.T) {
 	ctx := context.Background()
 	org := newOrg(t)
-	sub := subscribe(t, org, 2, Month, t0)
+	subscribe(t, org, 2, Month, t0)
 
 	res, err := Checkout(ctx, CheckoutInput{OrgID: org, Plan: 1, Currency: "USD", Period: Month}, t0.AddDate(0, 0, 3))
 	require.NoError(t, err)
 	assert.Equal(t, "scheduled", res.Status)
 	assert.Equal(t, 2, planOf(t, org), "keeps what it paid for")
-	sub, err = GetSubscription(ctx, org)
+	sub, err := GetSubscription(ctx, org)
 	require.NoError(t, err)
 	require.NotNil(t, sub.PendingPlan)
 	assert.Equal(t, 1, *sub.PendingPlan)
