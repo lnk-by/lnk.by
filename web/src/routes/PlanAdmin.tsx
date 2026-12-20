@@ -53,7 +53,7 @@ function groupOf(p: PlanAccess): Group {
 function groupLabel(g: Group): string {
   switch (g) {
     case "standard":
-      return t("Standard");
+      return t("Standard plans");
     case "published":
       return t("Custom plans");
     case "org":
