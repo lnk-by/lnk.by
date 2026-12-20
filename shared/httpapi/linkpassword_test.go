@@ -261,3 +261,36 @@ func TestLinkPasswordLandingPageTarget(t *testing.T) {
 		assert.Equal(t, "https://onward.example", tgt["target"])
 	})
 }
+
+// A router can't hand out a protected link's target: a branch pointing at a password-protected link
+// sends the visitor to that link itself, whose own password page then applies (an unprotected entry
+// link must not be a way around the password).
+func TestLinkPasswordNotBypassedByRouter(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pwr.test")
+		org := createOrg(t, alice, "RouteCorp")
+		setPlan(t, org, 1)
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://secret.example/doc", "password": "letmein"})
+		require.Equal(t, http.StatusCreated, status)
+		protected := su["key"].(string)
+		status, su = do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://example.com/entry"})
+		require.Equal(t, http.StatusCreated, status)
+		entry := su["key"].(string)
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{
+			"name": "To the protected one", "mode": "auto", "defaultTargetKey": protected,
+			"branches": []map[string]any{{"label": "all", "targetKey": protected}},
+		})
+		require.Equal(t, http.StatusCreated, status)
+		status, _ = do(t, http.MethodPut, "/shorturls/"+entry+"/router", alice, org, map[string]any{"routerId": r["id"]})
+		require.Equal(t, http.StatusOK, status)
+
+		res := visit(t, entry, nil, "Mozilla/5.0")
+		assert.NotContains(t, res.location, "secret.example")
+		assert.Equal(t, "/go/"+protected, res.location)
+		// following it lands on the protected link's password form
+		res = visit(t, protected, nil, "Mozilla/5.0")
+		assert.Equal(t, http.StatusOK, res.status)
+		assert.Contains(t, res.body, `name="password"`)
+	})
+}
