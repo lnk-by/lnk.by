@@ -33,7 +33,18 @@ interface Row {
   campaignId: string | null;
   landingPageId: string | null;
   routerId: string | null;
+  hasPassword: boolean;
 }
+
+// The password control of the link editor: a new password to set ("" = keep), its show toggle, and
+// whether to remove the current one on save.
+interface PasswordEdit {
+  pw: string;
+  show: boolean;
+  clear: boolean;
+}
+
+const PW_MIN = 4; // server: linkpassword.MinLength
 
 type SortCol = "short" | "target" | "campaign" | "clicks" | "created" | "expires";
 type LinkStatus = "active" | "scheduled" | "expired";
@@ -230,6 +241,7 @@ export default function Links() {
     full: ShortURL;
     saving: boolean;
     error: string | null;
+    pw: PasswordEdit;
   } | null>(null);
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
@@ -281,7 +293,7 @@ export default function Links() {
       resetSchedule(0);
       const anon = anonStore.list();
       setRows(
-        anon.map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
+        anon.map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null, hasPassword: false })),
       );
       pruneSelection(anon.map((a) => a.key));
       setLoading(false);
@@ -325,6 +337,7 @@ export default function Links() {
           campaignId: s.campaignId,
           landingPageId: s.landingPageId,
           routerId: s.routerId,
+          hasPassword: !!s.hasPassword,
         })),
       );
       pruneSelection(list.map((s) => s.key));
@@ -446,6 +459,7 @@ export default function Links() {
           campaignId: su.campaignId ?? null,
           landingPageId: su.landingPageId ?? null,
           routerId: su.routerId ?? null,
+          hasPassword: !!su.hasPassword,
         },
         ...prev,
       ]);
@@ -493,6 +507,7 @@ export default function Links() {
         full: su,
         saving: false,
         error: null,
+        pw: { pw: "", show: false, clear: false },
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
@@ -518,16 +533,27 @@ export default function Links() {
       setEditing({ ...editing, error: t("A destination URL is required.") });
       return;
     }
+    const pw = editing.pw.clear ? "" : editing.pw.pw;
+    if (pw && [...pw].length < PW_MIN) {
+      setEditing({ ...editing, error: t("The password must be at least {n} characters.", { n: PW_MIN }) });
+      return;
+    }
     setEditing({ ...editing, saving: true, error: null });
     try {
-      await api.updateShortURL(editing.key, {
+      // Send the write-only password inputs only when they change something (never the read-only flag).
+      const body: Partial<ShortURL> = {
         ...editing.full,
         target,
         utmPassthrough: editing.passthrough,
         validFrom: from.toISOString(),
         validUntil: until.toISOString(),
-      });
-      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
+        ...(pw && { password: pw }),
+        ...(editing.pw.clear && { clearPassword: true }),
+      };
+      delete body.hasPassword;
+      const saved = await api.updateShortURL(editing.key, body);
+      const hasPassword = saved?.hasPassword ?? (pw ? true : editing.pw.clear ? false : !!editing.full.hasPassword);
+      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime(), hasPassword } : r)));
       setEditing(null);
     } catch (e) {
       setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : t("Couldn't save.") });
@@ -992,6 +1018,9 @@ export default function Links() {
                           <a className="lk-short" dir="ltr" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
                           </a>
+                          {r.hasPassword && (
+                            <span className="lk-lock" title={t("Password-protected")} aria-label={t("Password-protected")}>🔒</span>
+                          )}
                         </td>
                         <td className="col-target">
                           {r.landingPageId ? (
@@ -1160,7 +1189,14 @@ export default function Links() {
                 <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
               </label>
               <div className="sched-hint">{capHint}</div>
-              {isLoggedIn && (
+              <PasswordControl
+                value={editing.pw}
+                hasPassword={!!editing.full.hasPassword}
+                allowed={!!ent?.linkPasswords}
+                onChange={(pw) => setEditing({ ...editing, pw })}
+              />
+              {isLoggedIn && !editing.full.hasPassword && (
+                // A protected link has no target preview (crawlers get the password page's neutral card).
                 // The messenger card as it will look, with the owner's custom title/description/image.
                 // Saved on its own (its own buttons), independently of the active window below.
                 <LinkPreviewEditor
@@ -1255,5 +1291,57 @@ export default function Links() {
         </div>
       )}
     </>
+  );
+}
+
+// PasswordControl sets, changes or removes a link's password in the link editor (docs/LINK_PASSWORD.md).
+// The current password is never shown (only its hash is stored); setting one needs the plan's
+// linkPasswords, removing one is always possible.
+function PasswordControl({ value, hasPassword, allowed, onChange }: { value: PasswordEdit; hasPassword: boolean; allowed: boolean; onChange: (v: PasswordEdit) => void }) {
+  if (hasPassword && value.clear) {
+    return (
+      <div className="pw-control">
+        <span className="pw-title">🔒 {t("Password")}</span>
+        <div className="pw-row">
+          <span className="muted">{t("The password will be removed when you save.")}</span>
+          <button type="button" className="linklike" onClick={() => onChange({ ...value, clear: false })}>{t("Undo")}</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="pw-control">
+      <span className="pw-title">{hasPassword ? "🔒 " : ""}{t("Password")}</span>
+      {hasPassword && <span className="pw-state">{t("This link is password-protected.")}</span>}
+      {allowed ? (
+        <div className="pw-row">
+          <input
+            type={value.show ? "text" : "password"}
+            value={value.pw}
+            autoComplete="new-password"
+            maxLength={72}
+            placeholder={hasPassword ? t("New password (leave empty to keep)") : t("Optional — visitors must enter it")}
+            aria-label={hasPassword ? t("New password") : t("Password")}
+            onChange={(e) => onChange({ ...value, pw: e.target.value })}
+          />
+          <label className="pw-show">
+            <input type="checkbox" checked={value.show} onChange={(e) => onChange({ ...value, show: e.target.checked })} />
+            {t("Show")}
+          </label>
+        </div>
+      ) : (
+        !hasPassword && (
+          <div className="pw-row">
+            <span className="muted">{t("Password-protected links are available on paid plans.")}</span>
+            <UpgradeButton label={t("Upgrade")} />
+          </div>
+        )
+      )}
+      {hasPassword && (
+        <div className="pw-row">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ pw: "", show: false, clear: true })}>{t("Remove password")}</button>
+        </div>
+      )}
+    </div>
   );
 }

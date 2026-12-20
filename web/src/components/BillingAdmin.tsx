@@ -190,6 +190,7 @@ export function featureName(f: string): string {
     custom_qr: t("Branded QR (logo)"),
     max_qr_codes_per_link: t("QR codes per short link"),
     custom_qr_refs: t("Custom QR refs"),
+    link_passwords: t("Password-protected links"),
     brand_protection: t("Brand protection"),
     max_brand_protections: t("Brand protections"),
     max_api_tokens: t("API tokens"),
