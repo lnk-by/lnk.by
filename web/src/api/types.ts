@@ -31,6 +31,41 @@ export interface LinkSettings {
   utmPassthrough: boolean;
 }
 
+// Bulk CSV import (POST /shorturls/import): one row's outcome, and the whole report. See docs/CSV_IMPORT.md.
+export type ImportRowStatus = "ok" | "created" | "exists" | "error";
+export type ImportErrorCode =
+  | "invalid"
+  | "invalid_url"
+  | "key_taken"
+  | "key_duplicate"
+  | "blocked"
+  | "plan_limit"
+  | "forbidden"
+  | "not_found"
+  | "error";
+
+export interface ImportRow {
+  row: number; // line number in the file (1 = header)
+  target: string;
+  key?: string;
+  status: ImportRowStatus;
+  code?: ImportErrorCode;
+  reason?: string;
+  shortUrl?: string;
+  link?: ShortURL;
+}
+
+export interface ImportReport {
+  dryRun: boolean;
+  total: number;
+  ok: number;
+  created: number;
+  exists: number;
+  failed: number;
+  warnings: string[];
+  rows: ImportRow[];
+}
+
 // Cached Open Graph preview of a short link's target (thumbnail card shown in messengers).
 export interface LinkPreview {
   title: string;
