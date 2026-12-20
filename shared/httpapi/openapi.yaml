@@ -33,6 +33,7 @@ tags:
   - name: customers
   - name: organizations
   - name: plans
+  - name: billing
   - name: protections
   - name: campaigns
   - name: shorturls
@@ -330,7 +331,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     put:
       tags: [organizations]
-      summary: Set an organization's plan level (org admin self-service, or superadmin). Self-service stands in for billing checkout until Stripe lands.
+      summary: Set an organization's plan level directly, without payment (superadmin only). Customers change plan through POST /billing/checkout.
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [plan], properties: { plan: { type: integer, minimum: 0 } } } } }
@@ -567,6 +568,222 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /plans/{plan}/prices:
+    parameters: [ { name: plan, in: path, required: true, schema: { type: integer, minimum: 0 } } ]
+    put:
+      tags: [billing]
+      summary: Replace a plan's price list, one entry per currency (superadmin only). Every currency offered at checkout needs a price.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PlanPrice" } } } }
+      responses:
+        "200": { description: The plan's prices, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PlanPrice" } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  # --- Billing (docs/BILLING.md). The organization is the active one (X-Org-Id). ---
+  /billing/catalog:
+    get:
+      tags: [billing]
+      summary: Plans with prices in one currency, the currencies offered and the default one (public). With an active org, also the currency it is billed in (then always used).
+      security: []
+      parameters:
+        - { name: currency, in: query, required: false, schema: { type: string, example: USD } }
+        - { $ref: "#/components/parameters/OrgId" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BillingCatalog" } } } }
+  /billing/quote:
+    post:
+      tags: [billing]
+      summary: Price a plan for the active org (or nobody, signed out) and say what choosing it would change. No side effects.
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlanChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BillingPreview" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /billing/checkout:
+    post:
+      tags: [billing]
+      summary: Choose a plan (org admin). A first paid plan returns the provider's checkout URL (status redirect); an upgrade charges the saved payment method for the prorated difference (applied); a downgrade or annual → monthly waits for the end of the period (scheduled); anything costing 0 now applies at once.
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlanChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: The provider declined the charge, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /billing/subscription:
+    get:
+      tags: [billing]
+      summary: The active org's plan and subscription (any member; the subscription itself, with its price, for admins only). Superadmins with a test provider also get fakeDeclines.
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan: { type: integer }
+                  planName: { type: string }
+                  status: { type: string, enum: [trialing, active, past_due, canceled] }
+                  subscription: { allOf: [ { $ref: "#/components/schemas/Subscription" } ], nullable: true }
+                  provider: { $ref: "#/components/schemas/PaymentProviderInfo" }
+                  fakeDeclines: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /billing/subscription/cancel:
+    post:
+      tags: [billing]
+      summary: Stop renewal (org admin). The plan stays until the end of the period, then the org moves to Free.
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Subscription" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /billing/subscription/resume:
+    post:
+      tags: [billing]
+      summary: Undo a cancellation or a scheduled plan change (org admin).
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Subscription" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /billing/payments:
+    get:
+      tags: [billing]
+      summary: The active org's payments, newest first (org admin).
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Payment" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /billing/webhook/{provider}:
+    parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
+    post:
+      tags: [billing]
+      summary: Payment provider events. No auth; the provider's signature is checked. The fake provider has none (400).
+      security: []
+      responses:
+        "200": { description: Applied }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { description: Not the active provider }
+  /billing/fake/checkouts/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [billing]
+      summary: A pending test payment, for the fake provider's checkout page (admin of the payment's org; fake provider only).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { payment: { $ref: "#/components/schemas/Payment" }, test: { type: boolean } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /billing/fake/checkouts/{id}/pay:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [billing]
+      summary: Pay a test payment on the fake checkout page (a direct "webhook", no network).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FakeCheckoutResult" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /billing/fake/checkouts/{id}/decline:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [billing]
+      summary: Decline a test payment on the fake checkout page.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FakeCheckoutResult" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /billing/fake/decline/{orgId}:
+    parameters: [ { name: orgId, in: path, required: true, schema: { type: string, format: uuid } } ]
+    put:
+      tags: [billing]
+      summary: "Development switch (superadmin, test provider only, else 404): the fake provider declines this org's renewals."
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [decline], properties: { decline: { type: boolean } } } } } }
+      responses:
+        "200": { description: OK }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /billing/fake/renew/{orgId}:
+    parameters: [ { name: orgId, in: path, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      tags: [billing]
+      summary: Development aid (superadmin, test provider only) — make the org's renewal (or, past due, its next retry) due now and run renewals.
+      responses:
+        "200": { description: The subscription afterwards, content: { application/json: { schema: { $ref: "#/components/schemas/Subscription" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /billing/plan-prices:
+    get:
+      tags: [billing]
+      summary: Every plan's prices per currency (superadmin).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PlanPrice" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /billing/features:
+    get:
+      tags: [billing]
+      summary: The composable features, each with its free (root) value and its options with monthly prices per currency (public).
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FeatureInfo" } } } } }
+  /billing/features/{feature}/options:
+    parameters: [ { name: feature, in: path, required: true, schema: { type: string, example: max_short_urls } } ]
+    put:
+      tags: [billing]
+      summary: Replace a feature's options and prices (superadmin). Empty = not offered; otherwise one option must be the free root value, priced 0.
+      requestBody: { required: true, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/FeatureOption" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FeatureInfo" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /billing/composition:
+    get:
+      tags: [billing]
+      summary: Every plan's monthly price next to what its limits cost when composed from feature prices (superadmin).
+      parameters: [ { name: currency, in: query, required: false, schema: { type: string, default: USD } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PlanComparison" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /billing/settings:
+    get:
+      tags: [billing]
+      summary: Billing settings (superadmin).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [billing]
+      summary: Save the billing settings (superadmin). A currency is accepted only when every plan has a price in it.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/BillingSettings" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /organizations/{id}/members:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
@@ -1697,13 +1914,169 @@ components:
         reviewNote: { type: string }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    PlanPrice:
+      type: object
+      required: [currency, monthlyMinor]
+      properties:
+        plan: { type: integer, readOnly: true }
+        currency: { type: string, example: USD }
+        monthlyMinor: { type: integer, minimum: 0, description: "Monthly price in minor units (cents)." }
+        annualMinor: { type: integer, minimum: 0, nullable: true, description: "The plan's own annual price; null = 12 × monthly less the annual discount." }
+    FeatureOption:
+      type: object
+      required: [value]
+      properties:
+        value: { type: string, example: "500", description: "The capability value as text: a number (-1 = unlimited; for max_ttl_seconds 0), true/false, or a lifetime list." }
+        label: { type: string, nullable: true, example: Unlimited }
+        sort: { type: integer }
+        prices: { type: object, additionalProperties: { type: integer, minimum: 0 }, description: "Currency → monthly price in minor units." }
+    FeatureInfo:
+      type: object
+      properties:
+        feature: { type: string, example: max_short_urls }
+        kind: { type: string, enum: [count, bool, level, ttl, ttls] }
+        freeValue: { type: string, description: The root value, free in every composition. }
+        options: { type: array, items: { $ref: "#/components/schemas/FeatureOption" } }
+    PlanComparison:
+      type: object
+      properties:
+        plan: { type: integer }
+        name: { type: string }
+        priceMinor: { type: integer, nullable: true }
+        composed:
+          type: object
+          properties:
+            amountMinor: { type: integer }
+            choices: { type: object, additionalProperties: { type: string } }
+            missing: { type: array, items: { type: string }, description: Features no priced option covers (the composed sum is then a lower bound). }
+        savingPercent: { type: integer }
+        costsMore: { type: boolean, description: The plan costs more than composing the same limits. }
+    BillingSettings:
+      type: object
+      properties:
+        annualDiscountPercent: { type: integer, minimum: 0, maximum: 100, example: 17 }
+        maxCombinedDiscount: { type: integer, minimum: 0, maximum: 100, nullable: true }
+        currencies: { type: array, items: { type: string }, example: [USD] }
+    PaymentProviderInfo:
+      type: object
+      nullable: true
+      properties:
+        name: { type: string, example: fake }
+        test: { type: boolean, description: Moves no real money (show a "Test payments" badge). }
+    BillingCatalog:
+      type: object
+      properties:
+        currencies: { type: array, items: { type: string } }
+        currency: { type: string }
+        defaultCurrency: { type: string }
+        lockedCurrency: { type: string, nullable: true }
+        annualDiscountPercent: { type: integer }
+        provider: { $ref: "#/components/schemas/PaymentProviderInfo" }
+        plans:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/Entitlements" }
+              - type: object
+                properties:
+                  hasPrice: { type: boolean }
+                  monthlyMinor: { type: integer }
+                  annualMinor: { type: integer }
+    PlanChoice:
+      type: object
+      required: [plan, currency, period]
+      properties:
+        plan: { type: integer }
+        currency: { type: string, example: USD }
+        period: { type: string, enum: [month, year] }
+    QuoteLine:
+      type: object
+      properties:
+        kind: { type: string, enum: [list, annual, adjustment, promo, cap] }
+        amountMinor: { type: integer, description: What the step adds; negative for a discount. }
+        percent: { type: integer }
+        code: { type: string }
+    Quote:
+      type: object
+      properties:
+        plan: { type: integer }
+        planName: { type: string }
+        currency: { type: string }
+        period: { type: string, enum: [month, year] }
+        pricing: { type: string, enum: [fixed, composed] }
+        monthlyMinor: { type: integer }
+        listMinor: { type: integer }
+        lines: { type: array, items: { $ref: "#/components/schemas/QuoteLine" } }
+        amountMinor: { type: integer, description: Charged per period. }
+        computedAt: { type: string, format: date-time }
+    PlanChange:
+      type: object
+      properties:
+        kind: { type: string, enum: [new, upgrade, downgrade, resume, same] }
+        effective: { type: string, enum: [now, period_end] }
+        chargeMinor: { type: integer, description: Charged now. }
+        creditMinor: { type: integer, description: The unused part of the current period deducted from the charge. }
+    BillingPreview:
+      type: object
+      properties:
+        quote: { $ref: "#/components/schemas/Quote" }
+        change: { $ref: "#/components/schemas/PlanChange" }
+        subscription: { allOf: [ { $ref: "#/components/schemas/Subscription" } ], nullable: true }
+    CheckoutResult:
+      type: object
+      properties:
+        status: { type: string, enum: [redirect, applied, scheduled, pending] }
+        url: { type: string, description: "status redirect: where to send the customer (a relative path for the fake provider)." }
+        paymentId: { type: string, format: uuid }
+        message: { type: string }
+        change: { $ref: "#/components/schemas/PlanChange" }
+        quote: { $ref: "#/components/schemas/Quote" }
+    Subscription:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orgId: { type: string, format: uuid }
+        plan: { type: integer }
+        planName: { type: string }
+        currency: { type: string }
+        period: { type: string, enum: [month, year] }
+        status: { type: string, enum: [trialing, active, past_due, canceled] }
+        quote: { $ref: "#/components/schemas/Quote" }
+        periodStart: { type: string, format: date-time }
+        periodEnd: { type: string, format: date-time, description: The renewal date. }
+        pendingPlan: { type: integer, nullable: true }
+        pendingPlanName: { type: string, nullable: true }
+        pendingPeriod: { type: string, enum: [month, year], nullable: true }
+        provider: { type: string }
+        cancelAtEnd: { type: boolean }
+        retryCount: { type: integer }
+        nextRetryAt: { type: string, format: date-time, nullable: true }
+    Payment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orgId: { type: string, format: uuid }
+        subscription: { type: string, format: uuid, nullable: true }
+        kind: { type: string, enum: [initial, renewal, proration, refund] }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        quote: { $ref: "#/components/schemas/Quote" }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        provider: { type: string }
+        message: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    FakeCheckoutResult:
+      type: object
+      properties:
+        status: { type: string, enum: [success, cancel] }
+        returnPath: { type: string, example: "/plan?checkout=success" }
     Entitlements:
       type: object
       description: One plan tier — its identity (name, price) and what it allows. Numeric limits use -1 for "unlimited". Also the body shape for creating/updating a plan.
       properties:
         plan: { type: integer, description: "Numeric level (0 = free, higher = more)." }
         name: { type: string, description: "Display name, e.g. 'Free', 'Pro'." }
-        priceCents: { type: integer, description: "Price per period in minor units (cents); 0 = free." }
+        priceCents: { type: integer, description: "DEPRECATED: the plan's USD monthly price in minor units, mirrored from its price list (GET /billing/catalog, PUT /plans/{plan}/prices). Ignored on update." }
         currency: { type: string, description: "ISO 4217 code, e.g. 'USD'." }
         maxShortURLs: { type: integer, description: "Max active short URLs; -1 = unlimited." }
         customKeys: { type: boolean, description: "May choose a custom short code." }

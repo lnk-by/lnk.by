@@ -108,9 +108,15 @@ func joinOrg(t *testing.T, adminToken, org, email, role string) string {
 
 // openSeats lifts an org onto the top plan (unlimited seats) so authorization fixtures that add
 // several members aren't limited by the free-tier seat cap. Used by owner/admin tests.
-func openSeats(t *testing.T, adminToken, org string) {
+func openSeats(t *testing.T, _ string, org string) {
 	t.Helper()
-	status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", adminToken, org, map[string]int{"plan": 3})
+	setPlan(t, org, 3)
+}
+
+// setPlan puts an org on a plan directly, as a superadmin does (customers go through checkout).
+func setPlan(t *testing.T, org string, plan int) {
+	t.Helper()
+	status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", login(t, "root@test.io"), "", map[string]int{"plan": plan})
 	require.Equal(t, http.StatusOK, status)
 }
 
@@ -498,15 +504,17 @@ func TestEntitlements(t *testing.T) {
 		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": "https://example.com", "key": "vanity"})
 		assert.Equal(t, http.StatusForbidden, status)
 
-		// an org admin can self-select a plan (pre-billing stand-in for checkout);
-		// the response echoes the new entitlements
-		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
+		// an org admin can't set the plan directly any more: customers go through billing checkout
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// a superadmin can (override path); the response echoes the new entitlements
+		root := login(t, "root@test.io")
+		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", root, "", map[string]int{"plan": 1})
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, float64(1), ent["plan"])
 		assert.Equal(t, true, ent["customKeys"])
 
-		// a superadmin can also set it (override path)
-		root := login(t, "root@test.io")
 		status, ent = do(t, http.MethodPut, "/organizations/"+org+"/plan", root, "", map[string]int{"plan": 2})
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, float64(2), ent["plan"])
@@ -925,8 +933,7 @@ func TestPageButtonsConditional(t *testing.T) {
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@cond.test")
 		org := createOrg(t, alice, "CondCorp")
-		status, _ := do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1}) // conditions are paid
-		require.Equal(t, http.StatusOK, status)
+		setPlan(t, org, 1) // conditions are paid
 
 		mk := func(target string) string {
 			s, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
@@ -984,8 +991,7 @@ func TestTransparentRouterRedirect(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, status)
 
 		// upgrade to a paid plan → allowed
-		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/plan", alice, org, map[string]int{"plan": 1})
-		require.Equal(t, http.StatusOK, status)
+		setPlan(t, org, 1)
 		status, r := do(t, http.MethodPost, "/routers", alice, org, routerBody)
 		require.Equal(t, http.StatusCreated, status)
 		rid := r["id"].(string)

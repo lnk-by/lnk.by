@@ -14,6 +14,8 @@ import (
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
+	"github.com/lnk.by/shared/payment"
+	"github.com/lnk.by/shared/service/billing"
 )
 
 func main() {
@@ -27,5 +29,12 @@ func main() {
 		slog.Error("Failed to configure authenticator", "error", err)
 		os.Exit(1)
 	}
+	// A test payment provider refuses to start when BILLING_LIVE=true (see shared/payment).
+	provider, err := payment.FromEnv()
+	if err != nil {
+		slog.Error("Failed to configure the payment provider", "error", err)
+		os.Exit(1)
+	}
+	billing.UseProvider(provider)
 	lambda.Start(adapter.Proxy(httpapi.BuildRouter(authenticator)))
 }
