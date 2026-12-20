@@ -33,6 +33,7 @@ export function serverLabels(): string[] {
     t("Submit button"), t("Send answers to (URL — blank = just logged)"), t("HTTP method"),
     t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
     t("Languages"), t("Language"), t("Opens (your short link or any URL)"),
+    t("Categories"),
     // select options (the stored value stays English; only the shown text is translated)
     t("text"), t("textarea"), t("radio"), t("checkbox"),
   ];

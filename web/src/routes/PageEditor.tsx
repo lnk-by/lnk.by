@@ -3,86 +3,37 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { RouterEditor } from "../components/RouterEditor";
-import { LinksEditor, type LinkRow } from "../components/LinksEditor";
-import { ChannelsEditor } from "../components/ChannelsEditor";
+import { LinksEditor } from "../components/LinksEditor";
+import { ChannelsEditor, channelTypes, newChannel } from "../components/ChannelsEditor";
 import { FieldControl, serverLabel } from "../components/FieldControl";
-import { ListEditor } from "../components/ListEditor";
+import { ListEditor, PanelSection } from "../components/ListEditor";
+import { CategoriesEditor, CategoryPicker, useDeleteCategory } from "../components/CategoriesEditor";
 import type { Channel } from "../api/types";
 import { ensureActiveOrg } from "../lib/org";
-import { fmtNum, t } from "../lib/i18n";
+import { dir as uiDir, fmtNum, t } from "../lib/i18n";
 import { addLanguage, copyTexts, makeDefault, missingCount, pageLanguages, removeLanguage, setOnlyLanguage, translatable } from "../lib/pageLangs";
+import { LINKS, applyListOp, hasContent, linkRows, listItems, setItemField, type Item, type ListOp } from "../lib/pageLists";
+import { GROUPS, addCategory, catsView, newId, renameCat, setItemCat } from "../lib/menuCats";
+import { previewEditorScript, type PreviewCfg, type PreviewTarget } from "../lib/previewEditor";
 import { PageLangOptions, langName } from "../components/PageLangOptions";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 import { rich } from "../lib/rich";
 
-// Injected into the preview to make it edit-in-place (WYSIWYG): every element with a data-field
-// becomes editable — text elements get contenteditable (keystrokes post the new value back),
-// images post a click so the editor opens the file picker. Colours have no data-field element,
-// so they stay in the side panel. Edits post up to the parent via postMessage.
-// A function (not a constant) so its two tooltips are in the current UI language.
-const editorScript = () => `<script>
-(function () {
-  // Never navigate away inside the editor preview. A click on a link-in-bio button (.lnk) opens
-  // the Links editor instead — WYSIWYG, like clicking the avatar opens the uploader.
-  document.addEventListener('click', function (e) {
-    for (var n = e.target; n; n = n.parentNode) {
-      if (n.tagName === 'A') {
-        e.preventDefault();
-        if (n.classList && n.classList.contains('lnk')) parent.postMessage({ lnkbyLinks: true }, '*');
-        break;
-      }
-    }
-  }, true);
-  function humanize(k) { return k.replace(/[_-]+/g, ' ').replace(/\\b\\w/g, function (c) { return c.toUpperCase(); }); }
-  var style = document.createElement('style');
-  style.textContent =
-    '[data-field]{outline:1px dashed transparent;outline-offset:3px;transition:outline-color .12s, box-shadow .12s}' +
-    '.lnkby-text{cursor:text;min-width:1ch}' +
-    '.lnkby-text:hover{outline-color:rgba(27,53,224,.45)}' +
-    '.lnkby-text:focus{outline:2px solid #1b35e0;outline-offset:3px}' +
-    '.lnkby-text:empty::before{content:attr(data-placeholder);color:rgba(27,53,224,.5);font-style:italic;font-weight:400}' +
-    '.lnkby-img{cursor:pointer;min-width:64px;min-height:64px}' +
-    '.lnkby-img:hover{outline-color:rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}' +
-    '.lnkby-img:not([src]),.lnkby-img[src=""]{outline:2px dashed rgba(27,53,224,.45);border-radius:10px}' +
-    'a.lnk{cursor:pointer}' +
-    'a.lnk:hover{outline:2px dashed rgba(27,53,224,.5);outline-offset:3px}';
-  document.head.appendChild(style);
-  document.querySelectorAll('a.lnk').forEach(function (el) { el.setAttribute('title', ${JSON.stringify(t("Click to edit links"))}); });
-  document.querySelectorAll('[data-field]').forEach(function (el) {
-    var key = el.getAttribute('data-field');
-    if (el.tagName === 'IMG') {
-      el.classList.add('lnkby-img');
-      el.setAttribute('title', ${JSON.stringify(t("Click to add or replace the photo"))});
-      el.addEventListener('click', function (e) { e.preventDefault(); parent.postMessage({ lnkbyField: key, lnkbyImage: true }, '*'); });
-    } else {
-      el.setAttribute('contenteditable', 'true');
-      el.setAttribute('spellcheck', 'false');
-      el.setAttribute('data-placeholder', humanize(key)); // replaced by the real field label when it arrives
-      el.classList.add('lnkby-text');
-      // keep anchor clicks (tel:/mailto:) from navigating while editing
-      el.addEventListener('click', function (e) { e.preventDefault(); }, true);
-      el.addEventListener('input', function () {
-        if (el.innerText.trim() === '') el.innerHTML = ''; // drop the stray <br> so :empty (and the placeholder) apply
-        parent.postMessage({ lnkbyField: key, lnkbyValue: el.innerText }, '*');
-      });
-    }
-  });
-  // the parent sends the proper field labels to use as placeholders
-  window.addEventListener('message', function (e) {
-    var labels = e.data && e.data.lnkbyLabels;
-    if (!labels) return;
-    document.querySelectorAll('[data-field]').forEach(function (el) {
-      var k = el.getAttribute('data-field');
-      if (labels[k]) el.setAttribute('data-placeholder', labels[k]);
-    });
-  });
-  parent.postMessage({ lnkbyReady: true }, '*');
-})();
-</script>`;
+// A message from the preview's in-place editor (lib/previewEditor).
+type PreviewMsg = PreviewTarget & {
+  type: "field" | "image" | "item" | "itemImage" | "op" | "focus" | "scroll" | "links" | "cat" | "reload";
+  value?: string;
+  reload?: boolean;
+  op?: string;
+  kind?: string;
+  y?: number;
+  id?: string;
+  on?: boolean;
+  groupId?: string;
+  name?: string;
+};
 
-
-// A count next to a "Manage … →" button, or "none".
-const fmtCount = (n: number) => (n ? fmtNum(n) : t("none"));
+const str = (v: unknown) => (typeof v === "string" ? v : "");
 
 function toHex(v: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(v) ? v : "#1b35e0";
@@ -92,6 +43,7 @@ export default function PageEditor() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const deleteCat = useDeleteCategory();
   const [searchParams] = useSearchParams();
   // When opened from a link's 🪪 button, `from` is that link's key — enables Back-to-link + Detach.
   const from = searchParams.get("from");
@@ -104,21 +56,30 @@ export default function PageEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [linksOpen, setLinksOpen] = useState(false);
-  const [channelsOpen, setChannelsOpen] = useState<string | null>(null); // the key of the channels field being edited
-  const [listOpen, setListOpen] = useState<TemplateField | null>(null); // the list/repeater field being edited
+  const [linksOpen, setLinksOpen] = useState(false); // the link hub's Links (router) dialog
   const [editLang, setEditLang] = useState(""); // the page language being edited ("" = the default)
   const [note, setNote] = useState<string | null>(null); // the outcome of copying texts from another page
+  // the side panel's expanded list section and item (a click in the preview opens them)
+  const [openSec, setOpenSec] = useState<string | null>(null);
+  const [openItem, setOpenItem] = useState<{ list: string; index: number } | null>(null);
+  const [reveal, setReveal] = useState<{ id: string; n: number } | null>(null);
+  const [tick, setTick] = useState(0); // bumped to re-render the preview without a config change
 
   const [previewHtml, setPreviewHtml] = useState("");
   const [previewErr, setPreviewErr] = useState<string | null>(null);
 
-  // Inline text edits already show in the iframe, so skip the next server re-render (which would
-  // reload the iframe and lose the caret). Non-text changes (image/colour/side-form) re-render.
-  const skipPreview = useRef(false);
+  // Configs whose change the preview already shows (a text typed in place): no reload for them, which
+  // would lose the caret. Anything else (pictures, colours, structure, side-panel edits) re-renders.
+  const shown = useRef(new WeakSet<PageConfig>());
+  const lastRender = useRef({ lang: "", tick: -1 });
+  const scrollY = useRef(0); // the preview's scroll position, restored after a reload
+  const pendingFocus = useRef<PreviewCfg["focus"]>(null); // what to focus in the next preview (a new item)
+  const catsPush = useRef<{ assign?: { index: number; id: string } } | null>(null);
   const imgInput = useRef<HTMLInputElement>(null);
-  const pendingImgField = useRef<string | null>(null);
+  const pendingImg = useRef<PreviewTarget | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const configRef = useRef(config);
+  configRef.current = config;
 
   // Page languages: the default (first) edits every value; another language edits only the texts,
   // stored as "<key>@<lang>" (see lib/pageLangs).
@@ -126,10 +87,17 @@ export default function PageEditor() {
   const defLang = langs[0];
   const lang = langs.includes(editLang) ? editLang : defLang;
   const translating = lang !== defLang;
-  const textFields = new Set((schema?.fields ?? []).filter(translatable).map((f) => f.key));
+  const fields = schema?.fields ?? [];
+  const textFields = new Set(fields.filter(translatable).map((f) => f.key));
   const keyOf = (key: string) => (translating && textFields.has(key) ? `${key}@${lang}` : key);
-  const keyOfRef = useRef(keyOf);
-  keyOfRef.current = keyOf;
+  const isMenu = page?.template === "menu";
+
+  // The item fields of a list, and whether one of them is a text (translated per language).
+  const channelsKey = fields.find((f) => f.type === "channels")?.key;
+  const itemFields = (list: string): TemplateField[] => fields.find((f) => f.key === list)?.item ?? [];
+  const isItemText = (list: string, field: string) =>
+    list === LINKS || list === channelsKey ? field === "label" : itemFields(list).some((f) => f.key === field && translatable(f));
+  const itemKey = (list: string, field: string) => (translating && isItemText(list, field) ? `${field}@${lang}` : field);
 
   // ---- load ----
   useEffect(() => {
@@ -155,76 +123,266 @@ export default function PageEditor() {
     };
   }, [id]);
 
+  // What the preview's in-place editor needs: placeholders, which texts are multi-line, the lists'
+  // add buttons, the form's answer types, the menu's categories and the UI's own words.
+  function previewCfg(cfg: PageConfig): PreviewCfg {
+    const labels: Record<string, string> = {};
+    fields.forEach((f) => { labels[f.key] = serverLabel(f.label); });
+    const lists: PreviewCfg["lists"] = {};
+    for (const f of fields) {
+      if (f.type === "list") {
+        const ls: Record<string, string> = {};
+        (f.item ?? []).forEach((x) => { ls[x.key] = serverLabel(x.label); });
+        lists[f.key] = {
+          labels: ls,
+          multiline: (f.item ?? []).filter((x) => x.type === "textarea" && x.key !== "options").map((x) => x.key),
+          add: page?.template === "menu" ? t("+ Add dish") : page?.template === "form" ? t("+ Add question") : page?.template === "languages" ? t("+ Add language") : t("+ Add item"),
+        };
+      } else if (f.type === "channels") {
+        lists[f.key] = {
+          labels: { value: t("Phone or e-mail"), label: t("Label") },
+          multiline: [],
+          add: t("+ Add channel"),
+          kinds: channelTypes().map((c) => ({ value: c.value, label: `${c.icon} ${c.label}` })),
+        };
+      }
+    }
+    if (page?.template === "links") lists[LINKS] = { labels: { label: t("Button text") }, multiline: [], add: t("+ Add link") };
+    const urlPh: Record<string, string> = { "": "https://…" };
+    channelTypes().forEach((c) => { urlPh[c.value] = c.placeholder; });
+    const focus = pendingFocus.current;
+    pendingFocus.current = null;
+    return {
+      translating,
+      uiDir: uiDir(),
+      scrollY: scrollY.current,
+      bottomInset: fields.some((f) => f.type === "color") ? 64 : 0,
+      focus,
+      labels,
+      multiline: fields.filter((f) => f.type === "textarea").map((f) => f.key),
+      lists,
+      types: (itemFields("questions").find((f) => f.key === "type")?.options ?? []).map((o) => ({ value: o, label: serverLabel(o) })),
+      urlPh,
+      cats: isMenu ? catsView(cfg, lang) : null,
+      str: {
+        photo: t("Click to add or replace the photo"),
+        picture: t("Add or replace the picture"),
+        link: t("Link address"),
+        answerType: t("Answer type"),
+        categories: t("Categories"),
+        moveUp: t("Move up"),
+        moveDown: t("Move down"),
+        duplicate: t("Duplicate"),
+        remove: t("Remove"),
+        ok: t("OK"),
+        choice: t("Choice — Enter adds the next"),
+        newCategory: t("+ New category (Enter)"),
+        rename: t("Rename"),
+        delete: t("Delete"),
+        noGroups: t("Add category groups in the Categories section of the side panel."),
+        addLink: t("+ Add link"),
+        linkTitle: t("Each button points at one of your short links."),
+      },
+    };
+  }
+
   // ---- live preview (debounced) ----
   useEffect(() => {
     if (!page) return;
-    if (skipPreview.current) {
-      skipPreview.current = false; // an inline text edit already reflects in the iframe
-      return;
-    }
+    const last = lastRender.current;
+    if (shown.current.has(config) && last.lang === lang && last.tick === tick) return; // already in the preview
+    lastRender.current = { lang, tick };
     const handle = setTimeout(async () => {
       try {
-        const html = await api.previewPage(page.template, config, lang);
-        const injected = html.includes("</body>") ? html.replace("</body>", editorScript() + "</body>") : html + editorScript();
-        setPreviewHtml(injected);
+        const html = await api.previewPage(page.template, config, lang, true);
+        const script = previewEditorScript(previewCfg(config));
+        setPreviewHtml(html.includes("</body>") ? html.replace("</body>", script + "</body>") : html + script);
         setPreviewErr(null);
       } catch {
         setPreviewErr(t("Preview unavailable — is the server running?"));
       }
     }, 300);
     return () => clearTimeout(handle);
-  }, [page, config, lang]);
+    // previewCfg reads the same state; listing it would re-render on every keystroke elsewhere
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, config, lang, tick, schema]);
 
-  // ---- edits coming from the preview (inline text, image click, field focus) ----
+  // A config change the preview already shows (typed in place, a category ticked there).
+  const editShown = (fn: (c: PageConfig) => PageConfig) => {
+    setConfig((c) => {
+      const next = fn(c);
+      shown.current.add(next);
+      return next;
+    });
+    setDirty(true);
+  };
+  const edit = (fn: (c: PageConfig) => PageConfig) => {
+    setConfig(fn);
+    setDirty(true);
+  };
+
+  // send the preview its updated categories (after adding or renaming one there)
   useEffect(() => {
-    function onMessage(e: MessageEvent) {
-      const d = e.data as { lnkbyField?: string; lnkbyValue?: string; lnkbyImage?: boolean; lnkbyReady?: boolean; lnkbyLinks?: boolean } | null;
-      if (!d) return;
-      if (d.lnkbyLinks) { // a link button in the preview was clicked → open the Links editor
-        setLinksOpen(true);
-        return;
-      }
-      if (d.lnkbyReady) {
-        // the preview loaded (or reloaded) — hand it the field labels to use as placeholders
-        const labels: Record<string, string> = {};
-        (schema?.fields ?? []).forEach((f) => { labels[f.key] = serverLabel(f.label); });
-        frameRef.current?.contentWindow?.postMessage({ lnkbyLabels: labels }, "*");
-        return;
-      }
-      if (typeof d.lnkbyField !== "string") return;
-      const key = d.lnkbyField;
+    const p = catsPush.current;
+    if (!p) return;
+    catsPush.current = null;
+    frameRef.current?.contentWindow?.postMessage({ lnkbyCats: catsView(config, lang), assign: p.assign }, "*");
+  }, [config, lang]);
 
-      if (d.lnkbyImage) {
-        pendingImgField.current = key; // open the file picker for this image field
+  // ---- side panel ↔ preview ----
+  const highlight = (target: PreviewTarget) => frameRef.current?.contentWindow?.postMessage({ lnkbyHighlight: target }, "*");
+  const showInPanel = (m: PreviewTarget) => {
+    if (m.list !== undefined && m.index !== undefined) {
+      setOpenSec(m.list);
+      setOpenItem({ list: m.list, index: m.index });
+      setReveal({ id: m.field && m.list !== LINKS && m.list !== channelsKey ? `fld-${m.list}${m.index}-${m.field}` : `li-${m.list}-${m.index}`, n: Date.now() });
+    } else if (m.key) {
+      setReveal({ id: `fw-${m.key}`, n: Date.now() });
+    }
+  };
+  useEffect(() => {
+    if (!reveal) return;
+    const raf = requestAnimationFrame(() => {
+      const el = document.getElementById(reveal.id);
+      const box = (el?.closest(".fld, .pitem") as HTMLElement | null) ?? el;
+      if (!box) return;
+      box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      box.classList.remove("flash");
+      void box.offsetWidth; // restart the animation
+      box.classList.add("flash");
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [reveal]);
+
+  // ---- list edits (from the preview and the side panel alike) ----
+  function newItem(list: string, kind?: string): Item {
+    if (list === channelsKey) return newChannel(kind) as unknown as Item;
+    if (list === LINKS) return { label: t("New link"), url: "" };
+    const it: Item = {};
+    for (const f of itemFields(list)) if (f.type !== "image" && f.type !== "categories") it[f.key] = f.type === "select" ? (f.options?.[0] ?? "") : "";
+    return it;
+  }
+  // the text to focus in a new item
+  function firstText(list: string, kind?: string): string | undefined {
+    if (list === LINKS) return "label";
+    if (list === channelsKey) return kind === "phone" || kind === "email" || !kind ? "value" : undefined; // others: the address
+    return itemFields(list).find((f) => f.type === "text")?.key;
+  }
+
+  async function listOp(list: string, op: ListOp, index: number, kind?: string) {
+    const cur = configRef.current;
+    if (op === "remove") {
+      const it = list === LINKS ? linkRows(cur).find((r) => r.slot === index) : listItems(cur, list)[index];
+      if (hasContent(it)) {
+        const ok = await confirm({ title: t("Remove this item?"), confirmLabel: t("Remove"), danger: true });
+        if (!ok) return;
+      }
+    }
+    const res = applyListOp(configRef.current, list, op, index, op === "add" ? newItem(list, kind) : undefined);
+    if (res.config === configRef.current) return;
+    setConfig(res.config);
+    setDirty(true);
+    if (op === "remove") {
+      setOpenItem(null);
+      return;
+    }
+    const field = op === "add" ? firstText(list, kind) : undefined;
+    pendingFocus.current = op !== "add" ? null : field ? { list, index: res.focus, field, select: list === LINKS } : { list, index: res.focus, url: true };
+    setOpenSec(list);
+    setOpenItem({ list, index: res.focus });
+  }
+
+  const setItem = (list: string, index: number, key: string, value: unknown) => edit((c) => setItemField(c, list, index, key, value));
+
+  // ---- messages from the preview ----
+  const onPreview = useRef<(m: PreviewMsg) => void>(() => {});
+  onPreview.current = (m: PreviewMsg) => {
+    switch (m.type) {
+      case "field": // a text typed in place: already in the preview
+        if (m.key) editShown((c) => ({ ...c, [keyOf(m.key!)]: m.value ?? "" }));
+        return;
+      case "item":
+        if (m.list === undefined || m.index === undefined || !m.field) return;
+        {
+          const k = itemKey(m.list, m.field);
+          const fn = (c: PageConfig) => setItemField(c, m.list!, m.index!, k, m.value ?? "");
+          if (m.reload) edit(fn);
+          else editShown(fn);
+        }
+        return;
+      case "image":
+      case "itemImage":
+        pendingImg.current = m.type === "image" ? { key: m.key } : { list: m.list, index: m.index, field: m.field };
         imgInput.current?.click();
         return;
-      }
-      if (typeof d.lnkbyValue === "string") {
-        skipPreview.current = true; // the iframe already shows the typed text; don't reload it
-        const k = keyOfRef.current(key); // a translation when editing another language
-        setConfig((c) => ({ ...c, [k]: d.lnkbyValue! }));
-        setDirty(true);
+      case "op":
+        if (m.list !== undefined && m.op) void listOp(m.list, m.op as ListOp, m.index ?? 0, m.kind);
         return;
-      }
-      // a bare field focus/click — reveal the matching side-panel control
-      const el = document.getElementById(`fld-${key}`);
-      el?.scrollIntoView({ block: "center", behavior: "smooth" });
-      (el as HTMLElement | null)?.focus?.();
+      case "focus":
+        showInPanel(m);
+        return;
+      case "scroll":
+        scrollY.current = m.y ?? 0;
+        return;
+      case "links":
+        setLinksOpen(true);
+        return;
+      case "reload":
+        setTick((n) => n + 1);
+        return;
+      case "cat":
+        void onCategory(m);
+        return;
+    }
+  };
+  useEffect(() => {
+    function onMessage(e: MessageEvent) {
+      if (!frameRef.current || e.source !== frameRef.current.contentWindow) return;
+      const m = (e.data as { lnkby?: PreviewMsg } | null)?.lnkby;
+      if (m && typeof m.type === "string") onPreview.current(m);
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [schema]);
+  }, []);
 
-  // upload picked for an image field clicked in the preview
+  // a dish's categories changed in the preview's category menu
+  async function onCategory(m: PreviewMsg) {
+    switch (m.op) {
+      case "toggle":
+        if (m.index !== undefined && m.id) editShown((c) => setItemCat(c, m.index!, m.id!, !!m.on));
+        return;
+      case "add": {
+        if (!m.groupId || !m.name) return;
+        const id = newId(configRef.current);
+        catsPush.current = { assign: m.index !== undefined ? { index: m.index, id } : undefined };
+        editShown((c) => addCategory(c, m.groupId!, m.name!, m.index, id).config);
+        return;
+      }
+      case "rename":
+        if (!m.id || !m.name) return;
+        catsPush.current = {};
+        editShown((c) => renameCat(c, m.id!, m.name!, translating ? lang : undefined));
+        return;
+      case "delete": {
+        if (!m.id) return;
+        const next = await deleteCat(configRef.current, m.id, false);
+        if (next) updateConfig(next);
+        return;
+      }
+    }
+  }
+
+  // upload picked for an image clicked in the preview
   async function onImagePicked(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    const key = pendingImgField.current;
+    const target = pendingImg.current;
     e.target.value = ""; // allow re-selecting the same file
-    pendingImgField.current = null;
-    if (!file || !key) return;
+    pendingImg.current = null;
+    if (!file || !target) return;
     try {
       const { path } = await api.uploadImage(file);
-      setField(key, path); // re-renders the preview with the new image
+      if (target.key) setField(target.key, path); // re-renders the preview with the new image
+      else if (target.list !== undefined && target.index !== undefined && target.field) setItem(target.list, target.index, target.field, path);
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : t("Image upload failed."));
     }
@@ -283,28 +441,6 @@ export default function PageEditor() {
     if (!ok) return;
     updateConfig(removeLanguage(config, schema.fields, l));
     setEditLang("");
-  }
-
-  // link-in-bio buttons <-> the link1..5 Label/Url config keys, edited via the Links modal.
-  function currentLinks(): LinkRow[] {
-    const rows: LinkRow[] = [];
-    for (let i = 1; i <= 5; i++) {
-      const text = (config[`link${i}Label`] as string) ?? "";
-      const url = (config[`link${i}Url`] as string) ?? "";
-      if (text || url) rows.push({ text, url });
-    }
-    return rows;
-  }
-  function applyLinks(rows: LinkRow[]) {
-    setConfig((c) => {
-      const next = { ...c };
-      for (let i = 0; i < 5; i++) {
-        next[`link${i + 1}Label`] = rows[i] ? rows[i].text : "";
-        next[`link${i + 1}Url`] = rows[i] ? rows[i].url : "";
-      }
-      return next;
-    });
-    setDirty(true);
   }
 
   async function save() {
@@ -367,7 +503,35 @@ export default function PageEditor() {
     );
   }
 
-  const colorFields = schema?.fields.filter((f) => f.type === "color") ?? [];
+  const colorFields = fields.filter((f) => f.type === "color");
+  const tr = translating ? lang : undefined;
+  const sectionProps = (key: string, title: string, count: number) => ({
+    id: key,
+    title,
+    count,
+    open: openSec === key,
+    onToggle: () => setOpenSec(openSec === key ? null : key),
+  });
+  const itemOpen = (list: string) => (openItem?.list === list ? openItem.index : null);
+  const setItemOpen = (list: string) => (i: number | null) => setOpenItem(i === null ? null : { list, index: i });
+  const summary = (list: string) => (it: Item, l?: string) => {
+    const pick = (k: string) => (l && str(it[`${k}@${l}`]).trim()) || str(it[k]);
+    if (list === "items" && page.template === "languages") return it.lang ? langName(str(it.lang)) : "";
+    if (list === "questions") return pick("label");
+    return pick("title") || pick("name") || pick("label");
+  };
+
+  // The side panel: the page's own fields in schema order, its lists as expandable sections. The
+  // link-in-bio link1..5 fields are one "Links" section; in another language only texts show.
+  const panelFields = fields.filter((f) => {
+    if (page.template === "links" && /^link\d/.test(f.key)) return false;
+    if (!translating) return true;
+    if (translatable(f)) return true;
+    if (f.type === "list") return (f.item ?? []).some(translatable) && listItems(config, f.key).length > 0;
+    if (f.type === "channels") return listItems(config, f.key).length > 0;
+    if (f.type === "categoryGroups") return listItems(config, f.key).length > 0;
+    return false;
+  });
 
   return (
     <div className="editor">
@@ -389,7 +553,7 @@ export default function PageEditor() {
 
       <div className="editor-body">
         <div className="editor-canvas">
-          <div className="hint-pill">✏️ {t("Click any text to edit · the photo to replace · a swatch below to recolor")}</div>
+          <div className="hint-pill">✏️ {t("Click any text to edit · hover an item for its tools · a swatch below to recolor")}</div>
           {previewErr ? (
             <div className="empty">{previewErr}</div>
           ) : (
@@ -460,55 +624,80 @@ export default function PageEditor() {
               {note && <div className="muted" role="status" style={{ fontSize: 12.5, marginTop: 6 }}>✓ {note}</div>}
             </div>
           )}
-          {!translating && (page.template === "linkhub" || page.template === "links") && (
+          {!translating && page.template === "linkhub" && (
             <div className="fld">
               <label>{t("Links")} <span className="cls mono" dir="ltr">buttons</span></label>
               <button className="btn btn-ghost btn-sm" onClick={() => setLinksOpen(true)}>
-                {page.template === "linkhub" && !page.routerId ? t("+ Add links") : t("Manage links →")}
+                {!page.routerId ? t("+ Add links") : t("Manage links →")}
               </button>
             </div>
+          )}
+          {page.template === "links" && (
+            <PanelSection {...sectionProps(LINKS, t("Links"), linkRows(config).length)}>
+              <LinksEditor
+                rows={linkRows(config)}
+                lang={tr}
+                openItem={itemOpen(LINKS)}
+                setOpenItem={setItemOpen(LINKS)}
+                onField={(slot, key, v) => setItem(LINKS, slot, key, v)}
+                onOp={(op, slot) => void listOp(LINKS, op, slot)}
+                onHighlight={highlight}
+              />
+            </PanelSection>
           )}
           {!schema ? (
             <div className="empty">{t("No field schema for template “{template}”.", { template: page.template })}</div>
           ) : (
-            // For the link-in-bio template the link* fields are edited in the Links modal (grouped
-            // text+URL rows), so hide them from the flat field list. In another language only the texts
-            // show (a link's label only if it has one), and lists open in translation mode.
-            schema.fields
-              .filter((f) =>
-                translating
-                  ? (translatable(f) && (page.template !== "links" || !/^link\d/.test(f.key) || !!(config[f.key] as string)?.trim())) ||
-                    (f.type === "list" && (f.item ?? []).some(translatable) && ((config[f.key] as unknown[]) ?? []).length > 0)
-                  : page.template !== "links" || !/^link\d/.test(f.key),
-              )
-              .map((f) =>
-                f.type === "channels" ? (
-                  <div className="fld" key={f.key}>
-                    <label>{serverLabel(f.label)} <span className="cls mono" dir="ltr">{f.key}</span></label>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setChannelsOpen(f.key)}>
-                      {t("Manage channels →")} <span className="muted">{fmtCount(((config[f.key] as Channel[]) ?? []).filter((c) => c.value && c.enabled).length)}</span>
-                    </button>
-                  </div>
-                ) : f.type === "list" ? (
-                  <div className="fld" key={f.key}>
-                    <label>{serverLabel(f.label)} <span className="cls mono" dir="ltr">{f.key}</span></label>
-                    <button className="btn btn-ghost btn-sm" onClick={() => setListOpen(f)}>
-                      {t("Manage {list} →", { list: serverLabel(f.label).toLowerCase() })} <span className="muted">{fmtCount(((config[f.key] as unknown[]) ?? []).length)}</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="fld" key={f.key}>
-                    <label htmlFor={`fld-${f.key}`}>{serverLabel(f.label)} <span className="cls mono" dir="ltr">{f.key}</span></label>
-                    <FieldControl
-                      field={f}
-                      value={(config[keyOf(f.key)] as string) ?? ""}
-                      placeholder={translating ? ((config[f.key] as string) ?? "") : undefined}
-                      onChange={(v) => setField(keyOf(f.key), v)}
-                      selectDefault={!translating && typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
-                    />
-                  </div>
-                ),
-              )
+            panelFields.map((f) =>
+              f.type === "channels" ? (
+                <PanelSection key={f.key} {...sectionProps(f.key, serverLabel(f.label), ((config[f.key] as Channel[]) ?? []).filter((c) => c.value && c.enabled).length)}>
+                  <ChannelsEditor
+                    list={f.key}
+                    channels={(config[f.key] as Channel[]) ?? []}
+                    lang={tr}
+                    openItem={itemOpen(f.key)}
+                    setOpenItem={setItemOpen(f.key)}
+                    onPatch={(i, patch) => edit((c) => ({ ...c, [f.key]: listItems(c, f.key).map((it, j) => (j === i ? { ...it, ...patch } : it)) }))}
+                    onOp={(op, i) => void listOp(f.key, op, i)}
+                    onHighlight={highlight}
+                  />
+                </PanelSection>
+              ) : f.type === "list" ? (
+                <PanelSection key={f.key} {...sectionProps(f.key, serverLabel(f.label), listItems(config, f.key).length)}>
+                  <ListEditor
+                    list={f.key}
+                    fields={f.item ?? []}
+                    items={listItems(config, f.key)}
+                    lang={tr}
+                    openItem={itemOpen(f.key)}
+                    setOpenItem={setItemOpen(f.key)}
+                    onField={(i, key, v) => setItem(f.key, i, key, v)}
+                    onOp={(op, i) => void listOp(f.key, op, i)}
+                    onHighlight={highlight}
+                    addLabel={page.template === "menu" ? t("+ Add dish") : page.template === "form" ? t("+ Add question") : page.template === "languages" ? t("+ Add language") : t("+ Add item")}
+                    summary={summary(f.key)}
+                    renderField={(sub, i) =>
+                      sub.type === "categories" ? <CategoryPicker id={`fld-${f.key}${i}-${sub.key}`} config={config} index={i} onChange={updateConfig} /> : undefined
+                    }
+                  />
+                </PanelSection>
+              ) : f.type === "categoryGroups" ? (
+                <PanelSection key={f.key} {...sectionProps(f.key, serverLabel(f.label), listItems(config, GROUPS).length)}>
+                  <CategoriesEditor config={config} lang={tr} suggested={schema.defaults?.[GROUPS]} onChange={updateConfig} />
+                </PanelSection>
+              ) : (
+                <div className="fld" key={f.key} id={`fw-${f.key}`} onFocusCapture={() => highlight({ key: f.key })}>
+                  <label htmlFor={`fld-${f.key}`}>{serverLabel(f.label)} <span className="cls mono" dir="ltr">{f.key}</span></label>
+                  <FieldControl
+                    field={f}
+                    value={(config[keyOf(f.key)] as string) ?? ""}
+                    placeholder={translating ? ((config[f.key] as string) ?? "") : undefined}
+                    onChange={(v) => setField(keyOf(f.key), v)}
+                    selectDefault={!translating && typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
+                  />
+                </div>
+              ),
+            )
           )}
         </aside>
       </div>
@@ -522,31 +711,9 @@ export default function PageEditor() {
           routerId={page.routerId}
           attach={(rid) => api.attachPageRouter(page.id, rid)}
           onClose={() => setLinksOpen(false)}
-          onSaved={(rid) => setPage((p) => (p ? { ...p, routerId: rid } : p))}
-        />
-      )}
-      {linksOpen && page.template === "links" && (
-        <LinksEditor initial={currentLinks()} onApply={applyLinks} onClose={() => setLinksOpen(false)} />
-      )}
-      {channelsOpen && (
-        <ChannelsEditor
-          initial={(config[channelsOpen] as Channel[]) ?? []}
-          onApply={(channels) => { setConfig((c) => ({ ...c, [channelsOpen]: channels })); setDirty(true); }}
-          onClose={() => setChannelsOpen(null)}
-        />
-      )}
-      {listOpen && (
-        <ListEditor
-          title={serverLabel(listOpen.label)}
-          subtitle={t("Add as many as you like — they appear in this order.")}
-          fields={listOpen.item ?? []}
-          initial={(config[listOpen.key] as Record<string, string>[]) ?? []}
-          onApply={(items) => { setConfig((c) => ({ ...c, [listOpen.key]: items })); setDirty(true); }}
-          onClose={() => setListOpen(null)}
-          lang={translating ? lang : undefined}
+          onSaved={(rid) => { setPage((p) => (p ? { ...p, routerId: rid } : p)); setTick((n) => n + 1); }}
         />
       )}
     </div>
   );
 }
-

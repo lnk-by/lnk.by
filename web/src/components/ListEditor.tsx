@@ -1,103 +1,133 @@
-import { useState } from "react";
-import { useEscape } from "../lib/useEscape";
-import { useOverlayClose } from "../lib/useOverlayClose";
+import type { ReactNode } from "react";
 import { FieldControl, serverLabel } from "./FieldControl";
-import { t } from "../lib/i18n";
+import { fmtNum, t } from "../lib/i18n";
 import { translatable } from "../lib/pageLangs";
+import type { Item, ListOp } from "../lib/pageLists";
+import type { PreviewTarget } from "../lib/previewEditor";
 import type { TemplateField } from "../api/types";
 
-type Item = Record<string, string>;
+// The page editor's side panel shows each list of a page (menu dishes, form questions, languages,
+// contacts, links) as an expandable section next to the preview, never over it. Edits apply at once;
+// the same items are edited in place in the preview.
 
-// A generic repeater: edits a variable-length list of items, each described by the same sub-field
-// schema (fields). Powers the restaurant-menu items and the form's questions — any template with a
-// "list" field. Reuses FieldControl so item sub-fields get the same inputs (incl. image upload).
-// With lang (a page's non-default language) it translates: only the items' texts are shown, each stored
-// as "<key>@<lang>" with the default text as placeholder; the items themselves are edited in the default.
-export function ListEditor({
-  title,
-  subtitle,
-  fields,
-  initial,
-  onApply,
-  onClose,
-  addLabel,
-  lang,
-}: {
-  title: string;
-  subtitle?: string;
-  fields: TemplateField[];
-  initial: Item[];
-  onApply: (items: Item[]) => void;
-  onClose: () => void;
-  addLabel?: string;
-  lang?: string;
-}) {
-  useEscape(onClose);
-  const overlay = useOverlayClose(onClose);
-  const blank = (): Item => Object.fromEntries(fields.map((f) => [f.key, ""]));
-  const [items, setItems] = useState<Item[]>(initial.length || lang ? initial : [blank()]);
-  const shown = lang ? fields.filter(translatable) : fields;
-
-  const setItem = (i: number, key: string, v: string) => setItems((its) => its.map((it, j) => (j === i ? { ...it, [key]: v } : it)));
-  const add = () => setItems((its) => [...its, blank()]);
-  const remove = (i: number) => setItems((its) => its.filter((_, j) => j !== i));
-  const move = (i: number, d: number) =>
-    setItems((its) => {
-      const j = i + d;
-      if (j < 0 || j >= its.length) return its;
-      const copy = [...its];
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-      return copy;
-    });
-
-  const done = () => {
-    // Drop entirely-blank items so an accidental empty card doesn't render.
-    onApply(items.filter((it) => fields.some((f) => (it[f.key] ?? "").trim())));
-    onClose();
-  };
-
+export function PanelSection({ id, title, count, open, onToggle, children }: { id: string; title: string; count?: number; open: boolean; onToggle: () => void; children: ReactNode }) {
   return (
-    <div className="modal-overlay" {...overlay}>
-      <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div>
-            <h2>{title}</h2>
-            {subtitle && <div className="sub">{subtitle}</div>}
-          </div>
-          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
-        </div>
+    <div className={"psec" + (open ? " open" : "")} id={`sec-${id}`}>
+      <button type="button" className="psec-head" aria-expanded={open} onClick={onToggle}>
+        <span className="psec-caret" aria-hidden="true">▸</span>
+        <span className="psec-title">{title}</span>
+        {count !== undefined && <span className="psec-count">{count ? fmtNum(count) : t("none")}</span>}
+      </button>
+      {open && <div className="psec-body">{children}</div>}
+    </div>
+  );
+}
 
-        <div className="links-body">
-          {items.length === 0 && <div className="empty">{t("Nothing yet — add your first below.")}</div>}
-          {items.map((it, i) => (
-            <div className="branch list-item" key={i}>
-              <div className="list-item-head">
-                <span className="list-item-n">#{i + 1}</span>
-                {!lang && <><div className="link-reorder">
-                  <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
-                  <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === items.length - 1} aria-label={t("Move down")}>▼</button>
-                </div>
-                <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label={t("Remove")}>✕</button></>}
-              </div>
-              {shown.map((f) => {
-                const key = lang ? `${f.key}@${lang}` : f.key;
-                return (
-                  <div className="fld" key={f.key}>
-                    <label>{serverLabel(f.label)}</label>
-                    <FieldControl field={f} value={it[key] ?? ""} placeholder={lang ? it[f.key] : undefined} onChange={(v) => setItem(i, key, v)} idPrefix={`item${i}`} />
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-          {!lang && <button className="btn btn-ghost btn-sm" onClick={add}>{addLabel ?? t("+ Add item")}</button>}
-        </div>
+// Move / duplicate / remove buttons of one item. pos is its position when that differs from its index
+// (a link-in-bio button's index is its slot).
+export function ItemOps({ index, count, onOp, max, pos = index }: { index: number; count: number; onOp: (op: ListOp, index: number) => void; max?: number; pos?: number }) {
+  return (
+    <span className="pitem-ops">
+      <button type="button" className="iconbtn icon" onClick={() => onOp("up", index)} disabled={pos === 0} aria-label={t("Move up")} title={t("Move up")}>↑</button>
+      <button type="button" className="iconbtn icon" onClick={() => onOp("down", index)} disabled={pos >= count - 1} aria-label={t("Move down")} title={t("Move down")}>↓</button>
+      <button type="button" className="iconbtn icon" onClick={() => onOp("dup", index)} disabled={!!max && count >= max} aria-label={t("Duplicate")} title={t("Duplicate")}>⧉</button>
+      <button type="button" className="iconbtn icon danger" onClick={() => onOp("remove", index)} aria-label={t("Remove")} title={t("Remove")}>✕</button>
+    </span>
+  );
+}
 
-        <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
-          <button className="btn btn-primary" onClick={done}>{t("Apply")}</button>
-        </div>
+// One collapsible item card: a head with its number and summary (click to expand) and the ops.
+export function ItemCard({ id, n, summary, open, onToggle, ops, children, onFocus }: { id: string; n: number; summary: ReactNode; open: boolean; onToggle: () => void; ops?: ReactNode; children: ReactNode; onFocus?: () => void }) {
+  return (
+    <div className={"pitem" + (open ? " open" : "")} id={id} onFocusCapture={onFocus}>
+      <div className="pitem-head">
+        <button type="button" className="pitem-toggle" aria-expanded={open} onClick={onToggle}>
+          <span className="pitem-n">{fmtNum(n)}</span>
+          <span className="pitem-sum" dir="auto">{summary}</span>
+        </button>
+        {ops}
       </div>
+      {open && <div className="pitem-body">{children}</div>}
+    </div>
+  );
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+
+// A generic repeater for a template's "list" field (each item described by the same sub-fields).
+// With lang (a page's non-default language) it translates: only the items' texts are shown, each stored
+// as "<key>@<lang>" with the default text as placeholder; items are added, moved and removed in the
+// default language only. renderField may render a sub-field itself (e.g. a dish's categories).
+export function ListEditor({
+  list,
+  fields,
+  items,
+  lang,
+  openItem,
+  setOpenItem,
+  onField,
+  onOp,
+  onHighlight,
+  addLabel,
+  summary,
+  renderField,
+}: {
+  list: string;
+  fields: TemplateField[];
+  items: Item[];
+  lang?: string;
+  openItem: number | null;
+  setOpenItem: (i: number | null) => void;
+  onField: (index: number, key: string, value: string) => void;
+  onOp: (op: ListOp, index: number) => void;
+  onHighlight: (target: PreviewTarget) => void;
+  addLabel: string;
+  summary: (item: Item, lang?: string) => string;
+  renderField?: (f: TemplateField, index: number) => ReactNode | undefined;
+}) {
+  const shown = lang ? fields.filter(translatable) : fields;
+  return (
+    <div className="pitems">
+      {!lang && <div className="muted pitems-hint">{t("Add as many as you like — they appear in this order.")}</div>}
+      {items.length === 0 && <div className="muted pitems-empty">{t("Nothing yet — add your first below.")}</div>}
+      {items.map((it, i) => (
+        <ItemCard
+          key={i}
+          id={`li-${list}-${i}`}
+          n={i + 1}
+          summary={summary(it, lang) || <span className="muted">{t("(empty)")}</span>}
+          open={openItem === i}
+          onToggle={() => {
+            setOpenItem(openItem === i ? null : i);
+            onHighlight({ list, index: i });
+          }}
+          ops={!lang && <ItemOps index={i} count={items.length} onOp={onOp} />}
+        >
+          {shown.map((f) => {
+            const key = lang ? `${f.key}@${lang}` : f.key;
+            const custom = renderField?.(f, i);
+            return (
+              <div className="fld" key={f.key} onFocusCapture={() => onHighlight({ list, index: i, field: f.key })}>
+                <label htmlFor={`fld-${list}${i}-${f.key}`}>{serverLabel(f.label)}</label>
+                {custom ?? (
+                  <FieldControl
+                    field={f}
+                    value={str(it[key])}
+                    placeholder={lang ? str(it[f.key]) : undefined}
+                    onChange={(v) => onField(i, key, v)}
+                    idPrefix={`${list}${i}`}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </ItemCard>
+      ))}
+      {!lang && (
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOp("add", items.length)}>
+          {addLabel}
+        </button>
+      )}
     </div>
   );
 }

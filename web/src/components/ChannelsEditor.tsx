@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { useEscape } from "../lib/useEscape";
-import { useOverlayClose } from "../lib/useOverlayClose";
 import type { Channel } from "../api/types";
 import { t } from "../lib/i18n";
+import type { ListOp } from "../lib/pageLists";
+import type { PreviewTarget } from "../lib/previewEditor";
+import { ItemCard, ItemOps } from "./ListEditor";
 
 // The contact-channel types a visit card supports. Each maps to a URI scheme in visit-card.gohtml, so
 // what you enter is the id (number / username / email), except teams/website which take a full link.
@@ -30,7 +30,7 @@ export const phoneActions = (): { value: string; label: string; icon: string; no
   { value: "viber", label: "Viber", icon: "🟣" },
   { value: "facetime", label: "FaceTime", icon: "🎥", note: t("Apple only") },
 ];
-const DEFAULT_PHONE_ACTIONS = ["call", "sms", "whatsapp"];
+export const DEFAULT_PHONE_ACTIONS = ["call", "sms", "whatsapp"];
 
 // Optional qualifier shown next to a channel (e.g. "Mobile", "Work"). A free-type combobox: these are
 // suggestions, not a closed list. For a website channel the same field is the link's visible text.
@@ -41,126 +41,125 @@ const typeInfo = (type: string) => {
   return types.find((c) => c.value === type) ?? types[0];
 };
 
-export function ChannelsEditor({ initial, onApply, onClose }: { initial: Channel[]; onApply: (ch: Channel[]) => void; onClose: () => void }) {
-  useEscape(onClose);
-  const overlay = useOverlayClose(onClose);
-  const [rows, setRows] = useState<Channel[]>(initial.length ? initial : [{ type: "phone", value: "", enabled: true, actions: DEFAULT_PHONE_ACTIONS }]);
+// A new contact of the given type (a phone number drives the default actions).
+export const newChannel = (type = "phone"): Channel => (type === "phone" ? { type, value: "", enabled: true, actions: DEFAULT_PHONE_ACTIONS } : { type, value: "", enabled: true });
 
-  const setRow = (i: number, patch: Partial<Channel>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const add = () => setRows((rs) => [...rs, { type: "phone", value: "", enabled: true, actions: DEFAULT_PHONE_ACTIONS }]);
-  const toggleAction = (i: number, action: string) =>
-    setRows((rs) => rs.map((r, j) => {
-      if (j !== i) return r;
-      const cur = r.actions ?? [];
-      return { ...r, actions: cur.includes(action) ? cur.filter((a) => a !== action) : [...cur, action] };
-    }));
-  const remove = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
-  const move = (i: number, d: number) =>
-    setRows((rs) => {
-      const j = i + d;
-      if (j < 0 || j >= rs.length) return rs;
-      const copy = [...rs];
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-      return copy;
-    });
-
-  const done = () => {
-    onApply(rows.filter((r) => r.value.trim()).map((r) => ({ ...r, value: r.value.trim() })));
-    onClose();
+// A visit card's contact channels, in the page editor's side panel. Each becomes a tappable button;
+// untick one to hide it without losing it. With lang (a translation) only the labels are edited, stored
+// as "label@<lang>". Values and labels are also edited in place in the preview.
+export function ChannelsEditor({
+  list,
+  channels,
+  lang,
+  openItem,
+  setOpenItem,
+  onPatch,
+  onOp,
+  onHighlight,
+}: {
+  list: string;
+  channels: Channel[];
+  lang?: string;
+  openItem: number | null;
+  setOpenItem: (i: number | null) => void;
+  onPatch: (index: number, patch: Record<string, unknown>) => void;
+  onOp: (op: ListOp, index: number) => void;
+  onHighlight: (target: PreviewTarget) => void;
+}) {
+  const toggleAction = (i: number, action: string) => {
+    const cur = channels[i].actions ?? [];
+    onPatch(i, { actions: cur.includes(action) ? cur.filter((a) => a !== action) : [...cur, action] });
   };
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
 
   return (
-    <div className="modal-overlay" {...overlay}>
-      <div className="modal links-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-head">
-          <div>
-            <h2>{t("Contact channels")}</h2>
-            <div className="sub">{t("Each becomes a tappable button. Untick to hide one without losing it; the same number works for Call and WhatsApp.")}</div>
-          </div>
-          <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
-        </div>
-
-        <datalist id="ch-label-suggestions">
-          {labelSuggestions().map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-
-        <div className="links-body">
-          {rows.length === 0 && <div className="empty">{t("No channels yet — add your first below.")}</div>}
-          {rows.map((row, i) => {
-            const info = typeInfo(row.type);
-            return (
-              <div className="branch" key={i}>
-                <div className="link-row">
-                  <div className="link-reorder">
-                    <button className="iconbtn icon" onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Move up")}>▲</button>
-                    <button className="iconbtn icon" onClick={() => move(i, 1)} disabled={i === rows.length - 1} aria-label={t("Move down")}>▼</button>
-                  </div>
-                  <input
-                    type="checkbox"
-                    className="ch-on"
-                    checked={row.enabled}
-                    title={row.enabled ? t("Shown — untick to hide") : t("Hidden")}
-                    onChange={(e) => setRow(i, { enabled: e.target.checked })}
-                  />
-                  <select
-                    className="fld-input ch-type"
-                    value={row.type}
-                    onChange={(e) => {
-                      const type = e.target.value;
-                      setRow(i, type === "phone" && !row.actions?.length ? { type, actions: DEFAULT_PHONE_ACTIONS } : { type });
-                    }}
-                  >
+    <div className="pitems">
+      <datalist id="ch-label-suggestions">
+        {labelSuggestions().map((s) => (
+          <option key={s} value={s} />
+        ))}
+      </datalist>
+      {!lang && <div className="muted pitems-hint">{t("Each becomes a tappable button. Untick to hide one without losing it; the same number works for Call and WhatsApp.")}</div>}
+      {channels.length === 0 && <div className="muted pitems-empty">{t("No channels yet — add your first below.")}</div>}
+      {channels.map((row, i) => {
+        const info = typeInfo(row.type);
+        const labelKey = lang ? `label@${lang}` : "label";
+        const rec = row as unknown as Record<string, unknown>;
+        return (
+          <ItemCard
+            key={i}
+            id={`li-${list}-${i}`}
+            n={i + 1}
+            summary={
+              <span className={row.enabled ? undefined : "muted"}>
+                {info.icon} {row.value ? <bdi dir="ltr">{row.value}</bdi> : info.label}
+              </span>
+            }
+            open={openItem === i}
+            onToggle={() => {
+              setOpenItem(openItem === i ? null : i);
+              onHighlight({ list, index: i });
+            }}
+            ops={!lang && <ItemOps index={i} count={channels.length} onOp={onOp} />}
+          >
+            {!lang && (
+              <>
+                <div className="ch-line">
+                  <select className="fld-input" aria-label={t("Type")} value={row.type} onChange={(e) => {
+                    const type = e.target.value;
+                    onPatch(i, type === "phone" && !row.actions?.length ? { type, actions: DEFAULT_PHONE_ACTIONS } : { type });
+                  }}>
                     {channelTypes().map((c) => (
                       <option key={c.value} value={c.value}>{c.icon} {c.label}</option>
                     ))}
                   </select>
-                  <input
-                    className="fld-input ch-label"
-                    list="ch-label-suggestions"
-                    placeholder={row.type === "website" ? t("Link text") : t("Label")}
-                    title={row.type === "website" ? t("Link text") : t("Optional label, e.g. Mobile / Work")}
-                    value={row.label ?? ""}
-                    onChange={(e) => setRow(i, { label: e.target.value })}
-                  />
-                  <input
-                    className="fld-input"
-                    dir="ltr"
-                    placeholder={info.placeholder}
-                    value={row.value}
-                    onChange={(e) => setRow(i, { value: e.target.value })}
-                  />
-                  <button className="iconbtn icon danger" onClick={() => remove(i)} aria-label={t("Remove")}>✕</button>
+                  <label className="ch-shown" title={row.enabled ? t("Shown — untick to hide") : t("Hidden")}>
+                    <input type="checkbox" checked={row.enabled} onChange={(e) => onPatch(i, { enabled: e.target.checked })} /> {t("Shown")}
+                  </label>
                 </div>
-                {row.type === "phone" ? (
-                  <div className="ch-acts">
-                    {phoneActions().map((a) => (
-                      <button
-                        type="button"
-                        key={a.value}
-                        className={"ch-act-chip" + ((row.actions ?? []).includes(a.value) ? " on" : "")}
-                        title={a.note ? t("{action} — {note}", { action: a.label, note: a.note }) : a.label}
-                        onClick={() => toggleAction(i, a.value)}
-                      >
-                        {a.icon} {a.label}
-                      </button>
-                    ))}
-                  </div>
-                ) : info.hint ? (
-                  <div className="ch-hint">{info.hint}</div>
-                ) : null}
+                <input
+                  className="fld-input"
+                  dir="ltr"
+                  aria-label={info.label}
+                  placeholder={info.placeholder}
+                  value={row.value}
+                  onFocus={() => onHighlight({ list, index: i, field: "value" })}
+                  onChange={(e) => onPatch(i, { value: e.target.value })}
+                />
+              </>
+            )}
+            <input
+              className="fld-input"
+              list="ch-label-suggestions"
+              dir="auto"
+              aria-label={row.type === "website" ? t("Link text") : t("Label")}
+              placeholder={lang ? str(rec.label) || t("Label") : row.type === "website" ? t("Link text") : t("Optional label, e.g. Mobile / Work")}
+              value={str(rec[labelKey])}
+              onFocus={() => onHighlight({ list, index: i, field: "label" })}
+              onChange={(e) => onPatch(i, { [labelKey]: e.target.value })}
+            />
+            {!lang && (row.type === "phone" ? (
+              <div className="ch-acts">
+                {phoneActions().map((a) => (
+                  <button
+                    type="button"
+                    key={a.value}
+                    className={"ch-act-chip" + ((row.actions ?? []).includes(a.value) ? " on" : "")}
+                    aria-pressed={(row.actions ?? []).includes(a.value)}
+                    title={a.note ? t("{action} — {note}", { action: a.label, note: a.note }) : a.label}
+                    onClick={() => toggleAction(i, a.value)}
+                  >
+                    {a.icon} {a.label}
+                  </button>
+                ))}
               </div>
-            );
-          })}
-          <button className="btn btn-ghost btn-sm" onClick={add}>{t("+ Add channel")}</button>
-        </div>
-
-        <div className="links-foot">
-          <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
-          <button className="btn btn-primary" onClick={done}>{t("Apply")}</button>
-        </div>
-      </div>
+            ) : info.hint ? (
+              <div className="ch-hint">{info.hint}</div>
+            ) : null)}
+          </ItemCard>
+        );
+      })}
+      {!lang && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onOp("add", channels.length)}>{t("+ Add channel")}</button>}
     </div>
   );
 }
