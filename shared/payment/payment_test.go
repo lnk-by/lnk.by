@@ -10,10 +10,10 @@ import (
 func TestPercentOfRoundsHalfUp(t *testing.T) {
 	assert.Equal(t, int64(0), PercentOf(0, 17))
 	assert.Equal(t, int64(17), PercentOf(100, 17))
-	assert.Equal(t, int64(26), PercentOf(150, 17))  // 25.5 → 26
-	assert.Equal(t, int64(25), PercentOf(149, 17))  // 25.33 → 25
-	assert.Equal(t, int64(1), PercentOf(5, 10))     // 0.5 → 1
-	assert.Equal(t, int64(0), PercentOf(4, 10))     // 0.4 → 0
+	assert.Equal(t, int64(26), PercentOf(150, 17)) // 25.5 → 26
+	assert.Equal(t, int64(25), PercentOf(149, 17)) // 25.33 → 25
+	assert.Equal(t, int64(1), PercentOf(5, 10))    // 0.5 → 1
+	assert.Equal(t, int64(0), PercentOf(4, 10))    // 0.4 → 0
 	assert.Equal(t, int64(10800), PercentOf(10800, 100))
 	assert.Equal(t, int64(-26), PercentOf(-150, 17)) // half away from zero
 }

@@ -28,7 +28,9 @@ func (Fake) Name() string { return FakeName }
 func (Fake) Test() bool   { return true }
 
 // FakeCheckoutPath is the web app's page for a fake checkout of payment id.
-func FakeCheckoutPath(paymentID uuid.UUID) string { return "/billing/fake/checkout/" + paymentID.String() }
+func FakeCheckoutPath(paymentID uuid.UUID) string {
+	return "/billing/fake/checkout/" + paymentID.String()
+}
 
 func (Fake) StartCheckout(_ context.Context, req CheckoutRequest) (Checkout, error) {
 	return Checkout{URL: FakeCheckoutPath(req.PaymentID), ProviderRef: "fake_" + req.PaymentID.String()}, nil
