@@ -1,0 +1,434 @@
+# Billing
+
+How lnk.by decides **what a customer pays**: plan prices in several currencies, plans a customer
+composes from priced features, special plans and prices for one customer, promo codes, monthly vs
+annual billing, and the payment provider that takes the money.
+
+Status: **design, not built.** Read `ENTITLEMENTS.md` first: it describes what a plan *grants*.
+This document adds what a plan *costs*. The two stay separate: entitlements never look at prices,
+and billing never decides a capability by itself; it only chooses which plan an organization is on.
+
+## Goals
+
+1. Standard plans (Free, Starter, Pro, Enterprise) with a monthly and an annual price.
+2. An organization admin **composes a custom plan** from priced features and may change it at any
+   time; the price follows.
+3. A superadmin may **publish** a copy of a custom plan for everyone, under a separate "Custom plans"
+   section, and may create a **special plan** for one organization.
+4. A superadmin may give one organization a **personal price**: a percent off, an amount off, or a
+   fixed price that ignores the computed one.
+5. **Promo codes** with a percent discount, a redeem window, a duration, and limits.
+6. Prices in **more than one currency**, set by hand per currency, never converted automatically.
+7. **Pluggable payment providers** behind one interface; a fake provider for development.
+
+Not goals (yet): tax calculation (left to the provider), invoices as PDF, usage-based (metered)
+billing, a customer-facing billing history beyond a simple list.
+
+## Terms
+
+| Term | Meaning |
+|------|---------|
+| **Billing account** | Who pays: an organization, or an independent (org-less) user. Below, "organization" stands for both. |
+| **Plan** | A row in `plan`: a name, prices, and (through `def:org:N`) the capabilities it grants. |
+| **Feature price** | The price of one value of one capability, e.g. "500 short links: $3/month". |
+| **List price** | A plan's price before any discount, for one currency and one billing period. |
+| **Subscription** | An organization's current plan, currency, period, the price it agreed to, and its renewal date. |
+| **Adjustment** | A superadmin's personal price for one organization (percent, amount, or fixed). |
+| **Promo code** | A code a customer enters for a percent discount. |
+| **Money** | An integer amount in minor units (cents, agorot) plus an ISO-4217 currency code. Never a float. |
+
+## Plan kinds
+
+All plans live in the existing `plan` table, with a new `kind`:
+
+| Kind | Created by | Visible to | On the plans page |
+|------|-----------|-----------|-------------------|
+| `standard` | superadmin | everyone | the main row of plan cards |
+| `custom` | an organization admin (the composer) | that organization's admins + superadmins | "Your plan" |
+| `published` | superadmin, by duplicating a custom plan | everyone | a collapsed **Custom plans** section |
+| `special` | superadmin | the one organization it is assigned to + superadmins | "Your plan" |
+
+- `plan.plan` stays the integer key. Standard plans keep 0–99; other kinds take ids from a
+  sequence starting at 1000, so the `def:org:N` / `def:usr:N` naming convention still works for
+  every plan and resolution code doesn't change.
+- `custom` and `special` plans carry `owner_org_id`. `published` and `standard` plans have none.
+- **Publishing copies.** A published plan is a detached copy: it gets its own bundle, its own name,
+  and no link to the organization it came from, so later changes there don't touch it and the source
+  organization isn't revealed.
+- **Custom plans are immutable once subscribed to.** Saving the composer creates a new custom plan
+  row; the subscription moves to it (immediately or at renewal, see *Changing plans*). The old row
+  is kept for history. This makes the price lock and the duplicate trivial, and a superadmin can
+  always see exactly what an organization agreed to.
+- Standard plans stay editable as today: changing a standard plan's limits affects everyone on it at
+  once. Changing its **price** does not affect current subscribers until their renewal (price lock).
+
+The plans page order is: standard plans by price, then "Your plan" if the organization has a custom
+or special plan, then the collapsed "Custom plans" section, then **Build your own**.
+
+## Feature prices
+
+Every capability that may be sold has a list of **options**, each with a monthly price per currency.
+A capability with no options can't be chosen in the composer and simply inherits from `root`.
+
+```sql
+CREATE TABLE feature_option (
+    feature     VARCHAR(64) NOT NULL,   -- entitlement column, e.g. 'max_short_urls'
+    value       VARCHAR(128) NOT NULL,  -- the capability value, as text: '500', '-1', 'true', '3', '30d,90d,365d,never'
+    label       VARCHAR(64),            -- optional display text, e.g. 'Unlimited'
+    sort        INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (feature, value)
+);
+
+CREATE TABLE feature_price (
+    feature      VARCHAR(64)  NOT NULL,
+    value        VARCHAR(128) NOT NULL,
+    currency     VARCHAR(3)   NOT NULL,
+    amount_minor INT          NOT NULL,   -- monthly price of this option
+    PRIMARY KEY (feature, value, currency),
+    FOREIGN KEY (feature, value) REFERENCES feature_option ON DELETE CASCADE
+);
+```
+
+**Why a list of options rather than a price per unit:** real prices are not linear ("unlimited" has no
+unit count; 10,000 links shouldn't cost 20 × 500 links), and a short list of steps is easier to choose
+from than a free number. Examples:
+
+| Feature | Options (monthly, USD) |
+|---------|------------------------|
+| `max_short_urls` | 25 free · 500 $3 · 10,000 $12 · unlimited $40 |
+| `stats_level` | 1 free · 2 $2 · 3 $5 |
+| `qr_stats` | off free · on $2 |
+| `max_api_tokens` | 0 free · 2 $3 · 10 $8 · unlimited $20 |
+| `custom_keys` | off free · on $2 |
+
+The composed price is the sum of the chosen options. Every composable feature must have a free
+option equal to the `root` value, so an empty composition costs 0 and equals the Free plan.
+
+Not composable (no options): `max_owned_organizations` (a per-user limit, not an organization's) and
+`max_blocked_attempts` (a safety setting, not a product feature).
+
+**Bundle discount.** A standard plan's price is set by hand. The Plan catalog shows next to it what the
+same limits would cost when composed ("composed: $24 · you charge $19 · customers save 21%") and warns
+when a standard plan costs *more* than its composition, since that would make the composer the better deal.
+
+## Prices and currencies
+
+`plan.price_cents` / `plan.currency` are replaced by a price table:
+
+```sql
+CREATE TABLE plan_price (
+    plan          INT        NOT NULL REFERENCES plan ON DELETE CASCADE,
+    currency      VARCHAR(3) NOT NULL,
+    monthly_minor INT        NOT NULL,
+    annual_minor  INT,                  -- NULL = monthly × 12 × (1 − annual discount)
+    PRIMARY KEY (plan, currency)
+);
+```
+
+- **Currencies are explicit price lists.** A currency is offered only when every standard plan and
+  every feature option has a price in it. Nothing is converted; ₪39 is a price someone chose.
+  Launch with USD only; adding ILS later is data, not code.
+- **Prices shown include VAT where the local market expects it** (Israel). That is a property of the
+  price list (`currency_setting.prices_include_tax`), handed to the provider at checkout.
+- **Annual discount**: a system setting, default **17 %**, shown as "2 months free". A plan may set its
+  own annual price instead (`annual_minor`). Custom plans use the system discount.
+- **Rounding**: every percentage is applied in minor units, rounded half-up, at each step of the
+  calculation below.
+
+### Choosing the currency
+
+1. On the plans page (from the menu, the upgrade buttons, or during signup) a currency switcher
+   shows the currencies that have price lists; it is hidden while there is only one.
+2. The default is the first that's known: the organization's country (`expected_country`), the
+   request's geo country, the browser's language, then USD.
+3. Changing it only re-renders prices. Nothing is stored.
+4. **The first payment locks it**: the subscription's currency becomes the organization's billing
+   currency. The switcher is then disabled ("Billed in ₪ · contact support to change"). A superadmin
+   may change it; it takes effect at the next renewal.
+5. An organization that never pays has nothing locked.
+
+## Personal price (adjustment)
+
+A superadmin may set one adjustment per organization:
+
+```sql
+CREATE TABLE price_adjustment (
+    org_id       UUID PRIMARY KEY REFERENCES organization ON DELETE CASCADE,
+    kind         VARCHAR(8) NOT NULL CHECK (kind IN ('percent','amount','fixed')),
+    percent      INT,          -- kind = percent: 1..100
+    amount_minor INT,          -- kind = amount (off) or fixed (the price)
+    currency     VARCHAR(3),   -- for amount / fixed; must equal the subscription currency
+    period       VARCHAR(8),   -- fixed: 'month' or 'year'; NULL = both via the annual rule
+    valid_until  TIMESTAMPTZ,  -- NULL = no end
+    note         TEXT,         -- internal, never shown to the customer
+    created_by   UUID NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+The customer sees "Special price" and the resulting amount, never the note.
+
+## Promo codes
+
+```sql
+CREATE TABLE promo_code (
+    code            VARCHAR(32) PRIMARY KEY,  -- stored upper-case; matched case-insensitively
+    description     TEXT NOT NULL,
+    percent         INT  NOT NULL CHECK (percent BETWEEN 1 AND 100),
+    redeem_from     TIMESTAMPTZ,              -- when the code can be entered; NULL = open
+    redeem_until    TIMESTAMPTZ,
+    duration_count  INT,                      -- how long the discount lasts once redeemed...
+    duration_unit   VARCHAR(5) CHECK (duration_unit IN ('day','month')),  -- ...NULL count = for ever
+    applies_on      VARCHAR(8) NOT NULL CHECK (applies_on IN ('signup','any')),
+    max_redemptions INT,                      -- "the first N customers"; NULL = no limit
+    plans           INT[],                    -- eligible plans; NULL = any
+    period          VARCHAR(5),               -- 'month' / 'year' / NULL = either
+    active          BOOLEAN NOT NULL DEFAULT true,
+    created_by      UUID NOT NULL,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE promo_redemption (
+    code        VARCHAR(32) NOT NULL REFERENCES promo_code,
+    org_id      UUID NOT NULL REFERENCES organization ON DELETE CASCADE,
+    redeemed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    ends_at     TIMESTAMPTZ,                  -- redeemed_at + duration; NULL = for ever
+    PRIMARY KEY (code, org_id)                -- one use per organization
+);
+```
+
+Rules:
+
+- **Free months** are a 100 % code with a duration in months: no separate code type.
+- **Signup codes** can only be entered while creating the account or the organization's first
+  subscription; `any` codes at any checkout or plan change.
+- **One code at a time** per organization. Entering a new one while another is running replaces it
+  (after a confirmation that names what is lost).
+- **Not combined with a fixed price.** An organization with a `fixed` adjustment can't redeem codes.
+- `max_redemptions` is checked and the redemption inserted in one transaction, so the limit holds
+  under concurrent signups.
+- **Apply by link**: `…/signup?promo=XMAS2026` and `…/plan?promo=XMAS2026` prefill the code. A
+  promo campaign is then just a lnk.by short link to that URL, with its own analytics.
+- Superadmin screen: list, create, edit, deactivate (never delete a redeemed code), and per code the
+  number of redemptions and the total discount given.
+
+Later: batches of single-use codes, referral codes (both sides get a discount).
+
+## Calculating the price
+
+For one organization, plan, currency and period, at a given moment:
+
+1. **List price**: the plan's `plan_price` (standard, published, special plans) or the sum of its
+   options' `feature_price` (custom plans). Annual: `annual_minor`, else monthly × 12 × (1 − discount).
+2. **Adjustment** (if any, and not expired): `fixed` replaces the price and ends the calculation;
+   `percent` and `amount` reduce it.
+3. **Promo** (if redeemed, still running, and eligible): its percent off the result of step 2.
+4. **Floor**: when both an adjustment and a promo apply, the total discount is capped at the system
+   setting `max_combined_discount` (value to be chosen). A single discount on its own, including a
+   100 % promo, is not capped.
+5. Never below 0.
+
+The result is a **quote**: list price, each discount line, and the final amount. The quote is what
+the plans page and the composer display, what checkout charges, and what the subscription stores.
+
+## Subscriptions
+
+```sql
+CREATE TABLE subscription (
+    id               UUID PRIMARY KEY,
+    org_id           UUID NOT NULL UNIQUE REFERENCES organization ON DELETE CASCADE,
+    plan             INT  NOT NULL REFERENCES plan,
+    currency         VARCHAR(3) NOT NULL,
+    period           VARCHAR(5) NOT NULL CHECK (period IN ('month','year')),
+    status           VARCHAR(10) NOT NULL,   -- trialing | active | past_due | canceled
+    quote            JSONB NOT NULL,         -- the locked price: list, discount lines, final amount
+    period_start     TIMESTAMPTZ NOT NULL,
+    period_end       TIMESTAMPTZ NOT NULL,   -- renewal date
+    trial_plan       INT REFERENCES plan,    -- while trialing: the plan granted; reverts to `plan`
+    trial_end        TIMESTAMPTZ,
+    pending_plan     INT REFERENCES plan,    -- a downgrade waiting for period_end
+    pending_period   VARCHAR(5),
+    provider         VARCHAR(16) NOT NULL,   -- 'fake', later a real one
+    provider_ref     VARCHAR(128),           -- the provider's customer / payment-method reference
+    cancel_at_end    BOOLEAN NOT NULL DEFAULT false,
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE payment (
+    id           UUID PRIMARY KEY,
+    org_id       UUID NOT NULL REFERENCES organization ON DELETE CASCADE,
+    subscription UUID REFERENCES subscription ON DELETE SET NULL,
+    kind         VARCHAR(10) NOT NULL,   -- initial | renewal | proration | refund
+    amount_minor INT NOT NULL,
+    currency     VARCHAR(3) NOT NULL,
+    quote        JSONB NOT NULL,
+    status       VARCHAR(10) NOT NULL,   -- pending | succeeded | failed
+    provider_ref VARCHAR(128),
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+```
+
+`organization.plan` stays the pointer that entitlements read. Billing is the only writer of it for
+paying organizations; the self-service `PUT /organizations/:id/plan` (today any org admin can switch
+plan for free) becomes superadmin-only, and customers change plan through checkout.
+
+### Price lock
+
+The subscription keeps its `quote` until `period_end`. Catalog price changes, adjustment changes and
+promo expiry take effect at the next renewal, when a new quote is computed. (Later: email the customer
+before a renewal whose price goes up.)
+
+### Changing plans
+
+- **Upgrade** (new quote is higher): takes effect at once. The customer pays the difference for the
+  rest of the period (proration by remaining days), and the new quote is locked.
+- **Downgrade** (new quote is lower): stored as `pending_plan` and applied at `period_end`. Until then
+  the organization keeps what it paid for.
+- **Monthly → annual**: an upgrade (charged now). **Annual → monthly**: at the end of the year.
+- A custom-plan edit is one of the two, by its new quote.
+- **Limits below current usage** (e.g. 50 links allowed, 80 exist): nothing is deleted; creating new
+  items is refused until usage drops, the same as limits already work.
+
+### Trials
+
+A superadmin may start a trial: `trial_plan` (e.g. Pro) for N days, after which the organization
+returns to `plan`. Nothing is charged during the trial. Whether plans offer trials on their own at
+signup is a later decision.
+
+### Renewal and failed payments
+
+A renewal loop runs like the stats purge (`RunPurgeLoop`): every hour it picks subscriptions whose
+`period_end` has passed and:
+
+1. applies `pending_plan` / `pending_period`, ends an expired trial, cancels if `cancel_at_end`;
+2. computes the new quote (catalog price, adjustment, promo as of now);
+3. charges it through the provider (idempotency key = subscription + period);
+4. on success: moves the period forward. On failure: `past_due`, retries after 1, 3 and 7 days, the
+   customer sees a banner; after the last retry the organization moves to the Free plan (data is kept,
+   limits apply as for any downgrade).
+
+In the Lambda deployment the same function runs from a scheduled event.
+
+## Payment providers
+
+lnk.by owns the subscription, the price and every discount. A provider only takes money. Changing
+provider doesn't touch any of the rules above.
+
+```go
+package payment
+
+type Money struct {
+    AmountMinor int64
+    Currency    string // ISO 4217
+}
+
+type Provider interface {
+    Name() string
+    // StartCheckout returns a URL on the provider's page where the customer enters card details
+    // and pays the first amount. The result arrives by webhook.
+    StartCheckout(ctx context.Context, req CheckoutRequest) (Checkout, error)
+    // Charge charges a saved payment method: renewals and proration. IdempotencyKey is required.
+    Charge(ctx context.Context, req ChargeRequest) (Result, error)
+    Refund(ctx context.Context, providerPaymentRef string, amount Money) error
+    // ParseWebhook verifies the provider's signature and translates the call into an Event.
+    ParseWebhook(r *http.Request) (Event, error)
+}
+```
+
+`CheckoutRequest` carries the organization, the quote, the customer's email and country, the
+success and cancel URLs, and whether prices include tax. `Event` is one of `checkout.succeeded`,
+`checkout.failed`, `payment.succeeded`, `payment.failed`, `refund.succeeded`, with our payment id.
+
+**Selection**: `PAYMENT_PROVIDER` (`fake` when empty). One provider is active at a time; a subscription
+remembers its provider, so switching providers later only affects new subscriptions.
+
+### The fake provider
+
+- `StartCheckout` returns a lnk.by page, `/billing/fake/checkout/:id`, showing the amount with
+  **Pay** and **Decline** buttons. Pay is what "always works" means; Decline tests the failure path.
+- `Charge` succeeds unless the organization has the fake "decline renewals" switch on (superadmin,
+  development only), to test retries and the fall back to Free.
+- Its "webhooks" are direct calls; no network.
+- The UI shows a "Test payments" badge at checkout.
+- **It refuses to start when `BILLING_LIVE=true`**, which production deployments set. A missing real
+  provider in production is then a startup error, not free plans.
+
+## Who may do what
+
+| Action | Who |
+|--------|-----|
+| Edit feature options and prices, plan prices, annual discount, combined-discount cap | superadmin |
+| Create / edit / delete standard and special plans; publish a custom plan | superadmin |
+| Set or remove a personal price; start a trial; change a locked currency | superadmin |
+| Manage promo codes | superadmin |
+| Compose and change the organization's custom plan; choose plan, currency, period; check out; cancel | organization admin |
+| Enter a promo code | organization admin (or the user at signup) |
+| See the organization's plan, price and payments | organization admins; members see the plan name only |
+
+Every price, adjustment, promo and plan change is recorded in a `billing_audit` table: who, when,
+what, old and new value.
+
+## API (sketch)
+
+Customer side:
+
+- `GET /billing/catalog?currency=` → plans visible to the caller (standard, published, their own custom
+  or special), feature options with prices, currencies offered, the default currency.
+- `POST /billing/quote` → the quote for `{plan | composition, currency, period, promo}`; no side effects.
+- `POST /billing/checkout` → starts checkout for a quote; returns the provider URL, or applies at once
+  when the amount is 0 or the change is a downgrade.
+- `GET /billing/subscription` · `POST /billing/subscription/cancel` · `GET /billing/payments`.
+- `POST /billing/webhook/:provider` → provider events (no auth; signature checked by `ParseWebhook`).
+
+Superadmin side:
+
+- `PUT /billing/features/:feature/options` — options and their prices.
+- `PUT /plans/:plan/prices` — a plan's prices per currency.
+- `POST /plans/:plan/publish` — duplicate a custom plan as `published`, with a name.
+- `POST /plans` with `kind: special, ownerOrgId` — special plan for one organization.
+- `PUT /organizations/:id/price-adjustment` · `DELETE …` — personal price.
+- `POST /organizations/:id/trial` — start a trial.
+- `GET/POST/PUT /billing/promo-codes`, `GET /billing/promo-codes/:code/redemptions`.
+- `GET/PUT /billing/settings` — annual discount, combined-discount cap, currencies offered.
+
+## UI
+
+- **Plan page** (`/plan`): currency switcher and Monthly / Annual toggle ("2 months free"); standard
+  plan cards; "Your plan"; collapsed "Custom plans"; **Build your own**; promo code field; the current
+  subscription with its renewal date and pending change.
+- **Composer**: one row per feature with its options as a segmented control or a select, the running
+  total, and "a standard plan with these limits would cost less" when one does.
+- **Checkout**: the quote line by line (list price, special price, promo, annual saving, total), then
+  the provider's page.
+- **Plan catalog** (superadmin): per plan, prices per currency and the composed-price comparison;
+  a new **Feature prices** tab; a new **Promo codes** screen; **Billing settings** in System settings.
+- **Organization detail** (superadmin): subscription, payments, personal price, trial, currency.
+
+## Migration from today
+
+- `plan` gets `kind`, `owner_org_id`, `sort`. Existing rows become `standard`.
+- `plan.price_cents` / `plan.currency` move to `plan_price` (USD) and are dropped in a later migration.
+- Organizations on a paid plan today have no subscription. They stay as they are (treated as granted
+  by a superadmin) until they go through checkout; a superadmin can move them.
+- `PUT /organizations/:id/plan` becomes superadmin-only.
+
+## Phases
+
+1. **This document.**
+2. **Foundations**: money, `plan_price`, feature options and prices, the annual discount, the quote,
+   subscriptions with the price lock, the payment interface and the fake provider, checkout, the
+   renewal loop. The plans page switches to checkout.
+3. **Custom plans**: the composer, publishing, special plans.
+4. **Discounts**: personal prices, promo codes, trials.
+5. **A real provider**.
+
+## Open questions
+
+- The value of `max_combined_discount`.
+- Which currencies at launch (USD only, or USD + ILS).
+- Which real provider (see the provider comparison: a merchant of record such as Paddle or Lemon
+  Squeezy handles VAT and sales tax; Stripe is cheaper but leaves tax filing to us; Israeli gateways
+  issue local tax invoices).
+- Whether plans offer self-service trials at signup.
+- Independent (org-less) users: billed the same way through `customer.plan`, or required to create an
+  organization before paying.
