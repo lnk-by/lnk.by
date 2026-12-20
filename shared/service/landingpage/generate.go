@@ -43,7 +43,9 @@ var layoutFuncs = template.FuncMap{
 	"menuFilters": func(map[string]any) []FilterGroup { return nil },
 	// nativeName is a language's own name ("Русский"), for the language chooser's buttons.
 	"nativeName": NativeName,
-	"lines": func(s string) []string {
+	// Takes any value: a question without choices yet has no "options" key at all.
+	"lines": func(v any) []string {
+		s, _ := v.(string)
 		var out []string
 		for _, ln := range strings.Split(s, "\n") {
 			if t := strings.TrimSpace(ln); t != "" {

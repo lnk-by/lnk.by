@@ -80,7 +80,7 @@ func idList(v any) []string {
 	return out
 }
 
-// LinkSlot is one used button of a link-in-bio page: Index is its position among the used slots.
+// LinkSlot is one used button of a link-in-bio page: Index is its slot (0 for link1 … 4 for link5).
 type LinkSlot struct {
 	Index      int
 	Label, URL string
@@ -92,7 +92,7 @@ func linkSlots(data map[string]any) []LinkSlot {
 	for n := 1; n <= 5; n++ {
 		label, url := str(data[fmt.Sprintf("link%dLabel", n)]), str(data[fmt.Sprintf("link%dUrl", n)])
 		if strings.TrimSpace(label) != "" || strings.TrimSpace(url) != "" {
-			out = append(out, LinkSlot{Index: len(out), Label: label, URL: url})
+			out = append(out, LinkSlot{Index: n - 1, Label: label, URL: url})
 		}
 	}
 	return out

@@ -1333,7 +1333,7 @@ paths:
       parameters: [ { $ref: "#/components/parameters/OrgId" } ]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, properties: { template: { type: string }, configuration: { type: object, description: "Page values. languages lists the page's languages, default first; field k in language L is k@L, in list items too." }, lang: { type: string, description: "Which of the page's languages to render; empty = the default." } } } } }
+        content: { application/json: { schema: { type: object, properties: { template: { type: string }, configuration: { type: object, description: "Page values. languages lists the page's languages, default first; field k in language L is k@L, in list items too." }, lang: { type: string, description: "Which of the page's languages to render; empty = the default." }, editing: { type: boolean, description: "Render the editor's in-place editing marks and placeholders (the page editor's preview only; never published)." } } } } }
       responses:
         "200": { description: Rendered HTML, content: { text/html: { schema: { type: string } } } }
         "400": { $ref: "#/components/responses/BadRequest" }

@@ -75,6 +75,14 @@ func TestEditingPreviewMarksListsAndEmptyFields(t *testing.T) {
 	if err != nil || !strings.Contains(html, `data-list="items" data-index="0"`) {
 		t.Errorf("a blank menu item is not shown in the editor: %v", err)
 	}
+	// a choice question without choices yet (just switched to radio) renders one empty choice to type into
+	html, err = GenerateEditing(&LandingPage{Template: "form", Configuration: Config{"questions": []any{map[string]any{"label": "Q", "type": "checkbox"}}}}, "")
+	if err != nil || !strings.Contains(html, `<span dir="auto" data-choice></span>`) {
+		t.Errorf("a choice question without choices: %v", err)
+	}
+	if _, err := GenerateLang(&LandingPage{Template: "form", Configuration: Config{"questions": []any{map[string]any{"label": "Q", "type": "radio"}}}}, ""); err != nil {
+		t.Errorf("a published radio question without choices: %v", err)
+	}
 	// the language chooser shows every item in order (no visitor-side rearranging) while editing
 	html, err = GenerateEditing(&LandingPage{Template: "languages", Configuration: Config{"items": []any{map[string]any{"lang": "fr"}}}}, "")
 	if err != nil || strings.Contains(html, "lnkbyLangs") || !strings.Contains(html, "Français") {
