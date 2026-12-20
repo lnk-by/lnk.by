@@ -246,6 +246,21 @@ func ForCustomer(ctx context.Context, customerID uuid.UUID) (Entitlements, error
 	return resolve(ctx, conn, fallbackStart(ctx, conn, eid, plan, true), plan)
 }
 
+// Floor resolves the root bundle: the absolute floor every chain ends in (and the free option of
+// every composable feature in billing).
+func Floor(ctx context.Context) (Entitlements, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return Entitlements{}, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	e := Entitlements{}
+	if err := resolveCaps(ctx, conn, EntRoot, &e); err != nil {
+		return Entitlements{}, fmt.Errorf("failed to resolve the floor: %w", err)
+	}
+	return e, nil
+}
+
 // ForAnon resolves the anonymous / logged-out floor.
 func ForAnon(ctx context.Context) (Entitlements, error) {
 	conn, err := db.Get(ctx)

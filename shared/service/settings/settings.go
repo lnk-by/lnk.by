@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/mail"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +31,10 @@ const (
 	KindDuration Kind = "duration"
 	KindBool     Kind = "bool"
 	KindEmail    Kind = "email"
+	// KindPercent is a whole number 0..100; an Optional one may be empty (= not set).
+	KindPercent Kind = "percent"
+	// KindCurrencies is a comma-separated list of ISO-4217 codes, e.g. "USD,ILS".
+	KindCurrencies Kind = "currencies"
 )
 
 // Setting keys (also the DB primary keys).
@@ -38,6 +44,11 @@ const (
 	KeySupportEmail        = "support.email"
 	KeyURLScreening        = "url.screening"
 	KeyShortURLBase        = "shorturl.base"
+
+	// Billing (docs/BILLING.md).
+	KeyAnnualDiscount      = "billing.annual_discount_percent"
+	KeyMaxCombinedDiscount = "billing.max_combined_discount"
+	KeyBillingCurrencies   = "billing.currencies"
 )
 
 // Def describes a known setting.
@@ -49,6 +60,8 @@ type Def struct {
 	EnvKey  string `json:"-"`
 	Default string `json:"default"`
 	Help    string `json:"help,omitempty"`
+	// Optional: the value may be empty (not set).
+	Optional bool `json:"optional,omitempty"`
 }
 
 // Catalog is the fixed set of editable settings.
@@ -58,6 +71,9 @@ var Catalog = []Def{
 	{Key: KeySupportEmail, Label: "Support / appeal email", Kind: KindEmail, EnvKey: "SUPPORT_EMAIL", Default: "support@lnk.by", Help: "Shown to users when a link is auto-blocked, for appeals."},
 	{Key: KeyURLScreening, Label: "URL screening", Kind: KindBool, EnvKey: "URL_SCREENING", Default: "on", Help: "Phishing/malware screening of target URLs at create time."},
 	{Key: KeyShortURLBase, Label: "Short-URL base domain", Kind: KindString, EnvKey: "SHORT_URL_BASE", Default: "", Help: "The domain shown in short links, e.g. lnk.by."},
+	{Key: KeyAnnualDiscount, Label: "Annual billing discount, %", Kind: KindPercent, Default: "17", Help: "How much less a year costs than 12 months; 17% is shown as \"2 months free\"."},
+	{Key: KeyMaxCombinedDiscount, Label: "Max combined discount, %", Kind: KindPercent, Optional: true, Default: "", Help: "Cap on the total discount when a personal price and a promo code both apply. Empty = no cap."},
+	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
 }
 
 func defFor(key string) (Def, bool) {
@@ -136,12 +152,54 @@ func validate(d Def, value string) error {
 		default:
 			return fmt.Errorf("%w: expected on/off", service.ErrValidation)
 		}
+	case KindPercent:
+		v := strings.TrimSpace(value)
+		if v == "" && d.Optional {
+			return nil
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 100 {
+			return fmt.Errorf("%w: expected a whole percent between 0 and 100", service.ErrValidation)
+		}
+	case KindCurrencies:
+		codes := Currencies(value)
+		if len(codes) == 0 {
+			return fmt.Errorf("%w: at least one currency is required", service.ErrValidation)
+		}
+		for _, c := range strings.Split(value, ",") {
+			c = strings.ToUpper(strings.TrimSpace(c))
+			if c != "" && !currencyRe.MatchString(c) {
+				return fmt.Errorf("%w: %q is not a currency code (e.g. USD)", service.ErrValidation, c)
+			}
+		}
 	case KindEmail:
 		if _, err := mail.ParseAddress(value); err != nil {
 			return fmt.Errorf("%w: %q is not a valid email", service.ErrValidation, value)
 		}
 	}
 	return nil
+}
+
+// Int returns the effective value as an int; ok=false when it is empty or not a number.
+func Int(ctx context.Context, key string) (int, bool) {
+	n, err := strconv.Atoi(strings.TrimSpace(Value(ctx, key)))
+	return n, err == nil
+}
+
+var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// Currencies parses a comma-separated currency list: upper-cased, de-duplicated, invalid codes dropped.
+func Currencies(value string) []string {
+	out := []string{}
+	seen := map[string]bool{}
+	for _, c := range strings.Split(value, ",") {
+		c = strings.ToUpper(strings.TrimSpace(c))
+		if currencyRe.MatchString(c) && !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // Set upserts a setting after validating it against the catalog (unknown keys rejected).

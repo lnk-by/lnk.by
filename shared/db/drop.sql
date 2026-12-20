@@ -1,3 +1,10 @@
+DROP TABLE IF EXISTS billing_fake_decline;
+DROP TABLE IF EXISTS payment;
+DROP TABLE IF EXISTS subscription;
+DROP TABLE IF EXISTS feature_price;
+DROP TABLE IF EXISTS feature_option;
+DROP TABLE IF EXISTS plan_price;
+
 DROP INDEX IF EXISTS idx_api_token_org;
 DROP TABLE IF EXISTS api_token;
 DROP TABLE IF EXISTS qr_code;

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
@@ -129,6 +130,11 @@ func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
 	if tag.RowsAffected() == 0 {
 		return Entitlements{}, fmt.Errorf("%w: plan %d already exists", service.ErrConflict, e.Plan)
 	}
+	// The price list (docs/BILLING.md) starts with the given price in the given currency.
+	if _, err := tx.Exec(ctx, "INSERT INTO plan_price (plan, currency, monthly_minor) VALUES ($1, $2, $3) ON CONFLICT (plan, currency) DO NOTHING",
+		e.Plan, e.Currency, e.PriceCents); err != nil {
+		return Entitlements{}, fmt.Errorf("failed to create plan price: %w", err)
+	}
 	if err := upsertDefaults(ctx, tx, e); err != nil {
 		return Entitlements{}, err
 	}
@@ -138,7 +144,8 @@ func Create(ctx context.Context, e Entitlements) (Entitlements, error) {
 	return e, nil
 }
 
-// Update replaces an existing tier's billing fields and default-bundle capabilities.
+// Update replaces an existing tier's name and default-bundle capabilities. Prices are not changed
+// here: they live in plan_price and are edited through the billing catalog (PUT /plans/:plan/prices).
 func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error) {
 	e.Plan = plan
 	if err := validate(&e); err != nil {
@@ -158,13 +165,13 @@ func Update(ctx context.Context, plan int, e Entitlements) (Entitlements, error)
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
 
-	tag, err := tx.Exec(ctx, "UPDATE plan SET name = $2, price_cents = $3, currency = $4 WHERE plan = $1",
-		e.Plan, e.Name, e.PriceCents, e.Currency)
+	err = tx.QueryRow(ctx, "UPDATE plan SET name = $2 WHERE plan = $1 RETURNING price_cents, currency", e.Plan, e.Name).
+		Scan(&e.PriceCents, &e.Currency)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Entitlements{}, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
+	}
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to update plan: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return Entitlements{}, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
 	}
 	if err := upsertDefaults(ctx, tx, e); err != nil {
 		return Entitlements{}, err
@@ -185,6 +192,10 @@ func Delete(ctx context.Context, plan int) error {
 	}
 	defer conn.Release()
 	tag, err := conn.Exec(ctx, "DELETE FROM plan WHERE plan = $1", plan)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23503" { // foreign_key_violation: a subscription uses it
+		return fmt.Errorf("%w: plan %d has subscriptions; move them to another plan first", service.ErrConflict, plan)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to delete plan: %w", err)
 	}
