@@ -109,6 +109,7 @@ func scanEntry(row pgx.Row) (Entry, error) {
 	if err != nil {
 		return e, err
 	}
+	e.OccurredAt = e.OccurredAt.UTC() // API, CSV and archives speak UTC
 	e.ActorKind = ActorKind(kind)
 	e.HTTPStatus = int(status)
 	if len(changes) > 0 {

@@ -124,6 +124,7 @@ from than a free number. Examples:
 | `stats_level` | 1 free · 2 $2 · 3 $5 |
 | `qr_stats` | off free · on $2 |
 | `link_passwords` | off free · on $2 |
+| `audit_days` | 0 free · 30 days $2 · 365 days $6 · unlimited $12 |
 | `max_api_tokens` | 0 free · 2 $3 · 10 $8 · unlimited $20 |
 | `custom_keys` | off free · on $2 |
 
