@@ -109,6 +109,7 @@ export function previewEditor(cfg: PreviewCfg): void {
     ".lnkby-bin{position:fixed;left:50%;transform:translateX(-50%);z-index:80;padding:10px 18px;border-radius:12px;border:2px dashed #c9302c;background:rgba(255,255,255,.95);color:#c9302c;font:600 13px system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.2);pointer-events:none;white-space:nowrap}",
     ".lnkby-bin.over{background:#c9302c;color:#fff;border-style:solid}",
     "[data-list].lnkby-sel{outline:2px solid #1b35e0!important;outline-offset:4px}",
+    cfg.translating ? "" : "[data-list]{cursor:grab}",
     ".lnkby-pop-line input[type=text]{flex:1 1 140px;min-width:140px;box-sizing:border-box}",
     ".lnkby-pop-hint{font:11.5px system-ui,sans-serif;color:#677189;margin:5px 2px 0}",
     ".lnkby-pop-ok{all:unset;cursor:pointer;padding:6px 10px;border-radius:7px;background:#1b35e0;color:#fff;font-weight:600}",
@@ -538,8 +539,9 @@ export function previewEditor(cfg: PreviewCfg): void {
     pid: number;
   }
   let drag: Drag | null = null;
-  function startDrag(e: PointerEvent, item: HTMLElement, list: string, index: number) {
-    if (e.button !== 0 || cfg.translating) return;
+  let justDragged = false; // swallow the click that follows a drag started on the item itself
+  function startDrag(e: PointerEvent, item: HTMLElement, list: string, index: number, captureEl: HTMLElement) {
+    if (cfg.translating) return;
     e.preventDefault();
     e.stopPropagation();
     closePop();
@@ -553,7 +555,7 @@ export function previewEditor(cfg: PreviewCfg): void {
     bin.textContent = "🗑 " + cfg.str.dropRemove;
     bin.style.bottom = cfg.bottomInset + 14 + "px";
     doc.body.append(line, bin);
-    const grip = e.currentTarget as HTMLElement;
+    const grip = captureEl;
     try {
       grip.setPointerCapture(e.pointerId);
     } catch {
@@ -646,6 +648,8 @@ export function previewEditor(cfg: PreviewCfg): void {
     e.preventDefault();
     const d = stopDrag();
     if (!d) return;
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 0);
     if (d.overBin) send({ type: "op", op: "remove", list: d.list, index: d.index });
     else if (d.to >= 0) send({ type: "op", op: "move", list: d.list, index: d.index, to: d.to });
   }
@@ -683,7 +687,9 @@ export function previewEditor(cfg: PreviewCfg): void {
     grip.textContent = "⠿";
     grip.title = cfg.str.drag;
     grip.setAttribute("aria-label", cfg.str.drag);
-    grip.addEventListener("pointerdown", (e) => startDrag(e, item, list, index));
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button === 0) startDrag(e, item, list, index, grip);
+    });
     grip.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -747,7 +753,31 @@ export function previewEditor(cfg: PreviewCfg): void {
     // a click on the item outside its texts shows it in the side panel; on a contact whose address
     // isn't shown on the card (LinkedIn, Telegram, WhatsApp…) it also opens the address field, so the
     // address isn't typed into the label by mistake
+    // the item itself can be dragged too, from anywhere that isn't a text, a picture or a control:
+    // past a few pixels of movement a press becomes a drag; a plain click still selects
+    item.addEventListener("pointerdown", (e) => {
+      if (cfg.translating || e.button !== 0 || drag) return;
+      const t = e.target as Element;
+      if (t.closest("[contenteditable=true],.lnkby-tools,.lnkby-tags,.lnkby-img,.lnkby-pop,button,input,select,textarea,img")) return;
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      const off = () => {
+        doc.removeEventListener("pointermove", mv, true);
+        doc.removeEventListener("pointerup", off, true);
+        doc.removeEventListener("pointercancel", off, true);
+      };
+      const mv = (ev: PointerEvent) => {
+        if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 6) return;
+        off();
+        startDrag(ev, item, list, index, item);
+        dragMove(ev);
+      };
+      doc.addEventListener("pointermove", mv, true);
+      doc.addEventListener("pointerup", off, true);
+      doc.addEventListener("pointercancel", off, true);
+    });
     item.addEventListener("click", (e) => {
+      if (justDragged) return;
       const t = e.target as Element;
       if (t.closest("[contenteditable=true],.lnkby-tools,.lnkby-tags,.lnkby-img")) return;
       select(item, list, index);

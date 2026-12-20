@@ -606,7 +606,12 @@ export default function PageEditor() {
 
       <div className={"editor-body" + (resizing ? " resizing" : "")} ref={bodyRef} style={{ "--panel-w": `${panelW}px` } as CSSProperties}>
         <div className="editor-canvas">
-          <div className="hint-pill">✏️ {t("Click any text to edit · hover an item for its tools · a swatch below to recolor")}</div>
+          <div className="hint-pill">
+            ✏️{" "}
+            {!translating && (page.template === "links" || fields.some((f) => f.type === "list" || f.type === "channels"))
+              ? t("Click any text to edit · drag an item to move it, or onto the bin to remove it · click an item's edge and press Delete to remove it")
+              : t("Click any text to edit · hover an item for its tools · a swatch below to recolor")}
+          </div>
           {previewErr ? (
             <div className="empty">{previewErr}</div>
           ) : (
