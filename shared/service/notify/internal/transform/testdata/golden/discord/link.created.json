@@ -1,0 +1,26 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "Campaign",
+          "value": "Spring sale"
+        },
+        {
+          "inline": false,
+          "name": "By",
+          "value": "maria@example.com"
+        }
+      ],
+      "timestamp": "2026-12-20T09:15:00Z",
+      "title": "🔗 Link https://lnk.by/spring created → https://example.com/sale?season=spring",
+      "url": "https://lnk.by/spring"
+    }
+  ],
+  "username": "lnk.by"
+}

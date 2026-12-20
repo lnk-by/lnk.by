@@ -1,0 +1,37 @@
+{
+  "attachments": [
+    {
+      "content": {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "actions": [],
+        "body": [
+          {
+            "size": "Medium",
+            "text": "👆 2 new clicks",
+            "type": "TextBlock",
+            "weight": "Bolder",
+            "wrap": true
+          },
+          {
+            "facts": [
+              {
+                "title": "12:00:03",
+                "value": "https://lnk.by/spring · DE · mobile · QR flyer · utm_source=newsletter"
+              },
+              {
+                "title": "12:00:41",
+                "value": "https://lnk.by/spring · US · desktop · from news.ycombinator.com"
+              }
+            ],
+            "type": "FactSet"
+          }
+        ],
+        "type": "AdaptiveCard",
+        "version": "1.4"
+      },
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "contentUrl": null
+    }
+  ],
+  "type": "message"
+}

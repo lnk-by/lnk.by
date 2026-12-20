@@ -1,0 +1,25 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "12:00:03",
+          "value": "https://lnk.by/spring · DE · mobile · QR flyer · utm_source=newsletter"
+        },
+        {
+          "inline": false,
+          "name": "12:00:41",
+          "value": "https://lnk.by/spring · US · desktop · from news.ycombinator.com"
+        }
+      ],
+      "timestamp": "2026-12-20T12:01:00Z",
+      "title": "👆 2 new clicks"
+    }
+  ],
+  "username": "lnk.by"
+}

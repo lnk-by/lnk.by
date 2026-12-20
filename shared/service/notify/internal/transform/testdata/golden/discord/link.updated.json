@@ -1,0 +1,26 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "Target",
+          "value": "https://example.com/sale?season=spring → https://example.com/sale?season=summer"
+        },
+        {
+          "inline": false,
+          "name": "By",
+          "value": "maria@example.com"
+        }
+      ],
+      "timestamp": "2026-12-20T10:00:00Z",
+      "title": "✏️ Link https://lnk.by/spring updated",
+      "url": "https://lnk.by/spring"
+    }
+  ],
+  "username": "lnk.by"
+}

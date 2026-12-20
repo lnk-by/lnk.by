@@ -1,0 +1,34 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "⚠️ *Link https://lnk.by/spring reached its daily click limit*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Target*\nhttps://example.com/sale?season=summer",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*Period*\n2026-12-20",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "<https://lnk.by/spring|https://lnk.by/spring>",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "⚠️ Link https://lnk.by/spring reached its daily click limit"
+}

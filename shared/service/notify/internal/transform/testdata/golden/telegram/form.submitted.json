@@ -1,0 +1,6 @@
+{
+  "chat_id": "-1001234567890",
+  "disable_web_page_preview": true,
+  "parse_mode": "HTML",
+  "text": "📝 <b>New submission on Contact us</b>\n<b>email</b>: ada@example.com\n<b>message</b>: Please call me &quot;soon&quot;\n<b>name</b>: Ada &lt;Lovelace&gt; &amp; Co\n<b>topics</b>: pricing, demo\n<a href=\"https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html\">https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html</a>"
+}

@@ -1,0 +1,26 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "Target",
+          "value": "https://example.com/sale?season=summer"
+        },
+        {
+          "inline": false,
+          "name": "Period",
+          "value": "2026-12-20"
+        }
+      ],
+      "timestamp": "2026-12-20T18:42:10Z",
+      "title": "⚠️ Link https://lnk.by/spring reached its daily click limit",
+      "url": "https://lnk.by/spring"
+    }
+  ],
+  "username": "lnk.by"
+}

@@ -1,0 +1,34 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "🔗 *Link https://lnk.by/spring created → https://example.com/sale?season=spring*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Campaign*\nSpring sale",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*By*\nmaria@example.com",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "<https://lnk.by/spring|https://lnk.by/spring>",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "🔗 Link https://lnk.by/spring created → https://example.com/sale?season=spring"
+}

@@ -1,0 +1,28 @@
+{
+  "data": {
+    "page": {
+      "id": "2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f",
+      "name": "Contact us",
+      "url": "https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html"
+    },
+    "submission": {
+      "fields": {
+        "email": "ada@example.com",
+        "message": "Please call me \"soon\"",
+        "name": "Ada <Lovelace> & Co",
+        "topics": [
+          "pricing",
+          "demo"
+        ]
+      },
+      "id": "9d8c7b6a-5f4e-4d3c-2b1a-0f9e8d7c6b5a",
+      "submittedAt": "2026-12-20T14:03:05.120Z"
+    }
+  },
+  "id": "6f1c2a9e-4b7d-4c1e-9a3f-1e2d3c4b5a60",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/landingpages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f",
+  "specVersion": "1.0",
+  "time": "2026-12-20T14:03:05.120Z",
+  "type": "form.submitted"
+}

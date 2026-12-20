@@ -1,0 +1,36 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "email",
+          "value": "ada@example.com"
+        },
+        {
+          "inline": false,
+          "name": "message",
+          "value": "Please call me \"soon\""
+        },
+        {
+          "inline": false,
+          "name": "name",
+          "value": "Ada <Lovelace> & Co"
+        },
+        {
+          "inline": false,
+          "name": "topics",
+          "value": "pricing, demo"
+        }
+      ],
+      "timestamp": "2026-12-20T14:03:05.120Z",
+      "title": "📝 New submission on Contact us",
+      "url": "https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html"
+    }
+  ],
+  "username": "lnk.by"
+}

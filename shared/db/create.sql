@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	qr_stats              BOOLEAN,  -- QR scans vs link clicks and scans per QR code (also below stats_level 3)
 	preview_refresh_min_days INT,   -- fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
 	link_passwords        BOOLEAN,  -- may protect a short link with a password
+	max_notification_subscriptions INT, -- notification subscriptions (webhooks, Slack, …) per organization; -1 = unlimited
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -58,17 +59,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -586,7 +587,8 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('api_token_ttls', '30d,90d,365d', NULL, 0), ('api_token_ttls', '30d,90d,365d,never', NULL, 1),
 	('qr_stats', 'false', NULL, 0), ('qr_stats', 'true', NULL, 1),
 	('preview_refresh_min_days', '30', 'Monthly', 0), ('preview_refresh_min_days', '7', 'Weekly', 1), ('preview_refresh_min_days', '1', 'Daily', 2),
-	('link_passwords', 'false', NULL, 0), ('link_passwords', 'true', NULL, 1)
+	('link_passwords', 'false', NULL, 0), ('link_passwords', 'true', NULL, 1),
+	('max_notification_subscriptions', '1', NULL, 0), ('max_notification_subscriptions', '5', NULL, 1), ('max_notification_subscriptions', '25', NULL, 2), ('max_notification_subscriptions', '-1', 'Unlimited', 3)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -611,7 +613,8 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('api_token_ttls', '30d,90d,365d', 'USD', 0), ('api_token_ttls', '30d,90d,365d,never', 'USD', 200),
 	('qr_stats', 'false', 'USD', 0), ('qr_stats', 'true', 'USD', 200),
 	('preview_refresh_min_days', '30', 'USD', 0), ('preview_refresh_min_days', '7', 'USD', 100), ('preview_refresh_min_days', '1', 'USD', 300),
-	('link_passwords', 'false', 'USD', 0), ('link_passwords', 'true', 'USD', 200)
+	('link_passwords', 'false', 'USD', 0), ('link_passwords', 'true', 'USD', 200),
+	('max_notification_subscriptions', '1', 'USD', 0), ('max_notification_subscriptions', '5', 'USD', 200), ('max_notification_subscriptions', '25', 'USD', 500), ('max_notification_subscriptions', '-1', 'USD', 1200)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -1094,3 +1097,79 @@ CREATE TABLE IF NOT EXISTS country_count (
     -- Fallback for unknown country
     c_UNKNOWN INT NOT NULL DEFAULT 0
 );
+
+-- Notification service (migration 0043, docs/NOTIFICATIONS.md): schema notify belongs to shared/service/notify
+-- only; form_submission belongs to landing pages.
+CREATE SCHEMA IF NOT EXISTS notify;
+
+CREATE TABLE IF NOT EXISTS notify.subscription (
+	id                   UUID PRIMARY KEY,
+	org_id               UUID         NOT NULL,           -- no FK: the module owns no other domain's tables; org deletion cleans up via notify.DeleteOrg
+	name                 VARCHAR(128) NOT NULL,
+	enabled              BOOLEAN      NOT NULL DEFAULT true,
+	event_types          TEXT[]       NOT NULL,
+	filter               TEXT         NOT NULL DEFAULT '', -- CEL over the event; '' = every event
+	preset               VARCHAR(16)  NOT NULL,           -- generic | slack | discord | teams | telegram
+	transform            TEXT         NOT NULL DEFAULT '', -- custom jq; '' = the preset's template
+	target               JSONB        NOT NULL,           -- url, method, headers, botToken, chatId (secrets: see docs)
+	secret               TEXT         NOT NULL,           -- signing secret of generic webhooks
+	created_by           UUID,
+	consecutive_failures INT          NOT NULL DEFAULT 0,
+	failing_since        TIMESTAMPTZ,                      -- first failure of the current failing streak
+	disabled_reason      TEXT         NOT NULL DEFAULT '', -- set when the service disabled it (auto-disable)
+	created_at           TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	updated_at           TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	CONSTRAINT subscription_preset_check CHECK (preset IN ('generic', 'slack', 'discord', 'teams', 'telegram'))
+);
+CREATE INDEX IF NOT EXISTS idx_notify_subscription_org ON notify.subscription (org_id);
+
+CREATE TABLE IF NOT EXISTS notify.outbox (
+	id         UUID PRIMARY KEY,                  -- the event id
+	org_id     UUID        NOT NULL,
+	type       VARCHAR(64) NOT NULL,
+	payload    JSONB       NOT NULL,              -- the event envelope
+	relay      JSONB,                             -- a page's own form relay (url/method/headers), not a subscription
+	dedupe_key TEXT UNIQUE,                       -- drops a duplicate of a pending event (e.g. two clicks using up the same limit)
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- events are dispatched oldest first; clicks wait for their batch per organization
+CREATE INDEX IF NOT EXISTS idx_notify_outbox_events ON notify.outbox (created_at) WHERE type <> 'link.clicked';
+CREATE INDEX IF NOT EXISTS idx_notify_outbox_clicks ON notify.outbox (org_id, created_at) WHERE type = 'link.clicked';
+
+CREATE TABLE IF NOT EXISTS notify.delivery (
+	id               UUID PRIMARY KEY,
+	org_id           UUID        NOT NULL,
+	subscription_id  UUID REFERENCES notify.subscription (id) ON DELETE CASCADE, -- NULL = a page's form relay
+	event_id         UUID        NOT NULL,
+	event_type       VARCHAR(64) NOT NULL,
+	event_count      INT         NOT NULL DEFAULT 1,  -- clicks in a link.clicked batch
+	payload          JSONB       NOT NULL,            -- the envelope delivered (transformed at send time)
+	relay            JSONB,                           -- the form relay target when subscription_id is NULL
+	status           VARCHAR(16) NOT NULL DEFAULT 'pending',
+	attempts         INT         NOT NULL DEFAULT 0,
+	next_attempt_at  TIMESTAMPTZ NOT NULL DEFAULT now(), -- also the lease of a delivery being sent
+	last_status_code INT,
+	last_error       TEXT        NOT NULL DEFAULT '',
+	response_excerpt TEXT        NOT NULL DEFAULT '',
+	duration_ms      INT,
+	delivered_at     TIMESTAMPTZ,
+	created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+	CONSTRAINT delivery_status_check CHECK (status IN ('pending', 'succeeded', 'failed', 'cancelled'))
+);
+CREATE INDEX IF NOT EXISTS idx_notify_delivery_due ON notify.delivery (next_attempt_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_notify_delivery_subscription ON notify.delivery (subscription_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notify_delivery_event ON notify.delivery (event_id);
+CREATE INDEX IF NOT EXISTS idx_notify_delivery_created ON notify.delivery (created_at);
+
+-- Every submission of a form page (docs/NOTIFICATIONS.md, "Form submissions"). No IP address is kept.
+CREATE TABLE IF NOT EXISTS form_submission (
+	id              UUID PRIMARY KEY,
+	landing_page_id UUID        NOT NULL REFERENCES landingpage (id) ON DELETE CASCADE,
+	organization_id UUID,
+	fields          JSONB       NOT NULL,
+	event_id        UUID,                 -- the form.submitted event, to show the relay's delivery status
+	created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_form_submission_page ON form_submission (landing_page_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_form_submission_org ON form_submission (organization_id);

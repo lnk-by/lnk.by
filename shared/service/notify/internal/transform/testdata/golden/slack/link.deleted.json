@@ -1,0 +1,25 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "🗑️ *Link https://lnk.by/spring deleted*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Target*\nhttps://example.com/sale?season=summer",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*By*\nmaria@example.com",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "text": "🗑️ Link https://lnk.by/spring deleted"
+}

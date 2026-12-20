@@ -1,0 +1,42 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "📝 *New submission on Contact us*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*email*\nada@example.com",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*message*\nPlease call me \"soon\"",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*name*\nAda &lt;Lovelace&gt; &amp; Co",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*topics*\npricing, demo",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "<https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html|https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html>",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "📝 New submission on Contact us"
+}

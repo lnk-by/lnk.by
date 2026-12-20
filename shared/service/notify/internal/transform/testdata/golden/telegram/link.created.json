@@ -1,0 +1,6 @@
+{
+  "chat_id": "-1001234567890",
+  "disable_web_page_preview": true,
+  "parse_mode": "HTML",
+  "text": "🔗 <b>Link https://lnk.by/spring created → https://example.com/sale?season=spring</b>\n<b>Campaign</b>: Spring sale\n<b>By</b>: maria@example.com\n<a href=\"https://lnk.by/spring\">https://lnk.by/spring</a>"
+}

@@ -1,0 +1,17 @@
+{
+  "data": {
+    "bucket": "2026-12-20",
+    "link": {
+      "key": "spring",
+      "shortUrl": "https://lnk.by/spring",
+      "target": "https://example.com/sale?season=summer"
+    },
+    "period": "day"
+  },
+  "id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f70",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/shorturls/spring",
+  "specVersion": "1.0",
+  "time": "2026-12-20T18:42:10Z",
+  "type": "link.limit_reached"
+}
