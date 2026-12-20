@@ -46,7 +46,7 @@ seed SQL — explicit and visible, in one place.
 
 ```sql
 CREATE TABLE plan (
-    plan        INT PRIMARY KEY,                 -- numeric tier, 0 = free, higher = more
+    plan        INT PRIMARY KEY,                 -- seeded tiers 0–3 (0 = free); new plans from 1000 up (not a rank)
     name        VARCHAR(64) NOT NULL,            -- 'Free', 'Starter', 'Pro'
     price_cents INT         NOT NULL DEFAULT 0,
     currency    VARCHAR(3)  NOT NULL DEFAULT 'USD',
@@ -55,7 +55,10 @@ CREATE TABLE plan (
 );
 ```
 
-Billing owns this. It has **zero** capability columns. Prices have since moved to `plan_price` (per
+Billing owns this. It has **zero** capability columns. Since billing phase 3 it also says who owns, sees
+and edits a plan (`owner_org_id`, `audience`, `editors`, `section`, `pricing`, `sort`; see `BILLING.md`).
+New plans take ids from `plan_id_seq` (1000 up), so a plan id is no longer a rank; a missing plan below
+1000 still clamps down to the highest platform tier below it, one from 1000 up doesn't. Prices have since moved to `plan_price` (per
 currency, monthly and optional annual; see `BILLING.md`); `price_cents` / `currency` are kept, mirroring
 the USD price, until a later migration drops them. Editing a plan's limits (`PUT /plans/:plan`) no
 longer changes its price.

@@ -4,8 +4,8 @@ How lnk.by decides **what a customer pays**: plan prices in several currencies, 
 composes from priced features, special plans and prices for one customer, promo codes, monthly vs
 annual billing, and the payment provider that takes the money.
 
-Status: **phase 2 (foundations) implemented** — see *Implementation notes (phase 2)* at the end for
-what was built and where it differs from this design. Phases 3–5 are design only.
+Status: **phases 2 (foundations) and 3 (custom plans) implemented** — see *Implementation notes* at the
+end for what was built and where it differs from this design. Phases 4–5 are design only.
 Read `ENTITLEMENTS.md` first: it describes what a plan *grants*.
 This document adds what a plan *costs*. The two stay separate: entitlements never look at prices,
 and billing never decides a capability by itself; it only chooses which plan an organization is on.
@@ -445,7 +445,7 @@ Superadmin side:
 2. **Foundations** (implemented): money, `plan_price`, feature options and prices, the annual discount,
    the quote, subscriptions with the price lock, the payment interface and the fake provider, checkout,
    the renewal loop. The plans page switches to checkout.
-3. **Custom plans**: the composer, plan access (publish, make standard, special plans).
+3. **Custom plans** (implemented): the composer, plan access (publish, make standard, special plans).
 4. **Discounts**: personal prices, promo codes, trials.
 5. **A real provider**.
 
@@ -524,3 +524,51 @@ passes `false`), the renewal loop as a scheduled Lambda (the API lambda only che
 startup), billing independent (org-less) users, emails about renewals and failed payments, refunds
 beyond the interface.
 
+## Implementation notes (phase 3)
+
+Code: migration `0038_plan_access.sql` (the access columns and `plan_id_seq`), `shared/service/entitlement/access.go`
+(access, `ListPlans`, `SetAccess`, creating and updating composed plans), `shared/service/billing/compose.go`
+(validation, the composed price, versions, Customize, cheaper plans, the plans-page catalog, `SetPlanAccess`),
+routes in `shared/httpapi/billing.go` / `httpapi.go`. Web: `/plan` (sections), `/plan/compose` (the composer:
+`?from=N` = Customize, `?edit=N` = change the organization's own plan), and the Plan catalog's filters
+(standard / custom plans / organizations' plans / special) and access fields.
+
+Endpoints: `POST /billing/plans` (save a new composed plan), `PUT /billing/plans/:plan` (change one),
+`DELETE /billing/plans/:plan` (an unused draft), `GET /billing/plans/:plan/composition` (a visible plan as
+options), `POST /billing/quote` with `choices` instead of `plan` (an unsaved composition), and the superadmin
+`PUT /plans/:plan/access`. `POST /plans` takes the access fields and, without `plan`, the next id from 1000.
+
+Where it differs from the design above, and why:
+
+- **`plan.replaced_by`** (extra column): when an edit makes a new version, the old row points at it. The plans
+  page hides an organization's replaced versions unless it is still on them (or has them scheduled), and marks
+  the newer one "New version"; the Plan catalog shows "Replaced by level N".
+- **`owner_org_id` has no foreign key.** Plans are history (payments and locked quotes name them), so they
+  outlive a deleted organization; and a key would make `TRUNCATE organization CASCADE` empty the plan table.
+  A plan whose owner is gone is seen by superadmins only.
+- **What "in use" means** (then an edit is a new plan): any organization or user is on it, any subscription has
+  it as its plan, scheduled plan or trial plan, or any payment was ever made for it. Otherwise the draft is
+  changed in place (and may be deleted).
+- **Moving the subscription** is not part of saving: the composer's **Save and choose** saves, then shows the
+  usual quote and checks the new plan out (upgrade now and prorated; downgrade at renewal). A version saved
+  but not chosen stays among the organization's plans as a draft.
+- **The composed price** is each value's option price; if that option was removed since, the cheapest priced
+  option covering the value. A composed plan has no price in a currency some of its options aren't priced
+  in. Composed plans always use the system annual discount.
+- **Composed bundles** hold every composable feature's value explicitly (also the free ones), in both
+  `def:org:N` and `def:usr:N`; non-composable features stay NULL (inherit from `root`). New composed plans get
+  `section = more`, so publishing them defaults to the Custom plans section.
+- **Visibility is enforced** in the catalog, quote, checkout, Customize and `GET /plans`: a plan for the owner
+  only answers 404 to everyone else (an organization may still see and renew the plan it is on, or has
+  scheduled). On the plans page superadmins see what their active organization sees (plus the owner); every
+  plan is in the Plan catalog.
+- **Currencies.** Only fixed-priced plans for everyone must have a price in an offered currency; composed and
+  owner-only plans don't block offering a currency.
+- **Switching a plan to a fixed price** without a price list seeds one from its composed price in every
+  currency the composition is complete in (then edit it by hand); it is refused when nothing can be priced.
+- **"A standard plan costs less"** lists plans for everyone (either section) that cover every chosen option and
+  cost less per month than the composition, cheapest first; the composer offers to choose one instead.
+- **Customize** picks, per feature, the smallest option covering the plan's value; when no option covers it,
+  the largest is chosen and the feature is named in the composer.
+- **Superadmins in the composer** change only their active organization's plans; published plans are edited
+  in place in the Plan catalog (limits at once, price at renewal), as before.
