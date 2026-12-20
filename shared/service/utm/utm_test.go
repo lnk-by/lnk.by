@@ -120,3 +120,19 @@ func TestLooksSigned(t *testing.T) {
 		assert.Falsef(t, LooksSigned(s), "should not look signed: %s", s)
 	}
 }
+
+// A utm_* key longer than 64 characters is dropped (it can't be a real UTM parameter), one of exactly 64 kept.
+func TestParamsKeyLength(t *testing.T) {
+	long := "utm_" + strings.Repeat("k", 61) // 65
+	ok := "utm_" + strings.Repeat("k", 60)   // 64
+	got := Params(q(long+"=1&"+ok+"=2&utm_source=s"), nil)
+	assert.Equal(t, url.Values{ok: {"2"}, "utm_source": {"s"}}, got)
+}
+
+// A target that doesn't parse as a URL is left untouched rather than mangled.
+func TestMergeUnparsableTarget(t *testing.T) {
+	p := q("utm_source=newsletter")
+	for _, target := range []string{"http://[::1/p", "https://exa mple.com/%zz", ":no-scheme"} {
+		assert.Equal(t, target, Merge(target, p), target)
+	}
+}

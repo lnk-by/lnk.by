@@ -127,3 +127,65 @@ func TestUTMPassthroughLandingPage(t *testing.T) {
 		assert.Equal(t, "https://shop.example/p", onward["target"])
 	})
 }
+
+// Org link settings: any member reads them, only an org admin changes them; a non-member can't do either.
+func TestUTMLinkSettingsPermissions(t *testing.T) {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context"}, func() {
+		alice := login(t, "alice@utmls.test")
+		org := createOrg(t, alice, "UTMLS")
+		openSeats(t, alice, org)
+		bob := joinOrg(t, alice, org, "bob@utmls.test", "member")
+		dave := login(t, "dave@utmls.test")
+		daveOrg := createOrg(t, dave, "DaveCorp")
+		path := "/organizations/" + org + "/link-settings"
+
+		status, ls := do(t, http.MethodGet, path, bob, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, false, ls["utmPassthrough"])
+		status, _ = do(t, http.MethodPut, path, bob, org, map[string]any{"utmPassthrough": true})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		for _, m := range []string{http.MethodGet, http.MethodPut} {
+			status, _ = do(t, m, path, dave, daveOrg, map[string]any{"utmPassthrough": true})
+			assert.Equalf(t, http.StatusForbidden, status, "%s by a non-member", m)
+		}
+
+		// bad input
+		status, _ = do(t, http.MethodPut, path, alice, org, map[string]any{"utmPassthrough": "yes"})
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = do(t, http.MethodGet, "/organizations/not-a-uuid/link-settings", alice, org, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// none of the refused calls changed it
+		_, ls = do(t, http.MethodGet, path, alice, org, nil)
+		assert.Equal(t, false, ls["utmPassthrough"])
+	})
+}
+
+// Editing a link's target (e.g. in the UTM builder) screens the new target like a create: a flagged one
+// is refused and the old target kept; re-saving an unchanged target isn't re-screened.
+func TestUTMUpdateScreensChangedTarget(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "blocked_attempt", "fraud_daily",
+		"total_count", "daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@utmscr.test")
+		org := createOrg(t, alice, "UTMScr")
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://example.com/p"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://g00gle.com/login?utm_source=x"})
+		assert.Equal(t, http.StatusUnprocessableEntity, status)
+		_, got := do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		assert.Equal(t, "https://example.com/p", got["target"])
+		assert.Equal(t, "https://example.com/p", redirectQuery(t, key, ""))
+
+		// a vetted change goes through, and saving it again unchanged too
+		for i := 0; i < 2; i++ {
+			status, _ = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://example.com/p?utm_source=site"})
+			require.Equal(t, http.StatusOK, status)
+		}
+		_, got = do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		assert.Equal(t, "https://example.com/p?utm_source=site", got["target"])
+	})
+}
