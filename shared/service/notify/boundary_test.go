@@ -20,7 +20,15 @@ func TestBoundary(t *testing.T) {
 	_, here, _, _ := runtime.Caller(0)
 	notifyDir := filepath.Dir(here)
 	repo := filepath.Join(notifyDir, "..", "..", "..")
-	tables := regexp.MustCompile(`\bnotify\.[a-z_]+`) // SQL on the schema (Go identifiers of the package are exported: notify.Publish)
+	// the schema's tables, as create.sql declares them
+	schema, err := os.ReadFile(filepath.Join(repo, "shared", "db", "create.sql"))
+	require.NoError(t, err)
+	var names []string
+	for _, m := range regexp.MustCompile(`CREATE TABLE IF NOT EXISTS notify\.([a-z_]+)`).FindAllSubmatch(schema, -1) {
+		names = append(names, string(m[1]))
+	}
+	require.NotEmpty(t, names)
+	tables := regexp.MustCompile(`\bnotify\.(` + strings.Join(names, "|") + `)\b`)
 	internals := regexp.MustCompile(`"github\.com/lnk\.by/shared/service/notify/internal[/"]`)
 
 	checked := 0

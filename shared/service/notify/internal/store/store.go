@@ -616,3 +616,24 @@ func PurgeDeliveries(ctx context.Context, before time.Time) (int64, error) {
 		return tag.RowsAffected(), err
 	})
 }
+
+// PendingByType counts an organization's undispatched events per type.
+func PendingByType(ctx context.Context, orgID uuid.UUID) (map[string]int, error) {
+	return withConn(ctx, func(q querier) (map[string]int, error) {
+		rows, err := q.Query(ctx, `SELECT type, count(*) FROM notify.outbox WHERE org_id = $1 GROUP BY type`, orgID)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		out := map[string]int{}
+		for rows.Next() {
+			var t string
+			var n int
+			if err := rows.Scan(&t, &n); err != nil {
+				return nil, err
+			}
+			out[t] = n
+		}
+		return out, rows.Err()
+	})
+}

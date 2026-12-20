@@ -1,7 +1,7 @@
 // Package filter evaluates a subscription's CEL filter against an event envelope.
 //
 // Variables: event (the whole envelope as a map: id, type, specVersion, time, orgId, source, data) and
-// data (shorthand for event.data). The expression must yield true/false; '' matches every event.
+// data (shorthand for event.data). The expression must yield true/false; ” matches every event.
 package filter
 
 import (

@@ -7,7 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/test/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -140,5 +142,47 @@ func TestProcessUpsertBranches(t *testing.T) {
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT hour14 FROM hourly_count WHERE key=$1 AND bucket_date='2026-03-16'", key))
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT d16 FROM daily_count WHERE key=$1 AND yr=2026 AND mon=3", key), "same month row, new day column")
 		assert.Equal(t, 2, db.ScanInt(t, dailyQ, key), "d15 unchanged by the next-day click")
+	})
+}
+
+// TestProcessPublishesNotifications: a click of a subscribed organization's link writes its
+// notification events in the counters' batch; nothing is written for others, and bots are no clicks.
+func TestProcessPublishesNotifications(t *testing.T) {
+	db.WithTables(t, countTables, func() {
+		ctx := context.Background()
+		org := uuid.Must(uuid.NewV4())
+		const key = "notifykey"
+		e := &Event{Key: key}
+		for _, sql := range []service.CreateSQL[*Event]{CreateTotalSQL, CreateUserAgentSQL, CreateCountrySQL} {
+			_, err := service.CreateRecord(ctx, sql, e, 0)
+			require.NoError(t, err)
+		}
+		human := "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+		qr := "flyer"
+		click := Event{Key: key, UserAgent: human, Timestamp: time.Now().UTC(), OrgID: &org, Country: "DE", QR: &qr, ShortURL: "https://lnk.by/" + key, Target: "https://example.com"}
+
+		// nobody subscribed: counted, nothing published
+		require.NoError(t, Process(ctx, click))
+		pending, err := notify.Pending(ctx, org)
+		require.NoError(t, err)
+		assert.Empty(t, pending)
+
+		_, err = notify.CreateSubscription(ctx, org, nil, notify.SubscriptionInput{Name: "clicks", EventTypes: []string{notify.TypeLinkClicked, notify.TypeLinkLimitReached},
+			Preset: notify.PresetGeneric, Target: notify.Target{URL: "https://example.com/hook"}})
+		require.NoError(t, err)
+		require.NoError(t, Process(ctx, click))
+		bot := click
+		bot.UserAgent = "Googlebot/2.1 (+http://www.google.com/bot.html)"
+		require.NoError(t, Process(ctx, bot))
+		last := click
+		last.LimitsReached = []string{LimitDay}
+		require.NoError(t, Process(ctx, last))
+		require.NoError(t, Process(ctx, last)) // the same limit again while still pending: deduped
+
+		pending, err = notify.Pending(ctx, org)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int{notify.TypeLinkClicked: 3, notify.TypeLinkLimitReached: 1}, pending)
+		assert.Equal(t, 5, db.ScanInt(t, "SELECT total FROM total_count WHERE key=$1", key), "every click counted")
+		require.NoError(t, notify.DeleteOrg(ctx, org))
 	})
 }

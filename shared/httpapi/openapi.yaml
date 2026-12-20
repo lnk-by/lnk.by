@@ -44,6 +44,13 @@ tags:
   - name: settings
   - name: redirect
   - name: apitokens
+  - name: notifications
+    description: |
+      Webhooks and chat notifications (Slack, Microsoft Teams, Telegram, Discord) per organization; see
+      docs/NOTIFICATIONS.md. Members read, organization admins manage. Secrets (chat webhook URLs, header
+      values, the Telegram bot token, the signing secret) are never returned after they are saved: views carry
+      masked values, and sending a masked value back keeps the stored one. A generic webhook receives the
+      `NotificationEvent` envelope, signed with `Lnkby-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>">`.
 
 security:
   - bearerAuth: []
@@ -1670,13 +1677,263 @@ paths:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     post:
       tags: [landingpages]
-      summary: Submit a form-template page's answers (public; v1 logs them)
+      summary: Submit a form-template page's answers (public)
+      description: |
+        Every submission is stored with the page (no IP address is kept) and published as `form.submitted`.
+        When the page has a Submit URL and its organization's plan includes form relay, the answers are also
+        relayed there by the notification worker (with retries), encoded as before: form-encoded, JSON when the
+        page's headers set `Content-Type: application/json`, or query parameters for GET. The visitor gets the
+        thank-you page whether or not the relay target is reachable.
       security: []
       requestBody:
         content:
           application/x-www-form-urlencoded: { schema: { type: object, additionalProperties: true } }
       responses:
         "200": { description: A thank-you page (text/html), content: { text/html: { schema: { type: string } } } }
+        "404": { description: No such page (text/html), content: { text/html: { schema: { type: string } } } }
+        "500": { description: The submission could not be stored (text/html), content: { text/html: { schema: { type: string } } } }
+
+  /landingpages/{id}/submissions:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [landingpages]
+      summary: A form page's stored submissions, newest first (members), or all of them as CSV (format=csv)
+      parameters:
+        - { name: before, in: query, schema: { type: string, format: date-time }, description: Page cursor (createdAt of the last row seen) }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 1000 } }
+        - { name: format, in: query, schema: { type: string, enum: [csv] }, description: "csv: every submission, a column per field (cells starting with = + - @ get a leading apostrophe)" }
+      responses:
+        "200":
+          description: Submissions and the page's total
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  submissions: { type: array, items: { $ref: "#/components/schemas/FormSubmission" } }
+            text/csv: { schema: { type: string } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [landingpages]
+      summary: Delete submissions (the page's creator or an organization admin) — the listed ids, or all with no body
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { ids: { type: array, items: { type: string, format: uuid } } } }
+      responses:
+        "200": { description: Deleted, content: { application/json: { schema: { type: object, properties: { deleted: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /landingpages/{id}/submissions/{sid}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { $ref: "#/components/parameters/OrgId" }
+      - { name: sid, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [landingpages]
+      summary: Delete one submission (the page's creator or an organization admin)
+      responses:
+        "200": { description: Deleted, content: { application/json: { schema: { type: object, properties: { deleted: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/presets:
+    get:
+      tags: [notifications]
+      summary: The destinations (Slack, Teams, Telegram, Discord, generic webhook) with their target fields and jq templates
+      responses:
+        "200":
+          description: Presets, and the jq helper library (prelude) every transform can use
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  presets: { type: array, items: { $ref: "#/components/schemas/NotificationPreset" } }
+                  prelude: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /notifications/event-types:
+    get:
+      tags: [notifications]
+      summary: The event types, each with a sample envelope
+      responses:
+        "200":
+          description: Event types
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  specVersion: { type: string, example: "1.0" }
+                  eventTypes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type: { type: string }
+                        sample: { $ref: "#/components/schemas/NotificationEvent" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /notifications/preview:
+    parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [notifications]
+      summary: Run a filter and a transform on a sample (or given) event and show the request that would be sent (members)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [preset]
+              properties:
+                eventType: { type: string, example: form.submitted }
+                event: { $ref: "#/components/schemas/NotificationEvent" }
+                preset: { type: string, enum: [slack, teams, telegram, discord, generic] }
+                transform: { type: string, description: "Custom jq; empty = the preset's template" }
+                filter: { type: string, description: CEL over `event` / `data` }
+                target: { $ref: "#/components/schemas/NotificationTarget" }
+      responses:
+        "200":
+          description: The result; a filter or transform error is reported in `error`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  matches: { type: boolean, description: The filter lets the event through }
+                  output: { description: The transform's output (the request body) }
+                  error: { type: string }
+                  method: { type: string }
+                  url: { type: string, description: masked }
+                  headers: { type: object, additionalProperties: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /notifications/subscriptions:
+    parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [notifications]
+      summary: The organization's notification subscriptions (members; secrets masked)
+      responses:
+        "200":
+          description: Subscriptions, and the organization's count and plan limit
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscriptions: { type: array, items: { $ref: "#/components/schemas/NotificationSubscription" } }
+                  used: { type: integer }
+                  limit: { type: integer, description: "The plan's maxNotificationSubscriptions; -1 = unlimited" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [notifications]
+      summary: Create a subscription (organization admins; within the plan's maxNotificationSubscriptions)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSubscriptionInput" } } } }
+      responses:
+        "201":
+          description: Created. `secret` (the signing secret of a generic webhook) is shown only now.
+          content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSubscription" } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /notifications/subscriptions/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [notifications]
+      summary: One subscription (members; secrets masked)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSubscription" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [notifications]
+      summary: Replace a subscription's settings (organization admins). Masked secrets sent back keep their stored values; enabling clears the failure streak.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSubscriptionInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationSubscription" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [notifications]
+      summary: Delete a subscription and its delivery log (organization admins)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/subscriptions/{id}/rotate-secret:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [notifications]
+      summary: Replace the signing secret (organization admins); the old one stops working at once
+      responses:
+        "200": { description: The new secret, shown only now, content: { application/json: { schema: { type: object, properties: { secret: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/subscriptions/{id}/test:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [notifications]
+      summary: Send a notification.test event now (organization admins); tried once, logged, no retries
+      responses:
+        "200": { description: The logged delivery, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationDelivery" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/subscriptions/{id}/deliveries:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [notifications]
+      summary: A subscription's delivery log, newest first (members; kept 30 days)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, succeeded, failed, cancelled] } }
+        - { name: before, in: query, schema: { type: string, format: date-time }, description: Page cursor (createdAt of the last row seen) }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { deliveries: { type: array, items: { $ref: "#/components/schemas/NotificationDelivery" } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/deliveries/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [notifications]
+      summary: One delivery, with the event it carried (members)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationDelivery" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /notifications/deliveries/{id}/retry:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [notifications]
+      summary: Send a finished delivery again, with a fresh attempt budget (organization admins)
+      responses:
+        "200": { description: The delivery, pending again, content: { application/json: { schema: { $ref: "#/components/schemas/NotificationDelivery" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
 
   /routers:
     get:
@@ -2584,6 +2841,97 @@ components:
         invitedBy: { type: string, description: "Email of the admin who created it." }
         createdAt: { type: string, format: date-time }
         validUntil: { type: string, format: date-time }
+    NotificationEvent:
+      type: object
+      description: |
+        The envelope of every notification, and the body a generic webhook receives (docs/NOTIFICATIONS.md).
+        `data` is a full snapshot whose shape depends on `type`: form.submitted {page, submission}; link.created /
+        link.updated / link.deleted {link, previous?, actor?}; link.limit_reached {link, period, bucket};
+        link.clicked {count, clicks[]} (batched); notification.test {message, subscription}.
+      required: [id, type, specVersion, time, orgId, source, data]
+      properties:
+        id: { type: string, format: uuid, description: "Unique per event: dedupe on it" }
+        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, notification.test] }
+        specVersion: { type: string, example: "1.0" }
+        time: { type: string, format: date-time }
+        orgId: { type: string, format: uuid }
+        source: { type: string, example: /shorturls/spring }
+        data: { type: object, additionalProperties: true }
+    NotificationTarget:
+      type: object
+      description: Where a subscription delivers; the fields depend on the preset. Secret values come back masked.
+      properties:
+        url: { type: string, description: "generic, slack, discord, teams (a chat tool's webhook URL is a secret)" }
+        method: { type: string, enum: [POST, PUT, PATCH], description: generic only; default POST }
+        headers: { type: object, additionalProperties: { type: string }, description: generic only; values are secrets }
+        botToken: { type: string, description: telegram (secret) }
+        chatId: { type: string, description: "telegram: -1001234567890 or @channel" }
+    NotificationSubscriptionInput:
+      type: object
+      required: [name, eventTypes, preset, target]
+      properties:
+        name: { type: string, maxLength: 128 }
+        enabled: { type: boolean, default: true }
+        eventTypes: { type: array, items: { type: string } }
+        filter: { type: string, description: "CEL over `event` and `data`, e.g. data.page.name == \"Contact\"; empty = all" }
+        preset: { type: string, enum: [slack, teams, telegram, discord, generic] }
+        transform: { type: string, description: "Custom jq (starts from the preset's template); empty = the template" }
+        target: { $ref: "#/components/schemas/NotificationTarget" }
+    NotificationSubscription:
+      allOf:
+        - { $ref: "#/components/schemas/NotificationSubscriptionInput" }
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { type: string, enum: [active, failing, disabled] }
+            disabledReason: { type: string, description: Set when it was disabled automatically after failing deliveries }
+            consecutiveFailures: { type: integer }
+            failingSince: { type: string, format: date-time }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            secret: { type: string, description: "The signing secret (whsec_…); only in the create response" }
+    NotificationDelivery:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        subscriptionId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        eventType: { type: string }
+        eventCount: { type: integer, description: Clicks in a link.clicked batch }
+        status: { type: string, enum: [pending, succeeded, failed, cancelled] }
+        attempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time }
+        lastStatusCode: { type: integer }
+        lastError: { type: string }
+        responseExcerpt: { type: string }
+        durationMs: { type: integer }
+        deliveredAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        event: { $ref: "#/components/schemas/NotificationEvent" }
+    NotificationPreset:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        fields: { type: array, items: { type: string } }
+        template: { type: string, description: The preset's jq program }
+    FormSubmission:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        pageId: { type: string, format: uuid }
+        fields: { type: object, additionalProperties: true, description: "string values; a list for a field sent more than once" }
+        eventId: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        relay:
+          type: object
+          description: The delivery to the page's Submit URL, when it has one
+          properties:
+            status: { type: string, enum: [pending, succeeded, failed, cancelled] }
+            attempts: { type: integer }
+            lastError: { type: string }
+            statusCode: { type: integer }
     APIToken:
       type: object
       properties:

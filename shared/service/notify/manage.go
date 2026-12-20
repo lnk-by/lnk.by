@@ -332,6 +332,12 @@ func RotateSecret(ctx context.Context, orgID, id uuid.UUID) (string, error) {
 	return secret, nil
 }
 
+// Pending counts an organization's events waiting to be dispatched (clicks waiting for their batch
+// included), per type.
+func Pending(ctx context.Context, orgID uuid.UUID) (map[string]int, error) {
+	return store.PendingByType(ctx, orgID)
+}
+
 // DeleteOrg removes an organization's subscriptions, pending events and delivery log (it was deleted).
 func DeleteOrg(ctx context.Context, orgID uuid.UUID) error {
 	return store.DeleteOrg(ctx, orgID)
@@ -341,21 +347,21 @@ func DeleteOrg(ctx context.Context, orgID uuid.UUID) error {
 
 // Delivery is the API view of a delivery (the log).
 type Delivery struct {
-	ID              string     `json:"id"`
-	SubscriptionID  string     `json:"subscriptionId,omitempty"`
-	EventID         string     `json:"eventId"`
-	EventType       string     `json:"eventType"`
-	EventCount      int        `json:"eventCount"`
-	Status          string     `json:"status"` // pending | succeeded | failed | cancelled
-	Attempts        int        `json:"attempts"`
-	NextAttemptAt   *time.Time `json:"nextAttemptAt,omitempty"` // pending only
-	LastStatusCode  *int       `json:"lastStatusCode,omitempty"`
-	LastError       string     `json:"lastError,omitempty"`
-	ResponseExcerpt string     `json:"responseExcerpt,omitempty"`
-	DurationMS      *int       `json:"durationMs,omitempty"`
-	DeliveredAt     *time.Time `json:"deliveredAt,omitempty"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
+	ID              string          `json:"id"`
+	SubscriptionID  string          `json:"subscriptionId,omitempty"`
+	EventID         string          `json:"eventId"`
+	EventType       string          `json:"eventType"`
+	EventCount      int             `json:"eventCount"`
+	Status          string          `json:"status"` // pending | succeeded | failed | cancelled
+	Attempts        int             `json:"attempts"`
+	NextAttemptAt   *time.Time      `json:"nextAttemptAt,omitempty"` // pending only
+	LastStatusCode  *int            `json:"lastStatusCode,omitempty"`
+	LastError       string          `json:"lastError,omitempty"`
+	ResponseExcerpt string          `json:"responseExcerpt,omitempty"`
+	DurationMS      *int            `json:"durationMs,omitempty"`
+	DeliveredAt     *time.Time      `json:"deliveredAt,omitempty"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	UpdatedAt       time.Time       `json:"updatedAt"`
 	Event           json.RawMessage `json:"event,omitempty"` // the envelope (single delivery view only)
 }
 
@@ -535,11 +541,11 @@ type PreviewInput struct {
 
 // PreviewResult is what would be sent.
 type PreviewResult struct {
-	Matches bool            `json:"matches"` // the filter lets the event through
-	Output  json.RawMessage `json:"output,omitempty"`
-	Error   string          `json:"error,omitempty"` // a filter or transform error
-	Method  string          `json:"method,omitempty"`
-	URL     string          `json:"url,omitempty"` // masked
+	Matches bool              `json:"matches"` // the filter lets the event through
+	Output  json.RawMessage   `json:"output,omitempty"`
+	Error   string            `json:"error,omitempty"` // a filter or transform error
+	Method  string            `json:"method,omitempty"`
+	URL     string            `json:"url,omitempty"` // masked
 	Headers map[string]string `json:"headers,omitempty"`
 }
 
