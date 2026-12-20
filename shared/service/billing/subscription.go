@@ -268,7 +268,7 @@ func quoteIn(ctx context.Context, q querier, orgID *uuid.UUID, plan int, currenc
 	if !ok {
 		return Quote{}, fmt.Errorf("%w: %q is not a currency code", service.ErrValidation, currency)
 	}
-	name, price, err := planPriceFor(ctx, q, plan, code)
+	name, pricing, price, err := planPriceFor(ctx, q, plan, code)
 	if err != nil {
 		return Quote{}, err
 	}
@@ -278,7 +278,7 @@ func quoteIn(ctx context.Context, q querier, orgID *uuid.UUID, plan int, currenc
 	}
 	s := GetSettings(ctx)
 	return Calculate(PriceInput{
-		Plan: plan, PlanName: name, Pricing: "fixed", Currency: code, Period: period,
+		Plan: plan, PlanName: name, Pricing: pricing, Currency: code, Period: period,
 		MonthlyMinor: price.MonthlyMinor, AnnualMinor: price.AnnualMinor, AnnualDiscountPercent: s.AnnualDiscountPercent,
 		Adjustment: adj, Promo: promo, MaxCombinedDiscount: s.MaxCombinedDiscount, Now: now.UTC(),
 	}), nil
@@ -403,6 +403,9 @@ func PreviewChange(ctx context.Context, orgID *uuid.UUID, plan int, currency str
 		if current, err = orgPlan(ctx, conn, *orgID); err != nil {
 			return Preview{}, err
 		}
+	}
+	if err := checkVisible(ctx, conn, orgID, plan, current, sub); err != nil {
+		return Preview{}, err
 	}
 	if err := checkCurrency(ctx, currency, sub); err != nil {
 		return Preview{}, err

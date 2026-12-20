@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 
 	testdb "github.com/lnk.by/shared/test/db"
@@ -160,5 +161,161 @@ func TestBillingAdminEndpoints(t *testing.T) {
 		require.Equal(t, http.StatusOK, status)
 		require.Len(t, cmp, 4)
 		assert.Equal(t, false, cmp[2]["costsMore"])
+	})
+}
+
+// planIn finds a plan by id in a list of plans decoded from JSON.
+func planIn(list []any, id float64) map[string]any {
+	for _, p := range list {
+		if m := p.(map[string]any); m["plan"] == id {
+			return m
+		}
+	}
+	return nil
+}
+
+func TestCustomPlans(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "subscription", "payment"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@custom.test")
+		orgA := createOrg(t, alice, "ComposeCorp")
+		bob := joinOrg(t, alice, orgA, "bob@custom.test", "member")
+		carol := login(t, "carol@custom.test")
+		orgB := createOrg(t, carol, "OtherCorp")
+		root := login(t, "root@test.io")
+
+		status, features := doList(t, http.MethodGet, "/billing/features", alice)
+		require.Equal(t, http.StatusOK, status)
+		choices := map[string]string{}
+		for _, f := range features {
+			if opts, _ := f["options"].([]any); len(opts) > 0 {
+				choices[f["feature"].(string)] = f["freeValue"].(string)
+			}
+		}
+		choices["max_short_urls"] = "500"
+		choices["custom_keys"] = "true"
+
+		// the composer's live price
+		status, q := do(t, http.MethodPost, "/billing/quote", alice, orgA, map[string]any{"choices": choices, "currency": "USD", "period": "month"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(500), q["quote"].(map[string]any)["amountMinor"])
+		assert.Equal(t, float64(-1), q["quote"].(map[string]any)["plan"])
+		assert.NotNil(t, q["cheaper"])
+
+		// only the organization's admins save plans
+		status, _ = do(t, http.MethodPost, "/billing/plans", bob, orgA, map[string]any{"choices": choices})
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodPost, "/billing/plans", alice, orgA, map[string]any{"choices": map[string]string{"max_short_urls": "500"}})
+		assert.Equal(t, http.StatusBadRequest, status, "every feature needs an option")
+		status, saved := do(t, http.MethodPost, "/billing/plans", alice, orgA, map[string]any{"name": "Team", "choices": choices})
+		require.Equal(t, http.StatusCreated, status)
+		plan := saved["plan"].(map[string]any)
+		id := plan["plan"].(float64)
+		path := "/billing/plans/" + strconv.Itoa(int(id))
+		assert.GreaterOrEqual(t, id, float64(1000))
+		assert.Equal(t, "owner", plan["audience"])
+		assert.Nil(t, plan["ownerOrgId"], "the owner is shown to superadmins only")
+
+		// visibility: the owner org, superadmins; not other organizations or anonymous callers
+		_, cat := do(t, http.MethodGet, "/billing/catalog", alice, orgA, nil)
+		mine := planIn(cat["plans"].([]any), id)
+		require.NotNil(t, mine)
+		assert.Equal(t, true, mine["own"])
+		assert.Equal(t, true, mine["editable"])
+		assert.Equal(t, float64(500), mine["monthlyMinor"])
+		assert.Nil(t, mine["ownerOrgId"])
+		_, cat = do(t, http.MethodGet, "/billing/catalog", carol, orgB, nil)
+		assert.Nil(t, planIn(cat["plans"].([]any), id))
+		_, cat = do(t, http.MethodGet, "/billing/catalog", "", "", nil)
+		assert.Nil(t, planIn(cat["plans"].([]any), id))
+		_, list := doList(t, http.MethodGet, "/plans", carol)
+		for _, p := range list {
+			assert.NotEqual(t, id, p["plan"])
+		}
+		_, list = doList(t, http.MethodGet, "/plans", root)
+		found := false
+		for _, p := range list {
+			if p["plan"] == id {
+				found = true
+				assert.Equal(t, orgA, p["ownerOrgId"])
+				assert.Equal(t, "ComposeCorp", p["ownerOrgName"])
+			}
+		}
+		assert.True(t, found)
+
+		// another organization can't read, edit, delete or buy it
+		status, _ = do(t, http.MethodGet, path+"/composition", carol, orgB, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+		status, _ = do(t, http.MethodPut, path, carol, orgB, map[string]any{"choices": choices})
+		assert.Equal(t, http.StatusNotFound, status)
+		status, _ = do(t, http.MethodDelete, path, carol, orgB, nil)
+		assert.Equal(t, http.StatusNotFound, status)
+		status, _ = do(t, http.MethodPost, "/billing/quote", carol, orgB, map[string]any{"plan": id, "currency": "USD", "period": "month"})
+		assert.Equal(t, http.StatusNotFound, status)
+		status, _ = do(t, http.MethodPost, "/billing/checkout", carol, orgB, map[string]any{"plan": id, "currency": "USD", "period": "month"})
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// the owner edits its draft in place and reads it back for Customize
+		choices["max_short_urls"] = "10000"
+		status, saved = do(t, http.MethodPut, path, alice, orgA, map[string]any{"name": "Team", "choices": choices})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, false, saved["versioned"])
+		status, comp := do(t, http.MethodGet, path+"/composition", alice, orgA, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "10000", comp["choices"].(map[string]any)["max_short_urls"])
+		assert.Equal(t, true, comp["editable"])
+		status, comp = do(t, http.MethodGet, "/billing/plans/2/composition", "", "", nil)
+		require.Equal(t, http.StatusOK, status, "Customize works from any plan for everyone")
+		assert.Equal(t, false, comp["editable"])
+
+		// once the organization is on it, an edit is a new plan
+		setPlan(t, orgA, int(id))
+		status, saved = do(t, http.MethodPut, path, alice, orgA, map[string]any{"name": "Team", "choices": choices})
+		require.Equal(t, http.StatusCreated, status)
+		assert.Equal(t, true, saved["versioned"])
+		assert.Equal(t, id, saved["replaces"])
+		status, _ = do(t, http.MethodDelete, path, alice, orgA, nil)
+		assert.Equal(t, http.StatusConflict, status, "in use")
+		id2 := saved["plan"].(map[string]any)["plan"].(float64)
+		status, _ = do(t, http.MethodDelete, "/billing/plans/"+strconv.Itoa(int(id2)), alice, orgA, nil)
+		assert.Equal(t, http.StatusNoContent, status, "an unused draft")
+
+		// superadmin: publish it to everyone (the owner isn't revealed); then the owner can't edit it
+		access := map[string]any{"name": "Growth", "ownerOrgId": orgA, "audience": "everyone", "editors": "superadmin", "section": "more", "pricing": "composed"}
+		status, _ = do(t, http.MethodPut, "/plans/"+strconv.Itoa(int(id))+"/access", alice, "", access)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = do(t, http.MethodPut, "/plans/"+strconv.Itoa(int(id))+"/access", root, "", map[string]any{"audience": "everyone", "editors": "owner", "ownerOrgId": orgA})
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, pub := do(t, http.MethodPut, "/plans/"+strconv.Itoa(int(id))+"/access", root, "", access)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "Growth", pub["name"])
+		_, cat = do(t, http.MethodGet, "/billing/catalog", carol, orgB, nil)
+		p := planIn(cat["plans"].([]any), id)
+		require.NotNil(t, p)
+		assert.Equal(t, "more", p["section"])
+		assert.Nil(t, p["ownerOrgId"])
+		status, _ = do(t, http.MethodPut, path, alice, orgA, map[string]any{"choices": choices})
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// a special plan for one organization: created by a superadmin, edited by superadmins only
+		status, special := do(t, http.MethodPost, "/plans", root, "", map[string]any{
+			"name": "Other special", "priceCents": 1500, "maxShortURLs": 5000, "ownerOrgId": orgB, "audience": "owner", "editors": "superadmin",
+		})
+		require.Equal(t, http.StatusCreated, status)
+		sid := special["plan"].(float64)
+		assert.GreaterOrEqual(t, sid, float64(1000))
+		_, cat = do(t, http.MethodGet, "/billing/catalog", carol, orgB, nil)
+		sp := planIn(cat["plans"].([]any), sid)
+		require.NotNil(t, sp)
+		assert.Equal(t, float64(1500), sp["monthlyMinor"])
+		assert.Equal(t, false, sp["editable"])
+		_, cat = do(t, http.MethodGet, "/billing/catalog", alice, orgA, nil)
+		assert.Nil(t, planIn(cat["plans"].([]any), sid))
+
+		// hide both again so later tests see the seeded catalog
+		for _, pid := range []float64{id, sid} {
+			status, _ = do(t, http.MethodPut, "/plans/"+strconv.Itoa(int(pid))+"/access", root, "", map[string]any{"audience": "owner", "editors": "superadmin", "pricing": "fixed"})
+			require.Equal(t, http.StatusOK, status)
+		}
 	})
 }

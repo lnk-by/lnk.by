@@ -96,7 +96,8 @@ func SetSettings(ctx context.Context, s Settings, by uuid.UUID) (Settings, error
 }
 
 // plansWithoutPrice maps every currency that appears in any price list, is configured, or is in extra
-// to the names of plans with no price in it.
+// to the names of fixed-priced plans for everyone with no price in it. (Composed plans are priced from
+// feature prices; a plan for one organization is priced in that organization's currency.)
 func plansWithoutPrice(ctx context.Context, extra []string) (map[string][]string, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -106,7 +107,8 @@ func plansWithoutPrice(ctx context.Context, extra []string) (map[string][]string
 	rows, err := conn.Query(ctx, `
 		WITH cur AS (SELECT DISTINCT currency FROM plan_price UNION SELECT unnest($1::text[]))
 		SELECT cur.currency, p.name FROM cur CROSS JOIN plan p
-		 WHERE NOT EXISTS (SELECT 1 FROM plan_price pp WHERE pp.plan = p.plan AND pp.currency = cur.currency)
+		 WHERE p.pricing = 'fixed' AND p.audience = 'everyone'
+		   AND NOT EXISTS (SELECT 1 FROM plan_price pp WHERE pp.plan = p.plan AND pp.currency = cur.currency)
 		 ORDER BY cur.currency, p.plan`, append(GetSettings(ctx).Currencies, extra...))
 	if err != nil {
 		return nil, fmt.Errorf("failed to check price lists: %w", err)
@@ -280,16 +282,20 @@ type FeatureInfo struct {
 
 // ListFeatures returns every composable feature with its options (none = not offered in the composer).
 func ListFeatures(ctx context.Context) ([]FeatureInfo, error) {
-	floor, err := entitlement.Floor(ctx)
-	if err != nil {
-		return nil, err
-	}
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
-	rows, err := conn.Query(ctx, `
+	return listFeaturesIn(ctx, conn)
+}
+
+func listFeaturesIn(ctx context.Context, q querier) ([]FeatureInfo, error) {
+	floor, err := entitlement.ResolveIn(ctx, q, entitlement.EntRoot)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `
 		SELECT o.feature, o.value, o.label, o.sort, p.currency, p.amount_minor
 		  FROM feature_option o LEFT JOIN feature_price p ON p.feature = o.feature AND p.value = o.value
 		 ORDER BY o.feature, o.sort, o.value, p.currency`)
@@ -513,23 +519,36 @@ func CompareWithComposition(ctx context.Context, currency string) ([]PlanCompari
 	return out, nil
 }
 
-// planPriceFor loads one plan's name and price in a currency; ErrNotFound for an unknown plan and
+// planPriceFor loads one plan's name, pricing and monthly price in a currency: its price list entry
+// (fixed) or the sum of its options' feature prices (composed). ErrNotFound for an unknown plan and
 // ErrValidation when it has no price in that currency.
-func planPriceFor(ctx context.Context, q querier, plan int, currency string) (string, PlanPrice, error) {
-	var name string
-	var monthly *int64
+func planPriceFor(ctx context.Context, q querier, plan int, currency string) (string, string, PlanPrice, error) {
+	info, err := entitlement.GetPlanIn(ctx, q, plan, false)
+	if err != nil {
+		return "", "", PlanPrice{}, err
+	}
 	p := PlanPrice{Plan: plan, Currency: currency}
-	err := q.QueryRow(ctx, `SELECT p.name, pp.monthly_minor, pp.annual_minor
-		FROM plan p LEFT JOIN plan_price pp ON pp.plan = p.plan AND pp.currency = $2 WHERE p.plan = $1`, plan, currency).
-		Scan(&name, &monthly, &p.AnnualMinor)
+	if info.Pricing == entitlement.PricingComposed {
+		features, err := listFeaturesIn(ctx, q)
+		if err != nil {
+			return "", "", p, err
+		}
+		amount, missing := priceValues(features, valuesOf(features, info.Entitlements), currency)
+		if len(missing) > 0 {
+			return "", "", p, fmt.Errorf("%w: plan %q has no price in %s (no %s price for %s)", service.ErrValidation, info.Name, currency, currency, strings.Join(missing, ", "))
+		}
+		p.MonthlyMinor = amount
+		return info.Name, info.Pricing, p, nil
+	}
+	var monthly *int64
+	err = q.QueryRow(ctx, "SELECT monthly_minor, annual_minor FROM plan_price WHERE plan = $1 AND currency = $2", plan, currency).
+		Scan(&monthly, &p.AnnualMinor)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
-		return "", p, fmt.Errorf("%w: plan %d", service.ErrNotFound, plan)
+	case errors.Is(err, pgx.ErrNoRows) || (err == nil && monthly == nil):
+		return "", "", p, fmt.Errorf("%w: plan %q has no price in %s", service.ErrValidation, info.Name, currency)
 	case err != nil:
-		return "", p, fmt.Errorf("failed to load the plan price: %w", err)
-	case monthly == nil:
-		return "", p, fmt.Errorf("%w: plan %q has no price in %s", service.ErrValidation, name, currency)
+		return "", "", p, fmt.Errorf("failed to load the plan price: %w", err)
 	}
 	p.MonthlyMinor = *monthly
-	return name, p, nil
+	return info.Name, info.Pricing, p, nil
 }

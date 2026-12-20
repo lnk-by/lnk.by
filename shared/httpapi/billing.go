@@ -57,6 +57,37 @@ func registerBillingRoutes(router *gin.Engine) {
 			respond(c, http.StatusOK, ps, err)
 		}
 	})
+	// Custom plans: an org admin composes plans for the active organization.
+	router.POST("/billing/plans", func(c *gin.Context) {
+		if org, ok := requireBillingAdmin(c); ok {
+			saveComposition(c, org, nil)
+		}
+	})
+	router.PUT("/billing/plans/:plan", func(c *gin.Context) {
+		if level, ok := parsePlanLevel(c); ok {
+			if org, ok := requireBillingAdmin(c); ok {
+				saveComposition(c, org, &level)
+			}
+		}
+	})
+	router.DELETE("/billing/plans/:plan", func(c *gin.Context) {
+		if level, ok := parsePlanLevel(c); ok {
+			if org, ok := requireBillingAdmin(c); ok {
+				err := billing.DeleteComposition(c.Request.Context(), billing.Composer{OrgID: org, Superadmin: authzOf(c).IsSuperadmin()}, level)
+				respond(c, http.StatusNoContent, nil, err)
+			}
+		}
+	})
+	router.GET("/billing/plans/:plan/composition", func(c *gin.Context) {
+		if level, ok := parsePlanLevel(c); ok {
+			var org *uuid.UUID
+			if !principalOf(c).IsAnonymous() {
+				org = authzOf(c).OwnerOrg()
+			}
+			cmp, err := billing.CompositionOf(c.Request.Context(), org, authzOf(c).IsSuperadmin(), level)
+			respond(c, http.StatusOK, cmp, err)
+		}
+	})
 	// Provider events: no auth; the provider's signature is checked by ParseWebhook.
 	router.POST("/billing/webhook/:provider", billingWebhook)
 
@@ -105,6 +136,17 @@ func registerBillingRoutes(router *gin.Engine) {
 			}
 			ps, err := billing.SetPlanPrices(c.Request.Context(), level, body)
 			respond(c, http.StatusOK, ps, err)
+		}
+	})
+	router.PUT("/plans/:plan/access", func(c *gin.Context) {
+		if level, ok := parsePlanLevel(c); ok && requireSuperadmin(c) {
+			var body billing.AccessInput
+			if err := c.ShouldBindJSON(&body); err != nil {
+				respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid plan access", service.ErrValidation))
+				return
+			}
+			p, err := billing.SetPlanAccess(c.Request.Context(), level, body)
+			respond(c, http.StatusOK, p, err)
 		}
 	})
 	router.GET("/billing/features", func(c *gin.Context) {
@@ -198,16 +240,9 @@ func activeProviderInfo() *providerInfo {
 	return &providerInfo{Name: p.Name(), Test: p.Test()}
 }
 
-// catalogPlan is a plan on the plans page: what it grants and what it costs in one currency.
-type catalogPlan struct {
-	entitlement.Entitlements
-	HasPrice     bool  `json:"hasPrice"`
-	MonthlyMinor int64 `json:"monthlyMinor"`
-	AnnualMinor  int64 `json:"annualMinor"` // the effective annual price (own, or 12 × monthly less the discount)
-}
-
-// billingCatalog: plans with prices in one currency, the currencies offered and the default one.
-// Open (a pricing page needs it); with an active org it also says which currency the org is billed in.
+// billingCatalog: the plans the caller sees (for everyone, plus the active org's own and current ones)
+// with prices in one currency, the currencies offered and the default one. Open (a pricing page needs
+// it); with an active org it also says which currency the org is billed in.
 func billingCatalog(c *gin.Context) {
 	ctx := c.Request.Context()
 	offered, err := billing.OfferedCurrencies(ctx)
@@ -233,28 +268,10 @@ func billingCatalog(c *gin.Context) {
 		cur = q
 	}
 	settings := billing.GetSettings(ctx)
-	plans, err := entitlement.List(ctx)
+	out, err := billing.CatalogPlans(ctx, org, authzOf(c).IsSuperadmin(), cur)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
-	}
-	prices, err := billing.ListPlanPrices(ctx)
-	if err != nil {
-		respond(c, http.StatusOK, nil, err)
-		return
-	}
-	out := make([]catalogPlan, 0, len(plans))
-	for _, p := range plans {
-		cp := catalogPlan{Entitlements: p}
-		for _, pp := range prices {
-			if pp.Plan == p.Plan && pp.Currency == cur {
-				in := billing.PriceInput{Plan: p.Plan, Currency: cur, MonthlyMinor: pp.MonthlyMinor, AnnualMinor: pp.AnnualMinor, AnnualDiscountPercent: settings.AnnualDiscountPercent}
-				cp.HasPrice, cp.MonthlyMinor = true, pp.MonthlyMinor
-				in.Period = billing.Year
-				cp.AnnualMinor = billing.Calculate(in).AmountMinor
-			}
-		}
-		out = append(out, cp)
 	}
 	respond(c, http.StatusOK, gin.H{
 		"currencies":            offered,
@@ -271,11 +288,14 @@ type planChoice struct {
 	Plan     *int           `json:"plan"`
 	Currency string         `json:"currency"`
 	Period   billing.Period `json:"period"`
+	// Quote only: an unsaved composition (feature → option value) instead of a plan, and its name.
+	Choices map[string]string `json:"choices"`
+	Name    string            `json:"name"`
 }
 
 func bindPlanChoice(c *gin.Context) (planChoice, bool) {
 	var body planChoice
-	if err := c.ShouldBindJSON(&body); err != nil || body.Plan == nil {
+	if err := c.ShouldBindJSON(&body); err != nil || (body.Plan == nil && body.Choices == nil) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: plan, currency and period are required", service.ErrValidation))
 		return body, false
 	}
@@ -295,13 +315,45 @@ func billingQuote(c *gin.Context) {
 	if !principalOf(c).IsAnonymous() {
 		org = authzOf(c).OwnerOrg()
 	}
+	if body.Plan == nil {
+		pv, err := billing.PreviewComposition(c.Request.Context(), org, body.Name, body.Choices, body.Currency, body.Period, time.Now())
+		respond(c, http.StatusOK, pv, err)
+		return
+	}
 	pv, err := billing.PreviewChange(c.Request.Context(), org, *body.Plan, body.Currency, body.Period, time.Now())
 	respond(c, http.StatusOK, pv, err)
+}
+
+// saveComposition saves a composed plan for the active organization: a new one (plan nil) or a change of
+// its own (a new version when the plan is in use).
+func saveComposition(c *gin.Context, org uuid.UUID, plan *int) {
+	var body struct {
+		Name    string            `json:"name"`
+		Choices map[string]string `json:"choices"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil || body.Choices == nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: choices are required", service.ErrValidation))
+		return
+	}
+	by := billing.Composer{OrgID: org, Superadmin: authzOf(c).IsSuperadmin()}
+	saved, err := billing.SaveComposition(c.Request.Context(), by, plan, body.Name, body.Choices)
+	if err == nil && !by.Superadmin {
+		saved.Plan.OwnerOrgID, saved.Plan.OwnerOrgName, saved.Plan.ReplacedBy = nil, nil, nil
+	}
+	status := http.StatusOK
+	if plan == nil || saved.Versioned {
+		status = http.StatusCreated
+	}
+	respond(c, status, saved, err)
 }
 
 func billingCheckout(c *gin.Context, org uuid.UUID) {
 	body, ok := bindPlanChoice(c)
 	if !ok {
+		return
+	}
+	if body.Plan == nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: save the plan before checking out", service.ErrValidation))
 		return
 	}
 	ctx := c.Request.Context()
