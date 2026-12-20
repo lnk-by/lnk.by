@@ -20,8 +20,15 @@ export interface ShortURL {
   totalLimit: number;
   dailyLimit: number;
   hourlyLimit: number;
+  // Forward the click's utm_* (and a QR scan's qr=<ref>) to the target: "inherit" = the org default.
+  utmPassthrough: "inherit" | "on" | "off";
   createdAt: string;
   updatedAt: string;
+}
+
+// An organization's defaults for its short links.
+export interface LinkSettings {
+  utmPassthrough: boolean;
 }
 
 // Cached Open Graph preview of a short link's target (thumbnail card shown in messengers).

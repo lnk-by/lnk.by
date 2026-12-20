@@ -8,6 +8,9 @@ import { getShortUrlBase, shortUrl } from "../lib/config";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
+import { UtmBuilder } from "../components/UtmBuilder";
+import { session } from "../lib/session";
+import type { Passthrough } from "../lib/utm";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
@@ -215,7 +218,17 @@ export default function Links() {
   const [previews, setPreviews] = useState<Record<string, LinkPreview>>({});
   const [routerTargets, setRouterTargets] = useState<Record<string, string[]>>({}); // routerId → dest keys
   const [shareMsg, setShareMsg] = useState("");
-  const [editing, setEditing] = useState<{ key: string; from: string; until: string; full: ShortURL; saving: boolean; error: string | null } | null>(null);
+  const [editing, setEditing] = useState<{
+    key: string;
+    from: string;
+    until: string;
+    target: string;
+    passthrough: Passthrough;
+    full: ShortURL;
+    saving: boolean;
+    error: string | null;
+  } | null>(null);
+  const [orgUtmDefault, setOrgUtmDefault] = useState<boolean | null>(null); // org's UTM passthrough default (null = unknown)
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
@@ -466,7 +479,18 @@ export default function Links() {
   async function openEdit(key: string) {
     try {
       const su = await api.getShortURL(key); // full record — the update replaces everything but the owner
-      setEditing({ key, from: toLocalInput(new Date(su.validFrom)), until: toLocalInput(new Date(su.validUntil)), full: su, saving: false, error: null });
+      setEditing({
+        key,
+        from: toLocalInput(new Date(su.validFrom)),
+        until: toLocalInput(new Date(su.validUntil)),
+        target: su.target,
+        passthrough: su.utmPassthrough ?? "inherit",
+        full: su,
+        saving: false,
+        error: null,
+      });
+      const oid = session.orgId;
+      if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't load that link."));
     }
@@ -484,10 +508,21 @@ export default function Links() {
       setEditing({ ...editing, error: capMessage(ent?.name, capSec) });
       return;
     }
+    const target = editing.target.trim();
+    if (!target) {
+      setEditing({ ...editing, error: t("A destination URL is required.") });
+      return;
+    }
     setEditing({ ...editing, saving: true, error: null });
     try {
-      await api.updateShortURL(editing.key, { ...editing.full, validFrom: from.toISOString(), validUntil: until.toISOString() });
-      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
+      await api.updateShortURL(editing.key, {
+        ...editing.full,
+        target,
+        utmPassthrough: editing.passthrough,
+        validFrom: from.toISOString(),
+        validUntil: until.toISOString(),
+      });
+      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
       setEditing(null);
     } catch (e) {
       setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : t("Couldn't save.") });
@@ -1058,7 +1093,7 @@ export default function Links() {
           <div className="modal edit-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <div>
-                <h2>{t("Active window")}</h2>
+                <h2>{t("Edit link")}</h2>
                 <div className="sub mono" dir="ltr">{editing.key}</div>
               </div>
               <button className="iconbtn" onClick={() => setEditing(null)} aria-label={t("Close")}>✕</button>
@@ -1093,6 +1128,16 @@ export default function Links() {
                   )}
                 </div>
               ) : null}
+              <UtmBuilder
+                target={editing.target}
+                onTarget={(v) => setEditing({ ...editing, target: v })}
+                passthrough={editing.passthrough}
+                onPassthrough={(v) => setEditing({ ...editing, passthrough: v })}
+                orgDefault={orgUtmDefault}
+                editTarget={!editing.full.landingPageId && !editing.full.routerId}
+                shortLink={shortBase ? shortUrl(shortBase, editing.key) : editing.key}
+              />
+              <h3 className="edit-subhead">{t("Active window")}</h3>
               <label className="sched-field">
                 <span>{t("Active from")}</span>
                 <input type="datetime-local" value={editing.from} onChange={(e) => setEditing({ ...editing, from: e.target.value })} />

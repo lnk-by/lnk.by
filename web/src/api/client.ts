@@ -50,6 +50,7 @@ import type {
   RouterBranch,
   Setting,
   ShortURL,
+  LinkSettings,
   LinkPreview,
   Stats,
   StatsSummary,
@@ -262,6 +263,9 @@ export const api = {
     request<{ expectedCountry: string }>(`/organizations/${orgId}/expected-country`, { orgScoped: true }),
   setOrgExpectedCountry: (orgId: string, expectedCountry: string) =>
     request<{ expectedCountry: string }>(`/organizations/${orgId}/expected-country`, { method: "PUT", body: { expectedCountry }, orgScoped: true }),
+  getOrgLinkSettings: (orgId: string) => request<LinkSettings>(`/organizations/${orgId}/link-settings`, { orgScoped: true }),
+  setOrgLinkSettings: (orgId: string, body: LinkSettings) =>
+    request<LinkSettings>(`/organizations/${orgId}/link-settings`, { method: "PUT", body, orgScoped: true }),
 
   // personal (org-less) user entitlements — superadmin comps an individual account
   customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),
@@ -433,7 +437,7 @@ export const api = {
   deleteCampaign: (id: string) => request<unknown>(`/campaigns/${id}`, { method: "DELETE", orgScoped: true }),
 
   createShortURL: (
-    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string; landingPageId?: string },
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string; landingPageId?: string; utmPassthrough?: "inherit" | "on" | "off" },
     opts?: { anonymous?: boolean },
   ) =>
     request<ShortURL>("/shorturls", {
