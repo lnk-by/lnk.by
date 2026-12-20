@@ -40,32 +40,62 @@ export const langKey = (key: string, lang: string, def: string) => (lang === def
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 
-// The translatable keys of a page: top-level fields, and per list field its items' fields.
+// The translatable keys of a page: top-level fields, and per list field its items' fields (a visit
+// card's contacts: their labels).
 function textKeys(fields: TemplateField[]) {
   const top = fields.filter(translatable).map((f) => f.key);
-  const lists = fields.filter((f) => f.type === "list").map((f) => ({ key: f.key, item: (f.item ?? []).filter(translatable).map((x) => x.key) }));
+  const lists = fields
+    .filter((f) => f.type === "list" || f.type === "channels")
+    .map((f) => ({ key: f.key, item: f.type === "channels" ? ["label"] : (f.item ?? []).filter(translatable).map((x) => x.key) }));
   return { top, lists };
 }
 
-function eachText(config: PageConfig, fields: TemplateField[], fn: (obj: Item, key: string) => void) {
+const arr = (v: unknown) => (Array.isArray(v) ? (v as Item[]) : []);
+
+// A menu's category groups and their categories: objects with a translatable name. usedOnly: just the
+// categories some dish has, and their groups (the others never show on the page).
+function catObjects(config: PageConfig, fields: TemplateField[], usedOnly = false): Item[] {
+  const used = new Set<unknown>();
+  if (usedOnly) for (const it of arr(config.items)) for (const id of Array.isArray(it.categories) ? it.categories : []) used.add(id);
+  const out: Item[] = [];
+  for (const f of fields) {
+    if (f.type !== "categoryGroups") continue;
+    for (const g of arr(config[f.key])) {
+      const cats = arr(g.categories).filter((c) => !usedOnly || used.has(c.id));
+      if (cats.length || !usedOnly) out.push(g, ...cats);
+    }
+  }
+  return out;
+}
+
+function eachText(config: PageConfig, fields: TemplateField[], fn: (obj: Item, key: string) => void, usedOnly = false) {
   const { top, lists } = textKeys(fields);
   for (const k of top) fn(config, k);
   for (const l of lists) for (const it of (config[l.key] as Item[] | undefined) ?? []) for (const k of l.item) fn(it, k);
+  for (const c of catObjects(config, fields, usedOnly)) fn(c, "name");
 }
 
 // How many texts lang still lacks: the default has words, the translation is empty. A value without
 // letters (a price, a number) reads the same in every language.
 export function missingCount(config: PageConfig, fields: TemplateField[], lang: string): number {
   let n = 0;
-  eachText(config, fields, (obj, k) => {
-    if (/\p{L}/u.test(str(obj[k])) && !str(obj[`${k}@${lang}`]).trim()) n++;
-  });
+  eachText(
+    config,
+    fields,
+    (obj, k) => {
+      if (/\p{L}/u.test(str(obj[k])) && !str(obj[`${k}@${lang}`]).trim()) n++;
+    },
+    true, // a menu category no dish has never shows: nothing to translate yet
+  );
   return n;
 }
 
 function clone(config: PageConfig, fields: TemplateField[]): PageConfig {
   const next: PageConfig = { ...config };
-  for (const f of fields) if (f.type === "list" && Array.isArray(next[f.key])) next[f.key] = (next[f.key] as Item[]).map((it) => ({ ...it }));
+  for (const f of fields) {
+    if ((f.type === "list" || f.type === "channels") && Array.isArray(next[f.key])) next[f.key] = (next[f.key] as Item[]).map((it) => ({ ...it }));
+    if (f.type === "categoryGroups" && Array.isArray(next[f.key])) next[f.key] = arr(next[f.key]).map((g) => ({ ...g, categories: arr(g.categories).map((c) => ({ ...c })) }));
+  }
   return next;
 }
 
@@ -82,7 +112,8 @@ export function removeLanguage(config: PageConfig, fields: TemplateField[], lang
     for (const k of Object.keys(obj)) if (k.endsWith(`@${lang}`)) delete obj[k];
   };
   strip(next);
-  for (const f of fields) if (f.type === "list") for (const it of (next[f.key] as Item[] | undefined) ?? []) strip(it);
+  for (const f of fields) if (f.type === "list" || f.type === "channels") for (const it of (next[f.key] as Item[] | undefined) ?? []) strip(it);
+  for (const c of catObjects(next, fields)) strip(c);
   return next;
 }
 
@@ -142,6 +173,12 @@ export function copyTexts(config: PageConfig, fields: TemplateField[], lang: str
       if (i >= mine.length) unmatched++;
       else for (const k of l.item) put(mine[i], it, k);
     });
+  }
+  // menu categories pair up by id (pages made from the same starter share them)
+  const theirCats = new Map(catObjects(other, fields).map((c) => [c.id, c]));
+  for (const c of catObjects(next, fields)) {
+    const o = theirCats.get(c.id);
+    if (o) put(c, o, "name");
   }
   return { config: next, copied, replaced, unmatched };
 }
