@@ -210,3 +210,20 @@ func TestRedirectWithinLimit(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
+
+func TestIsPublicIPSpecialPurposeRanges(t *testing.T) {
+	for _, s := range []string{
+		"0.1.2.3", "100.64.0.1", "100.100.100.200", "100.127.255.255", "192.0.0.8", "198.18.0.1", "198.19.255.255",
+		"240.0.0.1", "255.255.255.255", "100::1", "2001::1", "fec0::1",
+		"2002:7f00:0001::1",  // 6to4 of 127.0.0.1
+		"2002:a9fe:a9fe::1",  // 6to4 of 169.254.169.254
+		"64:ff9b::7f00:1",    // NAT64 of 127.0.0.1
+		"64:ff9b::a9fe:a9fe", // NAT64 of 169.254.169.254
+		"64:ff9b:1::a00:1",   // local NAT64 of 10.0.0.1
+	} {
+		assert.False(t, IsPublicIP(net.ParseIP(s)), "%s must be refused", s)
+	}
+	for _, s := range []string{"100.63.255.255", "100.128.0.0", "198.17.255.255", "198.20.0.0", "2002:0808:0808::1", "64:ff9b::808:808"} {
+		assert.True(t, IsPublicIP(net.ParseIP(s)), "%s is public", s)
+	}
+}
