@@ -24,6 +24,7 @@ import AdminSettings from "./routes/AdminSettings";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
 import ExtensionConnect from "./routes/ExtensionConnect";
+import FakeCheckout from "./routes/FakeCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import { BlockedOverlay } from "./components/BlockedOverlay";
 import { LanguageSelect } from "./components/LanguageSelect";
@@ -49,6 +50,7 @@ export default function App() {
       <Route path="/invite/:token" element={<AcceptInvite />} />
       <Route path="/superadmin-invite/:token" element={<SuperadminAccept />} />
       <Route path="/extension/connect" element={<ExtensionConnect />} />
+      <Route path="/billing/fake/checkout/:id" element={<FakeCheckout />} />
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />

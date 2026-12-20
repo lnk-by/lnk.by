@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { BundleEditor } from "../components/BundleEditor";
-import type { Plan } from "../api/types";
+import { BillingSettingsTab, FeaturePricesTab, PlanPricesEditor } from "../components/BillingAdmin";
+import type { BillingSettings, Plan, PlanComparison, PlanPrice } from "../api/types";
 import { t } from "../lib/i18n";
 import { rich } from "../lib/rich";
 
@@ -38,7 +39,6 @@ const EMPTY: Plan = {
 
 // Functions, not module constants: the labels are translated in the current UI language.
 const nums = (): { key: keyof Plan; label: string }[] => [
-  { key: "priceCents", label: t("Price (cents)") },
   { key: "maxShortURLs", label: t("Max short URLs  (-1 = unlimited)") },
   { key: "maxCampaigns", label: t("Max campaigns  (-1 = unlimited)") },
   { key: "maxUrlsPerCampaign", label: t("Max URLs per campaign  (-1 = unlimited)") },
@@ -90,16 +90,24 @@ function PlanFields({
         <span>{t("Name")}</span>
         <input type="text" value={value.name} onChange={(e) => set("name", e.target.value)} />
       </label>
-      <label className="af">
-        <span>{t("Currency")}</span>
-        <input
-          type="text"
-          dir="ltr"
-          value={value.currency}
-          maxLength={3}
-          onChange={(e) => set("currency", e.target.value.toUpperCase())}
-        />
-      </label>
+      {!lockLevel && (
+        <>
+          <label className="af">
+            <span>{t("Monthly price (cents)")}</span>
+            <input type="number" value={value.priceCents} onChange={(e) => set("priceCents", Number(e.target.value))} />
+          </label>
+          <label className="af">
+            <span>{t("Currency")}</span>
+            <input
+              type="text"
+              dir="ltr"
+              value={value.currency}
+              maxLength={3}
+              onChange={(e) => set("currency", e.target.value.toUpperCase())}
+            />
+          </label>
+        </>
+      )}
       <label className="af">
         <span>{t("API token lifetimes  (e.g. 24h,30d,never; first = default)")}</span>
         <input type="text" dir="ltr" value={value.apiTokenTtls} onChange={(e) => set("apiTokenTtls", e.target.value)} />
@@ -130,11 +138,17 @@ function PlanFields({
 
 function PlanCard({
   initial,
+  prices,
+  comparisons,
   onSaved,
+  onPricesSaved,
   onDeleted,
 }: {
   initial: Plan;
+  prices: PlanPrice[];
+  comparisons: Record<string, PlanComparison | undefined>;
   onSaved: (p: Plan) => void;
+  onPricesSaved: () => void;
   onDeleted: (level: number) => void;
 }) {
   const confirm = useConfirm();
@@ -191,12 +205,20 @@ function PlanCard({
           {busy === "del" ? <span className="spinner" /> : t("Delete")}
         </button>
       </div>
+      <PlanPricesEditor plan={initial.plan} initial={prices} comparisons={comparisons} onSaved={onPricesSaved} />
     </div>
   );
 }
 
+type Tab = "plans" | "features" | "settings";
+
 export default function PlanAdmin() {
+  const [tab, setTab] = useState<Tab>("plans");
   const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [prices, setPrices] = useState<PlanPrice[]>([]);
+  const [currencies, setCurrencies] = useState<string[]>(["USD"]);
+  // currency → plan → its comparison with the composed price
+  const [comparisons, setComparisons] = useState<Record<string, Record<number, PlanComparison>>>({});
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<Plan>({ ...EMPTY });
@@ -213,10 +235,25 @@ export default function PlanAdmin() {
         return;
       }
       setPlans(await api.listPlans());
+      await loadPrices();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Failed to load."));
     }
   }, []);
+
+  // Prices per currency, the billing currencies and each plan's composed-price comparison.
+  async function loadPrices() {
+    const [list, settings] = await Promise.all([api.listPlanPrices(), api.billingSettings()]);
+    setPrices(list);
+    await applySettings(settings, list);
+  }
+
+  async function applySettings(settings: BillingSettings, list = prices) {
+    setCurrencies(settings.currencies);
+    const curs = Array.from(new Set([...settings.currencies, ...list.map((p) => p.currency)]));
+    const entries = await Promise.all(curs.map(async (c) => [c, await api.planComposition(c)] as const));
+    setComparisons(Object.fromEntries(entries.map(([c, cmp]) => [c, Object.fromEntries(cmp.map((x) => [x.plan, x]))])));
+  }
 
   useEffect(() => {
     void load();
@@ -229,6 +266,7 @@ export default function PlanAdmin() {
       await api.createPlan(adding);
       setAdding({ ...EMPTY });
       setPlans(await api.listPlans());
+      await loadPrices();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Create failed."));
     } finally {
@@ -255,7 +293,23 @@ export default function PlanAdmin() {
 
       {error && <div className="err">{error}</div>}
 
-      {plans === null ? (
+      <div className="tabs" role="tablist">
+        <button role="tab" aria-selected={tab === "plans"} onClick={() => setTab("plans")}>
+          {t("Plans")}
+        </button>
+        <button role="tab" aria-selected={tab === "features"} onClick={() => setTab("features")}>
+          {t("Feature prices")}
+        </button>
+        <button role="tab" aria-selected={tab === "settings"} onClick={() => setTab("settings")}>
+          {t("Billing settings")}
+        </button>
+      </div>
+
+      {tab === "features" ? (
+        <FeaturePricesTab currencies={currencies} />
+      ) : tab === "settings" ? (
+        <BillingSettingsTab onSaved={(s) => void applySettings(s)} />
+      ) : plans === null ? (
         <div className="card">
           <div className="empty">
             <span className="spinner" /> {t("Loading…")}
@@ -267,7 +321,13 @@ export default function PlanAdmin() {
             <PlanCard
               key={p.plan}
               initial={p}
-              onSaved={(u) => setPlans((cur) => (cur ?? []).map((x) => (x.plan === u.plan ? u : x)))}
+              prices={prices.filter((x) => x.plan === p.plan)}
+              comparisons={Object.fromEntries(Object.entries(comparisons).map(([c, m]) => [c, m[p.plan]]))}
+              onPricesSaved={() => void loadPrices().catch((e) => setError(e instanceof Error ? e.message : t("Failed to load.")))}
+              onSaved={(u) => {
+                setPlans((cur) => (cur ?? []).map((x) => (x.plan === u.plan ? u : x)));
+                void loadPrices().catch(() => {}); // the limits changed: refresh the composed-price comparison
+              }}
               onDeleted={(level) => setPlans((cur) => (cur ?? []).filter((x) => x.plan !== level))}
             />
           ))}

@@ -143,7 +143,8 @@ export interface PendingInvitation {
 export interface Setting {
   key: string;
   label: string;
-  kind: "string" | "duration" | "bool" | "email";
+  kind: "string" | "duration" | "bool" | "email" | "percent" | "currencies";
+  optional?: boolean;
   secret: boolean;
   default: string;
   help?: string;
@@ -411,4 +412,149 @@ export interface Channel {
   enabled: boolean;
   actions?: string[]; // for type "phone": which phone-based actions to expose (call | sms | whatsapp | signal | viber | facetime)
   label?: string;
+}
+
+// --- Billing (docs/BILLING.md). Money is an integer in minor units (cents) plus a currency code. ---
+export type BillingPeriod = "month" | "year";
+
+export interface PaymentProviderInfo {
+  name: string;
+  test: boolean; // moves no real money: show "Test payments"
+}
+
+export interface CatalogPlan extends Entitlements {
+  hasPrice: boolean;
+  monthlyMinor: number;
+  annualMinor: number; // effective annual price
+}
+
+export interface BillingCatalog {
+  currencies: string[];
+  currency: string;
+  defaultCurrency: string;
+  lockedCurrency: string | null;
+  annualDiscountPercent: number;
+  provider: PaymentProviderInfo | null;
+  plans: CatalogPlan[];
+}
+
+export interface QuoteLine {
+  kind: "list" | "annual" | "adjustment" | "promo" | "cap";
+  amountMinor: number;
+  percent?: number;
+  code?: string;
+}
+
+export interface Quote {
+  plan: number;
+  planName: string;
+  currency: string;
+  period: BillingPeriod;
+  pricing: "fixed" | "composed";
+  monthlyMinor: number;
+  listMinor: number;
+  lines: QuoteLine[];
+  amountMinor: number;
+  computedAt: string;
+}
+
+export interface PlanChange {
+  kind: "new" | "upgrade" | "downgrade" | "resume" | "same";
+  effective: "now" | "period_end";
+  chargeMinor: number;
+  creditMinor: number;
+}
+
+export interface Subscription {
+  id: string;
+  orgId: string;
+  plan: number;
+  planName: string;
+  currency: string;
+  period: BillingPeriod;
+  status: "trialing" | "active" | "past_due" | "canceled";
+  quote: Quote;
+  periodStart: string;
+  periodEnd: string;
+  pendingPlan: number | null;
+  pendingPlanName: string | null;
+  pendingPeriod: BillingPeriod | null;
+  provider: string;
+  cancelAtEnd: boolean;
+  retryCount: number;
+  nextRetryAt: string | null;
+}
+
+export interface BillingPreview {
+  quote: Quote;
+  change: PlanChange;
+  subscription: Subscription | null;
+}
+
+export interface CheckoutResult {
+  status: "redirect" | "applied" | "scheduled" | "pending";
+  url?: string;
+  paymentId?: string;
+  message?: string;
+  change: PlanChange;
+  quote: Quote;
+}
+
+export interface BillingState {
+  plan: number;
+  planName: string;
+  status?: Subscription["status"];
+  subscription?: Subscription | null; // admins only
+  provider: PaymentProviderInfo | null;
+  fakeDeclines?: boolean; // superadmin + test provider
+}
+
+export interface Payment {
+  id: string;
+  orgId: string;
+  subscription: string | null;
+  kind: "initial" | "renewal" | "proration" | "refund";
+  amountMinor: number;
+  currency: string;
+  quote: Quote;
+  status: "pending" | "succeeded" | "failed";
+  provider: string;
+  message: string | null;
+  createdAt: string;
+}
+
+export interface PlanPrice {
+  plan?: number;
+  currency: string;
+  monthlyMinor: number;
+  annualMinor: number | null;
+}
+
+export interface FeatureOption {
+  value: string;
+  label?: string | null;
+  sort: number;
+  prices: Record<string, number>;
+}
+
+export interface FeatureInfo {
+  feature: string;
+  kind: "count" | "bool" | "level" | "ttl" | "ttls";
+  freeValue: string;
+  options: FeatureOption[];
+}
+
+export interface PlanComparison {
+  plan: number;
+  name: string;
+  priceMinor: number | null;
+  composed: { amountMinor: number; choices: Record<string, string>; missing: string[] };
+  savingPercent: number;
+  costsMore: boolean;
+}
+
+export interface BillingSettings {
+  annualDiscountPercent: number;
+  maxCombinedDiscount: number | null;
+  currencies: string[];
 }
