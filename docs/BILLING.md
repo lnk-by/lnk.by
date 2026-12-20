@@ -13,8 +13,8 @@ and billing never decides a capability by itself; it only chooses which plan an 
 1. Standard plans (Free, Starter, Pro, Enterprise) with a monthly and an annual price.
 2. An organization admin **composes a custom plan** from priced features and may change it at any
    time; the price follows.
-3. A superadmin may **publish** a copy of a custom plan for everyone, under a separate "Custom plans"
-   section, and may create a **special plan** for one organization.
+3. A superadmin may **publish** a custom plan for everyone, under a separate "Custom plans"
+   section (or later as a standard plan), and may create a **special plan** for one organization.
 4. A superadmin may give one organization a **personal price**: a percent off, an amount off, or a
    fixed price that ignores the computed one.
 5. **Promo codes** with a percent discount, a redeem window, a duration, and limits.
@@ -29,7 +29,7 @@ billing, a customer-facing billing history beyond a simple list.
 | Term | Meaning |
 |------|---------|
 | **Billing account** | Who pays: an organization, or an independent (org-less) user. Below, "organization" stands for both. |
-| **Plan** | A row in `plan`: a name, prices, and (through `def:org:N`) the capabilities it grants. |
+| **Plan** | A row in `plan`: a name, prices, who sees and edits it, and (through `def:org:N`) the capabilities it grants. |
 | **Feature price** | The price of one value of one capability, e.g. "500 short links: $3/month". |
 | **List price** | A plan's price before any discount, for one currency and one billing period. |
 | **Subscription** | An organization's current plan, currency, period, the price it agreed to, and its renewal date. |
@@ -37,33 +37,56 @@ billing, a customer-facing billing history beyond a simple list.
 | **Promo code** | A code a customer enters for a percent discount. |
 | **Money** | An integer amount in minor units (cents, agorot) plus an ISO-4217 currency code. Never a float. |
 
-## Plan kinds
+## Who sees and edits a plan
 
-All plans live in the existing `plan` table, with a new `kind`:
+There are no plan *kinds*. Every plan in the existing `plan` table has the same shape, and a few
+columns say who it belongs to, who sees it, who edits it, and how it is priced:
 
-| Kind | Created by | Visible to | On the plans page |
-|------|-----------|-----------|-------------------|
-| `standard` | superadmin | everyone | the main row of plan cards |
-| `custom` | an organization admin (the composer) | that organization's admins + superadmins | "Your plan" |
-| `published` | superadmin, by duplicating a custom plan | everyone | a collapsed **Custom plans** section |
-| `special` | superadmin | the one organization it is assigned to + superadmins | "Your plan" |
+| Column | Values | Meaning |
+|--------|--------|---------|
+| `owner_org_id` | NULL / an organization | NULL = a platform plan; otherwise the organization it was made for |
+| `audience` | `owner` / `everyone` | who sees it on the plans page (superadmins always see every plan) |
+| `editors` | `owner` / `superadmin` | who may change it: the owner organization's admins, or superadmins only (superadmins can always edit) |
+| `section` | `main` / `more` | where an `everyone` plan appears: the main row of plan cards, or the collapsed **Custom plans** section |
+| `pricing` | `composed` / `fixed` | price = the sum of its options' feature prices, or a price set by hand (`plan_price`) |
 
-- `plan.plan` stays the integer key. Standard plans keep 0–99; other kinds take ids from a
-  sequence starting at 1000, so the `def:org:N` / `def:usr:N` naming convention still works for
-  every plan and resolution code doesn't change.
-- `custom` and `special` plans carry `owner_org_id`. `published` and `standard` plans have none.
-- **Publishing copies.** A published plan is a detached copy: it gets its own bundle, its own name,
-  and no link to the organization it came from, so later changes there don't touch it and the source
-  organization isn't revealed.
-- **Custom plans are immutable once subscribed to.** Saving the composer creates a new custom plan
-  row; the subscription moves to it (immediately or at renewal, see *Changing plans*). The old row
-  is kept for history. This makes the price lock and the duplicate trivial, and a superadmin can
-  always see exactly what an organization agreed to.
-- Standard plans stay editable as today: changing a standard plan's limits affects everyone on it at
-  once. Changing its **price** does not affect current subscribers until their renewal (price lock).
+One rule ties them: an `everyone` plan is edited by superadmins only (`audience = everyone` ⇒
+`editors = superadmin`), because other organizations may be paying for it.
 
-The plans page order is: standard plans by price, then "Your plan" if the organization has a custom
-or special plan, then the collapsed "Custom plans" section, then **Build your own**.
+What used to be the kinds is now just a combination:
+
+| Was | `owner_org_id` | `audience` | `editors` | `section` | `pricing` |
+|-----|---------------|-----------|----------|----------|----------|
+| standard (Free, Starter, Pro…) | NULL | everyone | superadmin | main | fixed |
+| custom (from the composer) | the org | owner | owner | — | composed |
+| published | NULL or the org | everyone | superadmin | more | composed or fixed |
+| special (for one customer) | the org | owner | superadmin | — | fixed or composed |
+
+So a plan moves along a path just by changing these columns, without copying: an organization's
+custom plan → published (`audience = everyone`, `editors = superadmin`, `section = more`, and a
+name) → standard (`section = main`, and usually `pricing = fixed` to give it a bundle discount).
+The organization that composed it stays subscribed to the same plan throughout.
+
+- **The owner is shown to superadmins only.** Publishing a plan doesn't reveal which organization
+  composed it; a superadmin may also clear `owner_org_id` when publishing.
+- **The plans page** shows the `main` plans by price, then "Your plan" (the plan the organization is
+  on, if it isn't one of those), then the plans the organization owns, then the collapsed
+  **Custom plans** section with the `more` plans, then **Build your own**.
+- `plan.plan` stays the integer key. The seeded plans keep 0–3; new plans take ids from a sequence
+  starting at 1000, so the `def:org:N` / `def:usr:N` naming convention still works for every plan
+  and resolution code doesn't change. The number no longer means "higher = more"; order is by `sort`
+  and price.
+- **An organization's edit makes a new plan.** When an owner organization changes its plan in the
+  composer, the change is saved as a new plan row (same owner, same access) and the subscription
+  moves to it, immediately or at renewal (see *Changing plans*). The old row is kept, so the price
+  lock holds and a superadmin can always see exactly what the organization agreed to. Once a plan is
+  published it is edited by superadmins only; the organization that composed it changes its own
+  plan through **Customize** (below), which never touches the public one.
+- **A superadmin's edit applies in place**, as plan editing works today: changing a plan's limits
+  affects everyone on it at once. Changing its **price** does not affect current subscribers until
+  their renewal (price lock).
+- The composer can also start **from any visible plan**: "Customize" copies its options into a new
+  plan owned by the organization.
 
 ## Feature prices
 
@@ -131,7 +154,7 @@ CREATE TABLE plan_price (
 - **Prices shown include VAT where the local market expects it** (Israel). That is a property of the
   price list (`currency_setting.prices_include_tax`), handed to the provider at checkout.
 - **Annual discount**: a system setting, default **17 %**, shown as "2 months free". A plan may set its
-  own annual price instead (`annual_minor`). Custom plans use the system discount.
+  own annual price instead (`annual_minor`). Composed plans use the system discount.
 - **Rounding**: every percentage is applied in minor units, rounded half-up, at each step of the
   calculation below.
 
@@ -218,8 +241,8 @@ Later: batches of single-use codes, referral codes (both sides get a discount).
 
 For one organization, plan, currency and period, at a given moment:
 
-1. **List price**: the plan's `plan_price` (standard, published, special plans) or the sum of its
-   options' `feature_price` (custom plans). Annual: `annual_minor`, else monthly × 12 × (1 − discount).
+1. **List price**: the plan's `plan_price` (`pricing = fixed`) or the sum of its options'
+   `feature_price` (`pricing = composed`). Annual: `annual_minor`, else monthly × 12 × (1 − discount).
 2. **Adjustment** (if any, and not expired): `fixed` replaces the price and ends the calculation;
    `percent` and `amount` reduce it.
 3. **Promo** (if redeemed, still running, and eligible): its percent off the result of step 2.
@@ -358,10 +381,10 @@ remembers its provider, so switching providers later only affects new subscripti
 | Action | Who |
 |--------|-----|
 | Edit feature options and prices, plan prices, annual discount, combined-discount cap | superadmin |
-| Create / edit / delete standard and special plans; publish a custom plan | superadmin |
+| Create, edit and delete any plan; change who sees and edits a plan (publish, make standard, make special) | superadmin |
 | Set or remove a personal price; start a trial; change a locked currency | superadmin |
 | Manage promo codes | superadmin |
-| Compose and change the organization's custom plan; choose plan, currency, period; check out; cancel | organization admin |
+| Compose plans for the organization and change those with `editors = owner`; choose plan, currency, period; check out; cancel | organization admin |
 | Enter a promo code | organization admin (or the user at signup) |
 | See the organization's plan, price and payments | organization admins; members see the plan name only |
 
@@ -372,8 +395,8 @@ what, old and new value.
 
 Customer side:
 
-- `GET /billing/catalog?currency=` → plans visible to the caller (standard, published, their own custom
-  or special), feature options with prices, currencies offered, the default currency.
+- `GET /billing/catalog?currency=` → plans visible to the caller (`audience = everyone`, plus their
+  organization's own), feature options with prices, currencies offered, the default currency.
 - `POST /billing/quote` → the quote for `{plan | composition, currency, period, promo}`; no side effects.
 - `POST /billing/checkout` → starts checkout for a quote; returns the provider URL, or applies at once
   when the amount is 0 or the change is a downgrade.
@@ -384,8 +407,9 @@ Superadmin side:
 
 - `PUT /billing/features/:feature/options` — options and their prices.
 - `PUT /plans/:plan/prices` — a plan's prices per currency.
-- `POST /plans/:plan/publish` — duplicate a custom plan as `published`, with a name.
-- `POST /plans` with `kind: special, ownerOrgId` — special plan for one organization.
+- `PUT /plans/:plan/access` — `ownerOrgId`, `audience`, `editors`, `section`, `pricing`, name: publish,
+  make standard, or create a special plan (`POST /plans` with an owner and `editors = superadmin`).
+- `POST /billing/plans` — an organization admin saves a composed plan (owner = their organization).
 - `PUT /organizations/:id/price-adjustment` · `DELETE …` — personal price.
 - `POST /organizations/:id/trial` — start a trial.
 - `GET/POST/PUT /billing/promo-codes`, `GET /billing/promo-codes/:code/redemptions`.
@@ -406,7 +430,8 @@ Superadmin side:
 
 ## Migration from today
 
-- `plan` gets `kind`, `owner_org_id`, `sort`. Existing rows become `standard`.
+- `plan` gets `owner_org_id`, `audience`, `editors`, `section`, `pricing`, `sort`. Existing rows become
+  `NULL, everyone, superadmin, main, fixed`.
 - `plan.price_cents` / `plan.currency` move to `plan_price` (USD) and are dropped in a later migration.
 - Organizations on a paid plan today have no subscription. They stay as they are (treated as granted
   by a superadmin) until they go through checkout; a superadmin can move them.
@@ -418,7 +443,7 @@ Superadmin side:
 2. **Foundations**: money, `plan_price`, feature options and prices, the annual discount, the quote,
    subscriptions with the price lock, the payment interface and the fake provider, checkout, the
    renewal loop. The plans page switches to checkout.
-3. **Custom plans**: the composer, publishing, special plans.
+3. **Custom plans**: the composer, plan access (publish, make standard, special plans).
 4. **Discounts**: personal prices, promo codes, trials.
 5. **A real provider**.
 
