@@ -127,11 +127,18 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats)
 }
 
+// clampSQL picks the plan $1 itself when it exists. A missing plan below 1000 (the hand-numbered
+// tiers, where a higher number is more) falls back to the highest platform tier below it. Ids from
+// 1000 up come from a sequence and are not ranks: a missing one is not clamped (its def:org:N bundle,
+// which deleting a plan leaves in place, still resolves).
+const clampSQL = `COALESCE((SELECT plan FROM plan WHERE plan = $1),
+	(SELECT plan FROM plan WHERE $1 < 1000 AND plan <= $1 AND owner_org_id IS NULL ORDER BY plan DESC LIMIT 1))`
+
 // planIdentity fills Name/PriceCents/Currency from the billing catalog, clamping to the highest
 // tier at or below the level (so a level above the top tier still gets a name), defaulting to a
 // free identity when the catalog is empty.
 func planIdentity(ctx context.Context, q capQuerier, plan int, e *Entitlements) error {
-	err := q.QueryRow(ctx, "SELECT name, price_cents, currency FROM plan WHERE plan <= $1 ORDER BY plan DESC LIMIT 1", plan).
+	err := q.QueryRow(ctx, "SELECT name, price_cents, currency FROM plan WHERE plan = (SELECT "+clampSQL+")", plan).
 		Scan(&e.Name, &e.PriceCents, &e.Currency)
 	if errors.Is(err, pgx.ErrNoRows) {
 		e.Name, e.PriceCents, e.Currency = "Free", 0, "USD"
@@ -146,9 +153,9 @@ func planIdentity(ctx context.Context, q capQuerier, plan int, e *Entitlements) 
 // the bare floor). personal selects def:usr:N over def:org:N.
 func defaultID(ctx context.Context, q capQuerier, plan int, personal bool) string {
 	cp := plan
-	var p int
-	if err := q.QueryRow(ctx, "SELECT plan FROM plan WHERE plan <= $1 ORDER BY plan DESC LIMIT 1", plan).Scan(&p); err == nil {
-		cp = p
+	var p *int
+	if err := q.QueryRow(ctx, "SELECT "+clampSQL, plan).Scan(&p); err == nil && p != nil {
+		cp = *p
 	}
 	if personal {
 		return PersonalDefault(cp)

@@ -56,6 +56,7 @@ DROP INDEX IF EXISTS idx_entitlement_parent;
 DROP TABLE IF EXISTS entitlement;
 
 DROP TABLE IF EXISTS plan;
+DROP SEQUENCE IF EXISTS plan_id_seq;
 
 DROP TABLE IF EXISTS total_count;
 
