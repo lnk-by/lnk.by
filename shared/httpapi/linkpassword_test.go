@@ -294,3 +294,43 @@ func TestLinkPasswordNotBypassedByRouter(t *testing.T) {
 		assert.Contains(t, res.body, `name="password"`)
 	})
 }
+
+// Behind a TLS-terminating proxy (X-Forwarded-Proto: https) the unlock cookie is Secure and the
+// crawler card's og:url is the https URL.
+func TestLinkPasswordForwardedHTTPS(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pw-https.test")
+		org := createOrg(t, alice, "PwHTTPS")
+		setPlan(t, org, 1)
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://secret.example/doc", "password": "letmein"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+
+		send := func(req *http.Request) *http.Response {
+			req.Header.Set("X-Forwarded-Proto", "https")
+			noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			resp, err := noFollow.Do(req)
+			require.NoError(t, err)
+			return resp
+		}
+
+		req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+		require.NoError(t, err)
+		req.Header.Set("User-Agent", "WhatsApp/2.23.20.0 A")
+		resp := send(req)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		assert.Contains(t, string(body), "https://"+req.Host+"/go/"+key, "og:url uses the forwarded scheme")
+
+		form := url.Values{"password": {"letmein"}}
+		req, err = http.NewRequest(http.MethodPost, srv.URL+"/go/"+key, strings.NewReader(form.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		resp = send(req)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+		require.Len(t, resp.Cookies(), 1)
+		assert.True(t, resp.Cookies()[0].Secure, "HTTPS via the proxy: the unlock cookie is Secure")
+	})
+}
