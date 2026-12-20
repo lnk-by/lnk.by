@@ -193,3 +193,79 @@ func TestGeneratedCardUsesCustomText(t *testing.T) {
 		assert.Equal(t, "A much better headline", m.Title)
 	})
 }
+
+// Text limits count runes (not bytes), cover the description too, and an unchanged text is reported
+// as unchanged (no card redraw needed).
+func TestOverrideTextLimits(t *testing.T) {
+	ctx := context.Background()
+	withLink(t, "ov4", "https://example.com/c", func(string) {
+		_, err := SetOverride(ctx, "ov4", Override{Description: strings.Repeat("d", MaxDescriptionRunes+1)})
+		assert.ErrorIs(t, err, service.ErrValidation)
+		assert.Zero(t, testdb.ScanInt(t, `SELECT count(*) FROM link_preview_override WHERE key = 'ov4'`), "nothing stored on a refused change")
+
+		// exactly at the limit with multi-byte characters: accepted (bytes would exceed it)
+		title, desc := strings.Repeat("ж", MaxTitleRunes), strings.Repeat("ü", MaxDescriptionRunes)
+		changed, err := SetOverride(ctx, "ov4", Override{Title: title, Description: desc})
+		require.NoError(t, err)
+		assert.True(t, changed)
+
+		// the same text again (surrounding spaces trimmed): saved, but not a text change
+		changed, err = SetOverride(ctx, "ov4", Override{Title: " " + title + " ", Description: desc})
+		require.NoError(t, err)
+		assert.False(t, changed)
+
+		// resetting a link without overrides is a no-op, not an error
+		_, err = ResetOverride(ctx, "ov4")
+		require.NoError(t, err)
+		changed, err = ResetOverride(ctx, "ov4")
+		require.NoError(t, err)
+		assert.False(t, changed)
+	})
+}
+
+// SetCustomImage refuses an empty file, one over the size limit, a non-image, and a file that sniffs as
+// an image but can't be decoded — and stores nothing for any of them.
+func TestSetCustomImageRejects(t *testing.T) {
+	ctx := context.Background()
+	withLink(t, "ov5", "https://example.com/d", func(dir string) {
+		tooBig := append(pngBytes(t, 4, 4), make([]byte, landingpage.MaxImageBytes)...)
+		for name, data := range map[string][]byte{
+			"empty":       nil,
+			"too large":   tooBig,
+			"not image":   []byte("plain text, definitely not a picture"),
+			"corrupt gif": append([]byte("GIF89a"), bytes.Repeat([]byte{0xff}, 64)...),
+		} {
+			err := SetCustomImage(ctx, "ov5", data)
+			assert.ErrorIs(t, err, service.ErrValidation, name)
+		}
+		assert.Zero(t, testdb.ScanInt(t, `SELECT count(*) FROM link_preview_override WHERE key = 'ov5'`))
+		_, err := os.Stat(filepath.Join(dir, "landingpages/images/previews/ov5-custom.jpg"))
+		assert.True(t, os.IsNotExist(err))
+	})
+}
+
+// The lazy cleanup of an expired link drops only the captured preview; the owner's overrides (and the
+// custom image) stay, so they are back if the link is extended.
+func TestCleanupExpiredKeepsOverride(t *testing.T) {
+	ctx := context.Background()
+	withLink(t, "ov6", "https://example.com/e", func(dir string) {
+		require.NoError(t, Store(ctx, "ov6", Meta{Title: "Auto", Image: "https://example.com/i.png"}))
+		_, err := SetOverride(ctx, "ov6", Override{Title: "Mine"})
+		require.NoError(t, err)
+		require.NoError(t, SetCustomImage(ctx, "ov6", pngBytes(t, 300, 200)))
+		conn, err := db.Get(ctx)
+		require.NoError(t, err)
+		_, err = conn.Exec(ctx, `UPDATE shorturl SET valid_from = now() - interval '2 days', valid_until = now() - interval '1 day' WHERE key = 'ov6'`)
+		conn.Release()
+		require.NoError(t, err)
+
+		CleanupExpired("ov6")
+		assert.Zero(t, testdb.ScanInt(t, `SELECT count(*) FROM link_preview WHERE key = 'ov6'`))
+		o, err := LoadOverride(ctx, "ov6")
+		require.NoError(t, err)
+		assert.Equal(t, "Mine", o.Title)
+		assert.Equal(t, "/landingpages/images/previews/ov6-custom.jpg", o.Image)
+		_, err = os.Stat(filepath.Join(dir, "landingpages/images/previews/ov6-custom.jpg"))
+		assert.NoError(t, err, "the custom image file is kept")
+	})
+}
