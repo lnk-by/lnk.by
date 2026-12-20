@@ -170,6 +170,10 @@ func TestComposedPlanLifecycle(t *testing.T) {
 	assert.Equal(t, int64(1400), sub.Quote.AmountMinor)
 	_, ok = catalogHas(t, &orgA, false, id)
 	assert.True(t, ok, "still the current plan")
+	cp, ok = catalogHas(t, &orgA, false, id2)
+	require.True(t, ok)
+	require.NotNil(t, cp.Replaces)
+	assert.Equal(t, id, *cp.Replaces)
 
 	// the subscription moves to the new version through the usual change: an upgrade, prorated, now
 	mid := t0.AddDate(0, 1, -10)

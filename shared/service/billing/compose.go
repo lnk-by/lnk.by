@@ -558,9 +558,10 @@ func seedFixedPrices(ctx context.Context, plan int) error {
 // currency.
 type CatalogPlan struct {
 	entitlement.PlanInfo
-	Own          bool  `json:"own"`      // the organization's own plan
-	Current      bool  `json:"current"`  // the plan the organization is on
-	Editable     bool  `json:"editable"` // the organization's admins may change it in the composer
+	Own          bool  `json:"own"`                // the organization's own plan
+	Current      bool  `json:"current"`            // the plan the organization is on
+	Editable     bool  `json:"editable"`           // the organization's admins may change it in the composer
+	Replaces     *int  `json:"replaces,omitempty"` // the organization's plan this one is a newer version of
 	HasPrice     bool  `json:"hasPrice"`
 	MonthlyMinor int64 `json:"monthlyMinor"`
 	AnnualMinor  int64 `json:"annualMinor"` // the effective annual price (own, or 12 × monthly less the discount)
@@ -601,6 +602,12 @@ func CatalogPlans(ctx context.Context, org *uuid.UUID, superadmin bool, currency
 		return nil, err
 	}
 	settings := GetSettings(ctx)
+	replaces := map[int]int{} // newer version → the organization's plan it replaces
+	for _, p := range plans {
+		if org != nil && p.ReplacedBy != nil && p.OwnerOrgID != nil && *p.OwnerOrgID == *org {
+			replaces[*p.ReplacedBy] = p.Plan
+		}
+	}
 	out := []CatalogPlan{}
 	for _, p := range plans {
 		on := org != nil && (p.Plan == current || p.Plan == pending)
@@ -613,6 +620,9 @@ func CatalogPlans(ctx context.Context, org *uuid.UUID, superadmin bool, currency
 			continue // an older version of the organization's plan
 		}
 		cp := CatalogPlan{PlanInfo: p, Own: own, Current: org != nil && p.Plan == current}
+		if old, ok := replaces[p.Plan]; ok && own {
+			cp.Replaces = &old
+		}
 		cp.Editable = own && p.Audience == entitlement.AudienceOwner && p.Pricing == entitlement.PricingComposed &&
 			(p.Editors == entitlement.EditorsOwner || superadmin)
 		if !superadmin {

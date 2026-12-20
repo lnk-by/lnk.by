@@ -2038,6 +2038,7 @@ components:
                   own: { type: boolean, description: The active organization's own plan. }
                   current: { type: boolean, description: The plan the active organization is on. }
                   editable: { type: boolean, description: The organization's admins may change it in the composer. }
+                  replaces: { type: integer, description: The organization's plan this one is a newer version of. }
                   hasPrice: { type: boolean }
                   monthlyMinor: { type: integer }
                   annualMinor: { type: integer }
