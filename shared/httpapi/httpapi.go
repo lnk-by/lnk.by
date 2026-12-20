@@ -148,7 +148,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 
 	router := gin.New()
 	configureTrustedProxies(router)
-	router.Use(gin.Logger(), gin.Recovery(), jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware)
+	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: isInternal}), gin.Recovery(), auditRequestMiddleware,
+		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router))
 	router.RemoveExtraSlash = true
 
 	if os.Getenv("AUTH_MODE") == "dev" {
@@ -1011,6 +1012,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.POST("/go/:id", redirect)
 
 	registerAPITokenRoutes(router)
+	registerAuditRoutes(router)
 
 	// API docs — served by every transport that runs this router (public).
 	router.GET("/openapi.yaml", func(c *gin.Context) {
@@ -1071,6 +1073,7 @@ func authzMiddleware(c *gin.Context) {
 		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "authorization error"})
 		return
 	}
+	setAuditActor(c, ac)
 	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it.
 	if ac.AccountBlocked() {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "account " + string(ac.CustomerStatus), "note": ac.StatusNote})
@@ -3134,6 +3137,7 @@ func devLogin(c *gin.Context) {
 	id, err := findOrCreateCustomer(c.Request.Context(), body.Email, body.Name)
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, err)
+		authFailure(c, "auth.login.failed", body.Email, "dev_login_refused", http.StatusInternalServerError, map[string]any{"method": "dev"})
 		return
 	}
 
@@ -3143,6 +3147,7 @@ func devLogin(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"accessToken": token, "idToken": token, "sub": id.String(), "email": body.Email})
+	authSuccess(c, "auth.login", id, body.Email, map[string]any{"method": "dev"})
 }
 
 func findOrCreateCustomer(ctx context.Context, email, name string) (uuid.UUID, error) {

@@ -2242,6 +2242,98 @@ paths:
         "405": { description: The link has no password }
         "429": { description: Click limit exceeded, or too many password attempts (the form with an error) }
 
+  /audit:
+    get:
+      tags: [audit]
+      summary: The platform audit log (superadmin) — every entry, optionally one organization's (`org`)
+      description: |
+        Who did what, when, from where (docs/AUDIT.md). Filter on any column, sort by any column. The default
+        order (newest first, `sort=occurredAt`) pages with `cursor`; other orders page with `offset`, up to
+        10 000 entries deep (narrow the filter for more). `format=csv` streams the whole filtered result as CSV.
+      parameters: &auditParams
+        - { name: from, in: query, schema: { type: string }, description: "From (inclusive): RFC 3339 time or YYYY-MM-DD (UTC)" }
+        - { name: to, in: query, schema: { type: string }, description: "To: RFC 3339 time (exclusive) or YYYY-MM-DD (inclusive day)" }
+        - { name: actor, in: query, schema: { type: string }, description: Actor email / token name / system component (substring), or the actor's user id }
+        - { name: actorKind, in: query, schema: { type: string, enum: [user, api_token, system, support, anonymous] } }
+        - { name: action, in: query, schema: { type: string }, description: "Action prefix, e.g. `member.` or `auth.login`" }
+        - { name: objectType, in: query, schema: { type: string } }
+        - { name: objectId, in: query, schema: { type: string } }
+        - { name: object, in: query, schema: { type: string }, description: Object label (substring) }
+        - { name: result, in: query, schema: { type: string, enum: [success, failure] } }
+        - { name: ip, in: query, schema: { type: string }, description: An IP address or a CIDR range }
+        - { name: requestId, in: query, schema: { type: string } }
+        - { name: org, in: query, schema: { type: string }, description: "(GET /audit) Organization id, or name substring" }
+        - { name: sort, in: query, schema: { type: string, enum: [occurredAt, org, actor, actorKind, action, objectType, objectId, objectLabel, result, httpStatus, clientIp], default: occurredAt } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+        - { name: cursor, in: query, schema: { type: string }, description: "`nextCursor` of the previous page (time order)" }
+        - { name: offset, in: query, schema: { type: integer, default: 0 }, description: "`nextOffset` of the previous page (other orders)" }
+        - { name: format, in: query, schema: { type: string, enum: [json, csv] } }
+      responses:
+        "200": &auditPage
+          description: One page (JSON), or the whole filtered result as CSV
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditPage" }
+            text/csv:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /organizations/{id}/audit:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [audit]
+      summary: An organization's audit log (its admins; superadmins see everything)
+      description: |
+        Only the organization's own entries, and for its admins only the last `auditDays` days of the plan
+        (`windowDays` in the answer; -1 = unlimited; a plan with 0 has no audit view: 403). Older entries are
+        hidden, not deleted. A platform superadmin acting in the organization appears as `actorKind: support`
+        without identity or IP ("lnk.by support"). Same filters, sorting, paging and CSV as GET /audit.
+      parameters: *auditParams
+      responses:
+        "200": *auditPage
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /audit/archives:
+    get:
+      tags: [audit]
+      summary: Archived months of the audit log (superadmin)
+      description: Months past AUDIT_RETENTION_MONTHS are written to AUDIT_ARCHIVE as gzip JSON Lines (a platform file and one per organization), verified, recorded here, and dropped from the database.
+      parameters:
+        - { name: org, in: query, schema: { type: string, format: uuid }, description: Only this organization's files }
+      responses:
+        "200":
+          description: The archive files, newest month first; `configured` says whether AUDIT_ARCHIVE is set
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files: { type: array, items: { $ref: "#/components/schemas/AuditArchiveFile" } }
+                  configured: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /audit/archives/{id}/download:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [audit]
+      summary: Download an archive file (superadmin), streamed from the archive store
+      responses:
+        "200":
+          description: The gzip JSON Lines file (one audit entry per line); `X-Checksum-Sha256` is its recorded hash
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { description: AUDIT_ARCHIVE is not configured }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2341,6 +2433,57 @@ components:
               reason: { type: string }
               shortUrl: { type: string }
               link: { $ref: "#/components/schemas/ShortURL" }
+    AuditEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        orgId: { type: string, format: uuid, nullable: true, description: Absent for platform-level entries }
+        orgName: { type: string, description: Snapshot of the organization's name }
+        actorKind: { type: string, enum: [user, api_token, system, support, anonymous] }
+        actorId: { type: string, format: uuid }
+        actorEmail: { type: string, description: "Snapshot; 'deleted user #…' after a deleted account's grace period" }
+        tokenId: { type: string, format: uuid }
+        tokenName: { type: string }
+        actorSystem: { type: string, description: "The component, for system entries (billing.renewal, urlrisk, audit)" }
+        action: { type: string, example: link.updated }
+        objectType: { type: string }
+        objectId: { type: string }
+        objectLabel: { type: string }
+        changes:
+          type: object
+          description: "Changed fields: {field: {before, after, note}}; note `redacted` = a secret, only whether it was set; `omitted` = content not recorded"
+          additionalProperties:
+            type: object
+            properties:
+              before: {}
+              after: {}
+              note: { type: string, enum: [redacted, omitted] }
+        result: { type: string, enum: [success, failure] }
+        httpStatus: { type: integer }
+        route: { type: string, description: "Automatic entries: the route template, e.g. PUT /shorturls/:id" }
+        clientIp: { type: string }
+        userAgent: { type: string }
+        requestId: { type: string }
+    AuditPage:
+      type: object
+      properties:
+        entries: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }
+        nextCursor: { type: string, description: Time order; empty = last page }
+        nextOffset: { type: integer, description: Other orders; 0 = last page }
+        windowDays: { type: integer, description: "The plan's audit window applied (-1 = none)" }
+    AuditArchiveFile:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        month: { type: string, example: "2025-11" }
+        orgId: { type: string, format: uuid, nullable: true, description: Absent for the platform file (every entry of the month) }
+        orgName: { type: string }
+        location: { type: string, example: "s3://audit-archive/lnkby/2025/11/platform.jsonl.gz" }
+        entries: { type: integer }
+        sha256: { type: string }
+        bytes: { type: integer }
+        createdAt: { type: string, format: date-time }
     Status:
       type: string
       enum: [active, cancelled, deleted]

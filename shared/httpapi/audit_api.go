@@ -1,0 +1,242 @@
+package httpapi
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gofrs/uuid"
+
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/entitlement"
+)
+
+// The audit-log views (docs/AUDIT.md): the platform log for superadmins (GET /audit, everything, optionally
+// one organization), an organization's log for its admins (GET /organizations/:id/audit, within the plan's
+// auditDays window, support staff shown as "lnk.by support"), and the archive of dropped months for
+// superadmins. Every view filters on any column, sorts by any column, pages, and exports CSV.
+
+func registerAuditRoutes(router *gin.Engine) {
+	router.GET("/audit", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			auditView(c, nil, false)
+		}
+	})
+	router.GET("/organizations/:id/audit", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			auditView(c, &orgID, !authzOf(c).IsSuperadmin())
+		}
+	})
+	router.GET("/audit/archives", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			listAuditArchives(c)
+		}
+	})
+	router.GET("/audit/archives/:id/download", func(c *gin.Context) {
+		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			downloadAuditArchive(c, id)
+		}
+	})
+}
+
+// parseTime accepts RFC 3339 or a date (YYYY-MM-DD, UTC); endOfDay moves a date to the next midnight (an
+// inclusive "to" date).
+func parseTime(v string, endOfDay bool) (*time.Time, error) {
+	if v == "" {
+		return nil, nil
+	}
+	if t, err := time.Parse(time.RFC3339Nano, v); err == nil {
+		return &t, nil
+	}
+	t, err := time.Parse("2006-01-02", v)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q is not a date or RFC 3339 time", service.ErrValidation, v)
+	}
+	if endOfDay {
+		t = t.AddDate(0, 0, 1)
+	}
+	return &t, nil
+}
+
+func auditFilter(c *gin.Context) (audit.Filter, error) {
+	f := audit.Filter{
+		Actor: c.Query("actor"), ActorKind: c.Query("actorKind"), Action: c.Query("action"), ObjectType: c.Query("objectType"),
+		ObjectID: c.Query("objectId"), Object: c.Query("object"), Result: c.Query("result"), IP: c.Query("ip"),
+		RequestID: c.Query("requestId"), Org: c.Query("org"),
+	}
+	var err error
+	if f.From, err = parseTime(c.Query("from"), false); err != nil {
+		return f, err
+	}
+	if f.To, err = parseTime(c.Query("to"), true); err != nil {
+		return f, err
+	}
+	return f, nil
+}
+
+// auditView answers both views. org scopes it to one organization; orgAdmin applies the plan window and
+// hides support staff's identity.
+func auditView(c *gin.Context, org *uuid.UUID, orgAdmin bool) {
+	ctx := c.Request.Context()
+	f, err := auditFilter(c)
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, err)
+		return
+	}
+	windowDays := -1
+	if org != nil {
+		f.OrgID, f.Org = org, ""
+	}
+	if orgAdmin {
+		ent, err := entitlement.ForOrg(ctx, *org)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		windowDays = ent.AuditDays
+		if windowDays == 0 {
+			abort(c, http.StatusForbidden, audit.ErrNoAccess.Error())
+			return
+		}
+		if !entitlement.Unlimited(windowDays) {
+			nb := time.Now().UTC().AddDate(0, 0, -windowDays)
+			f.NotBefore = &nb
+		}
+	}
+	s := audit.Sort{Column: c.Query("sort"), Desc: c.DefaultQuery("order", "desc") != "asc"}
+	if c.Query("format") == "csv" {
+		exportAudit(c, f, s, org, orgAdmin)
+		return
+	}
+	limit, _ := strconv.Atoi(c.Query("limit"))
+	offset, _ := strconv.Atoi(c.Query("offset"))
+	res, err := audit.Query(ctx, f, s, audit.Page{Limit: limit, Cursor: c.Query("cursor"), Offset: offset})
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	if orgAdmin {
+		for i := range res.Entries {
+			audit.MaskSupport(&res.Entries[i])
+		}
+	}
+	respond(c, http.StatusOK, gin.H{"entries": res.Entries, "nextCursor": res.NextCursor, "nextOffset": res.NextOffset, "windowDays": windowDays}, nil)
+}
+
+// exportAudit streams the filtered log as CSV, and records the export itself.
+func exportAudit(c *gin.Context, f audit.Filter, s audit.Sort, org *uuid.UUID, orgAdmin bool) {
+	if err := audit.Validate(f, s); err != nil {
+		respond(c, http.StatusBadRequest, nil, err)
+		return
+	}
+	name := "audit-" + time.Now().UTC().Format("20060102-150405") + ".csv"
+	c.Header("Content-Type", "text/csv; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="`+name+`"`)
+	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+	c.Status(http.StatusOK)
+	w, err := audit.NewCSVWriter(c.Writer)
+	if err != nil {
+		return
+	}
+	rows := 0
+	err = audit.Stream(c.Request.Context(), f, s, func(e audit.Entry) error {
+		if orgAdmin {
+			audit.MaskSupport(&e)
+		}
+		rows++
+		if err := w.Write(e); err != nil {
+			return err
+		}
+		if rows%500 == 0 {
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			c.Writer.Flush()
+		}
+		return nil
+	})
+	if ferr := w.Flush(); err == nil {
+		err = ferr
+	}
+	if err != nil {
+		slog.Warn("audit export interrupted", "error", err)
+		return
+	}
+	audit.Log(context.WithoutCancel(c.Request.Context()), audit.Entry{
+		Action: "audit.exported", OrgID: org, ObjectType: "audit_log",
+		Changes: audit.Fields(map[string]any{"rows": rows, "filter": c.Request.URL.RawQuery}),
+	})
+}
+
+// auditStore is the archive location (AUDIT_ARCHIVE), opened once.
+var auditStore = sync.OnceValues(func() (audit.Store, error) {
+	return audit.ParseStore(context.Background(), os.Getenv("AUDIT_ARCHIVE"))
+})
+
+func listAuditArchives(c *gin.Context) {
+	var org *uuid.UUID
+	if s := c.Query("org"); s != "" {
+		id, err := uuid.FromString(s)
+		if err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: org must be an organization id", service.ErrValidation))
+			return
+		}
+		org = &id
+	}
+	files, err := audit.ListArchives(c.Request.Context(), org)
+	store, serr := auditStore()
+	respond(c, http.StatusOK, gin.H{"files": files, "configured": store != nil && serr == nil}, err)
+}
+
+// downloadAuditArchive streams an archive file (gzip JSON Lines) from the configured store.
+func downloadAuditArchive(c *gin.Context, id uuid.UUID) {
+	ctx := c.Request.Context()
+	f, err := audit.GetArchive(ctx, id)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	store, err := auditStore()
+	if err != nil || store == nil {
+		abort(c, http.StatusServiceUnavailable, "the audit archive (AUDIT_ARCHIVE) is not configured on this server")
+		return
+	}
+	if store.Location(f.Key()) != f.Location {
+		abort(c, http.StatusConflict, "this file was archived to "+f.Location+", not to the configured archive location")
+		return
+	}
+	r, err := store.Open(ctx, f.Key())
+	if err != nil {
+		slog.Error("audit archive download failed", "file", f.Location, "error", err)
+		abort(c, http.StatusBadGateway, "the archive file could not be read")
+		return
+	}
+	defer func() { _ = r.Close() }()
+	name := "audit-" + f.Month
+	if f.OrgID != nil {
+		name += "-org-" + f.OrgID.String()
+	}
+	c.Header("Content-Type", "application/gzip")
+	c.Header("Content-Disposition", `attachment; filename="`+name+`.jsonl.gz"`)
+	c.Header("Content-Length", strconv.FormatInt(f.Bytes, 10))
+	c.Header("X-Checksum-Sha256", f.SHA256)
+	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+	c.Status(http.StatusOK)
+	if _, err := io.Copy(c.Writer, r); err != nil {
+		slog.Warn("audit archive download interrupted", "error", err)
+		return
+	}
+	audit.Log(context.WithoutCancel(ctx), audit.Entry{
+		Action: "audit.archive_downloaded", ObjectType: "audit_archive", ObjectID: f.ID.String(),
+		ObjectLabel: strings.TrimPrefix(name, "audit-"),
+	})
+}

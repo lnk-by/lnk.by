@@ -388,3 +388,13 @@ func MaskSupport(e *Entry) {
 
 // ErrNoAccess is returned when the plan gives no audit view.
 var ErrNoAccess = errors.New("the audit log is not included in this organization's plan")
+
+// Validate checks a filter and sort before an export starts streaming (afterwards errors can't change the
+// response status).
+func Validate(f Filter, s Sort) error {
+	if _, _, err := f.where(); err != nil {
+		return err
+	}
+	_, err := s.orderBy()
+	return err
+}

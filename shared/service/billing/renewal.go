@@ -14,7 +14,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
-	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/audit"
 )
 
 // RetryDays: after a failed renewal the charge is tried again this many days after the renewal date;
@@ -103,7 +103,7 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 				sub.ID, sub.Plan, string(sub.Period)); err != nil {
 				return fmt.Errorf("failed to apply the scheduled change: %w", err)
 			}
-			if err := entitlement.SetOrgPlanTx(ctx, tx, sub.OrgID, sub.Plan); err != nil {
+			if err := setPlan(ctx, tx, sub.OrgID, sub.Plan, renewalComponent, "scheduled change"); err != nil {
 				return err
 			}
 		}
@@ -168,6 +168,9 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 	}
 }
 
+// renewalComponent is the system actor of the renewal loop's audit entries.
+const renewalComponent = "billing.renewal"
+
 // renewed starts the next period at the old renewal date with the quote that was paid.
 func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote) error {
 	raw, err := json.Marshal(q)
@@ -178,7 +181,11 @@ func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote) error {
 		retry_count = 0, next_retry_at = NULL WHERE id = $1`, sub.ID, raw, sub.Period.AddTo(sub.PeriodEnd)); err != nil {
 		return fmt.Errorf("failed to renew the subscription: %w", err)
 	}
-	return nil
+	return audit.Record(ctx, tx, audit.Entry{
+		Action: "subscription.renewed", OrgID: &sub.OrgID, ObjectType: "subscription", ObjectID: sub.ID.String(),
+		Actor:   &audit.Actor{Kind: audit.ActorSystem, System: renewalComponent},
+		Changes: audit.Fields(map[string]any{"plan": sub.Plan, "period": string(sub.Period), "amountMinor": q.AmountMinor, "currency": q.Currency}),
+	})
 }
 
 // renewalFailed schedules the next retry, or after the last one moves the organization to Free.
@@ -199,7 +206,11 @@ func renewalFailed(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.T
 		sub.ID, attempt, next); err != nil {
 		return fmt.Errorf("failed to schedule a retry: %w", err)
 	}
-	return nil
+	return audit.Record(ctx, tx, audit.Entry{
+		Action: "subscription.renewal_failed", OrgID: &sub.OrgID, ObjectType: "subscription", ObjectID: sub.ID.String(),
+		Actor: &audit.Actor{Kind: audit.ActorSystem, System: renewalComponent}, Result: audit.ResultFailure,
+		Changes: audit.Fields(map[string]any{"attempt": attempt, "nextRetryAt": next.UTC().Format(time.RFC3339)}),
+	})
 }
 
 // end closes a subscription and puts the organization on plan (data is kept; limits apply as for any
@@ -209,7 +220,11 @@ func end(ctx context.Context, tx pgx.Tx, sub *Subscription, plan int) error {
 		pending_period = NULL, next_retry_at = NULL WHERE id = $1`, sub.ID); err != nil {
 		return fmt.Errorf("failed to end the subscription: %w", err)
 	}
-	err := entitlement.SetOrgPlanTx(ctx, tx, sub.OrgID, plan)
+	reason := "subscription ended"
+	if sub.Status == StatusPastDue {
+		reason = "renewal payment failed"
+	}
+	err := setPlan(ctx, tx, sub.OrgID, plan, renewalComponent, reason)
 	if errors.Is(err, service.ErrNotFound) {
 		return nil // a blocked or deleted organization keeps its plan pointer; nothing to bill either way
 	}

@@ -72,7 +72,12 @@ func registerLocalAuthRoutes(r *gin.Engine) {
 	g := r.Group("/auth")
 	g.POST("/signup", authSignup)
 	g.POST("/login", authLogin)
-	g.POST("/logout", func(c *gin.Context) { c.Status(http.StatusNoContent) }) // stateless; client drops the token
+	g.POST("/logout", func(c *gin.Context) { // stateless; the client drops the token
+		c.Status(http.StatusNoContent)
+		if p := principalOf(c); !p.IsAnonymous() {
+			authSuccess(c, "auth.logout", p.ID, p.Email, nil)
+		}
+	})
 	g.POST("/verify-email", authVerifyEmail)
 	g.POST("/resend-verification", authResendVerification)
 	g.POST("/request-reset", authRequestReset)
@@ -125,6 +130,7 @@ func authSignup(c *gin.Context) {
 	switch {
 	case errors.Is(err, localauth.ErrEmailTaken):
 		respond(c, http.StatusConflict, nil, fmt.Errorf("%w: %v", service.ErrConflict, err))
+		authFailure(c, "auth.signup.failed", body.Email, "email_taken", http.StatusConflict, nil)
 		return
 	case errors.Is(err, auth.ErrWeakPassword):
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: password %v", service.ErrValidation, strings.TrimPrefix(err.Error(), "weak password: ")))
@@ -133,6 +139,7 @@ func authSignup(c *gin.Context) {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
+	authSuccess(c, "auth.signup", acc.ID, acc.Email, map[string]any{"method": "password", "emailVerified": verified})
 	if verified {
 		issueSession(c, acc)
 		return
@@ -148,23 +155,28 @@ func authLogin(c *gin.Context) {
 		return
 	}
 	if !throttle(c, credsLimiter, c.ClientIP()+"|"+strings.ToLower(strings.TrimSpace(body.Email))) {
+		authFailure(c, "auth.login.throttled", body.Email, "too_many_attempts", http.StatusTooManyRequests, map[string]any{"method": "password"})
 		return
 	}
 	acc, err := localauth.Login(c.Request.Context(), body.Email, body.Password)
 	if err != nil {
 		respond(c, http.StatusUnauthorized, nil, fmt.Errorf("%w: %v", service.ErrForbidden, localauth.ErrInvalidLogin))
+		authFailure(c, "auth.login.failed", body.Email, "invalid_credentials", http.StatusUnauthorized, map[string]any{"method": "password"})
 		return
 	}
 	if acc.Status != utils.StatusActive {
 		// "account ..." prefix lets the web app surface the blocked screen.
 		c.JSON(http.StatusForbidden, gin.H{"error": "account is " + string(acc.Status)})
+		authFailure(c, "auth.login.failed", acc.Email, "account_"+string(acc.Status), http.StatusForbidden, map[string]any{"method": "password"})
 		return
 	}
 	if requireVerification() && !acc.EmailVerified {
 		c.JSON(http.StatusForbidden, gin.H{"error": "email not verified", "needsVerification": true})
+		authFailure(c, "auth.login.failed", acc.Email, "email_not_verified", http.StatusForbidden, map[string]any{"method": "password"})
 		return
 	}
 	issueSession(c, acc)
+	authSuccess(c, "auth.login", acc.ID, acc.Email, map[string]any{"method": "password"})
 }
 
 func authVerifyEmail(c *gin.Context) {
@@ -177,6 +189,7 @@ func authVerifyEmail(c *gin.Context) {
 	id, err := auth.ParsePurposeToken(body.Token, auth.SessionSecret(), "", auth.PurposeVerify)
 	if err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid or expired verification link", service.ErrValidation))
+		authFailure(c, "auth.email_verification.failed", "", "invalid_link", http.StatusBadRequest, nil)
 		return
 	}
 	if err := localauth.MarkVerified(ctx, id); err != nil {
@@ -189,6 +202,7 @@ func authVerifyEmail(c *gin.Context) {
 		return
 	}
 	issueSession(c, acc) // verifying also logs them in
+	authSuccess(c, "auth.email_verified", acc.ID, acc.Email, nil)
 }
 
 func authResendVerification(c *gin.Context) {
@@ -219,6 +233,7 @@ func authRequestReset(c *gin.Context) {
 		}
 	}
 	c.JSON(http.StatusAccepted, gin.H{"message": "If that email has an account, we've sent a reset link."})
+	authRequested(c, "auth.password_reset.requested", body.Email)
 }
 
 func authReset(c *gin.Context) {
@@ -228,6 +243,7 @@ func authReset(c *gin.Context) {
 		return
 	}
 	if !throttle(c, credsLimiter, "reset|"+c.ClientIP()) {
+		authFailure(c, "auth.password_reset.throttled", "", "too_many_attempts", http.StatusTooManyRequests, nil)
 		return
 	}
 	ctx := c.Request.Context()
@@ -245,6 +261,7 @@ func authReset(c *gin.Context) {
 	}
 	if _, err := auth.ParsePurposeToken(body.Token, auth.SessionSecret(), acc.PasswordAnchor, auth.PurposeReset); err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: this reset link is invalid or already used", service.ErrValidation))
+		authFailure(c, "auth.password_reset.failed", acc.Email, "invalid_link", http.StatusBadRequest, nil)
 		return
 	}
 	if err := localauth.SetPassword(ctx, id, body.Password); err != nil {
@@ -256,6 +273,7 @@ func authReset(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "Password updated. You can sign in now."})
+	authSuccess(c, "auth.password_reset.completed", acc.ID, acc.Email, nil)
 }
 
 // sendOrgInvite emails an org invitation link to its recipient (server-side delivery). The caller
@@ -331,6 +349,7 @@ func authRequestCode(c *gin.Context) {
 	_ = logincode.Request(c.Request.Context(), emailChannel{}, body.Email)
 	// Always 202 — don't reveal whether the email has an account (it's created on first verify anyway).
 	c.JSON(http.StatusAccepted, gin.H{"message": "If that email is valid, we've sent a code."})
+	authRequested(c, "auth.login_code.requested", body.Email)
 }
 
 // authVerifyCode checks a sign-in code and logs the user in (creating the account on first use).
@@ -341,6 +360,7 @@ func authVerifyCode(c *gin.Context) {
 		return
 	}
 	if !throttle(c, credsLimiter, c.ClientIP()+"|code|"+strings.ToLower(strings.TrimSpace(body.Email))) {
+		authFailure(c, "auth.login.throttled", body.Email, "too_many_attempts", http.StatusTooManyRequests, map[string]any{"method": "code"})
 		return
 	}
 	ctx := c.Request.Context()
@@ -351,6 +371,7 @@ func authVerifyCode(c *gin.Context) {
 	}
 	if !ok {
 		respond(c, http.StatusUnauthorized, nil, fmt.Errorf("%w: invalid or expired code", service.ErrForbidden))
+		authFailure(c, "auth.login.failed", body.Email, "invalid_code", http.StatusUnauthorized, map[string]any{"method": "code"})
 		return
 	}
 	acc, err := localauth.ResolveEmailLogin(ctx, body.Email)
@@ -360,9 +381,11 @@ func authVerifyCode(c *gin.Context) {
 	}
 	if acc.Status != utils.StatusActive {
 		c.JSON(http.StatusForbidden, gin.H{"error": "account is " + string(acc.Status)})
+		authFailure(c, "auth.login.failed", acc.Email, "account_"+string(acc.Status), http.StatusForbidden, map[string]any{"method": "code"})
 		return
 	}
 	issueSession(c, acc)
+	authSuccess(c, "auth.login", acc.ID, acc.Email, map[string]any{"method": "code"})
 }
 
 // sendVerification emails a verification link (best-effort).
