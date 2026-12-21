@@ -2447,6 +2447,15 @@ components:
             Create/update only, never returned. A non-empty value sets or changes the link's password (needs the
             plan's linkPasswords and an organization); empty or omitted keeps the current one.
         clearPassword: { type: boolean, writeOnly: true, description: "Create/update only: true removes the password (always allowed)." }
+        passwordPageId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            The custom password page a protected link shows instead of the built-in password form: a landing page
+            of the "password" template in the link's organization (400 otherwise). null = the built-in form;
+            omitted on update = unchanged. Deleting the page falls back to the built-in form. See
+            docs/LINK_PASSWORD.md, "Custom password page".
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     LinkSettings:

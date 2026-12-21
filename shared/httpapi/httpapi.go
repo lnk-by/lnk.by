@@ -566,9 +566,10 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			return
 		}
 		var peek struct {
-			LandingPageID *uuid.UUID `json:"landingPageId"`
-			Target        string     `json:"target"`
-			Password      *string    `json:"password"`
+			LandingPageID  *uuid.UUID       `json:"landingPageId"`
+			Target         string           `json:"target"`
+			Password       *string          `json:"password"`
+			PasswordPageID shorturl.PageRef `json:"passwordPageId"`
 		}
 		_ = json.Unmarshal(body, &peek)
 		if peek.LandingPageID != nil {
@@ -584,6 +585,13 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		var existing *shorturl.ShortURL
 		if e, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
 			existing, oldTarget, oldPageID = e, e.Target, e.LandingPageID
+		}
+		// A chosen password page must be a Password page of the link's own org (400 otherwise).
+		if id := peek.PasswordPageID.ID; id != nil && existing != nil {
+			if err := shorturl.ValidatePasswordPage(c.Request.Context(), *id, existing.OrganizationID); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
 		}
 		// Setting or changing a password needs the plan's link_passwords switch (removing never does).
 		if peek.Password != nil && *peek.Password != "" && existing != nil {
@@ -605,6 +613,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		updateOwnedScopedAndFinalize(c, shorturl.RetrieveSQL, shorturl.UpdateSQL, func(key string, su *shorturl.ShortURL) error {
 			if !su.PasswordChanged() && existing != nil {
 				su.HasPassword = existing.HasPassword // unchanged: report the stored state
+			}
+			if !su.PasswordPageID.Set && existing != nil {
+				su.PasswordPageID = existing.PasswordPageID // omitted: unchanged
 			}
 			if su.HasPassword {
 				// A protected link has no target preview: drop any cached one, capture none.

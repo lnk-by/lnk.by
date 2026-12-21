@@ -56,16 +56,20 @@ type ShortURL struct {
 	// passwordHash is the password change to write, computed by Validate: nil = leave as is,
 	// "" = remove the password, otherwise the new bcrypt hash.
 	passwordHash *string
+	// PasswordPageID picks the custom password page (a landing page of the Password-page template in
+	// the link's org) shown instead of the built-in password form; null = the built-in form. Omitted on
+	// update = unchanged. See docs/LINK_PASSWORD.md, "Custom password page".
+	PasswordPageID PageRef `json:"passwordPageId"`
 	custom       bool
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.HasPassword, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.HasPassword, &u.PasswordPageID.ID, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash}
+	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash, u.PasswordPageID.param()}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -80,9 +84,8 @@ func (u *ShortURL) Owner() (orgID, customerID *uuid.UUID) {
 }
 
 // Destination is where a click resolves: the attached landing page's baked public path when one
-// is set, otherwise the free-text target. The landing-page path mirrors landingpage.BakedPath —
-// it's inlined here so the hot redirect path (including the redirect lambda) needn't import the
-// landingpage package, which parses templates at init. A test guards the two against drift.
+// is set, otherwise the free-text target. The landing-page path mirrors landingpage.BakedPath (a
+// test guards the two against drift).
 func (u *ShortURL) Destination() string {
 	if u.LandingPageID != nil {
 		return fmt.Sprintf("/landingpages/pages/%s.html", *u.LandingPageID)
@@ -231,9 +234,10 @@ const (
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
-	// $14 = utm_passthrough (utmCreate), $15 = the password hash ('' / NULL = none).
-	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''))")
-	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
+	// $14 = utm_passthrough (utmCreate), $15 = the password hash ('' / NULL = none), $16 = the password
+	// page (PageRef.param: NULL / '' = none).
+	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid)")
+	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
@@ -248,6 +252,7 @@ var (
 			u.router_id,
 			` + fmt.Sprintf(utmColumns, "u") + `,
 			u.password_hash IS NOT NULL,
+			u.password_page_id,
 			u.created_at, u.updated_at
 		FROM shorturl u
 		LEFT JOIN total_count t on t.key=u.key
@@ -256,16 +261,18 @@ var (
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`)
 	// $14 = utm_passthrough (utmUpdate); $15 = the password change (see passwordHash): NULL keeps the
 	// password, '' removes it, otherwise the new hash. Any change bumps password_version, which
-	// invalidates outstanding unlock cookies. $16 = org scope.
+	// invalidates outstanding unlock cookies. $16 = the password page (PageRef.param): NULL keeps it, ''
+	// clears it, otherwise the page id. $17 = org scope.
 	UpdateSQL = service.UpdateSQL[*ShortURL](`UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12, landing_page_id = $13,
 		utm_passthrough = ` + utmUpdate + `,
 		password_hash = CASE WHEN $15::text IS NULL THEN password_hash ELSE NULLIF($15::text, '') END,
-		password_version = password_version + CASE WHEN $15::text IS NULL THEN 0 ELSE 1 END
-		WHERE key = $1 AND ($16::uuid IS NULL OR organization_id = $16)`)
+		password_version = password_version + CASE WHEN $15::text IS NULL THEN 0 ELSE 1 END,
+		password_page_id = CASE WHEN $16::text IS NULL THEN password_page_id ELSE NULLIF($16::text, '')::uuid END
+		WHERE key = $1 AND ($17::uuid IS NULL OR organization_id = $17)`)
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
+	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -309,13 +316,19 @@ func ValidateLandingPage(ctx context.Context, pageID uuid.UUID, orgScope *uuid.U
 	}
 	defer conn.Release()
 
-	var exists bool
-	const q = "SELECT EXISTS(SELECT 1 FROM landingpage WHERE id = $1 AND status != 'deleted' AND ($2::uuid IS NULL OR organization_id = $2))"
-	if err := conn.QueryRow(ctx, q, pageID, orgScope).Scan(&exists); err != nil {
+	var template string
+	const q = "SELECT template FROM landingpage WHERE id = $1 AND status != 'deleted' AND ($2::uuid IS NULL OR organization_id = $2)"
+	err = conn.QueryRow(ctx, q, pageID, orgScope).Scan(&template)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("%w: landing page %v", service.ErrNotFound, pageID)
+	}
+	if err != nil {
 		return fmt.Errorf("failed to verify landing page %v: %w", pageID, err)
 	}
-	if !exists {
-		return fmt.Errorf("%w: landing page %v", service.ErrNotFound, pageID)
+	// A password page is shown by the password gate at the link's own address; as a link's landing page
+	// it would be a static form that can't unlock anything.
+	if template == passwordTemplate {
+		return fmt.Errorf("%w: a password page can't be a link's landing page; choose it as the link's password page", service.ErrValidation)
 	}
 	return nil
 }
@@ -559,6 +572,12 @@ func CreateShortURL(ctx context.Context, requestBody []byte, orgID, userID *uuid
 		// is attached, so the live redirect still resolves the page.
 		if url.Target == "" {
 			url.Target = url.Destination()
+		}
+	}
+
+	if id := url.PasswordPageID.ID; id != nil {
+		if err := ValidatePasswordPage(ctx, *id, orgID); err != nil {
+			return nil, err
 		}
 	}
 

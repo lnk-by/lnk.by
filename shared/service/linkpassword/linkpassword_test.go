@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofrs/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/lnk.by/shared/service/landingpage"
 )
 
 func TestValidate(t *testing.T) {
@@ -212,4 +215,110 @@ func TestGate(t *testing.T) {
 		v.Method = http.MethodGet
 		assert.Equal(t, http.StatusOK, Gate(v, lock, now).Status)
 	})
+}
+
+func customPage(cfg map[string]any) *landingpage.LandingPage {
+	info, _ := landingpage.TemplateByName(landingpage.PasswordTemplate)
+	c := landingpage.Config{}
+	for k, v := range info.Defaults {
+		c[k] = v
+	}
+	for k, v := range cfg {
+		c[k] = v
+	}
+	return &landingpage.LandingPage{ID: uuid.Must(uuid.NewV4()), Template: landingpage.PasswordTemplate, Configuration: c}
+}
+
+func TestGateCustomPage(t *testing.T) {
+	t.Setenv("SESSION_SECRET", "test-session-secret")
+	hash, err := Hash("letmein")
+	require.NoError(t, err)
+	pg := customPage(map[string]any{
+		"headline": "ACME members area", "headline@ru": "Зона участников ACME", "languages": []any{"en", "ru"},
+		"logo": "/landingpages/images/org/acme.png",
+	})
+	lock := Lock{Hash: hash, Version: 1, Page: pg}
+	now := time.Now()
+	base := Visit{Key: "gate-custom", ClientIP: "198.51.100.77", Secure: true, ShortURL: "https://s.test/gate-custom"}
+
+	t.Run("GET renders the custom page", func(t *testing.T) {
+		v := base
+		v.Method = http.MethodGet
+		r := Gate(v, lock, now)
+		require.False(t, r.Unlocked)
+		assert.Equal(t, http.StatusOK, r.Status)
+		assert.Contains(t, r.Body, "ACME members area")
+		assert.Contains(t, r.Body, `name="password"`)
+		assert.NotContains(t, r.Body, "action=", "the form posts back to the link's own address")
+		assert.NotContains(t, r.Body, catalog["en"][msgTitle], "not the built-in form")
+		assert.Equal(t, "no-store", r.Headers["Cache-Control"])
+		assert.Equal(t, "DENY", r.Headers["X-Frame-Options"])
+	})
+
+	t.Run("the page language follows Accept-Language", func(t *testing.T) {
+		v := base
+		v.Method, v.AcceptLanguage = http.MethodGet, "ru-RU,ru;q=0.9,en;q=0.5"
+		assert.Contains(t, Gate(v, lock, now).Body, "Зона участников ACME")
+		v.AcceptLanguage = "de"
+		assert.Contains(t, Gate(v, lock, now).Body, "ACME members area")
+	})
+
+	t.Run("a wrong password shows the error inside the custom page", func(t *testing.T) {
+		v := base
+		v.Method, v.Password = http.MethodPost, "nope"
+		r := Gate(v, lock, now)
+		assert.Equal(t, http.StatusForbidden, r.Status)
+		assert.Contains(t, r.Body, "ACME members area")
+		assert.Contains(t, r.Body, `class="pw-error"`)
+		assert.Contains(t, r.Body, "Wrong password. Please try again.")
+	})
+
+	t.Run("throttled shows the retry time inside the custom page", func(t *testing.T) {
+		v := base
+		v.Key, v.ClientIP, v.Method, v.Password = "gate-custom-rl", "203.0.113.77", http.MethodPost, "wrong"
+		for i := 0; i < attemptLimit; i++ {
+			Gate(v, lock, now)
+		}
+		r := Gate(v, lock, now)
+		assert.Equal(t, http.StatusTooManyRequests, r.Status)
+		assert.NotEmpty(t, r.Headers["Retry-After"])
+		assert.Contains(t, r.Body, "ACME members area")
+		assert.Regexp(t, `Too many attempts\. Try again in \d+ min\.`, r.Body)
+	})
+
+	t.Run("the right password unlocks", func(t *testing.T) {
+		v := base
+		v.Method, v.Password = http.MethodPost, "letmein"
+		r := Gate(v, lock, now)
+		assert.True(t, r.Unlocked)
+		assert.NotNil(t, r.SetCookie)
+	})
+
+	t.Run("a crawler gets the page's heading and logo, never the form", func(t *testing.T) {
+		v := base
+		v.Crawler = true
+		r := Gate(v, lock, now)
+		assert.Equal(t, http.StatusOK, r.Status)
+		assert.Contains(t, r.Body, `property="og:title" content="ACME members area"`)
+		assert.Contains(t, r.Body, `property="og:image" content="https://s.test/landingpages/images/org/acme.png"`)
+		assert.Contains(t, r.Body, `content="This link is password-protected."`)
+		assert.NotContains(t, r.Body, `name="password"`)
+	})
+
+	t.Run("a page that can't render falls back to the built-in form", func(t *testing.T) {
+		broken := Lock{Hash: hash, Version: 1, Page: &landingpage.LandingPage{Template: "no-such-layout"}}
+		v := base
+		v.Method = http.MethodGet
+		r := Gate(v, broken, now)
+		assert.Equal(t, http.StatusOK, r.Status)
+		assert.Contains(t, r.Body, catalog["en"][msgTitle])
+	})
+}
+
+func TestAbsoluteURL(t *testing.T) {
+	assert.Equal(t, "https://s.test/img/a.png", absoluteURL("/img/a.png", "https://s.test/go/x"))
+	assert.Equal(t, "https://cdn.test/a.png", absoluteURL("https://cdn.test/a.png", "https://s.test/x"))
+	assert.Equal(t, "", absoluteURL("javascript:alert(1)", "https://s.test/x"))
+	assert.Equal(t, "", absoluteURL("/a.png", ""))
+	assert.Equal(t, "", absoluteURL("", "https://s.test/x"))
 }

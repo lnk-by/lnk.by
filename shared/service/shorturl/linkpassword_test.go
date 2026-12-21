@@ -2,6 +2,7 @@ package shorturl
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/gofrs/uuid"
@@ -73,3 +74,26 @@ func TestLinkPasswordLock(t *testing.T) {
 }
 
 func linkPasswordPtr(s string) *string { return &s }
+
+// passwordPageId: omitted = unchanged (no SQL value), null = cleared, a UUID = set.
+func TestPasswordPageRefJSON(t *testing.T) {
+	id := uuid.Must(uuid.NewV4())
+	for body, want := range map[string]*string{
+		`{}`:                      nil,
+		`{"passwordPageId":null}`: linkPasswordPtr(""),
+		`{"passwordPageId":"` + id.String() + `"}`: linkPasswordPtr(id.String()),
+	} {
+		var u ShortURL
+		require.NoError(t, json.Unmarshal([]byte(body), &u), body)
+		assert.Equal(t, want, u.PasswordPageID.param(), body)
+	}
+	var u ShortURL
+	assert.Error(t, json.Unmarshal([]byte(`{"passwordPageId":"nope"}`), &u))
+
+	out, err := json.Marshal(&ShortURL{PasswordPageID: PageRef{ID: &id}})
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"passwordPageId":"`+id.String()+`"`)
+	out, err = json.Marshal(&ShortURL{})
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"passwordPageId":null`)
+}

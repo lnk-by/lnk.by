@@ -266,6 +266,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- bumped on every set/change/remove so outstanding "unlocked" cookies stop working.
 	password_hash TEXT,
 	password_version INT NOT NULL DEFAULT 0,
+	-- Optional custom password page (a landing page of the "password" template) shown instead of the
+	-- built-in password form; NULL = the built-in one. FK added after landingpage below.
+	password_page_id UUID,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -342,6 +345,12 @@ ALTER TABLE shorturl DROP CONSTRAINT IF EXISTS shorturl_landing_page_id_fkey;
 ALTER TABLE shorturl ADD CONSTRAINT shorturl_landing_page_id_fkey
 	FOREIGN KEY (landing_page_id) REFERENCES landingpage(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_shorturl_landing_page ON shorturl(landing_page_id);
+-- shorturl.password_page_id -> landingpage, the same way: deleting the page falls back to the
+-- built-in password form.
+ALTER TABLE shorturl DROP CONSTRAINT IF EXISTS shorturl_password_page_id_fkey;
+ALTER TABLE shorturl ADD CONSTRAINT shorturl_password_page_id_fkey
+	FOREIGN KEY (password_page_id) REFERENCES landingpage(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_shorturl_password_page ON shorturl(password_page_id);
 
 -- Router: a page-less decision graph. Picks one of N short-URL targets by evaluating ordered
 -- conditions (mode=auto → redirect) or by letting the end user choose (mode=pick → buttons on a
