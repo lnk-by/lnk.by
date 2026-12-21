@@ -3,7 +3,7 @@
 #   make help          list these targets
 #   make / make all    everything: backend, then web (fails on the first error)
 #   make backend       Go only: build -> vet -> test
-#   make web           web only: npm install if needed, type-check, bundle into web/dist
+#   make web           web only: npm install if needed, type-check, bundle into web/dist, unit tests
 #   make run_split     run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
 #   make run_unified   run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
 #   make stop          stop what run_split / run_unified started, e.g. from another terminal (./dev.sh stop)
@@ -11,7 +11,7 @@
 #   make ci            what GitHub runs: lint, tests (uncached), artifacts, web + local-state warnings
 #   make build         compile every package
 #   make vet           run go vet
-#   make test          run all tests with per-package coverage
+#   make test          run all Go tests (shared with coverage, then aws + server)
 #   make coverage      true per-file coverage of the shared logic (merged, incl. go func total)
 #   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/
 #   make extension     check the browser extension's messages and pack it into bin/lnkby-extension.zip
@@ -88,11 +88,12 @@ vet:
 
 test:
 	# Run the shared test suite and write coverage.out (consumed by CI), scoped to
-	# the shared business logic. The aws/ and server/ packages are thin untested
-	# adapters, compile-checked by build/vet/artifacts. See `make coverage` for the
-	# merged per-file union.
+	# the shared business logic, then the aws/ and server/ adapter tests (lambda
+	# handlers, workers), which have no coverage target of their own. See
+	# `make coverage` for the merged per-file union.
 	go test -coverprofile=coverage.out ./shared/...
 	@go tool cover -func=coverage.out | tail -n 1
+	go test ./aws/... ./server/...
 
 # True per-file coverage of the shared logic, merged across all tests
 # (go tool cover correctly unions the -coverpkg profile; raw summing does not).

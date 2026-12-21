@@ -7,7 +7,7 @@
 #   ./build.sh            # auto: detect which half changed (git) and build just that
 #   ./build.sh all        # both halves
 #   ./build.sh backend    # Go only (build + vet + test) — same as `make backend`
-#   ./build.sh web        # web only (install if needed + type-check + bundle)
+#   ./build.sh web        # web only (install if needed + type-check + bundle + unit tests)
 #
 # Auto compares the working tree (staged/unstaged/untracked) plus this branch's commits
 # against BASE_REF (default: main). Override with `BASE_REF=origin/main ./build.sh`.
@@ -44,6 +44,8 @@ build_web() {
     fi
     echo "==> web: build (tsc --noEmit + vite)"
     npm run build
+    echo "==> web: unit tests (vitest)"
+    npm test
   )
 }
 
