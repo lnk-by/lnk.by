@@ -607,7 +607,7 @@ export default function PageEditor() {
       {error && <div className="err" style={{ margin: "10px 16px 0" }}>{error}</div>}
       {page.template === PASSWORD_TEMPLATE && (
         <div className="hint-pill" style={{ margin: "10px 16px 0" }}>
-          🔒 {t("Visitors of a password-protected link see this page when you choose it as the link's password page (in the link editor). The password field, the button and the error message are always there.")}
+          🔒 {t("Visitors of a password-protected link see this page when you choose it as the link's password page (in the link editor). They enter the password set on that link, so one page can serve many links with different passwords. The password field, the button and the error message are always there.")}
         </div>
       )}
 
