@@ -748,7 +748,7 @@ export default function Links() {
         <button className="iconbtn icon" title={t("Copy {url}", { url: full })} aria-label={t("Copy short link")} onClick={() => void navigator.clipboard?.writeText(full)}>⧉</button>
         <button className="iconbtn icon" title={t("Share")} aria-label={t("Share")} onClick={() => { leave(); setSharing({ urls: [full], dest: target }); setShareMsg(""); }}>{ShareIcon}</button>
         {isLoggedIn && !inEdit && (
-          <button className="iconbtn icon" title={t("Edit active/expiry dates")} aria-label={t("Edit dates")} onClick={() => void openEdit(key)}>✏️</button>
+          <button className="iconbtn icon" title={t("Edit link")} aria-label={t("Edit link")} onClick={() => void openEdit(key)}>✏️</button>
         )}
         <button className="iconbtn icon danger" title={t("Delete link")} aria-label={t("Delete link")} onClick={() => { leave(); void del(key, full); }}>🗑</button>
       </>
