@@ -376,6 +376,29 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /organizations/{id}/link-settings:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Read an organization's defaults for its short links (any member).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LinkSettings" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Replace an organization's defaults for its short links (org admin, or superadmin).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LinkSettings" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LinkSettings" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/entitlements:
     get:
       tags: [auth]
@@ -1424,6 +1447,7 @@ paths:
     get:
       tags: [shorturls]
       summary: Onward target for an interstitial landing page's CTA (public, by entry key)
+      description: Any utm_* query parameters (the page passes on its own) are merged into the target when the link forwards UTM parameters.
       security: []
       responses:
         "200":
@@ -2249,8 +2273,19 @@ components:
         totalLimit: { type: integer }
         dailyLimit: { type: integer }
         hourlyLimit: { type: integer }
+        utmPassthrough:
+          type: string
+          enum: [inherit, "on", "off"]
+          description: >-
+            Forward the click's utm_* parameters (and a QR scan's qr=<ref> as utm_medium=qr + utm_source=<ref>)
+            to the target. "inherit" follows the organization's link-settings default. New links default to
+            "inherit"; omitted on update = unchanged. Signed targets are never changed. See docs/UTM.md.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    LinkSettings:
+      type: object
+      properties:
+        utmPassthrough: { type: boolean, description: Default UTM passthrough for links set to "inherit" (off unless turned on) }
     RouterBranch:
       type: object
       properties:

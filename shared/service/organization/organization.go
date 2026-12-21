@@ -193,6 +193,47 @@ func SetExpectedCountry(ctx context.Context, id uuid.UUID, code string) error {
 	return nil
 }
 
+// LinkSettings are an organization's defaults for its short links.
+type LinkSettings struct {
+	// UTMPassthrough is the default for links whose own setting is "inherit": forward the click's
+	// utm_* and a QR scan's qr=<ref> to the target (docs/UTM.md). Off unless an admin turns it on.
+	UTMPassthrough bool `json:"utmPassthrough"`
+}
+
+// GetLinkSettings returns an org's link defaults.
+func GetLinkSettings(ctx context.Context, id uuid.UUID) (LinkSettings, error) {
+	var ls LinkSettings
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return ls, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	switch err := conn.QueryRow(ctx, "SELECT utm_passthrough FROM organization WHERE id = $1", id).Scan(&ls.UTMPassthrough); {
+	case errors.Is(err, pgx.ErrNoRows):
+		return ls, fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
+	case err != nil:
+		return ls, fmt.Errorf("failed to read link settings: %w", err)
+	}
+	return ls, nil
+}
+
+// SetLinkSettings replaces an org's link defaults. Links with their own on/off setting are unaffected.
+func SetLinkSettings(ctx context.Context, id uuid.UUID, ls LinkSettings) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, "UPDATE organization SET utm_passthrough = $2 WHERE id = $1", id, ls.UTMPassthrough)
+	if err != nil {
+		return fmt.Errorf("failed to set link settings: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: organization %v", service.ErrNotFound, id)
+	}
+	return nil
+}
+
 // BumpBlocked increments an org's running count of flagged URL-creation attempts by its members.
 func BumpBlocked(ctx context.Context, id uuid.UUID) (int, error) {
 	conn, err := db.Get(ctx)

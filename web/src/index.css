@@ -741,6 +741,21 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .edit-body .sched-field { display: flex; flex-direction: column; gap: 6px; }
 .edit-body .sched-field span { font-size: 13px; color: var(--slate); }
 .edit-body .sched-field input { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; background: var(--surface); color: var(--ink); }
+.edit-body .sched-field select { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; background: var(--surface); color: var(--ink); }
+.edit-subhead { font-size: 14px; margin: 4px 0 -4px; }
+
+/* link editor: UTM builder + passthrough (docs/UTM.md) */
+.utm-builder { display: flex; flex-direction: column; gap: 12px; }
+.utm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.utm-key { font-size: 11px; color: var(--slate-2); }
+.suggest { position: relative; }
+.suggest > input { width: 100%; }
+.suggest-list { position: absolute; z-index: 30; inset-inline-start: 0; top: calc(100% + 2px); min-width: 100%; max-height: 220px; overflow-y: auto; margin: 0; padding: 4px 0; list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: 0 6px 18px rgba(0,0,0,.12); }
+.suggest-list li { padding: 5px 10px; font-size: 13px; cursor: pointer; white-space: nowrap; text-align: start; }
+.suggest-list li.active { background: var(--surface-2); color: var(--ink); }
+.utm-result { font-size: 13px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }
+.utm-result code { word-break: break-all; }
+.utm-dest { color: var(--ink); }
 
 /* Pages: selection toolbar, usage chips, bulk delete */
 .pages-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }

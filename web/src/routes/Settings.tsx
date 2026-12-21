@@ -26,6 +26,9 @@ export default function Settings() {
   // superadmin). null = not loaded / not manageable, so the card stays hidden.
   const [orgGeo, setOrgGeo] = useState<{ orgId: string; name: string; code: string } | null>(null);
   const [geoSaved, setGeoSaved] = useState(false);
+  // The active org's link defaults (UTM passthrough), same edit-rights gate as the geo hint.
+  const [orgUtm, setOrgUtm] = useState<boolean | null>(null);
+  const [utmSaved, setUtmSaved] = useState(false);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -43,13 +46,14 @@ export default function Settings() {
       if (!oid) return;
       api.entitlements(oid).then((e) => active && setPlanName(e.name)).catch(() => {});
       // Gate the geo-hint card on edit rights: a superadmin, or an 'admin' member of the active org.
-      Promise.all([api.listMembers(oid), api.getOrgExpectedCountry(oid)])
-        .then(([members, geo]) => {
+      Promise.all([api.listMembers(oid), api.getOrgExpectedCountry(oid), api.getOrgLinkSettings(oid).catch(() => null)])
+        .then(([members, geo, links]) => {
           if (!active) return;
           const mine = members.find((m) => m.customerId === meData?.userId);
           if (meData?.superadmin || mine?.role === "admin") {
             const org = orgList.find((o) => o.id === oid);
             setOrgGeo({ orgId: oid, name: org?.name ?? t("this organization"), code: geo.expectedCountry });
+            if (links) setOrgUtm(links.utmPassthrough);
           }
         })
         .catch(() => {});
@@ -68,6 +72,18 @@ export default function Settings() {
       setTimeout(() => setGeoSaved(false), 1500);
     } catch {
       /* surfaced inline below via a reload-on-next-open; keep the field responsive */
+    }
+  }
+
+  async function saveOrgUtm(on: boolean) {
+    if (!orgGeo) return;
+    try {
+      const ls = await api.setOrgLinkSettings(orgGeo.orgId, { utmPassthrough: on });
+      setOrgUtm(ls.utmPassthrough);
+      setUtmSaved(true);
+      setTimeout(() => setUtmSaved(false), 1500);
+    } catch {
+      /* keep the previous value shown */
     }
   }
 
@@ -143,6 +159,27 @@ export default function Settings() {
             </label>
             <div className="muted" style={{ fontSize: 12.5, marginTop: 8, minHeight: 16 }}>
               {geoSaved ? t("Saved.") : t("Pick a country, or “No hint” to leave those clicks Unknown.")}
+            </div>
+          </div>
+        )}
+
+        {orgGeo && orgUtm !== null && (
+          <div className="card pad">
+            <div className="chart-head"><h2>{t("Link defaults")}</h2></div>
+            <div className="muted" style={{ marginBottom: 12 }}>
+              {rich(t("For links of {organization} set to “Organization default”: pass the utm_* tags of a click on to the destination, and turn a QR-code scan into utm_medium=qr and utm_source=<code ref>, so your own analytics see where visitors came from. Links can override this one by one."), {
+                organization: <strong style={{ color: "var(--ink)" }}>{orgGeo.name}</strong>,
+              })}
+            </div>
+            <label className="field-row">
+              <span>{t("Forward UTM parameters")}</span>
+              <select value={orgUtm ? "on" : "off"} onChange={(e) => void saveOrgUtm(e.target.value === "on")}>
+                <option value="off">{t("Off")}</option>
+                <option value="on">{t("On")}</option>
+              </select>
+            </label>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 8, minHeight: 16 }}>
+              {utmSaved ? t("Saved.") : t("Links that existed before this setting was introduced stay off until you change them.")}
             </div>
           </div>
         )}

@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS organization (
 	status_note TEXT NOT NULL DEFAULT '',  -- moderation reason when blocked/cancelled (superadmin or auto)
 	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of flagged URL-creation attempts by members
 	expected_country CHAR(2) NOT NULL DEFAULT '',  -- ISO-3166 alpha-2 geo hint; coarse fallback when a click's IP geo is UNKNOWN (mobile CGNAT, corporate egress)
+	utm_passthrough BOOLEAN NOT NULL DEFAULT false,  -- org default for links that inherit: forward utm_*/qr= to the target (docs/UTM.md)
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -253,6 +254,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- Optional: resolve this short URL through a router (a transparent decision station). FK added
 	-- after router below. Takes precedence over landing_page_id/target when set.
 	router_id UUID,
+	-- Forward utm_*/qr= from the click to the target: NULL = inherit organization.utm_passthrough,
+	-- true/false = per-link override (docs/UTM.md).
+	utm_passthrough BOOLEAN,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

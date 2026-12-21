@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -109,6 +110,10 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	case url.LandingPageID != nil:
 		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
 		location += "?s=" + url.Key
+	}
+	// UTM passthrough (docs/UTM.md), exactly as the standalone server's redirect does.
+	if query, err := neturl.ParseQuery(req.RawQueryString); err == nil || len(query) > 0 {
+		location = url.WithForwardedParams(ctx, location, query)
 	}
 
 	return events.APIGatewayV2HTTPResponse{

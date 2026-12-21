@@ -307,6 +307,27 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			setOrgExpectedCountry(c, orgID)
 		}
 	})
+	// Org-wide defaults for short links (today: the UTM passthrough default, docs/UTM.md). Any member
+	// may read them (the link editor shows what "inherit" means); an org admin changes them.
+	router.GET("/organizations/:id/link-settings", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			ls, err := organization.GetLinkSettings(c.Request.Context(), orgID)
+			respond(c, http.StatusOK, ls, err)
+		}
+	})
+	router.PUT("/organizations/:id/link-settings", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok || !requireOrgAdmin(c, orgID) {
+			return
+		}
+		var body organization.LinkSettings
+		if err := c.ShouldBindJSON(&body); err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid link settings: %w", service.ErrValidation, err))
+			return
+		}
+		respond(c, http.StatusOK, body, organization.SetLinkSettings(c.Request.Context(), orgID, body))
+	})
 	// Caller's own effective entitlements (org context if an org is selected, else personal).
 	router.GET("/me/entitlements", func(c *gin.Context) {
 		if requireUser(c) {
@@ -544,6 +565,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 		var peek struct {
 			LandingPageID *uuid.UUID `json:"landingPageId"`
+			Target        string     `json:"target"`
 		}
 		if json.Unmarshal(body, &peek) == nil && peek.LandingPageID != nil {
 			if err := shorturl.ValidateLandingPage(c.Request.Context(), *peek.LandingPageID, authzOf(c).OrgScope()); err != nil {
@@ -557,6 +579,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		var oldPageID *uuid.UUID
 		if existing, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
 			oldTarget, oldPageID = existing.Target, existing.LandingPageID
+		}
+		// A changed target (e.g. edited in the link editor's UTM builder) is screened like a new link's,
+		// so an edit can't swap a vetted target for a phishing/malware one.
+		if peek.LandingPageID == nil && peek.Target != "" && peek.Target != oldTarget {
+			if err := shorturl.ScreenTarget(c.Request.Context(), peek.Target, authzOf(c).OrgID, &principalOf(c).ID); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
 		}
 		orgScope := authzOf(c).OrgScope()
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
@@ -1827,7 +1857,7 @@ func qrHasLogo(config []byte) bool {
 // the entry key rides on the redirect to the page, whose CTA/splash fetches its destination here.
 // Empty target = no onward step (hide the CTA); 404 = unknown key.
 func resolveShortURLTarget(c *gin.Context) {
-	target, found, err := shorturl.OnwardTarget(c.Request.Context(), c.Param("id"))
+	target, found, err := shorturl.OnwardTarget(c.Request.Context(), c.Param("id"), c.Request.URL.Query())
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, err)
 		return
@@ -3178,6 +3208,10 @@ func redirect(c *gin.Context) {
 		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
 		dest += "?s=" + url.Key
 	}
+	// UTM passthrough (docs/UTM.md): forward the click's utm_* (+ a QR scan's translation) when the
+	// link — or its org default — has it on. The entry link's setting and QR codes apply, also when a
+	// router picked the destination.
+	dest = url.WithForwardedParams(c.Request.Context(), dest, c.Request.URL.Query())
 	c.Redirect(http.StatusFound, dest)
 }
 
