@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS organization (
 	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of flagged URL-creation attempts by members
 	expected_country CHAR(2) NOT NULL DEFAULT '',  -- ISO-3166 alpha-2 geo hint; coarse fallback when a click's IP geo is UNKNOWN (mobile CGNAT, corporate egress)
 	utm_passthrough BOOLEAN NOT NULL DEFAULT false,  -- org default for links that inherit: forward utm_*/qr= to the target (docs/UTM.md)
+	-- Automatic link-preview refresh (docs/LINK_PREVIEW.md): NULL = platform default, 0 = off, else days
+	-- (never faster than the plan's preview_refresh_min_days).
+	preview_refresh_days SMALLINT CONSTRAINT organization_preview_refresh_days_check CHECK (preview_refresh_days BETWEEN 0 AND 365),
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -279,8 +282,18 @@ CREATE TABLE IF NOT EXISTS link_preview (
 	image TEXT NOT NULL DEFAULT '',
 	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	generated BOOLEAN,  -- the image is our generated card (not a re-hosted og:image); NULL = unknown (pre-0040)
-	card_icon BYTEA     -- the favicon drawn on a generated card (PNG ≤128px; NULL = monogram), for a redraw without fetching
+	card_icon BYTEA,    -- the favicon drawn on a generated card (PNG ≤128px; NULL = monogram), for a redraw without fetching
+	-- Automatic refresh (docs/LINK_PREVIEW.md). source_image: the target's og:image URL behind a re-hosted
+	-- image ('' = generated card), to see a change without re-downloading. checked_at: the last successful
+	-- fetch. auto_refresh: false = the owner keeps this preview. next_refresh_at: NULL = due.
+	source_image TEXT NOT NULL DEFAULT '',
+	checked_at TIMESTAMPTZ,
+	auto_refresh BOOLEAN NOT NULL DEFAULT true,
+	next_refresh_at TIMESTAMPTZ,
+	unchanged_runs SMALLINT NOT NULL DEFAULT 0,  -- refreshes in a row that found nothing new (stretches the interval)
+	failed_runs SMALLINT NOT NULL DEFAULT 0      -- refreshes in a row that failed (backs off)
 );
+CREATE INDEX IF NOT EXISTS idx_link_preview_next_refresh ON link_preview (next_refresh_at NULLS FIRST) WHERE auto_refresh;
 
 -- The link owner's custom preview (title/description/image), each '' = use the captured value. Separate
 -- from link_preview so an automatic re-capture never overwrites it. See docs/LINK_PREVIEW.md.

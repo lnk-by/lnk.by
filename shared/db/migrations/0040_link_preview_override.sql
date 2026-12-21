@@ -32,6 +32,25 @@ ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS generated BOOLEAN;
 -- (custom text / reset) without fetching the site again.
 ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS card_icon BYTEA;
 
+-- Automatic refresh (docs/LINK_PREVIEW.md, "Automatic refresh"). source_image: the target's og:image URL
+-- behind a re-hosted image ('' = generated card), to see a change without re-downloading. checked_at: the
+-- last successful fetch of the site. auto_refresh: false = the owner keeps this preview (captures never
+-- reset it). next_refresh_at: NULL = due (previews captured before this). unchanged_runs / failed_runs
+-- stretch the interval of a static page and back off a failing one.
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS source_image TEXT NOT NULL DEFAULT '';
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS checked_at TIMESTAMPTZ;
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS auto_refresh BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS next_refresh_at TIMESTAMPTZ;
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS unchanged_runs SMALLINT NOT NULL DEFAULT 0;
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS failed_runs SMALLINT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_link_preview_next_refresh ON link_preview (next_refresh_at NULLS FIRST) WHERE auto_refresh;
+
+-- The organization's refresh interval: NULL = platform default (PREVIEW_REFRESH_DEFAULT_DAYS), 0 = off,
+-- else days (never faster than the plan's preview_refresh_min_days).
+ALTER TABLE organization ADD COLUMN IF NOT EXISTS preview_refresh_days SMALLINT;
+ALTER TABLE organization DROP CONSTRAINT IF EXISTS organization_preview_refresh_days_check;
+ALTER TABLE organization ADD CONSTRAINT organization_preview_refresh_days_check CHECK (preview_refresh_days BETWEEN 0 AND 365);
+
 -- Plan: the fastest automatic link-preview refresh allowed, in days (lower = more): Free 30, Starter 7,
 -- Pro and Enterprise 1. Sold as a composable feature (KindDays).
 ALTER TABLE entitlement ADD COLUMN IF NOT EXISTS preview_refresh_min_days INT;  -- NULL = inherit

@@ -42,6 +42,18 @@ type State struct {
 	// Generated: the automatic image is our rendered card (no og:image / a landing page), so a custom
 	// title or description is drawn on it. True also when unknown (captured before migration 0040).
 	Generated bool `json:"generated"`
+
+	// Automatic refresh (docs/LINK_PREVIEW.md). AutoRefresh is the owner's choice (false = "keep this
+	// preview"); CheckedAt is the last time the site was fetched successfully; NextRefreshAt the next
+	// automatic refresh (nil = due / not scheduled).
+	AutoRefresh   bool       `json:"autoRefresh"`
+	CheckedAt     *time.Time `json:"checkedAt"`
+	NextRefreshAt *time.Time `json:"nextRefreshAt"`
+	// Filled by the API for one link: whether the link can be refreshed automatically at all (a plain
+	// http(s) target, not a landing page or router) and its organization's effective interval in days
+	// (0 = off for the organization or the platform).
+	Refreshable bool `json:"refreshable"`
+	RefreshDays int  `json:"refreshDays"`
 }
 
 // Apply lays the overrides over a captured preview, field by field.
@@ -57,19 +69,23 @@ func Apply(auto Meta, o Override) Meta {
 // stateColumns reads one link's captured preview and overrides (either may be missing: LEFT JOINs on
 // link_preview lp and link_preview_override o), in stateRow.dest order.
 const stateColumns = `COALESCE(lp.title, ''), COALESCE(lp.description, ''), COALESCE(lp.image, ''), lp.fetched_at, lp.generated,
-	COALESCE(o.title, ''), COALESCE(o.description, ''), COALESCE(o.image, ''), o.updated_at`
+	COALESCE(o.title, ''), COALESCE(o.description, ''), COALESCE(o.image, ''), o.updated_at,
+	COALESCE(lp.auto_refresh, true), lp.checked_at, lp.next_refresh_at`
 
 type stateRow struct {
-	auto      Meta
-	fetchedAt *time.Time
-	generated *bool
-	ov        Override
-	updatedAt *time.Time
+	auto        Meta
+	fetchedAt   *time.Time
+	generated   *bool
+	ov          Override
+	updatedAt   *time.Time
+	autoRefresh bool
+	checkedAt   *time.Time
+	nextAt      *time.Time
 }
 
 func (r *stateRow) dest() []any {
 	return []any{&r.auto.Title, &r.auto.Description, &r.auto.Image, &r.fetchedAt, &r.generated,
-		&r.ov.Title, &r.ov.Description, &r.ov.Image, &r.updatedAt}
+		&r.ov.Title, &r.ov.Description, &r.ov.Image, &r.updatedAt, &r.autoRefresh, &r.checkedAt, &r.nextAt}
 }
 
 func (r *stateRow) state() State {
@@ -81,7 +97,8 @@ func (r *stateRow) state() State {
 		ov.Image = versionedImage(ov.Image, *r.updatedAt)
 	}
 	auto.Generated = r.generated == nil || *r.generated
-	return State{Automatic: auto, Custom: ov, Effective: Apply(auto, ov), Generated: auto.Generated}
+	return State{Automatic: auto, Custom: ov, Effective: Apply(auto, ov), Generated: auto.Generated,
+		AutoRefresh: r.autoRefresh, CheckedAt: r.checkedAt, NextRefreshAt: r.nextAt}
 }
 
 // LoadState returns a link's captured preview, its overrides and the effective preview. A link with
@@ -197,5 +214,19 @@ func SetCustomImage(ctx context.Context, key string, data []byte) error {
 	_, err = conn.Exec(ctx,
 		`INSERT INTO link_preview_override (key, image) VALUES ($1, $2)
 		 ON CONFLICT (key) DO UPDATE SET image = $2, updated_at = now()`, key, path)
+	return err
+}
+
+// SetAutoRefresh records the owner's "keep this preview (don't refresh automatically)" choice
+// (on = false). A link without a captured preview yet gets an empty row that only carries the choice
+// (it serves nothing until a capture fills it; captures keep the choice).
+func SetAutoRefresh(ctx context.Context, key string, on bool) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	_, err = conn.Exec(ctx, `INSERT INTO link_preview (key, auto_refresh) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET auto_refresh = $2`, key, on)
 	return err
 }

@@ -27,6 +27,9 @@ type Meta struct {
 	// link_preview.card_icon so the card can be redrawn later (custom text, reset) without fetching the
 	// site again. Nil = a monogram card. Never served.
 	CardIcon []byte `json:"-"`
+	// SourceImage is the target's own og:image URL behind a re-hosted Image ("" for a generated card),
+	// kept in link_preview.source_image so an automatic refresh sees a change without re-downloading.
+	SourceImage string `json:"-"`
 }
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }

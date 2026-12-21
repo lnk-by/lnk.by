@@ -29,18 +29,32 @@ func versionedImage(image string, fetchedAt time.Time) string {
 	return image + sep + "v=" + strconv.FormatInt(fetchedAt.Unix(), 10)
 }
 
-// Store upserts a short link's captured (automatic) preview. It never touches the link owner's
-// overrides (link_preview_override), so they survive every re-capture.
+// Store upserts a short link's captured (automatic) preview — a new capture: the automatic refresh is
+// scheduled one base interval of the link's policy ahead, its counters reset. It never touches the
+// link owner's overrides (link_preview_override) nor their "keep this preview" choice (auto_refresh),
+// so both survive every re-capture.
 func Store(ctx context.Context, key string, m Meta) error {
+	return storeCapture(ctx, key, m, baseIntervalFor(ctx, key))
+}
+
+// storeCapture is Store with the link's base refresh interval known (0 = off: nothing scheduled).
+func storeCapture(ctx context.Context, key string, m Meta, base time.Duration) error {
+	var next *time.Time
+	if base > 0 {
+		t := time.Now().Add(base)
+		next = &t
+	}
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Release()
 	_, err = conn.Exec(ctx,
-		`INSERT INTO link_preview (key, title, description, image, generated, card_icon) VALUES ($1, $2, $3, $4, $5, $6)
-		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, generated = $5, card_icon = $6, fetched_at = now()`,
-		key, m.Title, m.Description, m.Image, m.Generated, m.CardIcon)
+		`INSERT INTO link_preview (key, title, description, image, generated, card_icon, source_image, checked_at, next_refresh_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
+		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, generated = $5, card_icon = $6,
+		   source_image = $7, fetched_at = now(), checked_at = now(), next_refresh_at = $8, unchanged_runs = 0, failed_runs = 0`,
+		key, m.Title, m.Description, m.Image, m.Generated, m.CardIcon, m.SourceImage, next)
 	return err
 }
 
@@ -139,6 +153,7 @@ func Capture(key, target string) {
 // automatic.
 func resolveImage(ctx context.Context, key, target string, m *Meta, ov Override) {
 	if m.Image != "" {
+		m.SourceImage = m.Image
 		if p := Rehost(ctx, key, m.Image); p != "" {
 			m.Image = p
 		}
