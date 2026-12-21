@@ -237,6 +237,7 @@ export interface Entitlements {
   maxApiTokens: number; // API tokens per organization; 0 = no API access, -1 = unlimited
   apiTokenTtls: string; // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
   qrStats: boolean; // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
+  previewRefreshMinDays: number; // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -288,6 +289,7 @@ export interface EntitlementBundle {
   maxApiTokens: number | null;
   apiTokenTtls: string | null;
   qrStats: boolean | null;
+  previewRefreshMinDays: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -608,7 +610,7 @@ export interface FeatureOption {
 
 export interface FeatureInfo {
   feature: string;
-  kind: "count" | "bool" | "level" | "ttl" | "ttls";
+  kind: "count" | "bool" | "level" | "ttl" | "ttls" | "days"; // days: a minimum interval, lower = more
   freeValue: string;
   options: FeatureOption[];
 }

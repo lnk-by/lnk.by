@@ -194,6 +194,7 @@ export function featureName(f: string): string {
     max_brand_protections: t("Brand protections"),
     max_api_tokens: t("API tokens"),
     api_token_ttls: t("API token lifetimes"),
+    preview_refresh_min_days: t("Fastest link-preview refresh"),
   };
   return names[f] ?? f;
 }

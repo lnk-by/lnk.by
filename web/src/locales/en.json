@@ -91,6 +91,10 @@
     "one": "Your {plan} plan allows {count} campaign. Upgrade to add more.",
     "other": "Your {plan} plan allows {count} campaigns. Upgrade to add more."
   },
+  "every {count} days": {
+    "one": "every day",
+    "other": "every {count} days"
+  },
   "{count} active": {
     "one": "{count} active",
     "other": "{count} active"

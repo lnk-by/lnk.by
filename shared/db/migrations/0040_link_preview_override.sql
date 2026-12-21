@@ -32,4 +32,17 @@ ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS generated BOOLEAN;
 -- (custom text / reset) without fetching the site again.
 ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS card_icon BYTEA;
 
+-- Plan: the fastest automatic link-preview refresh allowed, in days (lower = more): Free 30, Starter 7,
+-- Pro and Enterprise 1. Sold as a composable feature (KindDays).
+ALTER TABLE entitlement ADD COLUMN IF NOT EXISTS preview_refresh_min_days INT;  -- NULL = inherit
+UPDATE entitlement SET preview_refresh_min_days = 30 WHERE id IN ('root', 'anonymous', 'def:org:0', 'def:usr:0') AND preview_refresh_min_days IS NULL;
+UPDATE entitlement SET preview_refresh_min_days = 7  WHERE id IN ('def:org:1', 'def:usr:1') AND preview_refresh_min_days IS NULL;
+UPDATE entitlement SET preview_refresh_min_days = 1  WHERE id IN ('def:org:2', 'def:usr:2', 'def:org:3', 'def:usr:3') AND preview_refresh_min_days IS NULL;
+INSERT INTO feature_option (feature, value, label, sort) VALUES
+	('preview_refresh_min_days', '30', 'Monthly', 0), ('preview_refresh_min_days', '7', 'Weekly', 1), ('preview_refresh_min_days', '1', 'Daily', 2)
+ON CONFLICT (feature, value) DO NOTHING;
+INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
+	('preview_refresh_min_days', '30', 'USD', 0), ('preview_refresh_min_days', '7', 'USD', 100), ('preview_refresh_min_days', '1', 'USD', 300)
+ON CONFLICT (feature, value, currency) DO NOTHING;
+
 COMMIT;

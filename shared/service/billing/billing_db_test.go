@@ -159,6 +159,11 @@ func TestFeatureCovers(t *testing.T) {
 	ttls, _ := FeatureByKey("api_token_ttls")
 	assert.True(t, ttls.Covers("30d,90d,365d,never", "30d,90d,365d"))
 	assert.False(t, ttls.Covers("30d,90d,365d", "30d,never"))
+	days, _ := FeatureByKey("preview_refresh_min_days")
+	assert.True(t, days.Covers("1", "7"), "a shorter minimum interval gives more")
+	assert.False(t, days.Covers("30", "7"))
+	_, err := days.Normalize("0")
+	assert.Error(t, err)
 }
 
 func TestPlanPricesAndSettings(t *testing.T) {

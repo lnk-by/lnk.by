@@ -22,6 +22,7 @@ const (
 	KindLevel FeatureKind = "level" // 0..3, higher = more
 	KindTTL   FeatureKind = "ttl"   // seconds; 0 = unlimited
 	KindTTLs  FeatureKind = "ttls"  // a list of API-token lifetimes; more lifetimes = more
+	KindDays  FeatureKind = "days"  // a minimum interval in days (>= 1); LOWER = more
 )
 
 // Feature is a capability that may be sold: an entitlement column plus how to read it from a plan.
@@ -57,6 +58,7 @@ var Features = []Feature{
 	{"max_brand_protections", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxBrandProtections) }},
 	{"max_api_tokens", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxAPITokens) }},
 	{"api_token_ttls", KindTTLs, func(e entitlement.Entitlements) string { return e.APITokenTTLs }},
+	{"preview_refresh_min_days", KindDays, func(e entitlement.Entitlements) string { return itoa(e.PreviewRefreshMinDays) }},
 }
 
 // FeatureByKey finds a composable feature.
@@ -100,6 +102,8 @@ func (f Feature) Normalize(v string) (string, error) {
 			return "", fmt.Errorf("%w: %s: %d must be between 0 and 3", service.ErrValidation, f.Key, n)
 		case f.Kind == KindTTL && n < 0:
 			return "", fmt.Errorf("%w: %s: %d must be >= 0 (0 = unlimited)", service.ErrValidation, f.Key, n)
+		case f.Kind == KindDays && n < 1:
+			return "", fmt.Errorf("%w: %s: %d must be >= 1", service.ErrValidation, f.Key, n)
 		}
 		return itoa(n), nil
 	}
@@ -129,6 +133,9 @@ func (f Feature) Covers(have, want string) bool {
 	w, err2 := strconv.Atoi(want)
 	if err1 != nil || err2 != nil {
 		return false
+	}
+	if f.Kind == KindDays {
+		return h <= w // a shorter minimum interval gives more
 	}
 	unlimited := -1
 	if f.Kind == KindTTL {

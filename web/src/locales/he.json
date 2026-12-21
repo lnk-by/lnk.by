@@ -468,6 +468,9 @@
   "Failed to load settings — is the platform_setting migration applied?": "טעינת ההגדרות נכשלה — האם המיגרציה platform_setting הוחלה?",
   "Failed to load.": "הטעינה נכשלה.",
   "Fallback link text": "טקסט קישור חלופי",
+  "Fastest link-preview refresh": "רענון תצוגה מקדימה של קישור בתדירות הגבוהה ביותר",
+  "Fastest link-preview refresh, days": "רענון תצוגה מקדימה של קישור בתדירות הגבוהה ביותר, ימים",
+  "Fastest link-preview refresh, days  (≥ 1)": "רענון תצוגה מקדימה של קישור בתדירות הגבוהה ביותר, ימים  (≥ 1)",
   "Feature prices": "מחירי תכונות",
   "Fields:": "שדות:",
   "Fill the window width": "מילוי רוחב החלון",
@@ -1274,6 +1277,11 @@
   "each one is counted separately in Analytics": "כל אחד נספר בנפרד באנליטיקה",
   "equals": "שווה ל",
   "every accepted language matches": "כל השפות המקובלות מתאימות",
+  "every {count} days": {
+    "one": "כל יום",
+    "two": "כל יומיים",
+    "other": "כל {count} ימים"
+  },
   "expired": "פג תוקף",
   "fields": "שדות",
   "hour in the visitor's zone (from country)": "השעה באזור הזמן של המבקר (לפי המדינה)",
@@ -1496,5 +1504,6 @@
   "← Keep shortening as a guest": "→ המשך קיצור כאורח",
   "← Pages": "→ דפים",
   "← simple rules": "→ כללים פשוטים",
+  "≥ 1; lower = more often": "≥ 1; נמוך יותר = לעתים קרובות יותר",
   "🔗 Short link": "🔗 קישור מקוצר"
 }

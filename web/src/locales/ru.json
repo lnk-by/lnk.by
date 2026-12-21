@@ -478,6 +478,9 @@
   "Failed to load settings — is the platform_setting migration applied?": "Не удалось загрузить настройки — применена ли миграция platform_setting?",
   "Failed to load.": "Не удалось загрузить.",
   "Fallback link text": "Текст запасной ссылки",
+  "Fastest link-preview refresh": "Самое частое обновление превью ссылок",
+  "Fastest link-preview refresh, days": "Самое частое обновление превью ссылок, дней",
+  "Fastest link-preview refresh, days  (≥ 1)": "Самое частое обновление превью ссылок, дней  (≥ 1)",
   "Feature prices": "Цены функций",
   "Fields:": "Поля:",
   "Fill the window width": "Растянуть на всю ширину окна",
@@ -1290,6 +1293,12 @@
   "each one is counted separately in Analytics": "каждый учитывается в аналитике отдельно",
   "equals": "равно",
   "every accepted language matches": "подходят все принимаемые языки",
+  "every {count} days": {
+    "one": "каждый {count} день",
+    "few": "каждые {count} дня",
+    "many": "каждые {count} дней",
+    "other": "каждые {count} дня"
+  },
   "expired": "истёк",
   "fields": "поля",
   "hour in the visitor's zone (from country)": "час в часовом поясе посетителя (по стране)",
@@ -1534,5 +1543,6 @@
   "← Keep shortening as a guest": "← Продолжить без входа",
   "← Pages": "← Страницы",
   "← simple rules": "← простые правила",
+  "≥ 1; lower = more often": "≥ 1; меньше = чаще",
   "🔗 Short link": "🔗 Короткая ссылка"
 }

@@ -35,6 +35,7 @@ const EMPTY: Plan = {
   qrStats: false,
   maxApiTokens: 0,
   apiTokenTtls: "30d,90d,365d",
+  previewRefreshMinDays: 30,
   audience: "everyone",
   editors: "superadmin",
   section: "main",
@@ -140,6 +141,7 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "maxQRCodesPerLink", label: t("Max QR codes per short link  (-1 = unlimited)") },
   { key: "statsHistoryDays", label: t("Stats history, days  (-1 = unlimited)") },
   { key: "maxApiTokens", label: t("Max API tokens  (0 = no API, -1 = unlimited)") },
+  { key: "previewRefreshMinDays", label: t("Fastest link-preview refresh, days  (≥ 1)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [

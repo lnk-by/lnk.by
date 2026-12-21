@@ -2544,6 +2544,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
+		notFaster(b.PreviewRefreshMinDays, org.PreviewRefreshMinDays),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),
@@ -2553,6 +2554,15 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// notFaster lets a member override only a preview-refresh minimum at or above the organization's
+// (lower = more).
+func notFaster(v *int, orgVal int) error {
+	if v != nil && *v < orgVal {
+		return fmt.Errorf("%w: previewRefreshMinDays below the organization's minimum of %d", service.ErrForbidden, orgVal)
 	}
 	return nil
 }
