@@ -363,3 +363,108 @@ func TestLinkPasswordKeepsUTMThroughUnlock(t *testing.T) {
 		assert.Equal(t, "https://utm.example/p?utm_source=x", r.location)
 	})
 }
+
+// A protected link with a custom password page: the gate renders the page (with its state) at the
+// link's own address; the page must be a Password page of the link's org; deleting it falls back to
+// the built-in form.
+func TestLinkPasswordCustomPage(t *testing.T) {
+	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
+	defer landingpage.SetStore(prev)
+
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pwpage.test")
+		org := createOrg(t, alice, "PwPageCorp")
+		setPlan(t, org, 1)
+		bob := login(t, "bob@pwpage.test")
+		bobOrg := createOrg(t, bob, "OtherCorp")
+
+		newPage := func(user, org, template string, cfg map[string]any) string {
+			status, page := do(t, http.MethodPost, "/landingpages", user, org, map[string]any{"name": "P", "template": template, "configuration": cfg})
+			require.Equal(t, http.StatusCreated, status)
+			return page["id"].(string)
+		}
+		pageID := newPage(alice, org, "password", map[string]any{"headline": "ACME vault", "logo": "/landingpages/images/x/logo.png"})
+		landingID := newPage(alice, org, "landing", map[string]any{"headline": "Promo"})
+		foreignID := newPage(bob, bobOrg, "password", map[string]any{"headline": "Bob's"})
+
+		link := map[string]any{"target": "https://vault.example/doc", "password": "letmein", "utmPassthrough": "on"}
+		with := func(id any) map[string]any {
+			m := map[string]any{"passwordPageId": id}
+			for k, v := range link {
+				m[k] = v
+			}
+			return m
+		}
+		// another org's page, or a page of another type, is rejected
+		status, _ := do(t, http.MethodPost, "/shorturls", alice, org, with(foreignID))
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, with(landingID))
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, with(pageID))
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		assert.Equal(t, pageID, su["passwordPageId"])
+		_, got := do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		assert.Equal(t, pageID, got["passwordPageId"])
+
+		// the visitor gets the custom page; it never contains the target
+		clicked := key + "?utm_source=mail"
+		r := visit(t, clicked, nil, "Mozilla/5.0")
+		require.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, "ACME vault")
+		assert.Contains(t, r.body, `name="password"`)
+		assert.NotContains(t, r.body, "action=", "posts back to the same address, query string included")
+		assert.NotContains(t, r.body, "vault.example")
+
+		r = visit(t, clicked, pw("wrong"), "Mozilla/5.0")
+		assert.Equal(t, http.StatusForbidden, r.status)
+		assert.Contains(t, r.body, "ACME vault")
+		assert.Contains(t, r.body, "Wrong password")
+		assert.NotContains(t, r.body, "vault.example")
+
+		// a crawler gets the page's heading and logo on the neutral card, never the target
+		r = visit(t, key, nil, "WhatsApp/2.23.20.0 A")
+		assert.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, `content="ACME vault"`)
+		assert.Contains(t, r.body, "/landingpages/images/x/logo.png")
+		assert.NotContains(t, r.body, "vault.example")
+		assert.NotContains(t, r.body, `name="password"`)
+
+		// the utm_* of the click survive the POST
+		r = visit(t, clicked, pw("letmein"), "Mozilla/5.0")
+		require.Equal(t, http.StatusSeeOther, r.status)
+		assert.Equal(t, "https://vault.example/doc?utm_source=mail", r.location)
+
+		// an edit without the field keeps it; null clears it; another org's page is rejected
+		status, upd := do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://vault.example/doc"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, pageID, upd["passwordPageId"])
+		_, got = do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		assert.Equal(t, pageID, got["passwordPageId"])
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://vault.example/doc", "passwordPageId": foreignID})
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, upd = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://vault.example/doc", "passwordPageId": nil})
+		require.Equal(t, http.StatusOK, status)
+		assert.Nil(t, upd["passwordPageId"])
+		assert.Contains(t, visit(t, key, nil, "Mozilla/5.0").body, "Password required", "back to the built-in form")
+		status, _ = do(t, http.MethodPut, "/shorturls/"+key, alice, org, map[string]any{"status": "active", "target": "https://vault.example/doc", "passwordPageId": pageID})
+		require.Equal(t, http.StatusOK, status)
+		assert.Contains(t, visit(t, key, nil, "Mozilla/5.0").body, "ACME vault")
+
+		// a password page can't be a link's landing page
+		status, _ = do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://x.example", "landingPageId": pageID})
+		assert.Equal(t, http.StatusBadRequest, status)
+
+		// deleting the page detaches it (ON DELETE SET NULL): the built-in form again
+		status, _ = do(t, http.MethodDelete, "/landingpages/"+pageID, alice, org, nil)
+		require.Equal(t, http.StatusNoContent, status)
+		_, got = do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		assert.Nil(t, got["passwordPageId"])
+		r = visit(t, key, nil, "Mozilla/5.0")
+		assert.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, "Password required")
+		assert.NotContains(t, r.body, "ACME vault")
+	})
+}

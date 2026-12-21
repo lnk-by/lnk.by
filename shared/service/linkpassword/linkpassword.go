@@ -24,6 +24,7 @@ import (
 
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/ratelimit"
+	"github.com/lnk.by/shared/service/landingpage"
 )
 
 const (
@@ -178,6 +179,9 @@ func allowAttempt(ip, key string) (bool, time.Duration) {
 type Lock struct {
 	Hash    string
 	Version int
+	// Page is the link's custom password page (a landing page of the Password-page template, active and
+	// in the link's org), nil for the built-in form. See docs/LINK_PASSWORD.md, "Custom password page".
+	Page *landingpage.LandingPage
 }
 
 // Visit is what Gate needs to know about a request to a protected link.
@@ -220,26 +224,52 @@ type Result struct {
 //     form again with an error (403), too many attempts → the form with an error (429 + Retry-After).
 func Gate(v Visit, lock Lock, now time.Time) Result {
 	if v.Crawler {
-		return page(http.StatusOK, CrawlerPage(v.ShortURL))
+		return page(http.StatusOK, crawlerPageFor(lock.Page, v.ShortURL))
 	}
 	if v.Cookie != "" && Verify(v.Cookie, v.Key, lock.Version, now) {
 		return Result{Unlocked: true, Token: v.Cookie}
 	}
-	lang := PickLanguage(v.AcceptLanguage)
+	form := formRenderer(lock.Page, v.AcceptLanguage)
 	if v.Method != http.MethodPost {
-		return page(http.StatusOK, FormPage(lang, msgNone))
+		return page(http.StatusOK, form(msgNone, 0))
 	}
 	if ok, retry := allowAttempt(v.ClientIP, v.Key); !ok {
-		r := page(http.StatusTooManyRequests, FormPage(lang, msgTooMany))
+		r := page(http.StatusTooManyRequests, form(msgTooMany, retry))
 		r.Headers["Retry-After"] = strconv.Itoa(int(retry.Seconds()) + 1)
 		return r
 	}
 	if !Check(lock.Hash, v.Password) {
-		return page(http.StatusForbidden, FormPage(lang, msgWrong))
+		return page(http.StatusForbidden, form(msgWrong, 0))
 	}
 	exp := now.Add(UnlockTTL)
 	token := Sign(v.Key, lock.Version, exp)
 	return Result{Unlocked: true, Token: token, SetCookie: Cookie(v.Key, token, exp, v.Secure)}
+}
+
+// formRenderer returns the password form for this visit: the link's custom password page when it has
+// one (in the page language best matching the visitor's Accept-Language), else the built-in form. A
+// custom page that fails to render falls back to the built-in form.
+func formRenderer(custom *landingpage.LandingPage, acceptLanguage string) func(msg msgKey, retry time.Duration) string {
+	builtin := func(msg msgKey, _ time.Duration) string { return FormPage(PickLanguage(acceptLanguage), msg) }
+	if custom == nil {
+		return builtin
+	}
+	lang := landingpage.PickPageLanguage(custom.Configuration, acceptLanguage)
+	return func(msg msgKey, retry time.Duration) string {
+		var st landingpage.GateState
+		switch msg {
+		case msgWrong:
+			st.Error = landingpage.GateWrong
+		case msgTooMany:
+			st.Error, st.RetryMinutes = landingpage.GateThrottled, landingpage.RetryMinutes(retry)
+		}
+		html, err := landingpage.RenderPasswordGate(custom, lang, st)
+		if err != nil {
+			slog.Warn("custom password page failed to render; using the built-in form", "page", custom.ID, "error", err)
+			return builtin(msg, retry)
+		}
+		return html
+	}
 }
 
 func page(status int, body string) Result {

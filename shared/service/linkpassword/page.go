@@ -3,9 +3,12 @@ package linkpassword
 import (
 	"bytes"
 	"html/template"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/lnk.by/shared/service/landingpage"
 )
 
 // Server-side i18n (docs/I18N.md, phase I8) isn't built yet, so the password page carries its own
@@ -175,21 +178,62 @@ func FormPage(lang string, errMsg msgKey) string {
 var crawlerTmpl = template.Must(template.New("crawler").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="robots" content="noindex, nofollow">
-<title>Protected link</title>
-<meta property="og:title" content="Protected link">
+<title>{{.Title}}</title>
+<meta property="og:title" content="{{.Title}}">
 <meta property="og:description" content="This link is password-protected.">
 <meta property="og:type" content="website">
-{{if .}}<meta property="og:url" content="{{.}}">{{end}}
+{{if .URL}}<meta property="og:url" content="{{.URL}}">{{end}}
+{{if .Image}}<meta property="og:image" content="{{.Image}}">{{end}}
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="Protected link">
+<meta name="twitter:title" content="{{.Title}}">
 <meta name="twitter:description" content="This link is password-protected.">
+{{if .Image}}<meta name="twitter:image" content="{{.Image}}">{{end}}
 </head><body><p>This link is password-protected.</p></body></html>
 `))
 
 // CrawlerPage is what a social/messenger preview crawler gets for a protected link: a neutral card
 // with no target title, description or image, and no redirect to the target.
 func CrawlerPage(shortURL string) string {
+	return crawlerCard("Protected link", "", shortURL)
+}
+
+// crawlerPageFor is CrawlerPage, but for a link with a custom password page the card carries that
+// page's heading and logo: the owner chose them for the protected link's public face, and neither says
+// anything about the target. The description stays neutral and the target is never included.
+func crawlerPageFor(custom *landingpage.LandingPage, shortURL string) string {
+	if custom == nil {
+		return CrawlerPage(shortURL)
+	}
+	title, img := landingpage.PasswordCard(custom)
+	if title == "" {
+		title = "Protected link"
+	}
+	return crawlerCard(title, absoluteURL(img, shortURL), shortURL)
+}
+
+func crawlerCard(title, image, shortURL string) string {
 	var b bytes.Buffer
-	_ = crawlerTmpl.Execute(&b, shortURL)
+	_ = crawlerTmpl.Execute(&b, map[string]string{"Title": title, "Image": image, "URL": shortURL})
 	return b.String()
+}
+
+// absoluteURL resolves a page image (usually a root-relative "/landingpages/images/…" path) against the
+// link's public URL, as crawlers need an absolute og:image. "" when it can't.
+func absoluteURL(ref, base string) string {
+	if ref == "" {
+		return ""
+	}
+	b, err := url.Parse(base)
+	if err != nil || b.Host == "" {
+		return ""
+	}
+	r, err := url.Parse(ref)
+	if err != nil {
+		return ""
+	}
+	abs := b.ResolveReference(r)
+	if abs.Scheme != "http" && abs.Scheme != "https" {
+		return ""
+	}
+	return abs.String()
 }
