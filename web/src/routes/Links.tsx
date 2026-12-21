@@ -35,11 +35,10 @@ interface Row {
   hasPassword: boolean;
 }
 
-// The password control of the link editor: a new password to set ("" = keep), its show toggle, and
-// whether to remove the current one on save.
+// The password control of the link editor: a new password to set ("" = keep) and whether to remove the
+// current one on save.
 interface PasswordEdit {
   pw: string;
-  show: boolean;
   clear: boolean;
 }
 
@@ -91,6 +90,14 @@ function bulkShareContent(urls: string[], msg: string): ShareContent {
 const ShareIcon = (
   <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
     <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
+  </svg>
+);
+
+// The eye glyph of the password field's press-and-hold "show" button.
+const EyeIcon = (
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block" }}>
+    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+    <circle cx="12" cy="12" r="3" />
   </svg>
 );
 
@@ -505,7 +512,7 @@ export default function Links() {
         full: su,
         saving: false,
         error: null,
-        pw: { pw: "", show: false, clear: false },
+        pw: { pw: "", clear: false },
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
@@ -1281,6 +1288,8 @@ export default function Links() {
 // The current password is never shown (only its hash is stored); setting one needs the plan's
 // linkPasswords, removing one is always possible.
 function PasswordControl({ value, hasPassword, allowed, onChange }: { value: PasswordEdit; hasPassword: boolean; allowed: boolean; onChange: (v: PasswordEdit) => void }) {
+  // The password is shown only while the eye button is held down (mouse, touch or Space/Enter).
+  const [peek, setPeek] = useState(false);
   if (hasPassword && value.clear) {
     return (
       <div className="pw-control">
@@ -1292,37 +1301,64 @@ function PasswordControl({ value, hasPassword, allowed, onChange }: { value: Pas
       </div>
     );
   }
+  const hide = () => setPeek(false);
+  const remove = hasPassword && (
+    <button type="button" className="iconbtn icon danger" title={t("Remove password")} aria-label={t("Remove password")} onClick={() => onChange({ pw: "", clear: true })}>
+      🗑
+    </button>
+  );
   return (
     <div className="pw-control">
       <span className="pw-title">{hasPassword ? "🔒 " : ""}{t("Password")}</span>
       {hasPassword && <span className="pw-state">{t("This link is password-protected.")}</span>}
       {allowed ? (
-        <div className="pw-row">
-          <input
-            type={value.show ? "text" : "password"}
-            value={value.pw}
-            autoComplete="new-password"
-            maxLength={72}
-            placeholder={hasPassword ? t("New password (leave empty to keep)") : t("Optional — visitors must enter it")}
-            aria-label={hasPassword ? t("New password") : t("Password")}
-            onChange={(e) => onChange({ ...value, pw: e.target.value })}
-          />
-          <label className="pw-show">
-            <input type="checkbox" checked={value.show} onChange={(e) => onChange({ ...value, show: e.target.checked })} />
-            {t("Show")}
-          </label>
-        </div>
-      ) : (
-        !hasPassword && (
-          <div className="pw-row">
-            <span className="muted">{t("Password-protected links are available on paid plans.")}</span>
-            <UpgradeButton label={t("Upgrade")} />
+        <div className="pw-row pw-input-row">
+          <div className="pw-field">
+            <input
+              type={peek ? "text" : "password"}
+              value={value.pw}
+              autoComplete="new-password"
+              maxLength={72}
+              placeholder={hasPassword ? t("New password (leave empty to keep)") : t("Optional — visitors must enter it")}
+              aria-label={hasPassword ? t("New password") : t("Password")}
+              onChange={(e) => onChange({ ...value, pw: e.target.value })}
+            />
+            <button
+              type="button"
+              className="pw-eye"
+              title={t("Hold to show the password")}
+              aria-label={t("Hold to show the password")}
+              aria-pressed={peek}
+              disabled={!value.pw}
+              // preventDefault keeps the focus (and caret) in the input while the button is held
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setPeek(true);
+              }}
+              onPointerUp={hide}
+              onPointerLeave={hide}
+              onPointerCancel={hide}
+              onKeyDown={(e) => {
+                if (e.key === " " || e.key === "Enter") {
+                  e.preventDefault();
+                  setPeek(true);
+                }
+              }}
+              onKeyUp={hide}
+              onBlur={hide}
+              onContextMenu={(e) => e.preventDefault()} // a long touch press must not open the context menu
+            >
+              {EyeIcon}
+            </button>
           </div>
-        )
-      )}
-      {hasPassword && (
+          {remove}
+        </div>
+      ) : hasPassword ? (
+        <div className="pw-row">{remove}</div>
+      ) : (
         <div className="pw-row">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange({ pw: "", show: false, clear: true })}>{t("Remove password")}</button>
+          <span className="muted">{t("Password-protected links are available on paid plans.")}</span>
+          <UpgradeButton label={t("Upgrade")} />
         </div>
       )}
     </div>

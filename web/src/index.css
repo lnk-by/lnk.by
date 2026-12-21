@@ -1151,5 +1151,9 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .pw-control .pw-title { font-size: 13px; color: var(--slate); font-weight: 600; }
 .pw-control .pw-state { font-size: 12.5px; color: var(--slate-2); }
 .pw-control .pw-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.pw-control .pw-row input[type="password"], .pw-control .pw-row input[type="text"] { flex: 1 1 200px; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; background: var(--surface); color: var(--ink); }
-.pw-control .pw-show { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--slate); white-space: nowrap; }
+.pw-control .pw-row.pw-input-row { flex-wrap: nowrap; }
+.pw-control .pw-field { position: relative; flex: 1 1 auto; min-width: 0; display: flex; }
+.pw-control .pw-field input { flex: 1 1 auto; min-width: 0; padding: 9px 11px; padding-inline-end: 40px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; background: var(--surface); color: var(--ink); }
+.pw-control .pw-eye { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--slate-2); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pw-control .pw-eye:hover:not(:disabled), .pw-control .pw-eye[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); }
+.pw-control .pw-eye:disabled { opacity: .35; cursor: default; }
