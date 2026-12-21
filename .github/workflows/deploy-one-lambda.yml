@@ -22,6 +22,7 @@ on:
           - aws/stats/record
           - aws/template/retrieve
           - aws/template/list
+          - aws/preview/refresh
 
       manage:
         description: "What to manage (kept for compatibility; always Lambda)"
@@ -177,6 +178,14 @@ jobs:
             route="/"
             authorize=false
             ;;
+          refresh)
+            # aws/preview/refresh: no HTTP route; an EventBridge schedule invokes it (see below).
+            method=""
+            suffix=""
+            route="/"
+            authorize=false
+            invocation=schedule
+            ;;
           *)
             method="GET"
             suffix=""
@@ -249,6 +258,16 @@ jobs:
         aws lambda remove-permission --function-name "$out_name" --statement-id allow-redirect-lambda
         set -e
 
+    - name: Remove Schedule
+      if: ${{ endsWith(inputs.operation, 'Remove') && env.invocation == 'schedule' }}
+      run: |
+        set +e
+        rule="${out_name}_schedule"
+        aws events remove-targets --rule "$rule" --ids 1
+        aws events delete-rule --name "$rule"
+        aws lambda remove-permission --function-name "$out_name" --statement-id allow-eventbridge-schedule
+        set -e
+
     - name: Checkout
       uses: actions/checkout@v4
       if: ${{ endsWith(inputs.operation, 'Deploy') }}
@@ -317,8 +336,14 @@ jobs:
 
         # The API lambda runs the whole router (gin + all services), so give it more memory.
         memory=128
+        timeout=15
         if [[ "$out_name" == "aws_api" ]]; then
           memory=256
+        fi
+        # The preview refresh fetches pages and resizes images sequentially: more memory and time.
+        if [[ "$out_name" == "aws_preview_refresh" ]]; then
+          memory=256
+          timeout=900
         fi
 
         aws lambda create-function \
@@ -327,7 +352,7 @@ jobs:
           --role "$LAMBDA_ROLE_ARN" \
           --handler "bootstrap" \
           --zip-file "fileb://${out_name}.zip" \
-          --timeout 15 \
+          --timeout "$timeout" \
           --memory-size "$memory"
 
         echo "Waiting for Lambda to become active..."
@@ -374,6 +399,19 @@ jobs:
           --vpc-config "SubnetIds=$SUBNET_IDS,SecurityGroupIds=$SECURITY_GROUP_ID"
 
         echo "lambda_created=true" >> "$GITHUB_ENV"
+
+    - name: Config Schedule
+      if: ${{ endsWith(inputs.operation, 'Deploy') && env.invocation == 'schedule' }}
+      run: |
+        set -e
+        rule="${out_name}_schedule"
+        echo "🔧 EventBridge rule $rule: rate(1 hour) → $out_name"
+        rule_arn=$(aws events put-rule --name "$rule" --schedule-expression "rate(1 hour)" --query RuleArn --output text)
+        # tolerate an existing permission on a re-deploy
+        aws lambda add-permission --function-name "$out_name" --statement-id allow-eventbridge-schedule \
+          --action lambda:InvokeFunction --principal events.amazonaws.com --source-arn "$rule_arn" || true
+        aws events put-targets --rule "$rule" \
+          --targets "Id=1,Arn=arn:aws:lambda:$AWS_REGION:$AWS_ACCOUNT_ID:function:$out_name"
 
     - name: Config Lambda Route
       if: ${{ endsWith(inputs.operation, 'Deploy') && env.route != '/' }}

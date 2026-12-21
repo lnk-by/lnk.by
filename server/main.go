@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
@@ -192,6 +194,19 @@ func run() error {
 		go billing.RunRenewalLoop(context.Background(), every)
 	}
 
+	// Re-capture the automatic link previews that are due (docs/LINK_PREVIEW.md, "Automatic refresh").
+	// PREVIEW_REFRESH_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
+	// PREVIEW_REFRESH_BATCH: links fetched per run (default 50).
+	if every, err := loopInterval("PREVIEW_REFRESH_INTERVAL", os.Getenv("PREVIEW_REFRESH_INTERVAL"), time.Hour, "1h"); err != nil {
+		return err
+	} else if every > 0 {
+		batch, err := previewRefreshBatch(os.Getenv("PREVIEW_REFRESH_BATCH"))
+		if err != nil {
+			return err
+		}
+		go preview.RunRefreshLoop(context.Background(), every, batch)
+	}
+
 	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
 	var handler http.Handler = router
 	if uiDir := os.Getenv("SERVE_UI"); uiDir != "" {
@@ -213,6 +228,18 @@ func run() error {
 // purgeInterval parses STATS_PURGE_INTERVAL: empty means 24h, "0"/"off" means disabled.
 func purgeInterval(v string) (time.Duration, error) {
 	return loopInterval("STATS_PURGE_INTERVAL", v, 24*time.Hour, "24h")
+}
+
+// previewRefreshBatch parses PREVIEW_REFRESH_BATCH: empty means 50.
+func previewRefreshBatch(v string) (int, error) {
+	if v == "" {
+		return 50, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("PREVIEW_REFRESH_BATCH must be a positive number: %q", v)
+	}
+	return n, nil
 }
 
 // loopInterval parses a background loop's interval env var: empty means def, "0"/"off" disabled.

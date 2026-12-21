@@ -27,6 +27,10 @@ func isPublic(ip net.IP) bool {
 		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast())
 }
 
+// httpClient builds the client for every outbound preview request (page, og:image, favicon). It is
+// safeClient; tests swap it to reach their loopback httptest servers.
+var httpClient = safeClient
+
 // safeClient dials only public IPs. It resolves the host itself and dials the resolved IP, so a DNS
 // name can't point at a private address (and redirect hops are re-checked, since every dial passes
 // through here).
@@ -77,7 +81,7 @@ func Fetch(ctx context.Context, target string) (Meta, error) {
 	req.Header.Set("User-Agent", crawlerFetchUA)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
-	resp, err := safeClient().Do(req)
+	resp, err := httpClient().Do(req)
 	if err != nil {
 		return Meta{}, err
 	}

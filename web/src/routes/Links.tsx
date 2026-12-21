@@ -14,6 +14,7 @@ import type { Passthrough } from "../lib/utm";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
+import { LinkPreviewEditor } from "../components/LinkPreviewEditor";
 import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
@@ -1119,7 +1120,7 @@ export default function Links() {
                   <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title={t("Landing page preview")} />
                   <span className="edit-iframe-hint">{t("Edit page →")}</span>
                 </div>
-              ) : previews[editing.key]?.image ? (
+              ) : !isLoggedIn && previews[editing.key]?.image ? (
                 <div className="edit-preview">
                   <img src={previews[editing.key].image} alt="" />
                   {(previews[editing.key].title || previews[editing.key].description) && (
@@ -1150,6 +1151,15 @@ export default function Links() {
                 <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
               </label>
               <div className="sched-hint">{capHint}</div>
+              {isLoggedIn && (
+                // The messenger card as it will look, with the owner's custom title/description/image.
+                // Saved on its own (its own buttons), independently of the active window below.
+                <LinkPreviewEditor
+                  linkKey={editing.key}
+                  domain={hostOf(shortBase ? shortUrl(shortBase, editing.key) : "") || hostOf(editing.full.target)}
+                  onChange={(p) => setPreviews((m) => ({ ...m, [editing.key]: p }))}
+                />
+              )}
             </div>
             <div className="links-foot">
               <button className="btn btn-ghost" onClick={() => setEditing(null)}>{t("Cancel")}</button>

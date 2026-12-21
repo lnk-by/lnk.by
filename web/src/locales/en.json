@@ -83,6 +83,10 @@
     "one": "Your current plan allows {count} campaign. Upgrade to add more.",
     "other": "Your current plan allows {count} campaigns. Upgrade to add more."
   },
+  "Your plan allows at most every {count} days.": {
+    "one": "Your plan allows at most daily refresh.",
+    "other": "Your plan allows at most every {count} days."
+  },
   "Your plan allows {count} QR codes per link": {
     "one": "Your plan allows {count} QR code per link",
     "other": "Your plan allows {count} QR codes per link"
@@ -90,6 +94,10 @@
   "Your {plan} plan allows {count} campaigns. Upgrade to add more.": {
     "one": "Your {plan} plan allows {count} campaign. Upgrade to add more.",
     "other": "Your {plan} plan allows {count} campaigns. Upgrade to add more."
+  },
+  "every {count} days": {
+    "one": "every day",
+    "other": "every {count} days"
   },
   "{count} active": {
     "one": "{count} active",

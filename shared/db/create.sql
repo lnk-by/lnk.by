@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	max_api_tokens        INT,      -- API tokens per organization; 0 = no API access, -1 = unlimited
 	api_token_ttls        VARCHAR(128), -- lifetimes a new API token may get, comma-separated <n>h / <n>d / never; the first is the default
 	qr_stats              BOOLEAN,  -- QR scans vs link clicks and scans per QR code (also below stats_level 3)
+	preview_refresh_min_days INT,   -- fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -56,17 +57,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -79,6 +80,9 @@ CREATE TABLE IF NOT EXISTS organization (
 	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of flagged URL-creation attempts by members
 	expected_country CHAR(2) NOT NULL DEFAULT '',  -- ISO-3166 alpha-2 geo hint; coarse fallback when a click's IP geo is UNKNOWN (mobile CGNAT, corporate egress)
 	utm_passthrough BOOLEAN NOT NULL DEFAULT false,  -- org default for links that inherit: forward utm_*/qr= to the target (docs/UTM.md)
+	-- Automatic link-preview refresh (docs/LINK_PREVIEW.md): NULL = platform default, 0 = off, else days
+	-- (never faster than the plan's preview_refresh_min_days).
+	preview_refresh_days SMALLINT CONSTRAINT organization_preview_refresh_days_check CHECK (preview_refresh_days BETWEEN 0 AND 365),
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -276,7 +280,34 @@ CREATE TABLE IF NOT EXISTS link_preview (
 	title TEXT NOT NULL DEFAULT '',
 	description TEXT NOT NULL DEFAULT '',
 	image TEXT NOT NULL DEFAULT '',
-	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	generated BOOLEAN,  -- the image is our generated card (not a re-hosted og:image); NULL = unknown (pre-0040)
+	card_icon BYTEA,    -- the favicon drawn on a generated card (PNG ≤128px; NULL = monogram), for a redraw without fetching
+	-- Automatic refresh (docs/LINK_PREVIEW.md). source_image: the target's og:image URL behind a re-hosted
+	-- image ('' = generated card), to see a change without re-downloading. checked_at: the last successful
+	-- fetch. auto_refresh: false = the owner keeps this preview. next_refresh_at: NULL = due.
+	source_image TEXT NOT NULL DEFAULT '',
+	checked_at TIMESTAMPTZ,
+	auto_refresh BOOLEAN NOT NULL DEFAULT true,
+	next_refresh_at TIMESTAMPTZ,
+	unchanged_runs SMALLINT NOT NULL DEFAULT 0,  -- refreshes in a row that found nothing new (stretches the interval)
+	failed_runs SMALLINT NOT NULL DEFAULT 0      -- refreshes in a row that failed (backs off)
+);
+CREATE INDEX IF NOT EXISTS idx_link_preview_next_refresh ON link_preview (next_refresh_at NULLS FIRST) WHERE auto_refresh;
+
+-- The link owner's custom preview (title/description/image), each '' = use the captured value. Separate
+-- from link_preview so an automatic re-capture never overwrites it. See docs/LINK_PREVIEW.md.
+CREATE TABLE IF NOT EXISTS link_preview_override (
+	key VARCHAR(32) PRIMARY KEY REFERENCES shorturl(key) ON DELETE CASCADE,
+	title TEXT NOT NULL DEFAULT '',
+	description TEXT NOT NULL DEFAULT '',
+	image TEXT NOT NULL DEFAULT '',
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	-- Same limits as the API (preview.MaxTitleRunes / MaxDescriptionRunes; char_length counts characters).
+	CONSTRAINT link_preview_override_title_len CHECK (char_length(title) <= 300),
+	CONSTRAINT link_preview_override_description_len CHECK (char_length(description) <= 1000),
+	-- An override with nothing in it is stored as no row (SetOverride deletes it).
+	CONSTRAINT link_preview_override_not_empty CHECK (title <> '' OR description <> '' OR image <> '')
 );
 
 CREATE TABLE IF NOT EXISTS landingpage (
@@ -536,7 +567,8 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('custom_qr_refs', 'false', NULL, 0), ('custom_qr_refs', 'true', NULL, 1),
 	('max_api_tokens', '0', NULL, 0), ('max_api_tokens', '2', NULL, 1), ('max_api_tokens', '10', NULL, 2), ('max_api_tokens', '-1', 'Unlimited', 3),
 	('api_token_ttls', '30d,90d,365d', NULL, 0), ('api_token_ttls', '30d,90d,365d,never', NULL, 1),
-	('qr_stats', 'false', NULL, 0), ('qr_stats', 'true', NULL, 1)
+	('qr_stats', 'false', NULL, 0), ('qr_stats', 'true', NULL, 1),
+	('preview_refresh_min_days', '30', 'Monthly', 0), ('preview_refresh_min_days', '7', 'Weekly', 1), ('preview_refresh_min_days', '1', 'Daily', 2)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -559,7 +591,8 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('custom_qr_refs', 'false', 'USD', 0), ('custom_qr_refs', 'true', 'USD', 100),
 	('max_api_tokens', '0', 'USD', 0), ('max_api_tokens', '2', 'USD', 300), ('max_api_tokens', '10', 'USD', 800), ('max_api_tokens', '-1', 'USD', 2000),
 	('api_token_ttls', '30d,90d,365d', 'USD', 0), ('api_token_ttls', '30d,90d,365d,never', 'USD', 200),
-	('qr_stats', 'false', 'USD', 0), ('qr_stats', 'true', 'USD', 200)
+	('qr_stats', 'false', 'USD', 0), ('qr_stats', 'true', 'USD', 200),
+	('preview_refresh_min_days', '30', 'USD', 0), ('preview_refresh_min_days', '7', 'USD', 100), ('preview_refresh_min_days', '1', 'USD', 300)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and

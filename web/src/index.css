@@ -859,6 +859,23 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .edit-preview-title { font-size: 13px; font-weight: 600; color: var(--ink); }
 .edit-preview-desc { font-size: 12px; color: var(--slate); margin-top: 2px; }
 
+/* Editable link preview (custom social card) in the edit modal */
+.lp-editor { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+.lp-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lp-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.lp-card .lp-noimg { height: 90px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--slate-2); background: var(--surface-2); }
+.lp-domain { font-size: 11px; color: var(--slate-2); text-transform: lowercase; margin-bottom: 2px; }
+.lp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lp-row .btn-primary { margin-inline-start: auto; }
+.lp-hint { font-size: 12px; color: var(--slate); }
+.lp-refresh { margin-inline-start: auto; }
+.lp-check { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.lp-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lp-link { background: none; border: 0; padding: 0; font: inherit; font-size: 12px; color: var(--primary); cursor: pointer; }
+.lp-link:hover:not(:disabled) { text-decoration: underline; }
+.lp-link:disabled { opacity: 0.5; cursor: default; }
+.lp-textarea { padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); resize: vertical; }
+
 /* Bulk-ops selection column + action bar */
 .links td.col-sel, .links th.col-sel { width: 34px; text-align: center; padding-inline-end: 0; }
 .links td.col-sel input, .links th.col-sel input { cursor: pointer; }

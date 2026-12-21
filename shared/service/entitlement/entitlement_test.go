@@ -38,6 +38,12 @@ func TestForResolvesSeededCatalog(t *testing.T) {
 	assert.Equal(t, 5, free.MaxURLsPerCampaign)
 	assert.Equal(t, 1, free.StatsLevel)
 	assert.Equal(t, 1, free.MaxQRCodesPerLink)
+	assert.Equal(t, 30, free.PreviewRefreshMinDays)
+	for plan, days := range map[int]int{1: 7, 2: 1, 3: 1} {
+		e, err := For(ctx, plan)
+		require.NoError(t, err)
+		assert.Equalf(t, days, e.PreviewRefreshMinDays, "plan %d", plan)
+	}
 	assert.False(t, free.CustomQRRefs)
 	assert.Equal(t, "30d,90d,365d", free.APITokenTTLs)
 	assert.False(t, free.QRStats)

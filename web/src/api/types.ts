@@ -38,6 +38,40 @@ export interface LinkPreview {
   image: string;
 }
 
+// The link owner's custom preview: each field "" = use the captured value. image is set only by upload.
+export interface LinkPreviewOverride {
+  title: string;
+  description: string;
+  image: string;
+}
+
+// A link's whole preview: captured (automatic), custom, and the effective card crawlers get.
+// generated: the automatic image is our rendered card, so custom text is drawn on it.
+// Automatic refresh (docs/LINK_PREVIEW.md): autoRefresh false = the owner keeps this preview; checkedAt =
+// last successful fetch of the site; nextRefreshAt = next automatic refresh (null = due / not scheduled);
+// refreshable = a plain http(s) link (not a landing page / router); refreshDays = the organization's
+// effective interval, 0 = off.
+export interface LinkPreviewState {
+  automatic: LinkPreview;
+  custom: LinkPreviewOverride;
+  effective: LinkPreview;
+  generated: boolean;
+  autoRefresh: boolean;
+  checkedAt: string | null;
+  nextRefreshAt: string | null;
+  refreshable: boolean;
+  refreshDays: number;
+}
+
+// An organization's automatic link-preview refresh policy. refreshDays: null = platform default,
+// 0 = off, else days; effectiveDays = max(choice or platform default, planMinDays), 0 = off.
+export interface PreviewSettings {
+  refreshDays: number | null;
+  platformDefaultDays: number;
+  planMinDays: number;
+  effectiveDays: number;
+}
+
 export interface Customer {
   id: string;
   email: string;
@@ -221,6 +255,7 @@ export interface Entitlements {
   maxApiTokens: number; // API tokens per organization; 0 = no API access, -1 = unlimited
   apiTokenTtls: string; // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
   qrStats: boolean; // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
+  previewRefreshMinDays: number; // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -272,6 +307,7 @@ export interface EntitlementBundle {
   maxApiTokens: number | null;
   apiTokenTtls: string | null;
   qrStats: boolean | null;
+  previewRefreshMinDays: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -592,7 +628,7 @@ export interface FeatureOption {
 
 export interface FeatureInfo {
   feature: string;
-  kind: "count" | "bool" | "level" | "ttl" | "ttls";
+  kind: "count" | "bool" | "level" | "ttl" | "ttls" | "days"; // days: a minimum interval, lower = more
   freeValue: string;
   options: FeatureOption[];
 }

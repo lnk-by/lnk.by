@@ -41,6 +41,8 @@ function optionText(info: FeatureInfo, o: FeatureOption): string {
       if (n === 0) return t("Unlimited");
       return n % 86400 === 0 ? t("{count} days", { count: n / 86400 }) : t("{seconds} s", { seconds: n });
     }
+    case "days":
+      return t("every {count} days", { count: Number(v) });
     case "ttls":
       return v
         .split(",")

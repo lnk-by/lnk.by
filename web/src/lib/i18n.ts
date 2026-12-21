@@ -144,6 +144,21 @@ export function fmtDateTime(d: Date | string | number, opts?: Intl.DateTimeForma
   const date = d instanceof Date ? d : new Date(d);
   return date.toLocaleString(lang, opts);
 }
+// "in 3 days" / "2 hours ago" in the UI language, in the largest whole unit (minutes up to months).
+export function fmtRelative(d: Date | string | number, now = Date.now()): string {
+  const ms = (d instanceof Date ? d : new Date(d)).getTime() - now;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [
+    ["month", 30 * 86400e3],
+    ["day", 86400e3],
+    ["hour", 3600e3],
+    ["minute", 60e3],
+  ];
+  const rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" });
+  for (const [unit, size] of units) {
+    if (Math.abs(ms) >= size) return rtf.format(Math.round(ms / size), unit);
+  }
+  return rtf.format(0, "minute");
+}
 
 // Names of regions and languages in the UI language (Intl.DisplayNames), cached per language.
 const displayNames = new Map<string, Intl.DisplayNames | null>();

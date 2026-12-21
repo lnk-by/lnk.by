@@ -293,6 +293,7 @@ var composableColumns = map[string]string{
 	"smart_routing": "boolean", "max_seats": "int", "max_landing_pages": "int", "max_routers": "int",
 	"form_relay": "boolean", "custom_qr": "boolean", "max_qr_codes_per_link": "int", "custom_qr_refs": "boolean",
 	"brand_protection": "boolean", "max_brand_protections": "int", "max_api_tokens": "int", "api_token_ttls": "text",
+	"preview_refresh_min_days": "int",
 }
 
 // writeValues writes a composed plan's values into its def:org:N and def:usr:N bundles: every

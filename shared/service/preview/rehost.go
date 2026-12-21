@@ -55,7 +55,7 @@ func fetchImage(ctx context.Context, imgURL string) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("User-Agent", crawlerFetchUA)
-	resp, err := safeClient().Do(req) // SSRF-safe (shared with the page fetch)
+	resp, err := httpClient().Do(req) // SSRF-safe (shared with the page fetch)
 	if err != nil {
 		return nil, err
 	}

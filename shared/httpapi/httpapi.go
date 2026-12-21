@@ -615,14 +615,13 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			return
 		}
 		key := c.Param("id")
-		// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview row
-		// cascades via the FK. Delete the row first, then — post-commit and off the DB connection —
-		// remove the re-hosted thumbnail, so the object-store round-trip doesn't hold a pooled conn.
+		// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview and
+		// link_preview_override rows cascade via the FK. Delete the row first, then — post-commit and off
+		// the DB connection — remove the re-hosted thumbnail and the custom preview image, so the
+		// object-store round-trips don't hold a pooled conn.
 		err := service.DeleteScoped(c.Request.Context(), shorturl.DeleteSQL, key, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(string) error { return nil })
 		if err == nil {
-			if derr := landingpage.DeletePreviewImage(c.Request.Context(), key); derr != nil {
-				slog.Debug("preview image cleanup skipped", "key", key, "error", derr)
-			}
+			deleteShortURLPreviewImages(c.Request.Context(), key)
 		}
 		respond(c, http.StatusNoContent, nil, err)
 	})
@@ -642,6 +641,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			refreshShortURLPreview(c)
 		}
 	})
+	// The owner's custom preview (title/description/image) over the captured one.
+	registerPreviewOverrideRoutes(router)
 	// Batch-read cached previews for the links on the Links page: GET /link-previews?keys=a,b,c
 	router.GET("/link-previews", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -1631,33 +1632,20 @@ func gateStats(st *stats.Stats, level int) {
 	}
 }
 
-// refreshShortURLPreview re-fetches the target's Open Graph tags for a link the active org owns, and
-// returns the fresh preview. Landing-page links have no separate preview (the page carries its own).
+// refreshShortURLPreview re-captures the automatic preview of a link the active org owns — a landing-page
+// link's card from the page's content, a plain link's from its target's Open Graph tags — and returns
+// the fresh effective preview (the owner's overrides still win).
 func refreshShortURLPreview(c *gin.Context) {
 	su, ok := retrieveShortURLInOrg(c)
 	if !ok {
 		return
 	}
-	if su.LandingPageID != nil {
-		// Landing-page link: render a card from the page's own content (synchronously, so the refreshed
-		// preview is returned to the caller), then hand back what was cached.
-		p, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, su.LandingPageID.String(), authzOf(c).OrgScope(),
-			func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil })
-		if err != nil {
-			respond(c, http.StatusOK, preview.Meta{}, err)
-			return
-		}
-		preview.CaptureLandingPage(c.Request.Context(), su.Key, p)
-		m, _ := preview.Load(c.Request.Context(), su.Key)
-		respond(c, http.StatusOK, m, nil)
+	if err := recaptureShortURLPreview(c, su); err != nil {
+		respond(c, http.StatusOK, preview.Meta{}, err)
 		return
 	}
-	if su.Target == "" {
-		respond(c, http.StatusOK, preview.Meta{}, nil)
-		return
-	}
-	m, err := preview.Refresh(c.Request.Context(), su.Key, su.Target)
-	respond(c, http.StatusOK, m, err)
+	m, _ := preview.Load(c.Request.Context(), su.Key)
+	respond(c, http.StatusOK, m, nil)
 }
 
 // shortURLPreviews returns cached previews for the requested keys (?keys=a,b,c), scoped to the org.
@@ -2556,6 +2544,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
+		notFaster(b.PreviewRefreshMinDays, org.PreviewRefreshMinDays),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),
@@ -2565,6 +2554,15 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// notFaster lets a member override only a preview-refresh minimum at or above the organization's
+// (lower = more).
+func notFaster(v *int, orgVal int) error {
+	if v != nil && *v < orgVal {
+		return fmt.Errorf("%w: previewRefreshMinDays below the organization's minimum of %d", service.ErrForbidden, orgVal)
 	}
 	return nil
 }

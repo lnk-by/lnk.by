@@ -10,7 +10,7 @@ import { useTheme } from "../lib/useTheme";
 import { setTheme, themes, type ThemeChoice } from "../lib/theme";
 import { t } from "../lib/i18n";
 import { avatarColor, initials } from "../lib/avatar";
-import type { Me, Organization } from "../api/types";
+import type { Me, Organization, PreviewSettings } from "../api/types";
 import { rich } from "../lib/rich";
 
 // User-level settings: profile, appearance (theme), plan and organizations. Admin/platform
@@ -29,6 +29,10 @@ export default function Settings() {
   // The active org's link defaults (UTM passthrough), same edit-rights gate as the geo hint.
   const [orgUtm, setOrgUtm] = useState<boolean | null>(null);
   const [utmSaved, setUtmSaved] = useState(false);
+  // The active org's automatic link-preview refresh policy, same edit-rights gate.
+  const [orgPreview, setOrgPreview] = useState<PreviewSettings | null>(null);
+  const [previewSaved, setPreviewSaved] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -46,14 +50,20 @@ export default function Settings() {
       if (!oid) return;
       api.entitlements(oid).then((e) => active && setPlanName(e.name)).catch(() => {});
       // Gate the geo-hint card on edit rights: a superadmin, or an 'admin' member of the active org.
-      Promise.all([api.listMembers(oid), api.getOrgExpectedCountry(oid), api.getOrgLinkSettings(oid).catch(() => null)])
-        .then(([members, geo, links]) => {
+      Promise.all([
+        api.listMembers(oid),
+        api.getOrgExpectedCountry(oid),
+        api.getOrgLinkSettings(oid).catch(() => null),
+        api.getOrgPreviewSettings(oid).catch(() => null),
+      ])
+        .then(([members, geo, links, previews]) => {
           if (!active) return;
           const mine = members.find((m) => m.customerId === meData?.userId);
           if (meData?.superadmin || mine?.role === "admin") {
             const org = orgList.find((o) => o.id === oid);
             setOrgGeo({ orgId: oid, name: org?.name ?? t("this organization"), code: geo.expectedCountry });
             if (links) setOrgUtm(links.utmPassthrough);
+            if (previews) setOrgPreview(previews);
           }
         })
         .catch(() => {});
@@ -84,6 +94,18 @@ export default function Settings() {
       setTimeout(() => setUtmSaved(false), 1500);
     } catch {
       /* keep the previous value shown */
+    }
+  }
+
+  async function saveOrgPreview(refreshDays: number | null) {
+    if (!orgGeo) return;
+    setPreviewError(null);
+    try {
+      setOrgPreview(await api.setOrgPreviewSettings(orgGeo.orgId, refreshDays));
+      setPreviewSaved(true);
+      setTimeout(() => setPreviewSaved(false), 1500);
+    } catch (e) {
+      setPreviewError(e instanceof Error ? e.message : t("Couldn't save."));
     }
   }
 
@@ -183,8 +205,61 @@ export default function Settings() {
             </div>
           </div>
         )}
+
+        {orgGeo && orgPreview && (
+          <div className="card pad">
+            <div className="chart-head"><h2>{t("Link previews")}</h2></div>
+            <div className="muted" style={{ marginBottom: 12 }}>
+              {rich(t("How often the automatic previews (the cards messengers show) of {organization} are fetched again from the sites, for links clicked in the last 30 days. Your custom titles, descriptions and images are never touched."), {
+                organization: <strong style={{ color: "var(--ink)" }}>{orgGeo.name}</strong>,
+              })}
+            </div>
+            <label className="field-row">
+              <span>{t("Refresh automatically")}</span>
+              <PreviewRefreshSelect value={orgPreview} onChange={(v) => void saveOrgPreview(v)} />
+            </label>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 8, minHeight: 16 }}>
+              {previewError ? (
+                <span className="err">{previewError}</span>
+              ) : previewSaved ? (
+                t("Saved.")
+              ) : orgPreview.planMinDays > 1 ? (
+                t("Your plan allows at most every {count} days.", { count: orgPreview.planMinDays })
+              ) : (
+                t("Pages that don't change are checked less often.")
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </>
   );
 }
 
+
+// The refresh-interval choices; those faster than the plan allows are disabled. A value set some other
+// way (e.g. through the API) is shown as its own option.
+function PreviewRefreshSelect({ value, onChange }: { value: PreviewSettings; onChange: (refreshDays: number | null) => void }) {
+  const every = (days: number) => t("every {count} days", { count: days });
+  const platform = value.platformDefaultDays > 0 ? every(Math.max(value.platformDefaultDays, value.planMinDays)) : t("off");
+  const choices: [number, string][] = [
+    [1, t("Daily")],
+    [3, t("Every 3 days")],
+    [7, t("Weekly")],
+    [14, t("Every 2 weeks")],
+    [30, t("Monthly")],
+  ];
+  if (value.refreshDays && !choices.some(([d]) => d === value.refreshDays)) {
+    choices.push([value.refreshDays, every(value.refreshDays)]);
+    choices.sort((a, b) => a[0] - b[0]);
+  }
+  return (
+    <select value={value.refreshDays === null ? "" : String(value.refreshDays)} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}>
+      <option value="">{t("Platform default ({interval})", { interval: platform })}</option>
+      {choices.map(([d, label]) => (
+        <option key={d} value={d} disabled={d < value.planMinDays}>{label}</option>
+      ))}
+      <option value="0">{t("Off")}</option>
+    </select>
+  );
+}

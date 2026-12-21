@@ -2,6 +2,7 @@ package landingpage
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -48,4 +49,29 @@ func TestSavePreviewImagePanicSafe(t *testing.T) {
 	path, err := SavePreviewImage(context.Background(), "somekey", []byte("not-really-a-jpeg"))
 	require.Error(t, err)
 	assert.Empty(t, path)
+}
+
+// The custom preview image is written via the configured store like the captured one: a store error
+// or panic becomes an error, never a crash; delete is panic-safe too.
+func TestCustomPreviewImageStore(t *testing.T) {
+	ctx := context.Background()
+	fake := newFakeStore()
+	withStore(t, fake)
+	path, err := SaveCustomPreviewImage(ctx, "k1", []byte("jpeg"))
+	require.NoError(t, err)
+	assert.Equal(t, "/landingpages/images/previews/k1-custom.jpg", path)
+	assert.Contains(t, fake.data, "landingpages/images/previews/k1-custom.jpg")
+	require.NoError(t, DeleteCustomPreviewImage(ctx, "k1"))
+	assert.NotContains(t, fake.data, "landingpages/images/previews/k1-custom.jpg")
+
+	fake.putErr = errors.New("disk full")
+	path, err = SaveCustomPreviewImage(ctx, "k1", []byte("jpeg"))
+	assert.ErrorContains(t, err, "disk full")
+	assert.Empty(t, path)
+
+	SetStore(s3Store{}) // uninitialised S3 client → panics; restored by withStore's cleanup
+	path, err = SaveCustomPreviewImage(ctx, "k1", []byte("jpeg"))
+	require.Error(t, err)
+	assert.Empty(t, path)
+	assert.Error(t, DeleteCustomPreviewImage(ctx, "k1"))
 }

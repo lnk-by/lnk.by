@@ -52,6 +52,9 @@ import type {
   ShortURL,
   LinkSettings,
   LinkPreview,
+  LinkPreviewOverride,
+  LinkPreviewState,
+  PreviewSettings,
   Stats,
   StatsSummary,
   SummaryParams,
@@ -266,6 +269,10 @@ export const api = {
   getOrgLinkSettings: (orgId: string) => request<LinkSettings>(`/organizations/${orgId}/link-settings`, { orgScoped: true }),
   setOrgLinkSettings: (orgId: string, body: LinkSettings) =>
     request<LinkSettings>(`/organizations/${orgId}/link-settings`, { method: "PUT", body, orgScoped: true }),
+  getOrgPreviewSettings: (orgId: string) =>
+    request<PreviewSettings>(`/organizations/${orgId}/preview-settings`, { orgScoped: true }),
+  setOrgPreviewSettings: (orgId: string, refreshDays: number | null) =>
+    request<PreviewSettings>(`/organizations/${orgId}/preview-settings`, { method: "PUT", body: { refreshDays }, orgScoped: true }),
 
   // personal (org-less) user entitlements — superadmin comps an individual account
   customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),
@@ -480,6 +487,27 @@ export const api = {
     request<Record<string, LinkPreview>>(`/link-previews?keys=${encodeURIComponent(keys.join(","))}`, { orgScoped: true }),
   refreshPreview: (key: string) =>
     request<LinkPreview>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "POST", orgScoped: true }),
+  // the owner's custom preview over the captured one (creator or org admin may change it)
+  getPreviewState: (key: string) =>
+    request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { orgScoped: true }),
+  setPreviewOverride: (key: string, o: LinkPreviewOverride) =>
+    request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "PUT", body: o, orgScoped: true }),
+  // false = keep this preview (no automatic refresh); the custom values stay as they are
+  setPreviewAutoRefresh: (key: string, autoRefresh: boolean) =>
+    request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "PUT", body: { autoRefresh }, orgScoped: true }),
+  resetPreview: (key: string) =>
+    request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "DELETE", orgScoped: true }),
+  uploadPreviewImage: async (key: string, file: File): Promise<LinkPreviewState> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const headers: Record<string, string> = {};
+    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
+    if (session.orgId) headers["X-Org-Id"] = session.orgId;
+    const res = await fetch(BASE + `/shorturls/${encodeURIComponent(key)}/preview/image`, { method: "POST", headers, body: fd });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new ApiError(res.status, data.error || t("Upload failed."));
+    return data as LinkPreviewState;
+  },
 
   // per-link QR design (arbitrary JSON); GET for any member, PUT for owner/admin
   getQR: (key: string) => request<Record<string, unknown>>(`/shorturls/${encodeURIComponent(key)}/qr`, { orgScoped: true }),

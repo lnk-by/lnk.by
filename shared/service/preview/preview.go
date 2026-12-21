@@ -19,6 +19,17 @@ type Meta struct {
 	// Favicon is the target's resolved icon URL. Transient — set by parse, used only during capture to
 	// render a fallback card when the target ships no og:image; it is never persisted or served.
 	Favicon string `json:"-"`
+	// Generated marks a captured image that is our own rendered card (the target had no og:image, or a
+	// landing page), not a re-hosted og:image — such a card is redrawn with the owner's custom text.
+	// Persisted in link_preview.generated; never served.
+	Generated bool `json:"-"`
+	// CardIcon is the PNG (≤128px) of the favicon drawn on a generated card, kept in
+	// link_preview.card_icon so the card can be redrawn later (custom text, reset) without fetching the
+	// site again. Nil = a monogram card. Never served.
+	CardIcon []byte `json:"-"`
+	// SourceImage is the target's own og:image URL behind a re-hosted Image ("" for a generated card),
+	// kept in link_preview.source_image so an automatic refresh sees a change without re-downloading.
+	SourceImage string `json:"-"`
 }
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }
