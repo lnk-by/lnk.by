@@ -131,6 +131,12 @@ var builtin = map[string]map[string]string{
 		"Filter dishes":                          "Фильтр блюд",
 		"All":                                    "Все",
 		"No dishes match the chosen categories.": "Нет блюд в выбранных категориях.",
+		"Password required":                      "Требуется пароль",
+		"Password":                               "Пароль",
+		"Continue":                               "Продолжить",
+		"Hold to show the password":              "Удерживайте, чтобы показать пароль",
+		"Wrong password. Please try again.":      "Неверный пароль. Попробуйте ещё раз.",
+		"Too many attempts. Try again in {n} min.": "Слишком много попыток. Повторите через {n} мин.",
 	},
 	"he": {
 		"You're invited":           "הוזמנת",
@@ -148,6 +154,12 @@ var builtin = map[string]map[string]string{
 		"Filter dishes":                          "סינון מנות",
 		"All":                                    "הכול",
 		"No dishes match the chosen categories.": "אין מנות שמתאימות לקטגוריות שנבחרו.",
+		"Password required":                      "נדרשת סיסמה",
+		"Password":                               "סיסמה",
+		"Continue":                               "המשך",
+		"Hold to show the password":              "יש להחזיק כדי להציג את הסיסמה",
+		"Wrong password. Please try again.":      "סיסמה שגויה. נסו שוב.",
+		"Too many attempts. Try again in {n} min.": "יותר מדי ניסיונות. נסו שוב בעוד {n} דק׳.",
 	},
 }
 
