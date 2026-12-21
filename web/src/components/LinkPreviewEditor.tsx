@@ -107,6 +107,23 @@ export function LinkPreviewEditor({ linkKey, domain, onChange }: { linkKey: stri
             />
             {t("Keep this preview (don't refresh automatically)")}
           </label>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm lp-refresh"
+            disabled={busy}
+            title={t("Fetch the preview from the site again")}
+            onClick={() =>
+              void run(
+                async () => {
+                  await api.refreshPreview(linkKey);
+                  return api.getPreviewState(linkKey);
+                },
+                { title, description },
+              )
+            }
+          >
+            🔄 {t("Refresh now")}
+          </button>
         </div>
       )}
 
