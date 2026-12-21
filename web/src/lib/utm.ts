@@ -2,9 +2,53 @@
 // place and the rest of the URL is kept byte-for-byte — so editing one tag never re-encodes the others.
 // previewMerge mirrors the server's merge (shared/service/utm) for the "Visitors will land on…" line.
 
-export const UTM_MAIN = ["utm_source", "utm_medium", "utm_campaign"] as const;
-export const UTM_MORE = ["utm_term", "utm_content"] as const;
-export type UtmKey = (typeof UTM_MAIN)[number] | (typeof UTM_MORE)[number];
+export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+export type UtmKey = (typeof UTM_KEYS)[number];
+
+// Common values, offered while editing so the same source isn't spelled three ways ("Facebook", "fb",
+// "facebook" split a GA report). Lower case on purpose: GA treats values case-sensitively.
+const COMMON: Record<UtmKey, string[]> = {
+  utm_source: ["google", "facebook", "instagram", "linkedin", "x", "tiktok", "youtube", "bing", "newsletter", "partner"],
+  utm_medium: ["cpc", "email", "social", "paid_social", "organic", "display", "referral", "affiliate", "qr", "sms", "print"],
+  utm_campaign: [],
+  utm_term: [],
+  utm_content: [],
+};
+
+/**
+ * Suggestions for one UTM field: values the org's other links already use (most used first), then the
+ * common ones; duplicates ignoring case are dropped.
+ */
+export function utmSuggestions(key: UtmKey, usedTargets: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const u of usedTargets) {
+    const v = getParam(u, key).trim();
+    if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
+  }
+  const used = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([v]) => v);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of [...used, ...COMMON[key]]) {
+    const k = v.toLowerCase();
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(v);
+    }
+  }
+  return out;
+}
+
+/**
+ * The suggestions that contain query anywhere (ignoring case), those that start with it first. An empty
+ * query, or one that equals a suggestion exactly, matches nothing new, so the list stays closed while the
+ * value is already complete.
+ */
+export function filterSuggestions(list: string[], query: string): string[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const hits = list.filter((s) => s.toLowerCase().includes(q) && s.toLowerCase() !== q);
+  return [...hits.filter((s) => s.toLowerCase().startsWith(q)), ...hits.filter((s) => !s.toLowerCase().startsWith(q))];
+}
 
 export type Passthrough = "inherit" | "on" | "off";
 

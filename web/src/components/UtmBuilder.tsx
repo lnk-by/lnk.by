@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useMemo } from "react";
 import { t } from "../lib/i18n";
-import { UTM_MAIN, UTM_MORE, getParam, isWebUrl, looksSigned, previewMerge, setParam, type Passthrough, type UtmKey } from "../lib/utm";
+import { UTM_KEYS, getParam, isWebUrl, looksSigned, previewMerge, setParam, utmSuggestions, type Passthrough, type UtmKey } from "../lib/utm";
+import { SuggestInput } from "./SuggestInput";
 
 // The example click shown in the "Visitors will land on…" line.
 const EXAMPLE = { utm_source: "newsletter" };
@@ -26,6 +27,7 @@ const PLACEHOLDERS: Record<UtmKey, string> = {
  * Link-editor block: the target URL with a UTM builder (fields write into the URL's query and read
  * back from it), the link's UTM passthrough setting, and where an example click would land.
  * With editTarget=false (landing-page or smart links) only the passthrough setting is shown.
+ * usedTargets (the org's other links' targets) feed the fields' suggestions.
  */
 export function UtmBuilder({
   target,
@@ -35,6 +37,7 @@ export function UtmBuilder({
   orgDefault,
   editTarget,
   shortLink,
+  usedTargets = [],
 }: {
   target: string;
   onTarget: (v: string) => void;
@@ -43,9 +46,13 @@ export function UtmBuilder({
   orgDefault: boolean | null; // null = unknown (not loaded)
   editTarget: boolean;
   shortLink: string;
+  usedTargets?: string[];
 }) {
   const web = isWebUrl(target);
-  const [more, setMore] = useState(() => UTM_MORE.some((k) => getParam(target, k)));
+  const suggestions = useMemo(
+    () => Object.fromEntries(UTM_KEYS.map((k) => [k, utmSuggestions(k, usedTargets)])) as Record<UtmKey, string[]>,
+    [usedTargets],
+  );
   const effective = passthrough === "on" || (passthrough === "inherit" && orgDefault === true);
   const signed = web && looksSigned(target);
   const landing = effective ? previewMerge(target, EXAMPLE) : target;
@@ -59,12 +66,13 @@ export function UtmBuilder({
   const field = (k: UtmKey) => (
     <label key={k} className="sched-field">
       <span>{label(k)} <code className="utm-key">{k}</code></span>
-      <input
+      <SuggestInput
         dir="ltr"
         value={getParam(target, k)}
+        suggestions={suggestions[k]}
         placeholder={PLACEHOLDERS[k]}
         disabled={!web}
-        onChange={(e) => onTarget(setParam(target, k, e.target.value))}
+        onChange={(v) => onTarget(setParam(target, k, v))}
       />
     </label>
   );
@@ -77,11 +85,7 @@ export function UtmBuilder({
             <span>{t("Destination URL")}</span>
             <input dir="ltr" value={target} onChange={(e) => onTarget(e.target.value)} />
           </label>
-          <div className="utm-grid">{UTM_MAIN.map(field)}</div>
-          {more && <div className="utm-grid">{UTM_MORE.map(field)}</div>}
-          <button type="button" className="btn btn-ghost btn-sm utm-more" onClick={() => setMore(!more)}>
-            {more ? t("Fewer UTM fields") : t("More UTM fields")}
-          </button>
+          <div className="utm-grid">{UTM_KEYS.map(field)}</div>
           {!web && <div className="sched-hint">{t("UTM tags can be added only to an http(s) destination.")}</div>}
         </>
       )}

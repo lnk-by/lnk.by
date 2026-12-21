@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
@@ -228,6 +228,8 @@ export default function Links() {
     saving: boolean;
     error: string | null;
   } | null>(null);
+  // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
+  const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
   const [orgUtmDefault, setOrgUtmDefault] = useState<boolean | null>(null); // org's UTM passthrough default (null = unknown)
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
@@ -1136,6 +1138,7 @@ export default function Links() {
                 orgDefault={orgUtmDefault}
                 editTarget={!editing.full.landingPageId && !editing.full.routerId}
                 shortLink={shortBase ? shortUrl(shortBase, editing.key) : editing.key}
+                usedTargets={usedTargets}
               />
               <h3 className="edit-subhead">{t("Active window")}</h3>
               <label className="sched-field">
