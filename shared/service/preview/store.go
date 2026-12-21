@@ -38,9 +38,9 @@ func Store(ctx context.Context, key string, m Meta) error {
 	}
 	defer conn.Release()
 	_, err = conn.Exec(ctx,
-		`INSERT INTO link_preview (key, title, description, image, generated) VALUES ($1, $2, $3, $4, $5)
-		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, generated = $5, fetched_at = now()`,
-		key, m.Title, m.Description, m.Image, m.Generated)
+		`INSERT INTO link_preview (key, title, description, image, generated, card_icon) VALUES ($1, $2, $3, $4, $5, $6)
+		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, generated = $5, card_icon = $6, fetched_at = now()`,
+		key, m.Title, m.Description, m.Image, m.Generated, m.CardIcon)
 	return err
 }
 
@@ -150,16 +150,18 @@ func resolveImage(ctx context.Context, key, target string, m *Meta, ov Override)
 	}
 	card := *m
 	card.Title, card.Description = firstNonEmpty(ov.Title, m.Title), firstNonEmpty(ov.Description, m.Description)
-	if p := generateCardImage(ctx, key, domain, card); p != "" {
+	if p, icon := generateCardImage(ctx, key, domain, card); p != "" {
 		m.Image = p
 		m.Generated = true
+		m.CardIcon = icon
 	}
 }
 
 // generateCardImage renders and stores a fallback preview card for a target that shipped no og:image,
 // using a decodable favicon (≥64px) as the icon when there is one, else a domain monogram. It returns
-// the stored root-relative URL, or "" on any failure (so the link simply stays image-less).
-func generateCardImage(ctx context.Context, key, domain string, m Meta) string {
+// the stored root-relative URL, or "" on any failure (so the link simply stays image-less), and the
+// icon as a small PNG (nil for a monogram) so the card can be redrawn later without a fetch.
+func generateCardImage(ctx context.Context, key, domain string, m Meta) (string, []byte) {
 	var icon image.Image
 	if m.Favicon != "" {
 		if data, err := fetchImage(ctx, m.Favicon); err == nil {
@@ -170,7 +172,16 @@ func generateCardImage(ctx context.Context, key, domain string, m Meta) string {
 			}
 		}
 	}
-	jpg, err := renderCard(cardData{title: m.Title, description: m.Description, domain: domain, icon: icon})
+	path := saveCard(ctx, key, cardData{title: m.Title, description: m.Description, domain: domain, icon: icon})
+	if path == "" {
+		return "", nil
+	}
+	return path, encodeCardIcon(icon)
+}
+
+// saveCard renders a card and stores it as the link's captured preview image; "" on any failure.
+func saveCard(ctx context.Context, key string, d cardData) string {
+	jpg, err := renderCard(d)
 	if err != nil {
 		return ""
 	}

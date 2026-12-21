@@ -27,9 +27,13 @@ The link's creator or an org admin can override the **title**, **description** a
 - **Custom image:** uploaded (JPEG/PNG/GIF/WebP, ≤5 MiB), resized by the same pipeline as a captured
   `og:image`, stored at `/landingpages/images/previews/<key>-custom.jpg` (apart from the captured one).
 - **Custom text on a generated card:** when the automatic image is our rendered card and there is no
-  custom image, the card is drawn with the custom title/description. A text change (or reset) re-captures
-  the link synchronously so the card is redrawn. The captured title/description stored in
-  `link_preview` stay automatic. A re-hosted `og:image` carries no text and is left alone.
+  custom image, the card is drawn with the custom title/description. A text change (or reset) redraws
+  the card synchronously and **locally** (`preview.Redraw`): from the captured title/description already
+  in `link_preview` and the favicon kept in `link_preview.card_icon` — no fetch of the site, so it works
+  when the site is down and never silently picks up changes there (that's the 🔄 refresh's job). The
+  captured title/description stay automatic. A re-hosted `og:image` carries no text and is left alone.
+  A landing-page link's card is re-rendered from the page (also local). Only a link with no redrawable
+  capture (none, or `generated` NULL from before 0040) falls back to a re-capture.
 - **Reset:** per field (`PUT` with that field `''`) or all (`DELETE`), which also deletes the custom
   image file.
 - **Delete:** deleting the link cascades both rows and removes both image files. The lazy cleanup of an

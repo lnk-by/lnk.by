@@ -351,3 +351,43 @@ func TestLinkPreviewOverrideLandingPageRedraw(t *testing.T) {
 		assert.NotEqual(t, before, after, "the landing-page card is redrawn with the custom title")
 	})
 }
+
+// A custom-text change and a reset redraw a generated card locally, from the stored capture: they
+// succeed with the target unreachable (an unresolvable host; a loopback test server is refused as a
+// target) and the captured title stays as it was. The no-request side is covered in the preview package
+// (TestRedrawWithoutFetch, with a closed server).
+func TestLinkPreviewOverrideRedrawTargetDown(t *testing.T) {
+	dir := t.TempDir()
+	defer landingpage.SetStore(landingpage.SetStore(landingpage.NewFileStore(dir)))
+	target := "https://preview-down.invalid/gone"
+	testdb.WithTables(t, previewOverrideTables, func() {
+		alice := login(t, "alice@prevdown.test")
+		org := createOrg(t, alice, "DownCorp")
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]string{"target": target})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		require.Eventually(t, func() bool {
+			return testdb.ScanInt(t, `SELECT count(*) FROM link_preview WHERE key = $1`, key) == 1
+		}, 10*time.Second, 50*time.Millisecond)
+		path := "/shorturls/" + key + "/preview"
+		card := filepath.Join(dir, "landingpages/images/previews/"+key+".jpg")
+		_, st := do(t, http.MethodGet, path, alice, org, nil)
+		automatic := st["automatic"].(map[string]any)["title"]
+		before, err := os.ReadFile(card)
+		require.NoError(t, err)
+
+		status, st = do(t, http.MethodPut, path, alice, org, map[string]string{"title": "Still here"})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, "Still here", st["effective"].(map[string]any)["title"])
+		custom, err := os.ReadFile(card)
+		require.NoError(t, err)
+		assert.NotEqual(t, before, custom, "the card is redrawn with the custom title")
+
+		status, st = do(t, http.MethodDelete, path, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, automatic, st["effective"].(map[string]any)["title"])
+		reset, err := os.ReadFile(card)
+		require.NoError(t, err)
+		assert.Equal(t, before, reset, "the reset redraws the captured card as it was")
+	})
+}

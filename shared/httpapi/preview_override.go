@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -132,19 +133,34 @@ func uploadShortURLPreviewImage(c *gin.Context) {
 }
 
 // respondPreviewState answers a preview change with the link's new state. When the custom text changed
-// and the automatic image is our generated card, the card is first re-captured, so it is drawn with the
-// new text (a re-hosted og:image carries no text, so it is left alone).
+// and the automatic image is our generated card, the card is first redrawn with the new text — locally,
+// from the stored capture, without fetching the site (a re-hosted og:image carries no text, so it is
+// left alone).
 func respondPreviewState(c *gin.Context, su *shorturl.ShortURL, textChanged bool) {
 	ctx := c.Request.Context()
 	if textChanged {
 		if st, err := preview.LoadState(ctx, su.Key); err == nil && st.Generated {
-			if rerr := recaptureShortURLPreview(c, su); rerr != nil { // the custom values are saved; only the redraw failed
+			if rerr := redrawShortURLPreview(c, su); rerr != nil { // the custom values are saved; only the redraw failed
 				slog.Warn("preview card redraw failed", "key", su.Key, "error", rerr)
 			}
 		}
 	}
 	st, err := preview.LoadState(ctx, su.Key)
 	respond(c, http.StatusOK, st, err)
+}
+
+// redrawShortURLPreview redraws a link's generated card with the current custom text: a landing-page
+// link's from the page (local), a plain link's from the captured text stored in link_preview (no fetch).
+// Only a link with no redrawable capture (none, or one from before migration 0040) is re-captured.
+func redrawShortURLPreview(c *gin.Context, su *shorturl.ShortURL) error {
+	if su.LandingPageID != nil || su.Target == "" {
+		return recaptureShortURLPreview(c, su)
+	}
+	err := preview.Redraw(c.Request.Context(), su.Key, su.Target)
+	if errors.Is(err, preview.ErrNeedsCapture) {
+		return recaptureShortURLPreview(c, su)
+	}
+	return err
 }
 
 // recaptureShortURLPreview re-captures a link's automatic preview now (synchronously): a landing-page

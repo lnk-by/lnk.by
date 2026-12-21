@@ -5,6 +5,7 @@
 -- link_preview.generated records whether the captured image is our generated card (no og:image /
 -- landing page) rather than a re-hosted og:image, so a custom title/description can re-render that
 -- card. NULL = captured before this migration (unknown): treated like a generated card.
+-- link_preview.card_icon keeps the favicon drawn on that card, so it is redrawn without a fetch.
 --
 -- Apply:
 --   psql "$DB_URL" -f shared/db/migrations/0040_link_preview_override.sql
@@ -27,5 +28,8 @@ CREATE TABLE IF NOT EXISTS link_preview_override (
 );
 
 ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS generated BOOLEAN;
+-- The favicon drawn on a generated card (PNG, ≤128px; NULL = monogram), so the card is redrawn locally
+-- (custom text / reset) without fetching the site again.
+ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS card_icon BYTEA;
 
 COMMIT;

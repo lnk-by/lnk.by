@@ -23,6 +23,10 @@ type Meta struct {
 	// landing page), not a re-hosted og:image — such a card is redrawn with the owner's custom text.
 	// Persisted in link_preview.generated; never served.
 	Generated bool `json:"-"`
+	// CardIcon is the PNG (≤128px) of the favicon drawn on a generated card, kept in
+	// link_preview.card_icon so the card can be redrawn later (custom text, reset) without fetching the
+	// site again. Nil = a monogram card. Never served.
+	CardIcon []byte `json:"-"`
 }
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }

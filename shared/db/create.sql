@@ -277,7 +277,8 @@ CREATE TABLE IF NOT EXISTS link_preview (
 	description TEXT NOT NULL DEFAULT '',
 	image TEXT NOT NULL DEFAULT '',
 	fetched_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-	generated BOOLEAN  -- the image is our generated card (not a re-hosted og:image); NULL = unknown (pre-0040)
+	generated BOOLEAN,  -- the image is our generated card (not a re-hosted og:image); NULL = unknown (pre-0040)
+	card_icon BYTEA     -- the favicon drawn on a generated card (PNG ≤128px; NULL = monogram), for a redraw without fetching
 );
 
 -- The link owner's custom preview (title/description/image), each '' = use the captured value. Separate
