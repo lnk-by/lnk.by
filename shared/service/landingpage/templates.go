@@ -258,6 +258,30 @@ var Templates = []TemplateInfo{
 			"bg": "#f7f5f0", "textColor": "#1d1b16", "buttonBg": "#1d1b16", "buttonColor": "#ffffff",
 		},
 	},
+	{
+		// A custom password page for password-protected links (docs/LINK_PASSWORD.md): rendered by the
+		// password gate per visit, not served as a static page. The password field, the submit button and
+		// the error message are fixed parts of the layout; everything else is the owner's.
+		Name:  PasswordTemplate,
+		Label: "Password page",
+		Fields: []Field{
+			{Key: "logo", Label: "Logo", Type: "image"},
+			{Key: "headline", Label: "Headline", Type: "text"},
+			{Key: "subtitle", Label: "Sub-text", Type: "textarea"},
+			{Key: "buttonLabel", Label: "Button label", Type: "text"},
+			{Key: "footer", Label: "Footer", Type: "text"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "cardBg", Label: "Card color", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "buttonBg", Label: "Button color", Type: "color"},
+			{Key: "buttonColor", Label: "Button text color", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"headline": "Password required", "subtitle": "This link is password-protected. Enter the password to continue.",
+			"buttonLabel": "Continue",
+			"bg":          "#f1f5f9", "cardBg": "#ffffff", "textColor": "#0f172a", "buttonBg": "#4f46e5", "buttonColor": "#ffffff",
+		},
+	},
 }
 
 // categoryGroup builds a default menu category group from its id, name and (id, name) pairs.

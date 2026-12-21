@@ -18,7 +18,7 @@ export function serverLabels(): string[] {
   return [
     // page types
     t("Landing page"), t("Visit card"), t("Link in bio"), t("Event"), t("Link hub (router)"),
-    t("Splash / redirect"), t("Menu / list"), t("Form / survey"), t("Language chooser"),
+    t("Splash / redirect"), t("Menu / list"), t("Form / survey"), t("Language chooser"), t("Password page"),
     // fields
     t("Headline"), t("Sub-text"), t("Button label"), t("Button link (blank = inherit the short link's target)"),
     t("Auto-redirect after (seconds, 0 = let visitor click)"), t("Footer"), t("Background"), t("Text color"),
@@ -27,7 +27,7 @@ export function serverLabels(): string[] {
     t("Link 1 text"), t("Link 1 URL"), t("Link 2 text"), t("Link 2 URL"), t("Link 3 text"), t("Link 3 URL"),
     t("Link 4 text"), t("Link 4 URL"), t("Link 5 text"), t("Link 5 URL"),
     t("Event title"), t("Date & time"), t("Location"), t("Description"),
-    t("Message"), t("Logo"), t("Fallback link text"), t("Destination (blank = inherit the short link's target)"),
+    t("Message"), t("Logo"), t("Card color"), t("Fallback link text"), t("Destination (blank = inherit the short link's target)"),
     t("Auto-redirect after (seconds)"), t("Title"), t("Items"), t("Picture"), t("Price / note"), t("Link (optional)"),
     t("Intro text"), t("Questions"), t("Question"), t("Answer type"), t("Choices (one per line, for radio/checkbox)"),
     t("Submit button"), t("Send answers to (URL — blank = just logged)"), t("HTTP method"),

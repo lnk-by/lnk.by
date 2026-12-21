@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ import (
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/invitation"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/linkpassword"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
@@ -564,10 +566,13 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			return
 		}
 		var peek struct {
-			LandingPageID *uuid.UUID `json:"landingPageId"`
-			Target        string     `json:"target"`
+			LandingPageID  *uuid.UUID       `json:"landingPageId"`
+			Target         string           `json:"target"`
+			Password       *string          `json:"password"`
+			PasswordPageID shorturl.PageRef `json:"passwordPageId"`
 		}
-		if json.Unmarshal(body, &peek) == nil && peek.LandingPageID != nil {
+		_ = json.Unmarshal(body, &peek)
+		if peek.LandingPageID != nil {
 			if err := shorturl.ValidateLandingPage(c.Request.Context(), *peek.LandingPageID, authzOf(c).OrgScope()); err != nil {
 				respond(c, http.StatusOK, nil, err)
 				return
@@ -577,8 +582,23 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		// (not on a validity-only edit).
 		oldTarget := ""
 		var oldPageID *uuid.UUID
-		if existing, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
-			oldTarget, oldPageID = existing.Target, existing.LandingPageID
+		var existing *shorturl.ShortURL
+		if e, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil }); err == nil {
+			existing, oldTarget, oldPageID = e, e.Target, e.LandingPageID
+		}
+		// A chosen password page must be a Password page of the link's own org (400 otherwise).
+		if id := peek.PasswordPageID.ID; id != nil && existing != nil {
+			if err := shorturl.ValidatePasswordPage(c.Request.Context(), *id, existing.OrganizationID); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+		}
+		// Setting or changing a password needs the plan's link_passwords switch (removing never does).
+		if peek.Password != nil && *peek.Password != "" && existing != nil {
+			if err := shorturl.CheckPasswordAllowed(c.Request.Context(), existing.OrganizationID); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
 		}
 		// A changed target (e.g. edited in the link editor's UTM builder) is screened like a new link's,
 		// so an edit can't swap a vetted target for a phishing/malware one.
@@ -591,6 +611,19 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		orgScope := authzOf(c).OrgScope()
 		c.Request.Body = io.NopCloser(bytes.NewReader(body))
 		updateOwnedScopedAndFinalize(c, shorturl.RetrieveSQL, shorturl.UpdateSQL, func(key string, su *shorturl.ShortURL) error {
+			if !su.PasswordChanged() && existing != nil {
+				su.HasPassword = existing.HasPassword // unchanged: report the stored state
+			}
+			if !su.PasswordPageID.Set && existing != nil {
+				su.PasswordPageID = existing.PasswordPageID // omitted: unchanged
+			}
+			if su.HasPassword {
+				// A protected link has no target preview: drop any cached one, capture none.
+				if su.PasswordChanged() {
+					go forgetPreview(key)
+				}
+				return nil
+			}
 			switch {
 			case su.LandingPageID != nil && (oldPageID == nil || *oldPageID != *su.LandingPageID):
 				go captureLandingPagePreview(key, *su.LandingPageID, orgScope) // card from the newly-attached page
@@ -938,6 +971,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 
 	router.GET("/go/:id", redirect)
+	// The password form of a protected link posts back to the link itself (docs/LINK_PASSWORD.md).
+	router.POST("/go/:id", redirect)
 
 	registerAPITokenRoutes(router)
 
@@ -1423,6 +1458,14 @@ func refreshLandingPagePreviews(p *landingpage.LandingPage, orgScope *uuid.UUID)
 	}
 }
 
+// forgetPreview drops a newly protected link's cached preview. Runs in a goroutine; panic-safe.
+func forgetPreview(key string) {
+	defer func() { _ = recover() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	preview.Forget(ctx, key)
+}
+
 func createShortURL(c *gin.Context) {
 	requestBody, err := io.ReadAll(c.Request.Body)
 	if err != nil {
@@ -1432,7 +1475,7 @@ func createShortURL(c *gin.Context) {
 	url, err := shorturl.CreateShortURL(c.Request.Context(), requestBody, authzOf(c).OwnerOrg(), principalOf(c).UserID())
 	// Build the link's preview card in the background so a shared link shows a thumbnail: a landing-page
 	// link renders a card from the page's own content; a plain-target link fetches the target's OG tags.
-	if err == nil && url != nil {
+	if err == nil && url != nil && !url.HasPassword { // a protected link gets no target preview
 		orgScope := authzOf(c).OrgScope()
 		switch {
 		case url.LandingPageID != nil:
@@ -1844,8 +1887,13 @@ func qrHasLogo(config []byte) bool {
 // resolveShortURLTarget returns the onward target for an interstitial landing page's CTA. Public:
 // the entry key rides on the redirect to the page, whose CTA/splash fetches its destination here.
 // Empty target = no onward step (hide the CTA); 404 = unknown key.
+//
+// A password-protected link reveals its target only with a valid unlock token (?u=, which the redirect
+// appends for the page after the visitor unlocked the link) — otherwise the lookup would bypass the
+// password.
 func resolveShortURLTarget(c *gin.Context) {
-	target, found, err := shorturl.OnwardTarget(c.Request.Context(), c.Param("id"), c.Request.URL.Query())
+	key := c.Param("id")
+	target, found, err := shorturl.OnwardTarget(c.Request.Context(), key, c.Request.URL.Query())
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, err)
 		return
@@ -1853,6 +1901,17 @@ func resolveShortURLTarget(c *gin.Context) {
 	if !found {
 		respond(c, http.StatusOK, nil, fmt.Errorf("%w: short URL", service.ErrNotFound))
 		return
+	}
+	if target != "" {
+		lock, err := shorturl.PasswordLock(c.Request.Context(), key)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if lock.Hash != "" && !linkpassword.Verify(c.Query("u"), key, lock.Version, time.Now()) {
+			abort(c, http.StatusForbidden, "this link is password-protected")
+			return
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"target": target})
 }
@@ -2545,6 +2604,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
 		notFaster(b.PreviewRefreshMinDays, org.PreviewRefreshMinDays),
+		grant("linkPasswords", b.LinkPasswords, org.LinkPasswords),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
 		grant("smartRouting", b.SmartRouting, org.SmartRouting),
 		grant("customQR", b.CustomQR, org.CustomQR),
@@ -3177,9 +3237,23 @@ func redirect(c *gin.Context) {
 		return
 	}
 
+	// A password-protected link: a crawler gets a neutral card, a visitor the password form until they
+	// unlock it. Checked after validity and limits, so an expired/exhausted link never shows a form.
+	unlockToken := ""
+	if url.HasPassword {
+		res, ok := gatePassword(c, url)
+		if !ok {
+			return
+		}
+		unlockToken = res.Token
+	} else if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		c.Status(http.StatusMethodNotAllowed)
+		return
+	}
+
 	// Messenger/social preview crawlers get the target's cached OG tags (if any) instead of a redirect,
 	// so a shared short link shows a thumbnail card. Not counted as a click.
-	if preview.IsCrawler(c.Request.UserAgent()) {
+	if !url.HasPassword && preview.IsCrawler(c.Request.UserAgent()) {
 		if meta, ok := preview.Load(c.Request.Context(), key); ok {
 			base := "https://" + c.Request.Host
 			meta.Image = preview.AbsoluteImage(meta.Image, base)
@@ -3203,14 +3277,67 @@ func redirect(c *gin.Context) {
 		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
 		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
 	case url.LandingPageID != nil:
-		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
+		// Carry the entry key so an interstitial page can resolve its CTA's onward target (and, for a
+		// protected link, the unlock token the target lookup asks for).
 		dest += "?s=" + url.Key
+		if unlockToken != "" {
+			dest += "&u=" + neturl.QueryEscape(unlockToken)
+		}
 	}
 	// UTM passthrough (docs/UTM.md): forward the click's utm_* (+ a QR scan's translation) when the
 	// link — or its org default — has it on. The entry link's setting and QR codes apply, also when a
 	// router picked the destination.
 	dest = url.WithForwardedParams(c.Request.Context(), dest, c.Request.URL.Query())
-	c.Redirect(http.StatusFound, dest)
+	status := http.StatusFound
+	if c.Request.Method == http.MethodPost {
+		status = http.StatusSeeOther // after the password form: GET the destination
+	}
+	c.Redirect(status, dest)
+}
+
+// gatePassword runs the password gate (linkpassword.Gate) for a protected link. ok=false means the
+// response (form, crawler card or error) has been written; ok=true means the visitor is unlocked and
+// the redirect continues — with the unlock cookie already set after a successful form POST.
+func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, bool) {
+	lock, err := shorturl.PasswordLock(c.Request.Context(), url.Key)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return linkpassword.Result{}, false
+	}
+	cookie, _ := c.Cookie(linkpassword.CookieName(url.Key))
+	password := ""
+	if c.Request.Method == http.MethodPost {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
+		password = c.PostForm(linkpassword.FormField)
+	}
+	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	scheme := "http"
+	if secure {
+		scheme = "https"
+	}
+	res := linkpassword.Gate(linkpassword.Visit{
+		Method:         c.Request.Method,
+		Key:            url.Key,
+		ClientIP:       c.ClientIP(),
+		AcceptLanguage: c.GetHeader("Accept-Language"),
+		Crawler:        preview.IsCrawler(c.Request.UserAgent()),
+		Cookie:         cookie,
+		Password:       password,
+		Secure:         secure,
+		ShortURL:       scheme + "://" + c.Request.Host + c.Request.URL.Path,
+	}, lock, time.Now())
+	if !res.Unlocked {
+		for k, v := range res.Headers {
+			c.Header(k, v)
+		}
+		c.Data(res.Status, res.Headers["Content-Type"], []byte(res.Body))
+		return res, false
+	}
+	if res.SetCookie != nil {
+		http.SetCookie(c.Writer, res.SetCookie)
+	}
+	c.Header("Cache-Control", "no-store")
+	return res, true
 }
 
 func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {

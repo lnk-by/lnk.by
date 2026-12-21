@@ -18,6 +18,7 @@ import { previewEditorScript, type PreviewCfg, type PreviewTarget } from "../lib
 import { PageLangOptions, langName } from "../components/PageLangOptions";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 import { rich } from "../lib/rich";
+import { PASSWORD_TEMPLATE } from "../lib/passwordPage";
 
 // A message from the preview's in-place editor (lib/previewEditor).
 type PreviewMsg = PreviewTarget & {
@@ -593,7 +594,8 @@ export default function PageEditor() {
         <input className="editor-name" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }} aria-label={t("Page name")} />
         <span className="pill mono" dir="ltr">{page.template}</span>
         <div className="editor-top-right">
-          {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">{t("Open ↗")}</a>}
+          {/* A password page is shown by protected links' password gate, not at its own address. */}
+          {page.url && page.template !== PASSWORD_TEMPLATE && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">{t("Open ↗")}</a>}
           {from && <button className="iconbtn" onClick={() => void detach()} title={t("Detach from {key}", { key: from })}>{t("Detach")}</button>}
           <button className="iconbtn danger" onClick={() => void removePage()} title={t("Delete this page")}>{t("Delete")}</button>
           <button className="btn btn-primary btn-sm" onClick={() => void save()} disabled={saving || !dirty}>
@@ -603,6 +605,11 @@ export default function PageEditor() {
       </header>
 
       {error && <div className="err" style={{ margin: "10px 16px 0" }}>{error}</div>}
+      {page.template === PASSWORD_TEMPLATE && (
+        <div className="hint-pill" style={{ margin: "10px 16px 0" }}>
+          🔒 {t("Visitors of a password-protected link see this page when you choose it as the link's password page (in the link editor). They enter the password set on that link, so one page can serve many links with different passwords. The password field, the button and the error message are always there.")}
+        </div>
+      )}
 
       <div className={"editor-body" + (resizing ? " resizing" : "")} ref={bodyRef} style={{ "--panel-w": `${panelW}px` } as CSSProperties}>
         <div className="editor-canvas">

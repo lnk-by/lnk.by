@@ -22,6 +22,12 @@ export interface ShortURL {
   hourlyLimit: number;
   // Forward the click's utm_* (and a QR scan's qr=<ref>) to the target: "inherit" = the org default.
   utmPassthrough: "inherit" | "on" | "off";
+  hasPassword?: boolean; // password-protected (docs/LINK_PASSWORD.md); read-only
+  password?: string; // write-only: set / change the password on create/update (never returned)
+  clearPassword?: boolean; // write-only: remove the password
+  // The custom password page (a "password"-template page of the org) shown instead of the built-in
+  // password form; null = the built-in one; omitted on update = unchanged.
+  passwordPageId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -256,6 +262,7 @@ export interface Entitlements {
   apiTokenTtls: string; // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
   qrStats: boolean; // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
   previewRefreshMinDays: number; // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
+  linkPasswords: boolean; // may protect a short link with a password
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -308,6 +315,7 @@ export interface EntitlementBundle {
   apiTokenTtls: string | null;
   qrStats: boolean | null;
   previewRefreshMinDays: number | null;
+  linkPasswords: boolean | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).

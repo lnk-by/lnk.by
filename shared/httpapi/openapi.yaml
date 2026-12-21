@@ -1539,12 +1539,18 @@ paths:
     get:
       tags: [shorturls]
       summary: Onward target for an interstitial landing page's CTA (public, by entry key)
-      description: Any utm_* query parameters (the page passes on its own) are merged into the target when the link forwards UTM parameters.
+      description: >-
+        Any utm_* query parameters (the page passes on its own) are merged into the target when the link forwards
+        UTM parameters. For a password-protected entry link the target is revealed only with a valid unlock token
+        `u`, which the redirect appends to the landing page's address after the visitor entered the password.
       security: []
+      parameters:
+        - { name: u, in: query, required: false, description: Unlock token of a password-protected entry link, schema: { type: string } }
       responses:
         "200":
           description: OK — the onward target ("" when there is no onward step)
           content: { application/json: { schema: { type: object, properties: { target: { type: string } } } } }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /landingpages:
@@ -1912,11 +1918,35 @@ paths:
     get:
       tags: [redirect]
       summary: Public redirect for a short-URL key
+      description: >-
+        A password-protected link (hasPassword) answers with an HTML password form (200) until the visitor unlocks
+        it; social/messenger crawlers get a neutral "protected link" page without the target's preview. API
+        clients that follow redirects therefore receive the form page, not the target. See docs/LINK_PASSWORD.md.
       security: []
       responses:
+        "200": { description: "Password-protected link: the password form (text/html), or the crawler card" }
         "302": { description: Redirect to the target URL (Location header) }
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { description: Rate/usage limit exceeded }
+    post:
+      tags: [redirect]
+      summary: Submit the password of a protected short link
+      description: >-
+        The password form posts here (application/x-www-form-urlencoded, field `password`). Correct → 303 to the
+        target with an HttpOnly unlock cookie (12 h, bound to the link and the password version); wrong → the form
+        again (403); too many attempts per client IP and link → the form with an error (429, Retry-After). A link
+        without a password answers 405.
+      security: []
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { password: { type: string } } }
+      responses:
+        "303": { description: Unlocked — redirect to the target (Location header, Set-Cookie) }
+        "403": { description: Wrong password — the form again (text/html) }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { description: The link has no password }
+        "429": { description: Click limit exceeded, or too many password attempts (the form with an error) }
 
 components:
   securitySchemes:
@@ -2407,6 +2437,25 @@ components:
             Forward the click's utm_* parameters (and a QR scan's qr=<ref> as utm_medium=qr + utm_source=<ref>)
             to the target. "inherit" follows the organization's link-settings default. New links default to
             "inherit"; omitted on update = unchanged. Signed targets are never changed. See docs/UTM.md.
+        hasPassword: { type: boolean, readOnly: true, description: "The link is password-protected (docs/LINK_PASSWORD.md). The hash is never returned." }
+        password:
+          type: string
+          writeOnly: true
+          minLength: 4
+          maxLength: 72
+          description: >-
+            Create/update only, never returned. A non-empty value sets or changes the link's password (needs the
+            plan's linkPasswords and an organization); empty or omitted keeps the current one.
+        clearPassword: { type: boolean, writeOnly: true, description: "Create/update only: true removes the password (always allowed)." }
+        passwordPageId:
+          type: string
+          format: uuid
+          nullable: true
+          description: >-
+            The custom password page a protected link shows instead of the built-in password form: a landing page
+            of the "password" template in the link's organization (400 otherwise). null = the built-in form;
+            omitted on update = unchanged. Deleting the page falls back to the built-in form. See
+            docs/LINK_PASSWORD.md, "Custom password page".
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     LinkSettings:

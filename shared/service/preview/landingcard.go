@@ -18,6 +18,9 @@ import (
 // description, when set, are drawn on the card instead of the page's own. Best-effort and synchronous;
 // call as `go` (the caller recovers at the goroutine boundary).
 func CaptureLandingPage(ctx context.Context, key string, p *landingpage.LandingPage) {
+	if Protected(ctx, key) {
+		return // a protected link has no preview (docs/LINK_PASSWORD.md)
+	}
 	title, description, imagePath := landingpage.PreviewContent(p)
 	ov, _ := LoadOverride(ctx, key)
 	cardTitle, cardDescription := firstNonEmpty(ov.Title, title), firstNonEmpty(ov.Description, description)
