@@ -25,6 +25,9 @@ export interface ShortURL {
   hasPassword?: boolean; // password-protected (docs/LINK_PASSWORD.md); read-only
   password?: string; // write-only: set / change the password on create/update (never returned)
   clearPassword?: boolean; // write-only: remove the password
+  // The custom password page (a "password"-template page of the org) shown instead of the built-in
+  // password form; null = the built-in one; omitted on update = unchanged.
+  passwordPageId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
