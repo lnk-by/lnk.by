@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import type { LinkPreview, LinkPreviewOverride, LinkPreviewState } from "../api/types";
-import { t } from "../lib/i18n";
+import { fmtRelative, t } from "../lib/i18n";
 
 // LinkPreviewEditor shows a link's messenger/social card as it will look (image, title, description,
 // domain) and lets the owner override the title, description and image. Each field independently:
@@ -62,6 +62,18 @@ export function LinkPreviewEditor({ linkKey, domain, onChange }: { linkKey: stri
   const cardTitle = title.trim() || state.automatic.title;
   const cardDesc = description.trim() || state.automatic.description;
   const cardImage = state.effective.image;
+  const refreshLine = [
+    state.checkedAt ? t("Captured {when}", { when: fmtRelative(state.checkedAt) }) : "",
+    !state.autoRefresh
+      ? t("Automatic refresh is off for this link")
+      : state.refreshDays === 0
+        ? t("Automatic refresh is off for your organization")
+        : state.nextRefreshAt && new Date(state.nextRefreshAt).getTime() > Date.now()
+          ? t("next automatic refresh {when}", { when: fmtRelative(state.nextRefreshAt) })
+          : t("next automatic refresh soon"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <div className="lp-editor">
@@ -82,6 +94,21 @@ export function LinkPreviewEditor({ linkKey, domain, onChange }: { linkKey: stri
         </div>
       </div>
       {error && <div className="err">{error}</div>}
+
+      {state.refreshable && (
+        <div className="lp-row">
+          <span className="lp-hint" title={t("Only links clicked in the last 30 days are refreshed; pages that don't change are checked less often.")}>{refreshLine}</span>
+          <label className="lp-check">
+            <input
+              type="checkbox"
+              checked={!state.autoRefresh}
+              disabled={busy}
+              onChange={(e) => void run(() => api.setPreviewAutoRefresh(linkKey, !e.target.checked), { title, description })}
+            />
+            {t("Keep this preview (don't refresh automatically)")}
+          </label>
+        </div>
+      )}
 
       <div className="lp-row">
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => {

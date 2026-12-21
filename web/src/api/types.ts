@@ -47,11 +47,29 @@ export interface LinkPreviewOverride {
 
 // A link's whole preview: captured (automatic), custom, and the effective card crawlers get.
 // generated: the automatic image is our rendered card, so custom text is drawn on it.
+// Automatic refresh (docs/LINK_PREVIEW.md): autoRefresh false = the owner keeps this preview; checkedAt =
+// last successful fetch of the site; nextRefreshAt = next automatic refresh (null = due / not scheduled);
+// refreshable = a plain http(s) link (not a landing page / router); refreshDays = the organization's
+// effective interval, 0 = off.
 export interface LinkPreviewState {
   automatic: LinkPreview;
   custom: LinkPreviewOverride;
   effective: LinkPreview;
   generated: boolean;
+  autoRefresh: boolean;
+  checkedAt: string | null;
+  nextRefreshAt: string | null;
+  refreshable: boolean;
+  refreshDays: number;
+}
+
+// An organization's automatic link-preview refresh policy. refreshDays: null = platform default,
+// 0 = off, else days; effectiveDays = max(choice or platform default, planMinDays), 0 = off.
+export interface PreviewSettings {
+  refreshDays: number | null;
+  platformDefaultDays: number;
+  planMinDays: number;
+  effectiveDays: number;
 }
 
 export interface Customer {

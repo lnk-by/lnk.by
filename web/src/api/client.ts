@@ -54,6 +54,7 @@ import type {
   LinkPreview,
   LinkPreviewOverride,
   LinkPreviewState,
+  PreviewSettings,
   Stats,
   StatsSummary,
   SummaryParams,
@@ -268,6 +269,10 @@ export const api = {
   getOrgLinkSettings: (orgId: string) => request<LinkSettings>(`/organizations/${orgId}/link-settings`, { orgScoped: true }),
   setOrgLinkSettings: (orgId: string, body: LinkSettings) =>
     request<LinkSettings>(`/organizations/${orgId}/link-settings`, { method: "PUT", body, orgScoped: true }),
+  getOrgPreviewSettings: (orgId: string) =>
+    request<PreviewSettings>(`/organizations/${orgId}/preview-settings`, { orgScoped: true }),
+  setOrgPreviewSettings: (orgId: string, refreshDays: number | null) =>
+    request<PreviewSettings>(`/organizations/${orgId}/preview-settings`, { method: "PUT", body: { refreshDays }, orgScoped: true }),
 
   // personal (org-less) user entitlements — superadmin comps an individual account
   customerEntitlements: (cid: string) => request<Entitlements>(`/customers/${cid}/entitlements`),
@@ -487,6 +492,9 @@ export const api = {
     request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { orgScoped: true }),
   setPreviewOverride: (key: string, o: LinkPreviewOverride) =>
     request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "PUT", body: o, orgScoped: true }),
+  // false = keep this preview (no automatic refresh); the custom values stay as they are
+  setPreviewAutoRefresh: (key: string, autoRefresh: boolean) =>
+    request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "PUT", body: { autoRefresh }, orgScoped: true }),
   resetPreview: (key: string) =>
     request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "DELETE", orgScoped: true }),
   uploadPreviewImage: async (key: string, file: File): Promise<LinkPreviewState> => {
