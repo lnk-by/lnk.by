@@ -19,6 +19,7 @@ import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 import type { ShareContent } from "../lib/share";
+import { choosesPasswordPage, passwordPageChoice, passwordPages } from "../lib/passwordPage";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
@@ -247,6 +248,7 @@ export default function Links() {
     saving: boolean;
     error: string | null;
     pw: PasswordEdit;
+    pwPage: string; // the custom password page's id, "" = the built-in form
   } | null>(null);
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
@@ -261,6 +263,7 @@ export default function Links() {
   const shareOverlay = useOverlayClose(() => setSharing(null));
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [pages, setPages] = useState<LandingPage[]>([]);
+  const pwPages = useMemo(() => passwordPages(pages), [pages]);
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -513,6 +516,7 @@ export default function Links() {
         saving: false,
         error: null,
         pw: { pw: "", clear: false },
+        pwPage: su.passwordPageId ?? "",
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
@@ -520,6 +524,16 @@ export default function Links() {
       setError(e instanceof Error ? e.message : t("Couldn't load that link."));
     }
   }
+
+  // While the editor is open, coming back to this tab re-reads the pages: the "create a password page"
+  // link opens the page editor in another tab.
+  const editingOpen = editing != null;
+  useEffect(() => {
+    if (!editingOpen || !isLoggedIn) return;
+    const onFocus = () => void api.listPages().then(setPages).catch(() => {});
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [editingOpen, isLoggedIn]);
 
   async function saveEdit() {
     if (!editing) return;
@@ -554,6 +568,7 @@ export default function Links() {
         validUntil: until.toISOString(),
         ...(pw && { password: pw }),
         ...(editing.pw.clear && { clearPassword: true }),
+        passwordPageId: editing.pwPage || null,
       };
       delete body.hasPassword;
       const saved = await api.updateShortURL(editing.key, body);
@@ -1192,6 +1207,9 @@ export default function Links() {
                 hasPassword={!!editing.full.hasPassword}
                 allowed={!!ent?.linkPasswords}
                 onChange={(pw) => setEditing({ ...editing, pw })}
+                pages={pwPages}
+                pageId={passwordPageChoice(editing.pwPage, pwPages)}
+                onPageChange={(pwPage) => setEditing({ ...editing, pwPage })}
               />
               {isLoggedIn && !editing.full.hasPassword && (
                 // A protected link has no target preview (crawlers get the password page's neutral card).
@@ -1287,7 +1305,23 @@ export default function Links() {
 // PasswordControl sets, changes or removes a link's password in the link editor (docs/LINK_PASSWORD.md).
 // The current password is never shown (only its hash is stored); setting one needs the plan's
 // linkPasswords, removing one is always possible.
-function PasswordControl({ value, hasPassword, allowed, onChange }: { value: PasswordEdit; hasPassword: boolean; allowed: boolean; onChange: (v: PasswordEdit) => void }) {
+function PasswordControl({
+  value,
+  hasPassword,
+  allowed,
+  onChange,
+  pages,
+  pageId,
+  onPageChange,
+}: {
+  value: PasswordEdit;
+  hasPassword: boolean;
+  allowed: boolean;
+  onChange: (v: PasswordEdit) => void;
+  pages: LandingPage[]; // the org's password pages
+  pageId: string; // "" = the built-in form
+  onPageChange: (id: string) => void;
+}) {
   // The password is shown only while the eye button is held down (mouse, touch or Space/Enter).
   const [peek, setPeek] = useState(false);
   if (hasPassword && value.clear) {
@@ -1359,6 +1393,26 @@ function PasswordControl({ value, hasPassword, allowed, onChange }: { value: Pas
         <div className="pw-row">
           <span className="muted">{t("Password-protected links are available on paid plans.")}</span>
           <UpgradeButton label={t("Upgrade")} />
+        </div>
+      )}
+      {choosesPasswordPage(hasPassword, value) && (
+        <div className="pw-row pw-page-row">
+          <label className="pw-page">
+            <span>{t("Password page")}</span>
+            <select value={pageId} onChange={(e) => onPageChange(e.target.value)}>
+              <option value="">{t("Default")}</option>
+              {pages.map((p) => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+          {pageId ? (
+            <a className="linklike" href={`/pages/${encodeURIComponent(pageId)}`} target="_blank" rel="noopener">{t("Edit page ↗")}</a>
+          ) : (
+            <a className="linklike" href="/pages?create=password" target="_blank" rel="noopener" title={t("Your own page around the password field: logo, texts and colors.")}>
+              {t("Create one ↗")}
+            </a>
+          )}
         </div>
       )}
     </div>

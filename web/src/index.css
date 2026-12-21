@@ -1157,3 +1157,5 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .pw-control .pw-eye { position: absolute; inset-inline-end: 4px; top: 50%; transform: translateY(-50%); width: 32px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--slate-2); cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pw-control .pw-eye:hover:not(:disabled), .pw-control .pw-eye[aria-pressed="true"] { color: var(--ink); background: var(--surface-2); }
 .pw-control .pw-eye:disabled { opacity: .35; cursor: default; }
+.pw-control .pw-page { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--slate); min-width: 0; }
+.pw-control .pw-page select { min-width: 0; max-width: 260px; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
