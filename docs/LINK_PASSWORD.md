@@ -54,6 +54,44 @@ isn't built yet, so the page carries its own small catalog in the web app's lang
 Hebrew) chosen from `Accept-Language`; fold it into the shared catalog when I8 lands. The crawler page is
 English.
 
+## Custom password page
+
+Instead of the built-in form, a protected link can show the org's own **Password page** — a landing page
+of the `password` template (`shared/service/landingpage/layouts/password.gohtml`), made and styled in the
+page editor like any other page.
+
+- **Editable:** logo, heading, text, button label, footer, colours (background, card, text, button, button
+  text) and page languages (polyglot `<key>@<lang>` values, as on every page). **Fixed:** the password
+  field (with the hold-to-show eye), the submit button and the error-message slot. The editor's preview
+  shows the form with a sample error so its look can be judged.
+- **Choosing it:** `shorturl.password_page_id` (nullable, `REFERENCES landingpage(id) ON DELETE SET NULL`,
+  added by `0041_link_password.sql`), API field `passwordPageId` on create / update / read: `null` = the
+  built-in form; omitted on update = unchanged. The page must be an active `password` page of the
+  link's organization (400 otherwise; a guest link can't have one). In the link editor it is the
+  "Password page" select under the password ("Default" + the org's password pages, "Create one ↗" opens
+  `/pages?create=password` in a new tab; the list re-reads when you come back to the tab).
+- **Rendering:** the gate renders the page **per request**, not from its baked HTML:
+  `shorturl.PasswordLock` loads the page with the lock (joined on: active, `password` template, same org
+  as the link) and `linkpassword.Gate` renders it through `landingpage.RenderPasswordGate` with the gate's
+  state — wrong password (403) or too many attempts with the retry time in minutes (429). The server and
+  the lambda share this code. Everything else is as for the built-in form: the form has no `action`
+  (posts back to the link's address with its query string), `Cache-Control: no-store`, the same headers,
+  rate limit, cookie and 303. The gate state is bound per render (a `gate` template func, like `editing`),
+  so a page's config can't fake it. The page never contains the target.
+- **Fallback:** no page chosen, the page deleted (the FK nulls the column), deactivated, of another type
+  or org, or failing to render → the built-in form.
+- **Language:** the page language best matching the visitor's `Accept-Language` (exact tag, then the same
+  primary language), else the page's default language. The page has no language bar: its baked variants
+  live at other addresses, so switching there would leave the gate. Built-in texts of the layout (label,
+  default button, error messages) go through the page `{{t}}` catalog (ru, he; English otherwise).
+- **Crawler card:** still the neutral card (no form, no redirect, no target), but with the page's
+  default-language heading as `og:title` and its logo as `og:image` (absolute, on the link's host). Both
+  are chosen by the owner as the protected link's public face and say nothing about the target. The
+  description stays "This link is password-protected.".
+- A password page can't be a link's *landing page* (400 on attach / create) and has no "Open" / "Short
+  link" actions: as a baked static page its form couldn't unlock anything. Its baked HTML still exists
+  (all pages are published) but nothing links to it.
+
 ## Unlock cookie
 
 - Name `lnk_unlock_<16 hex of sha256(key)>` (any key gives a valid name), `Path=/` (the link's public path
@@ -116,4 +154,5 @@ new one (both point at the same lambda); the workflow's *Remove* step now looks 
 - The limiter isn't shared between instances (see Brute force); a shared store is the multi-instance
   follow-up, as for login.
 - The form page isn't in the shared server i18n catalog yet (I8), and the crawler card is English only.
+- A custom password page has no language switcher (see Custom password page → Language).
 - No "remember on this device" choice or per-link unlock duration; 12 h is fixed (`linkpassword.UnlockTTL`).
