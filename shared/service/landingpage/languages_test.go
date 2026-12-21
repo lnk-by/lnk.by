@@ -96,6 +96,9 @@ func TestEveryLayoutRendersInEveryLanguage(t *testing.T) {
 		if info.Name == "languages" {
 			continue // the language chooser is itself the language choice: no bar (TestLanguageChooser)
 		}
+		// The password gate picks a Password page's language server-side (PickPageLanguage): its baked
+		// variants' bar would lead away from the link's address, so the layout has none.
+		wantBar := info.Name != PasswordTemplate
 		cfg := Config{"languages": []any{"en", "ru", "he"}}
 		for k, v := range info.Defaults {
 			cfg[k] = v
@@ -105,7 +108,7 @@ func TestEveryLayoutRendersInEveryLanguage(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s/%s: %v", info.Name, lang, err)
 			}
-			if !strings.Contains(html, `lang="`+lang+`" dir="`+Dir(lang)+`"`) || !strings.Contains(html, "lnkby-langs") {
+			if !strings.Contains(html, `lang="`+lang+`" dir="`+Dir(lang)+`"`) || strings.Contains(html, "lnkby-langs") != wantBar {
 				t.Errorf("%s/%s: missing lang/dir or language bar", info.Name, lang)
 			}
 		}
