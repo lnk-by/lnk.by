@@ -399,6 +399,37 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /organizations/{id}/preview-settings:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Read an organization's automatic link-preview refresh policy (any member).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PreviewSettings" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Set an organization's automatic link-preview refresh interval (org admin, or superadmin).
+      description: >-
+        refreshDays: null = the platform default, 0 = off, else 1..365 days and not faster than the plan's
+        planMinDays (400 otherwise). Links scheduled further out than a new, shorter interval are pulled in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshDays: { type: integer, nullable: true, minimum: 0, maximum: 365 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PreviewSettings" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/entitlements:
     get:
       tags: [auth]
@@ -1276,10 +1307,19 @@ paths:
       description: >-
         Each field independently: an empty string resets it to the captured value. image may only be "" (remove the
         custom image) or the current custom image path (keep it); upload a new one with POST /shorturls/{id}/preview/image.
-        When the automatic image is a generated card, it is redrawn with the custom text.
+        When the automatic image is a generated card, it is redrawn with the custom text (locally, from the stored
+        capture; the site is not fetched). autoRefresh (optional) false = keep this preview (no automatic refresh);
+        a body with only autoRefresh leaves the custom values as they are.
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewOverride" } } }
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/LinkPreviewOverride" }
+                - type: object
+                  properties:
+                    autoRefresh: { type: boolean, description: "false = keep this preview: don't refresh it automatically" }
       responses:
         "200": { description: The new preview state, content: { application/json: { schema: { $ref: "#/components/schemas/LinkPreviewState" } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -1980,6 +2020,19 @@ components:
         custom: { $ref: "#/components/schemas/LinkPreviewOverride" }
         effective: { $ref: "#/components/schemas/LinkPreview" }
         generated: { type: boolean, description: "The automatic image is a generated card, drawn with the custom title/description" }
+        autoRefresh: { type: boolean, description: "false = the owner keeps this preview (no automatic refresh)" }
+        checkedAt: { type: string, format: date-time, nullable: true, description: "Last successful fetch of the site" }
+        nextRefreshAt: { type: string, format: date-time, nullable: true, description: "Next automatic refresh; null = due or not scheduled" }
+        refreshable: { type: boolean, description: "The link can be refreshed automatically (a plain http(s) target, not a landing page or router)" }
+        refreshDays: { type: integer, description: "The organization's effective refresh interval in days; 0 = off" }
+    PreviewSettings:
+      type: object
+      description: An organization's automatic link-preview refresh policy (docs/LINK_PREVIEW.md).
+      properties:
+        refreshDays: { type: integer, nullable: true, description: "The organization's choice: null = platform default, 0 = off, else days" }
+        platformDefaultDays: { type: integer, description: "The platform default (PREVIEW_REFRESH_DEFAULT_DAYS); 0 = off" }
+        planMinDays: { type: integer, description: "The plan's fastest allowed interval (previewRefreshMinDays)" }
+        effectiveDays: { type: integer, description: "What applies: max(choice or platform default, planMinDays); 0 = off" }
     Error:
       type: object
       properties:
@@ -2293,6 +2346,7 @@ components:
         maxUrlsPerCampaign: { type: integer, description: "Max short URLs per campaign; -1 = unlimited." }
         maxTtlSeconds: { type: integer, description: "Max link lifetime in seconds; 0 = unlimited. Not yet enforced (valid_until is not settable at create)." }
         statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
+        previewRefreshMinDays: { type: integer, minimum: 1, description: "Fastest automatic link-preview refresh allowed, in days (lower = more)." }
     EntitlementBundle:
       type: object
       description: >-
@@ -2310,6 +2364,7 @@ components:
         maxTtlSeconds: { type: integer, nullable: true, description: "0 = unlimited; null = inherit." }
         statsLevel: { type: integer, nullable: true, description: "0..3; null = inherit." }
         smartRouting: { type: boolean, nullable: true }
+        previewRefreshMinDays: { type: integer, nullable: true, minimum: 1, description: "Days, lower = more; null = inherit." }
     Member:
       type: object
       properties:

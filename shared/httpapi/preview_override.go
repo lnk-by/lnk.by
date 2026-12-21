@@ -2,11 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -26,7 +28,34 @@ import (
 //
 // (POST /shorturls/:id/preview re-captures the automatic preview.) Changes are for the link's creator or
 // an org admin, like editing the link itself.
+//
+// The automatic refresh policy of an organization (docs/LINK_PREVIEW.md, "Automatic refresh"):
+//
+//	GET /organizations/:id/preview-settings  {refreshDays, platformDefaultDays, planMinDays, effectiveDays} — any member
+//	PUT /organizations/:id/preview-settings  {"refreshDays": null|0|N} — org admin or superadmin
 func registerPreviewOverrideRoutes(router gin.IRouter) {
+	router.GET("/organizations/:id/preview-settings", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			p, err := preview.PolicyFor(c.Request.Context(), &orgID)
+			respond(c, http.StatusOK, p, err)
+		}
+	})
+	router.PUT("/organizations/:id/preview-settings", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok || !requireOrgAdmin(c, orgID) {
+			return
+		}
+		var body struct {
+			RefreshDays *int `json:"refreshDays"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid preview settings: %w", service.ErrValidation, err))
+			return
+		}
+		p, err := preview.SetOrgRefreshDays(c.Request.Context(), orgID, body.RefreshDays)
+		respond(c, http.StatusOK, p, err)
+	})
 	router.GET("/shorturls/:id/preview", func(c *gin.Context) {
 		if requireActiveOrg(c) {
 			getShortURLPreview(c)
@@ -54,8 +83,24 @@ func getShortURLPreview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	st, err := preview.LoadState(c.Request.Context(), su.Key)
+	st, err := shortURLPreviewState(c, su)
 	respond(c, http.StatusOK, st, err)
+}
+
+// shortURLPreviewState is a link's preview state with its automatic-refresh context: whether the link
+// can be refreshed at all and its organization's effective interval.
+func shortURLPreviewState(c *gin.Context, su *shorturl.ShortURL) (preview.State, error) {
+	ctx := c.Request.Context()
+	st, err := preview.LoadState(ctx, su.Key)
+	if err != nil {
+		return st, err
+	}
+	t := strings.ToLower(su.Target)
+	st.Refreshable = su.LandingPageID == nil && su.RouterID == nil && (strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://"))
+	if p, perr := preview.PolicyFor(ctx, su.OrganizationID); perr == nil {
+		st.RefreshDays = p.EffectiveDays
+	}
+	return st, nil
 }
 
 // editableShortURLPreview loads a link of the active org whose preview the caller may change.
@@ -78,15 +123,37 @@ func setShortURLPreview(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var body preview.Override
-	if err := c.ShouldBindJSON(&body); err != nil {
+	raw, err := c.GetRawData()
+	if err != nil {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid preview: %w", service.ErrValidation, err))
 		return
 	}
-	textChanged, err := preview.SetOverride(c.Request.Context(), su.Key, body)
-	if err != nil {
-		respond(c, http.StatusOK, nil, err)
+	// autoRefresh (false = keep this preview) is optional; a body with only autoRefresh leaves the custom
+	// values as they are, any other body replaces them.
+	var body struct {
+		preview.Override
+		AutoRefresh *bool `json:"autoRefresh"`
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: invalid preview: %w", service.ErrValidation, err))
 		return
+	}
+	_ = json.Unmarshal(raw, &fields)
+	onlyAutoRefresh := body.AutoRefresh != nil && len(fields) == 1
+	ctx := c.Request.Context()
+	textChanged := false
+	if !onlyAutoRefresh {
+		if textChanged, err = preview.SetOverride(ctx, su.Key, body.Override); err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+	}
+	if body.AutoRefresh != nil {
+		if err := preview.SetAutoRefresh(ctx, su.Key, *body.AutoRefresh); err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
 	}
 	respondPreviewState(c, su, textChanged)
 }
@@ -145,7 +212,7 @@ func respondPreviewState(c *gin.Context, su *shorturl.ShortURL, textChanged bool
 			}
 		}
 	}
-	st, err := preview.LoadState(ctx, su.Key)
+	st, err := shortURLPreviewState(c, su)
 	respond(c, http.StatusOK, st, err)
 }
 
