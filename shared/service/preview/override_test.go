@@ -223,6 +223,27 @@ func TestOverrideTextLimits(t *testing.T) {
 	})
 }
 
+// The table's CHECKs back the API limits and the "no empty override row" rule, so a write that bypasses
+// SetOverride can't store what the API would refuse.
+func TestOverrideTableConstraints(t *testing.T) {
+	ctx := context.Background()
+	withLink(t, "ov8", "https://example.com/h", func(string) {
+		conn, err := db.Get(ctx)
+		require.NoError(t, err)
+		defer conn.Release()
+		insert := func(title, desc, img string) error {
+			_, err := conn.Exec(ctx, `INSERT INTO link_preview_override (key, title, description, image) VALUES ('ov8', $1, $2, $3)
+				ON CONFLICT (key) DO UPDATE SET title = $1, description = $2, image = $3`, title, desc, img)
+			return err
+		}
+		assert.ErrorContains(t, insert("", "", ""), "link_preview_override_not_empty")
+		assert.ErrorContains(t, insert(strings.Repeat("ж", MaxTitleRunes+1), "", ""), "link_preview_override_title_len")
+		assert.ErrorContains(t, insert("", strings.Repeat("ü", MaxDescriptionRunes+1), ""), "link_preview_override_description_len")
+		require.NoError(t, insert(strings.Repeat("ж", MaxTitleRunes), strings.Repeat("ü", MaxDescriptionRunes), ""))
+		require.NoError(t, insert("", "", "/img/x.png"))
+	})
+}
+
 // SetCustomImage refuses an empty file, one over the size limit, a non-image, and a file that sniffs as
 // an image but can't be decoded — and stores nothing for any of them.
 func TestSetCustomImageRejects(t *testing.T) {

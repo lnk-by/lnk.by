@@ -18,7 +18,12 @@ CREATE TABLE IF NOT EXISTS link_preview_override (
 	title TEXT NOT NULL DEFAULT '',
 	description TEXT NOT NULL DEFAULT '',
 	image TEXT NOT NULL DEFAULT '',  -- root-relative path of the uploaded, resized image; '' = the captured one
-	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	-- Same limits as the API (preview.MaxTitleRunes / MaxDescriptionRunes; char_length counts characters).
+	CONSTRAINT link_preview_override_title_len CHECK (char_length(title) <= 300),
+	CONSTRAINT link_preview_override_description_len CHECK (char_length(description) <= 1000),
+	-- An override with nothing in it is stored as no row (SetOverride deletes it).
+	CONSTRAINT link_preview_override_not_empty CHECK (title <> '' OR description <> '' OR image <> '')
 );
 
 ALTER TABLE link_preview ADD COLUMN IF NOT EXISTS generated BOOLEAN;
