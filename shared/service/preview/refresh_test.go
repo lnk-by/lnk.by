@@ -150,6 +150,7 @@ func TestRefreshSelection(t *testing.T) {
 			"not-due":    {},
 			"all-ov":     {},
 			"ftp":        {},
+			"protected":  {},
 		}
 		for key, o := range links {
 			target := "https://example.com/" + key
@@ -166,6 +167,8 @@ func TestRefreshSelection(t *testing.T) {
 				clickOn(t, key, now)
 			}
 		}
+		// a password set after the capture (a leftover row): its target must never be fetched again
+		execSQL(t, `UPDATE shorturl SET password_hash = 'x' WHERE key = 'protected'`)
 		execSQL(t, `UPDATE link_preview SET next_refresh_at = now() - interval '1 minute'`)
 		execSQL(t, `UPDATE link_preview SET next_refresh_at = NULL WHERE key = 'ok'`) // captured before scheduling: due
 		execSQL(t, `UPDATE link_preview SET next_refresh_at = now() + interval '1 day' WHERE key = 'not-due'`)
