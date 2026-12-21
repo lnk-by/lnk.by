@@ -334,3 +334,32 @@ func TestLinkPasswordForwardedHTTPS(t *testing.T) {
 		assert.True(t, resp.Cookies()[0].Secure, "HTTPS via the proxy: the unlock cookie is Secure")
 	})
 }
+
+// UTM passthrough and the password gate together: the form posts back to the clicked URL (no action
+// attribute), so the click's utm_* survive the unlock and are forwarded to the target.
+func TestLinkPasswordKeepsUTMThroughUnlock(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@pwutm.test")
+		org := createOrg(t, alice, "PwUtmCorp")
+		setPlan(t, org, 1)
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://utm.example/p", "password": "letmein", "utmPassthrough": "on"})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		clicked := key + "?utm_source=newsletter&utm_medium=email"
+
+		r := visit(t, clicked, nil, "Mozilla/5.0")
+		require.Equal(t, http.StatusOK, r.status)
+		assert.Contains(t, r.body, `name="password"`)
+		assert.NotContains(t, r.body, "utm.example", "the target is not revealed before the unlock")
+
+		r = visit(t, clicked, pw("letmein"), "Mozilla/5.0")
+		require.Equal(t, http.StatusSeeOther, r.status)
+		assert.Equal(t, "https://utm.example/p?utm_medium=email&utm_source=newsletter", r.location)
+
+		// the unlocked visitor's next click forwards its tags too
+		r = visit(t, key+"?utm_source=x", nil, "Mozilla/5.0", r.cookies...)
+		require.Equal(t, http.StatusFound, r.status)
+		assert.Equal(t, "https://utm.example/p?utm_source=x", r.location)
+	})
+}
