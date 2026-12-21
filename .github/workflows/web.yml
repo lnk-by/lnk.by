@@ -27,13 +27,8 @@ jobs:
         with:
           node-version: '20'
 
-      # Runs the same build.sh step used locally: npm install + tsc type-check + vite bundle.
+      # Runs the same build.sh step used locally: npm install + tsc type-check + vite bundle + vitest.
       # (Once web/package-lock.json is committed, build.sh uses `npm ci` and you can add
       #  `cache: npm` + `cache-dependency-path: web/package-lock.json` above for faster installs.)
       - name: Build web
         run: ./build.sh web
-
-      # Vitest unit tests (jsdom). build.sh above has already installed the dependencies.
-      - name: Test web
-        working-directory: web
-        run: npm test
