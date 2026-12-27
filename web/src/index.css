@@ -619,6 +619,8 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .create .campaign-field select { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 14px; padding: 12px 0; min-width: 0; color: var(--ink); }
 /* CSV import modal (Links → Import) */
 .import-modal { width: 820px; }
+.import-template { color: var(--primary); font-weight: 600; white-space: nowrap; }
+.import-template:hover { text-decoration: underline; }
 .import-body { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
 .import-help { font-size: 13px; margin: 0; }
 .import-file { align-self: flex-start; cursor: pointer; }

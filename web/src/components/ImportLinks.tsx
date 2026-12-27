@@ -118,7 +118,7 @@ export function ImportLinks({
             <h2>{t("Import links from CSV")}</h2>
             <div className="sub">
               {t("Up to {rows} rows and {size} per import.", { rows: fmtNum(MAX_ROWS), size: "1 MiB" })}{" "}
-              <a href={api.importTemplateUrl()} download>{t("Download the template")}</a>
+              <a className="import-template" href={api.importTemplateUrl()} download>⬇ {t("Download the template")}</a>
             </div>
           </div>
           <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
