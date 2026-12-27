@@ -35,6 +35,8 @@ func TestMain(m *testing.M) {
 		_ = os.Setenv("AUTH_MODE", "dev")
 		_ = os.Setenv("DEV_AUTH_SECRET", "test-secret")
 		_ = os.Setenv("SUPERADMIN_EMAILS", "root@test.io")
+		// notification tests deliver to httptest receivers on 127.0.0.1
+		_ = os.Setenv("NOTIFY_ALLOW_PRIVATE_TARGETS", "true")
 
 		authn, err := auth.FromEnv(context.Background())
 		if err != nil {

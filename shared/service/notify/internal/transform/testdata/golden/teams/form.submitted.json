@@ -1,0 +1,51 @@
+{
+  "attachments": [
+    {
+      "content": {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "actions": [
+          {
+            "title": "Open",
+            "type": "Action.OpenUrl",
+            "url": "https://lnk.by/landingpages/pages/2b7e1c4d-5a6f-4e3d-8c9b-0a1b2c3d4e5f.html"
+          }
+        ],
+        "body": [
+          {
+            "size": "Medium",
+            "text": "📝 New submission on Contact us",
+            "type": "TextBlock",
+            "weight": "Bolder",
+            "wrap": true
+          },
+          {
+            "facts": [
+              {
+                "title": "email",
+                "value": "ada@example.com"
+              },
+              {
+                "title": "message",
+                "value": "Please call me \"soon\""
+              },
+              {
+                "title": "name",
+                "value": "Ada <Lovelace> & Co"
+              },
+              {
+                "title": "topics",
+                "value": "pricing, demo"
+              }
+            ],
+            "type": "FactSet"
+          }
+        ],
+        "type": "AdaptiveCard",
+        "version": "1.4"
+      },
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "contentUrl": null
+    }
+  ],
+  "type": "message"
+}

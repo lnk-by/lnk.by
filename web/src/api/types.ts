@@ -301,6 +301,7 @@ export interface Entitlements {
   qrStats: boolean; // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
   previewRefreshMinDays: number; // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
   linkPasswords: boolean; // may protect a short link with a password
+  maxNotificationSubscriptions: number; // notification subscriptions (webhooks, chat) per org; 0 = none, -1 = unlimited
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -354,6 +355,7 @@ export interface EntitlementBundle {
   qrStats: boolean | null;
   previewRefreshMinDays: number | null;
   linkPasswords: boolean | null;
+  maxNotificationSubscriptions: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -692,4 +694,117 @@ export interface BillingSettings {
   annualDiscountPercent: number;
   maxCombinedDiscount: number | null;
   currencies: string[];
+}
+
+// --- Notifications (docs/NOTIFICATIONS.md): webhooks and chat messages on events ---
+
+export type NotificationPreset = "slack" | "teams" | "telegram" | "discord" | "generic";
+export type NotificationStatus = "active" | "failing" | "disabled";
+export type DeliveryStatus = "pending" | "succeeded" | "failed" | "cancelled";
+
+// Where a subscription delivers; the fields depend on the preset. Secrets come back masked ("••••••"):
+// sending a masked value back keeps the stored one.
+export interface NotificationTarget {
+  url?: string; // generic, slack, discord, teams
+  method?: string; // generic: POST (default), PUT, PATCH
+  headers?: Record<string, string>; // generic
+  botToken?: string; // telegram
+  chatId?: string; // telegram
+}
+
+export interface NotificationSubscriptionInput {
+  name: string;
+  enabled?: boolean;
+  eventTypes: string[];
+  filter: string; // CEL; "" = every event
+  preset: NotificationPreset;
+  transform: string; // jq; "" = the preset's template
+  target: NotificationTarget;
+}
+
+export interface NotificationSubscription extends NotificationSubscriptionInput {
+  id: string;
+  enabled: boolean;
+  status: NotificationStatus;
+  disabledReason?: string;
+  consecutiveFailures: number;
+  failingSince?: string;
+  createdAt: string;
+  updatedAt: string;
+  secret?: string; // generic: the signing secret, only in the create response
+}
+
+export interface NotificationList {
+  subscriptions: NotificationSubscription[];
+  used: number;
+  limit: number; // the plan's maxNotificationSubscriptions; -1 = unlimited
+}
+
+export interface NotificationEvent {
+  id: string;
+  type: string;
+  specVersion: string;
+  time: string;
+  orgId: string;
+  source: string;
+  data: Record<string, unknown>;
+}
+
+export interface NotificationDelivery {
+  id: string;
+  subscriptionId?: string;
+  eventId: string;
+  eventType: string;
+  eventCount: number;
+  status: DeliveryStatus;
+  attempts: number;
+  nextAttemptAt?: string;
+  lastStatusCode?: number;
+  lastError?: string;
+  responseExcerpt?: string;
+  durationMs?: number;
+  deliveredAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  event?: NotificationEvent; // single delivery view only
+}
+
+export interface NotificationPresetInfo {
+  id: NotificationPreset;
+  name: string;
+  fields: string[]; // target fields it needs
+  template: string; // its jq program
+}
+
+export interface NotificationEventType {
+  type: string;
+  sample: NotificationEvent;
+}
+
+export interface NotificationPreviewInput {
+  eventType: string;
+  event?: NotificationEvent;
+  preset: NotificationPreset;
+  transform: string;
+  filter: string;
+  target: NotificationTarget;
+}
+
+export interface NotificationPreview {
+  matches: boolean;
+  output?: unknown;
+  error?: string;
+  method?: string;
+  url?: string;
+  headers?: Record<string, string>;
+}
+
+// A form page's stored submission, with the delivery to the page's Submit URL when it has one.
+export interface FormSubmission {
+  id: string;
+  pageId: string;
+  fields: Record<string, string | string[]>;
+  eventId?: string;
+  createdAt: string;
+  relay?: { status: DeliveryStatus; attempts: number; lastError?: string; statusCode?: number };
 }

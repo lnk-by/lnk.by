@@ -31,6 +31,7 @@ const apiTokenContextKey = "apiToken"
 var apiTokenRoutes = []string{
 	"/shorturls", "/campaigns", "/landingpages", "/routers", "/stats/", "/images", "/link-previews",
 	"/page-templates", "/page-preview", "/config", "/me", "/openapi.yaml", "/docs", "/go/",
+	"/notifications", // read-only in effect: managing subscriptions needs an admin, and a token is a member at most
 }
 
 // apiTokenRouteAllowed reports whether a token may call the matched route ("" = no route: gin answers 404).

@@ -1,3 +1,5 @@
+DROP SCHEMA IF EXISTS notify CASCADE;
+DROP TABLE IF EXISTS form_submission;
 DROP TABLE IF EXISTS billing_fake_decline;
 DROP TABLE IF EXISTS payment;
 DROP TABLE IF EXISTS subscription;

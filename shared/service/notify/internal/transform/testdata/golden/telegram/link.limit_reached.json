@@ -1,0 +1,6 @@
+{
+  "chat_id": "-1001234567890",
+  "disable_web_page_preview": true,
+  "parse_mode": "HTML",
+  "text": "⚠️ <b>Link https://lnk.by/spring reached its daily click limit</b>\n<b>Target</b>: https://example.com/sale?season=summer\n<b>Period</b>: 2026-12-20\n<a href=\"https://lnk.by/spring\">https://lnk.by/spring</a>"
+}

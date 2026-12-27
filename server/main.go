@@ -11,9 +11,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -24,6 +26,7 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
@@ -206,6 +209,13 @@ func run() error {
 		}
 		go preview.RunRefreshLoop(context.Background(), every, batch)
 	}
+	// Deliver notifications (webhooks, chat) from this process, unless NOTIFY_WORKER=off — then
+	// cmd/notifier does it. Stopped gracefully below, after the HTTP server.
+	stopNotify, err := notify.StartInProc()
+	if err != nil {
+		return err
+	}
+	defer stopNotify()
 
 	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
 	var handler http.Handler = router
@@ -218,10 +228,24 @@ func run() error {
 	if port == "" {
 		port = "8080"
 	}
-	if err := http.ListenAndServe(":"+port, handler); err != nil {
-		return fmt.Errorf("failed to start server: %w", err)
-	}
+	srv := &http.Server{Addr: ":" + port, Handler: handler, ReadHeaderTimeout: 30 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.ListenAndServe() }()
 
+	// SIGINT/SIGTERM: finish the requests in flight, then (deferred) the notification round in progress.
+	sig, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	select {
+	case err := <-errc:
+		return fmt.Errorf("failed to start server: %w", err)
+	case <-sig.Done():
+	}
+	slog.Info("shutting down")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		slog.Warn("HTTP shutdown", "error", err)
+	}
 	return nil
 }
 

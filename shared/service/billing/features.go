@@ -60,6 +60,7 @@ var Features = []Feature{
 	{"max_api_tokens", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxAPITokens) }},
 	{"api_token_ttls", KindTTLs, func(e entitlement.Entitlements) string { return e.APITokenTTLs }},
 	{"preview_refresh_min_days", KindDays, func(e entitlement.Entitlements) string { return itoa(e.PreviewRefreshMinDays) }},
+	{"max_notification_subscriptions", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxNotificationSubscriptions) }},
 }
 
 // FeatureByKey finds a composable feature.

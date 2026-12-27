@@ -24,6 +24,15 @@ import type {
   Subscription,
   APIToken,
   APITokenList,
+  FormSubmission,
+  NotificationDelivery,
+  NotificationEventType,
+  NotificationList,
+  NotificationPresetInfo,
+  NotificationPreview,
+  NotificationPreviewInput,
+  NotificationSubscription,
+  NotificationSubscriptionInput,
   AdminUser,
   Campaign,
   Customer,
@@ -166,6 +175,52 @@ export const api = {
   createAPIToken: (name: string, expiresIn: string) =>
     request<APIToken & { token: string }>("/apitokens", { method: "POST", body: { name, expiresIn }, orgScoped: true }),
   deleteAPIToken: (id: string) => request<unknown>(`/apitokens/${encodeURIComponent(id)}`, { method: "DELETE", orgScoped: true }),
+
+  // Notifications of the active organization (members read, admins manage)
+  notificationPresets: () => request<{ presets: NotificationPresetInfo[]; prelude: string }>("/notifications/presets"),
+  notificationEventTypes: () => request<{ eventTypes: NotificationEventType[]; specVersion: string }>("/notifications/event-types"),
+  listNotifications: () => request<NotificationList>("/notifications/subscriptions", { orgScoped: true }),
+  createNotification: (in_: NotificationSubscriptionInput) =>
+    request<NotificationSubscription>("/notifications/subscriptions", { method: "POST", body: in_, orgScoped: true }),
+  updateNotification: (id: string, in_: NotificationSubscriptionInput) =>
+    request<NotificationSubscription>(`/notifications/subscriptions/${encodeURIComponent(id)}`, { method: "PUT", body: in_, orgScoped: true }),
+  deleteNotification: (id: string) =>
+    request<unknown>(`/notifications/subscriptions/${encodeURIComponent(id)}`, { method: "DELETE", orgScoped: true }),
+  rotateNotificationSecret: (id: string) =>
+    request<{ secret: string }>(`/notifications/subscriptions/${encodeURIComponent(id)}/rotate-secret`, { method: "POST", orgScoped: true }),
+  testNotification: (id: string) =>
+    request<NotificationDelivery>(`/notifications/subscriptions/${encodeURIComponent(id)}/test`, { method: "POST", orgScoped: true }),
+  previewNotification: (in_: NotificationPreviewInput) =>
+    request<NotificationPreview>("/notifications/preview", { method: "POST", body: in_, orgScoped: true }),
+  notificationDeliveries: (id: string, status?: string, before?: string) => {
+    const q = new URLSearchParams();
+    if (status) q.set("status", status);
+    if (before) q.set("before", before);
+    const qs = q.toString();
+    return request<{ deliveries: NotificationDelivery[] }>(`/notifications/subscriptions/${encodeURIComponent(id)}/deliveries${qs ? "?" + qs : ""}`, { orgScoped: true });
+  },
+  notificationDelivery: (id: string) => request<NotificationDelivery>(`/notifications/deliveries/${encodeURIComponent(id)}`, { orgScoped: true }),
+  retryNotificationDelivery: (id: string) =>
+    request<NotificationDelivery>(`/notifications/deliveries/${encodeURIComponent(id)}/retry`, { method: "POST", orgScoped: true }),
+
+  // A form page's stored submissions
+  pageSubmissions: (pageId: string, before?: string) =>
+    request<{ submissions: FormSubmission[]; total: number }>(
+      `/landingpages/${encodeURIComponent(pageId)}/submissions${before ? "?before=" + encodeURIComponent(before) : ""}`, { orgScoped: true }),
+  deletePageSubmissions: (pageId: string, ids?: string[]) =>
+    request<{ deleted: number }>(`/landingpages/${encodeURIComponent(pageId)}/submissions`, { method: "DELETE", body: ids ? { ids } : undefined, orgScoped: true }),
+  pageSubmissionsCSV: async (pageId: string): Promise<{ blob: Blob; name: string }> => {
+    const headers: Record<string, string> = {};
+    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
+    if (session.orgId) headers["X-Org-Id"] = session.orgId;
+    const res = await fetch(`${BASE}/landingpages/${encodeURIComponent(pageId)}/submissions?format=csv`, { headers });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Export failed."));
+    }
+    const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+    return { blob: await res.blob(), name: m?.[1] ?? "submissions.csv" };
+  },
   // a 30-day token for the browser extension, handed over on /extension/connect
   extensionToken: () => request<{ accessToken: string; email: string; expiresIn: number }>("/auth/extension-token", { method: "POST" }),
   unlinkIdentity: (provider: string) => request<unknown>(`/auth/identities/${provider}`, { method: "DELETE" }),

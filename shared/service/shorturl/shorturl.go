@@ -720,6 +720,23 @@ func GetLimitExceededMessage(url *ShortURL) (string, int) {
 	return limitExceeded, retryAfter
 }
 
+// LimitsUsedUp lists the click limits ("total", "day", "hour") that the click being redirected uses up:
+// the link, as read by the redirect (limits are what is left), has exactly one click left in them. It
+// is how link.limit_reached is published once per period instead of on every refused click.
+func LimitsUsedUp(url *ShortURL) []string {
+	var out []string
+	if url.TotalLimit == 1 {
+		out = append(out, "total")
+	}
+	if url.DailyLimit == 1 {
+		out = append(out, "day")
+	}
+	if url.HourlyLimit == 1 {
+		out = append(out, "hour")
+	}
+	return out
+}
+
 func seconds(t time.Time) int {
 	return int(time.Until(t).Seconds())
 }

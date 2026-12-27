@@ -37,6 +37,12 @@ type Event struct {
 	UTMSource   string `json:"utmSource,omitempty"`
 	UTMMedium   string `json:"utmMedium,omitempty"`
 	UTMCampaign string `json:"utmCampaign,omitempty"`
+	// ShortURL and Target describe the link for notifications (link.clicked carries a full snapshot).
+	ShortURL string `json:"shortUrl,omitempty"`
+	Target   string `json:"target,omitempty"`
+	// LimitsReached are the click limits this click used up (LimitTotal, LimitDay, LimitHour): the
+	// redirect saw exactly one click left. Each becomes one link.limit_reached notification.
+	LimitsReached []string `json:"limitsReached,omitempty"`
 }
 
 // SetQuery fills the tracking fields (QR, Ref, UTM*) from the short link's query string. The
@@ -91,7 +97,7 @@ var receivers []func(context.Context, Event) string = []func(context.Context, Ev
 
 // Process records one click: the counters every click feeds (total/daily/hourly, which the redirect's
 // limits read, and the lifetime useragent/country rows), then either the per-day breakdowns (a human)
-// or the bot-only hourly counter (a bot). One atomic round trip.
+// or the bot-only hourly counter (a bot), and the click's notification events. One atomic round trip.
 func Process(ctx context.Context, event Event) error {
 	slog.Info("Processing stats", "key", event.Key, "ts", event.Timestamp)
 	stmts := make([]db.Stmt, 0, len(receivers)+1)
@@ -103,6 +109,9 @@ func Process(ctx context.Context, event Event) error {
 	} else {
 		stmts = append(stmts, dimStmt(event))
 	}
+	// Notifications ride in the same batch: no extra round trip, and nothing is written unless the
+	// organization subscribed (docs/NOTIFICATIONS.md, "Clicks").
+	stmts = append(stmts, notifyStmts(event)...)
 	return db.BulkExec(ctx, stmts)
 }
 

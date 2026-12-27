@@ -208,9 +208,9 @@ var Templates = []TemplateInfo{
 				{Key: "options", Label: "Choices (one per line, for radio/checkbox)", Type: "textarea"},
 			}},
 			{Key: "submitLabel", Label: "Submit button", Type: "text"},
-			// Where answers go. Blank = just logged by lnk.by. The URL is called server-side, so headers
+			// Where answers go, besides being stored (Submissions). Blank = only stored. The URL is called server-side, so headers
 			// (e.g. an API key) stay off the page and there's no CORS to deal with.
-			{Key: "action", Label: "Send answers to (URL — blank = just logged)", Type: "url"},
+			{Key: "action", Label: "Send answers to (URL — blank = only stored)", Type: "url"},
 			{Key: "method", Label: "HTTP method", Type: "select", Options: []string{"POST", "GET"}},
 			{Key: "headers", Label: "Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)", Type: "textarea"},
 			{Key: "bg", Label: "Background", Type: "color"},

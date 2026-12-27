@@ -27,6 +27,7 @@ import SuperadminAccept from "./routes/SuperadminAccept";
 import ExtensionConnect from "./routes/ExtensionConnect";
 import FakeCheckout from "./routes/FakeCheckout";
 import ApiTokens from "./routes/ApiTokens";
+import Notifications from "./routes/Notifications";
 import { BlockedOverlay } from "./components/BlockedOverlay";
 import { LanguageSelect } from "./components/LanguageSelect";
 
@@ -62,6 +63,7 @@ export default function App() {
         <Route path="/campaigns/:id" element={<CampaignDetail />} />
         <Route path="/organizations" element={<Organizations />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/settings/notifications" element={<Notifications />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/plan/compose" element={<PlanComposer />} />

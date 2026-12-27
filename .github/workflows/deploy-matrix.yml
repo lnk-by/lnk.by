@@ -37,6 +37,11 @@ on:
         required: false
         type: boolean
         default: false
+      deploy_notify:
+        description: "🔔 Notification drain lambda (scheduled webhook/chat delivery)"
+        required: false
+        type: boolean
+        default: false
       deploy_template:
         description: "🧾 Template lambdas (list + retrieve)"
         required: false
@@ -61,7 +66,7 @@ on:
           - 🚀 Deploy
           - 🗑️ Remove
 
-run-name: "${{ github.event.inputs.operation }}(${{ github.event.inputs.environment }}): 🧩:${{ github.event.inputs.deploy_api }}, 🔀:${{ github.event.inputs.deploy_redirect }}, 🙍‍♀️:${{ github.event.inputs.deploy_user_customer }}, 📊:${{ github.event.inputs.deploy_stats }}, 🧾:${{ github.event.inputs.deploy_template }}, 🖼️:${{ github.event.inputs.deploy_preview_refresh }}, 🌐:${{ github.event.inputs.deploy_web }}"
+run-name: "${{ github.event.inputs.operation }}(${{ github.event.inputs.environment }}): 🧩:${{ github.event.inputs.deploy_api }}, 🔀:${{ github.event.inputs.deploy_redirect }}, 🙍‍♀️:${{ github.event.inputs.deploy_user_customer }}, 📊:${{ github.event.inputs.deploy_stats }}, 🧾:${{ github.event.inputs.deploy_template }}, 🔔:${{ github.event.inputs.deploy_notify }}, 🖼️:${{ github.event.inputs.deploy_preview_refresh }}, 🌐:${{ github.event.inputs.deploy_web }}"
 
 jobs:
   prepare-env:
@@ -95,6 +100,7 @@ jobs:
         [[ "${{ inputs.deploy_user_customer }}" == "true" ]] && targets+="aws/user/created "
         [[ "${{ inputs.deploy_stats }}" == "true" ]]         && targets+="aws/stats/record "
         [[ "${{ inputs.deploy_template }}" == "true" ]]      && targets+="aws/template/list aws/template/retrieve "
+        [[ "${{ inputs.deploy_notify }}" == "true" ]]        && targets+="aws/notify/drain "
         [[ "${{ inputs.deploy_preview_refresh }}" == "true" ]] && targets+="aws/preview/refresh "
 
         echo "targets=$targets"

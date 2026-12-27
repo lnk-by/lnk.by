@@ -247,6 +247,10 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 		OrgID:     url.OrganizationID,
 		Country:   edgeCountry,
 		Host:      req.RequestContext.DomainName,
+		// for notifications (link.clicked, link.limit_reached): a snapshot of the link and the limits this click uses up
+		ShortURL:      shortURLBase(req) + "/" + key,
+		Target:        url.Destination(),
+		LimitsReached: shorturl.LimitsUsedUp(url),
 	}
 	event.SetQuery(req.QueryStringParameters)
 
@@ -269,6 +273,18 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 	}
 
 	return nil
+}
+
+// shortURLBase is the public base of short links: SHORT_URL_BASE, else this request's own host.
+func shortURLBase(req events.APIGatewayV2HTTPRequest) string {
+	if base := strings.TrimRight(os.Getenv("SHORT_URL_BASE"), "/"); base != "" {
+		return base
+	}
+	host := req.Headers["host"]
+	if host == "" {
+		host = req.RequestContext.DomainName
+	}
+	return "https://" + host
 }
 
 func main() {

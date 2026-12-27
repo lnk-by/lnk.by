@@ -37,6 +37,7 @@ import (
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/linkpassword"
 	"github.com/lnk.by/shared/service/membership"
+	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/platformrole"
 	"github.com/lnk.by/shared/service/preview"
@@ -628,6 +629,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			if !su.PasswordRemember.Set && existing != nil {
 				su.PasswordRemember = existing.PasswordRemember // omitted: unchanged
 			}
+			publishLinkEvent(c, notify.TypeLinkUpdated, su, existing) // protected links too, before their early return
 			if su.HasPassword {
 				// A protected link has no target preview: drop any cached one, capture none.
 				if su.PasswordChanged() {
@@ -659,12 +661,15 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			return
 		}
 		key := c.Param("id")
+		// the link as it was, for the link.deleted notification
+		gone, _ := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, key, authzOf(c).OrgScope(), func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil })
 		// Owner-or-admin: only the creator or an org admin may delete a short URL. The link_preview and
 		// link_preview_override rows cascade via the FK. Delete the row first, then — post-commit and off
 		// the DB connection — remove the re-hosted thumbnail and the custom preview image, so the
 		// object-store round-trips don't hold a pooled conn.
 		err := service.DeleteScoped(c.Request.Context(), shorturl.DeleteSQL, key, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(string) error { return nil })
 		if err == nil {
+			publishLinkEvent(c, notify.TypeLinkDeleted, gone, nil)
 			deleteShortURLPreviewImages(c.Request.Context(), key)
 		}
 		respond(c, http.StatusNoContent, nil, err)
@@ -785,8 +790,25 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	// Public: a baked page resolves its router-backed buttons by its own id.
 	router.GET("/landingpages/:id/buttons", resolvePageButtons)
-	// Public: a baked form page posts its answers here. v1 logs the submission (no storage yet).
+	// Public: a baked form page posts its answers here: stored, published as form.submitted, relayed to
+	// the page's Submit URL when it has one (docs/NOTIFICATIONS.md).
 	router.POST("/landingpages/:id/submit", submitPageForm)
+	// A form page's stored submissions: members read (JSON, or ?format=csv); creator or admin deletes.
+	router.GET("/landingpages/:id/submissions", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			listPageSubmissions(c)
+		}
+	})
+	router.DELETE("/landingpages/:id/submissions", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deletePageSubmissions(c)
+		}
+	})
+	router.DELETE("/landingpages/:id/submissions/:sid", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			deletePageSubmissions(c)
+		}
+	})
 
 	// Routers (P2): a page-less decision graph of short-URL targets. Org-scoped; owner-or-admin to
 	// mutate. A page sources its buttons from one (pick); P3 adds conditions + transparent (auto).
@@ -980,6 +1002,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			setSetting(c)
 		}
 	})
+
+	// Notifications: webhooks and chat tools per organization (docs/NOTIFICATIONS.md).
+	registerNotificationRoutes(router)
 
 	router.GET("/go/:id", redirect)
 	// The password form of a protected link posts back to the link itself (docs/LINK_PASSWORD.md).
@@ -1494,6 +1519,7 @@ func createShortURL(c *gin.Context) {
 		case url.Target != "":
 			go preview.Capture(url.Key, url.Target)
 		}
+		publishLinkEvent(c, notify.TypeLinkCreated, url, nil)
 	}
 	respond(c, http.StatusCreated, url, err)
 }
@@ -2088,56 +2114,6 @@ func deleteRouter(c *gin.Context) {
 
 func identityPage(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil }
 
-// resolvePageButtons returns a page's action buttons (label + public short URL), sourced from its
-// attached router. Public: the baked page fetches this by its own id to render buttons live, so
-// changing the router needs no re-bake.
-// submitPageForm receives a form-template page's submission (public — visitors submit). If the page
-// configures a Submit URL, we forward the answers there server-side (SSRF-guarded, so header secrets
-// stay off the client and CORS doesn't apply) with the configured method + headers; otherwise we log
-// them. Returns a small thank-you (or error) page.
-func submitPageForm(c *gin.Context) {
-	if err := c.Request.ParseForm(); err != nil {
-		respond(c, http.StatusOK, nil, fmt.Errorf("%w: could not read form", service.ErrInvalidInput))
-		return
-	}
-	pageID := c.Param("id")
-	p, perr := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, pageID, nil,
-		func(p *landingpage.LandingPage) (*landingpage.LandingPage, error) { return p, nil })
-
-	action := ""
-	if perr == nil {
-		action, _ = p.Configuration["action"].(string)
-	}
-	// Form relay (forwarding to an external URL) is a plan feature. If the owning org isn't
-	// entitled, fall back to log-only: the visitor still gets a thank-you, nothing is forwarded.
-	if strings.TrimSpace(action) != "" && perr == nil {
-		if orgID, _ := p.Owner(); orgID != nil {
-			if ent, err := entitlement.ForOrg(c.Request.Context(), *orgID); err == nil && !ent.FormRelay {
-				slog.Info("form relay not entitled; logging only", "pageId", pageID, "plan", ent.Plan)
-				action = ""
-			}
-		}
-	}
-	if strings.TrimSpace(action) == "" {
-		fields := make(map[string][]string, len(c.Request.PostForm))
-		for k, v := range c.Request.PostForm {
-			fields[k] = v
-		}
-		slog.Info("landing page form submission", "pageId", pageID, "ip", c.ClientIP(), "fields", fields)
-		c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(formThanksHTML))
-		return
-	}
-
-	method, _ := p.Configuration["method"].(string)
-	headers, _ := p.Configuration["headers"].(string)
-	if err := landingpage.ForwardForm(c.Request.Context(), action, method, headers, c.Request.PostForm); err != nil {
-		slog.Warn("form forward failed", "pageId", pageID, "action", action, "error", err)
-		c.Data(http.StatusBadGateway, "text/html; charset=utf-8", []byte(formErrorHTML))
-		return
-	}
-	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(formThanksHTML))
-}
-
 const formThanksHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
 	`<meta name="viewport" content="width=device-width, initial-scale=1"><title>Thanks</title>` +
 	`<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;` +
@@ -2152,6 +2128,9 @@ const formErrorHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8
 	`.c{text-align:center;padding:40px}.c h1{font-size:24px;margin:0 0 6px}.c p{opacity:.7}</style></head>` +
 	`<body><div class="c"><h1>Something went wrong</h1><p>Your response couldn't be delivered. Please try again later.</p></div></body></html>`
 
+// resolvePageButtons returns a page's action buttons (label + public short URL), sourced from its
+// attached router. Public: the baked page fetches this by its own id to render buttons live, so
+// changing the router needs no re-bake.
 func resolvePageButtons(c *gin.Context) {
 	page, err := service.Retrieve(c.Request.Context(), landingpage.RetrieveSQL, c.Param("id"), nil, identityPage)
 	if err != nil {
@@ -2338,6 +2317,10 @@ func deleteOrganization(c *gin.Context, orgID uuid.UUID) {
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
+	}
+	// the notification module keeps its own data (no FK to the organization): drop it too
+	if err := notify.DeleteOrg(ctx, orgID); err != nil {
+		slog.Warn("failed to delete the organization's notification data", "org", orgID, "error", err)
 	}
 	// If the acting user was re-homed, hand back their new org so the UI can switch to it.
 	var newOrgID *uuid.UUID
@@ -2611,6 +2594,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxQRCodesPerLink", b.MaxQRCodesPerLink, org.MaxQRCodesPerLink),
 		over("statsHistoryDays", b.StatsHistoryDays, org.StatsHistoryDays),
 		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
+		over("maxNotificationSubscriptions", b.MaxNotificationSubscriptions, org.MaxNotificationSubscriptions),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
@@ -3367,6 +3351,10 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
 		OrgID:     url.OrganizationID,
 		Country:   stats.ResolveCountry(ctx, header.Get(edgeCountryHeader()), ip, url.OrganizationID),
 		Host:      c.Request.Host,
+		// for notifications (link.clicked, link.limit_reached): a snapshot of the link and the limits this click uses up
+		ShortURL:      shortURLBase(c) + "/" + key,
+		Target:        url.Destination(),
+		LimitsReached: shorturl.LimitsUsedUp(url),
 	}
 	q := map[string]string{}
 	for k, v := range c.Request.URL.Query() {

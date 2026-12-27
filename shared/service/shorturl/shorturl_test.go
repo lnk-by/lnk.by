@@ -367,3 +367,10 @@ func TestAutoBlockOnRepeatedPhishing(t *testing.T) {
 		assert.Contains(t, note, "auto-blocked")
 	})
 }
+
+func TestLimitsUsedUp(t *testing.T) {
+	assert.Empty(t, LimitsUsedUp(&ShortURL{TotalLimit: 5, DailyLimit: 2, HourlyLimit: math.MaxInt32}))
+	assert.Equal(t, []string{"total"}, LimitsUsedUp(&ShortURL{TotalLimit: 1, DailyLimit: 2, HourlyLimit: 3}))
+	assert.Equal(t, []string{"day", "hour"}, LimitsUsedUp(&ShortURL{TotalLimit: 9, DailyLimit: 1, HourlyLimit: 1}))
+	assert.Empty(t, LimitsUsedUp(&ShortURL{TotalLimit: 0}), "already used up: refused, not reported again")
+}

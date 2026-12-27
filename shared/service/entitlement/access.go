@@ -295,6 +295,7 @@ var composableColumns = map[string]string{
 	"brand_protection": "boolean", "max_brand_protections": "int", "max_api_tokens": "int", "api_token_ttls": "text",
 	"preview_refresh_min_days": "int",
 	"link_passwords": "boolean",
+	"max_notification_subscriptions": "int",
 }
 
 // writeValues writes a composed plan's values into its def:org:N and def:usr:N bundles: every

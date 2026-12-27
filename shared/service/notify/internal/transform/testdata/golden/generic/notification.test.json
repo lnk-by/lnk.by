@@ -1,0 +1,12 @@
+{
+  "data": {
+    "message": "If you can read this, notifications from lnk.by reach this destination.",
+    "subscription": "Sales team"
+  },
+  "id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/notifications",
+  "specVersion": "1.0",
+  "time": "2026-12-20T12:00:00Z",
+  "type": "notification.test"
+}

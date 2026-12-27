@@ -1,0 +1,25 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "👆 *2 new clicks*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*12:00:03*\nhttps://lnk.by/spring · DE · mobile · QR flyer · utm_source=newsletter",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*12:00:41*\nhttps://lnk.by/spring · US · desktop · from news.ycombinator.com",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "text": "👆 2 new clicks"
+}

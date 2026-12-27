@@ -35,6 +35,10 @@
     "one": "Couldn't delete {failed} of {count} link.",
     "other": "Couldn't delete {failed} of {count} links."
   },
+  "Delete all {count} submissions?": {
+    "one": "Delete the only submission?",
+    "other": "Delete all {count} submissions?"
+  },
   "Delete {count} links?": {
     "one": "Delete {count} link?",
     "other": "Delete {count} links?"
@@ -46,6 +50,10 @@
   "Delete {count} selected": {
     "one": "Delete {count} selected",
     "other": "Delete {count} selected"
+  },
+  "Delete {count} submissions?": {
+    "one": "Delete {count} submission?",
+    "other": "Delete {count} submissions?"
   },
   "I understand this permanently deletes the organization and removes {count} members.": {
     "one": "I understand this permanently deletes the organization and removes {count} member.",
@@ -111,6 +119,14 @@
     "one": "{count} active",
     "other": "{count} active"
   },
+  "{count} answers": {
+    "one": "{count} answer",
+    "other": "{count} answers"
+  },
+  "{count} attempts": {
+    "one": "{count} attempt",
+    "other": "{count} attempts"
+  },
   "{count} campaigns": {
     "one": "{count} campaign",
     "other": "{count} campaigns"
@@ -150,6 +166,10 @@
   "{count} minutes": {
     "one": "{count} minute",
     "other": "{count} minutes"
+  },
+  "{count} notifications": {
+    "one": "{count} notification",
+    "other": "{count} notifications"
   },
   "{count} of them are still used by links, which will fall back to their own targets. This can't be undone.": {
     "one": "{count} of them is still used by a link, which will fall back to its own target. This can't be undone.",
