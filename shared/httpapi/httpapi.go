@@ -1596,18 +1596,24 @@ func shortURLStats(c *gin.Context) {
 		respond(c, http.StatusOK, nil, err) // 404 if not owned by the active org / not found
 		return
 	}
-	st, err := stats.Retrieve(ctx, key)
+	// Enforce the plan SERVER-SIDE (the UI gate alone is bypassable via the API): the series start at the
+	// org's history limit (statsHistoryDays) and detail above its statsLevel is stripped. Superadmin and
+	// personal links are ungated.
+	level, since := 3, time.Time{}
+	if !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
+		if ent, e := entitlement.ForOrg(ctx, *su.OrganizationID); e == nil {
+			level = ent.StatsLevel
+			if !entitlement.Unlimited(ent.StatsHistoryDays) {
+				since = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -ent.StatsHistoryDays)
+			}
+		}
+	}
+	st, err := stats.Retrieve(ctx, key, since)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	// Enforce the plan's stats depth SERVER-SIDE (the UI gate alone is bypassable via the API):
-	// strip detail above the org's entitled statsLevel. Superadmin and personal links are ungated.
-	if !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
-		if ent, e := entitlement.ForOrg(ctx, *su.OrganizationID); e == nil {
-			gateStats(st, ent.StatsLevel)
-		}
-	}
+	gateStats(st, level)
 	if c.Query("format") == "csv" {
 		data, err := stats.CSV(st)
 		if err != nil {
@@ -3213,16 +3219,7 @@ func jsonErrorHandler(c *gin.Context) {
 
 func redirect(c *gin.Context) {
 	key := c.Param("id")
-	// UTC, to match stats.Process (which derives the day/hour counter columns from the
-	// UTC event timestamp). Using local time here would check a different column than
-	// the one the increment writes, breaking per-day/per-hour limits on non-UTC servers.
-	now := time.Now().UTC()
-	dayCol := fmt.Sprintf("d%02d", now.Day())
-	hourCol := fmt.Sprintf("hour%02d", now.Hour())
-	year := strconv.Itoa(now.Year())
-	month := strconv.Itoa(int(now.Month()))
-	date := now.Format("2006-01-02")
-	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
+	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key)
 	if err != nil {
 		// The link didn't resolve. If a preview crawler hit an EXPIRED link, drop its cached preview +
 		// thumbnail (lazy storage hygiene for links still being shared). Crawler-gated so bogus-key /

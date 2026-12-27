@@ -154,7 +154,7 @@ func TestLinkPasswordRedirectGate(t *testing.T) {
 	t.Setenv("SESSION_SECRET", "redirect-test-secret")
 	clicks := linkPasswordStats(t)
 
-	tables := []string{"organization", "landingpage", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"organization", "landingpage", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		ctx := context.Background()
 		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"PwLambda"}`))

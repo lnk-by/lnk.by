@@ -16,7 +16,7 @@ const (
 	TableLinks      = "links"      // one row per link: metadata + clicks in the range
 	TableDaily      = "daily"      // local date × link
 	TableHourly     = "hourly"     // local hour × link
-	TableBreakdowns = "breakdowns" // UTC day × link × dimension × value
+	TableBreakdowns = "breakdowns" // local date × link × dimension × value
 )
 
 // ExportTables lists the tables in export order.
@@ -48,9 +48,9 @@ func Columns(table string, level int, qrStats bool) []string {
 	case TableDaily:
 		return []string{"date", "key", "clicks", "bots"}
 	case TableHourly:
-		return []string{"hour", "key", "clicks", "bots", "qr_scans"} // QR scans recorded from migration 0035 on
+		return []string{"hour", "key", "clicks", "bots", "qr_scans"}
 	case TableBreakdowns:
-		return []string{"date_utc", "key", "dimension", "value", "clicks"}
+		return []string{"date", "key", "dimension", "value", "clicks"}
 	}
 	return nil
 }
@@ -89,58 +89,41 @@ func ExportTable(ctx context.Context, q SummaryQuery, table string, level int, e
 	}
 	defer conn.Release()
 
-	var keys any
-	if q.Keys != nil {
-		keys = q.Keys
-	}
-	end := q.To.AddDate(0, 0, 1)
-	args := []any{q.OrgID, q.CampaignID, q.NoCampaign, keys, q.Loc.String(),
-		q.From.UTC().AddDate(0, 0, -1).Format(time.DateOnly), end.UTC().Format(time.DateOnly),
-		q.From.Format("2006-01-02 15:04:05"), end.Format("2006-01-02 15:04:05")}
-	with := "WITH " + scopeCTE + ", " + hoursCTE()
-	days := []any{q.From.Format(time.DateOnly), q.To.Format(time.DateOnly)}
-
+	with, args := clicksCTE(q.Scope), clickArgs(q)
 	var rows pgx.Rows
 	switch table {
 	case TableLinks:
 		qr := "0"
 		if level >= 3 || q.QRStats {
-			qr = "COALESCE(qr.n, 0)"
+			qr = "COALESCE(agg.q, 0)"
 		}
+		// every link of the scope, also those without clicks in the range
 		rows, err = conn.Query(ctx, with+`, agg AS (
-	SELECT key, GREATEST(sum(n - bots), 0)::int AS c, LEAST(sum(bots), sum(n))::int AS b FROM r GROUP BY key
-), qr AS (
-	SELECT d.key, sum(d.clicks)::int AS n FROM click_dim_daily d JOIN k ON k.key = d.key
-	WHERE d.dim = 'source' AND d.value = 'qr' AND d.day BETWEEN $10::date AND $11::date GROUP BY d.key
+	SELECT key, count(*) FILTER (WHERE NOT bot)::int AS c, count(*) FILTER (WHERE bot)::int AS b,
+	       count(*) FILTER (WHERE NOT bot AND qr IS NOT NULL)::int AS q
+	FROM c GROUP BY key
 )
-SELECT s.key, s.target, COALESCE(c.name, ''), COALESCE(s.status, ''), s.created_at,
+SELECT s.key, s.target, COALESCE(cp.name, ''), COALESCE(s.status, ''), s.created_at,
        COALESCE(agg.c, 0), COALESCE(agg.b, 0), `+qr+`
 FROM shorturl s JOIN k ON k.key = s.key
-LEFT JOIN campaign c ON c.id = s.campaign_id
+LEFT JOIN campaign cp ON cp.id = s.campaign_id
 LEFT JOIN agg ON agg.key = s.key
-LEFT JOIN qr ON qr.key = s.key
-ORDER BY 6 DESC, s.key`, append(args, days...)...)
-	case TableDaily:
+ORDER BY 6 DESC, s.key`, args...)
+	case TableDaily, TableHourly:
+		format := "YYYY-MM-DD"
+		if table == TableHourly {
+			format = "YYYY-MM-DD HH24:00"
+		}
 		rows, err = conn.Query(ctx, with+`
-SELECT to_char(lt, 'YYYY-MM-DD') AS t, key, GREATEST(sum(n - bots), 0)::int, LEAST(sum(bots), sum(n))::int, 0
-FROM r GROUP BY 1, 2 ORDER BY 1, 2`, args...)
-	case TableHourly:
-		rows, err = conn.Query(ctx, with+`, c AS (
-	SELECT to_char(lt, 'YYYY-MM-DD HH24:00') AS t, key, GREATEST(sum(n - bots), 0)::int AS clicks, LEAST(sum(bots), sum(n))::int AS bots
-	FROM r GROUP BY 1, 2
-), qh AS (
-	SELECT to_char(x.lt, 'YYYY-MM-DD HH24:00') AS t, x.key, sum(x.clicks)::int AS n
-	FROM (SELECT h.key, ((h.at AT TIME ZONE 'UTC') AT TIME ZONE $5) AS lt, h.clicks FROM click_dim_hourly h JOIN k ON k.key = h.key
-	      WHERE h.dim = 'source' AND h.value = 'qr' AND h.at >= $6::date AND h.at < $7::date + 1) x
-	WHERE x.lt >= $8::timestamp AND x.lt < $9::timestamp GROUP BY 1, 2
-)
-SELECT c.t, c.key, c.clicks, c.bots, COALESCE(qh.n, 0) FROM c LEFT JOIN qh ON qh.t = c.t AND qh.key = c.key
-ORDER BY 1, 2`, args...)
+SELECT to_char(lt, '`+format+`'), key, count(*) FILTER (WHERE NOT bot)::int, count(*) FILTER (WHERE bot)::int,
+       count(*) FILTER (WHERE NOT bot AND qr IS NOT NULL)::int
+FROM c GROUP BY 1, 2 ORDER BY 1, 2`, args...)
 	case TableBreakdowns:
-		rows, err = conn.Query(ctx, "WITH "+scopeCTE+`
-SELECT to_char(d.day, 'YYYY-MM-DD'), d.key, d.dim, d.value, d.clicks FROM click_dim_daily d JOIN k ON k.key = d.key
-WHERE d.day BETWEEN $5::date AND $6::date AND d.clicks > 0
-ORDER BY d.day, d.key, d.dim, d.clicks DESC, d.value`, append(args[:4:4], days...)...)
+		rows, err = conn.Query(ctx, with+`
+SELECT to_char(c.lt, 'YYYY-MM-DD') AS day, c.key, d.dim, d.value, count(*)::int AS n
+FROM c `+dimsLateral+`
+WHERE NOT c.bot AND d.value IS NOT NULL
+GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, n DESC, 4`, args...)
 	default:
 		return fmt.Errorf("unknown export table %q", table)
 	}

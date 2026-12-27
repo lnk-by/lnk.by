@@ -47,25 +47,11 @@ type dueLink struct {
 	unchangedRuns, failedRuns int
 }
 
-// recentClicksSQL is a condition on daily_count dc: a click on one of the last `days` days (UTC,
-// today included). daily_count has a row per (key, yr, mon) and a column per day (d01..d31).
+// recentClicksSQL is a condition on the link s: a click on one of the last `days` days (UTC, today
+// included), from click_event.
 func recentClicksSQL(now time.Time, days int) string {
-	type month struct{ y, m int }
-	cols := map[month][]string{}
-	var order []month
-	for i := 0; i < days; i++ {
-		d := now.UTC().AddDate(0, 0, -i)
-		k := month{d.Year(), int(d.Month())}
-		if _, ok := cols[k]; !ok {
-			order = append(order, k)
-		}
-		cols[k] = append(cols[k], fmt.Sprintf("dc.d%02d", d.Day()))
-	}
-	parts := make([]string, 0, len(order))
-	for _, k := range order {
-		parts = append(parts, fmt.Sprintf("(dc.yr = %d AND dc.mon = %d AND GREATEST(%s) > 0)", k.y, k.m, strings.Join(cols[k], ", ")))
-	}
-	return "(" + strings.Join(parts, " OR ") + ")"
+	since := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -(days - 1))
+	return fmt.Sprintf("EXISTS (SELECT 1 FROM click_event c WHERE c.key = s.key AND c.ts >= '%s'::timestamptz)", since.Format(time.RFC3339))
 }
 
 // dueSQL selects the links due for an automatic refresh, most overdue first ($1 = the platform default
@@ -89,7 +75,7 @@ func dueSQL(now time.Time) string {
 	  AND s.target ~* '^https?://'
 	  AND COALESCE(org.preview_refresh_days, $1) <> 0
 	  AND NOT (COALESCE(o.title, '') <> '' AND COALESCE(o.description, '') <> '' AND COALESCE(o.image, '') <> '')
-	  AND EXISTS (SELECT 1 FROM daily_count dc WHERE dc.key = s.key AND ` + recentClicksSQL(now, recentClickDays) + `)
+	  AND ` + recentClicksSQL(now, recentClickDays) + `
 	ORDER BY lp.next_refresh_at NULLS FIRST, s.key
 	LIMIT $2`
 }

@@ -1,8 +1,8 @@
 package utils
 
-// validCountries is the set of ISO-3166 alpha-2 codes that have a column in the country_count stats
-// table (generated from shared/db/create.sql). ExpectedCountry is restricted to this set so a hint
-// can never name a country the click-stats UPDATE has no column for. Keep in sync with create.sql.
+// validCountries is the set of ISO-3166 alpha-2 codes a click's country can be (it was generated from
+// the per-country columns of the former country_count stats table). ExpectedCountry is restricted to
+// this set so a hint always names a real country.
 var validCountries = map[string]struct{}{
 	"AD": {},
 	"AE": {},

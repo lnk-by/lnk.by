@@ -171,8 +171,7 @@ func ExpectedCountry(ctx context.Context, id uuid.UUID) string {
 
 // SetExpectedCountry sets (or clears, with "") an org's ISO-3166 alpha-2 geo hint. The code is
 // normalized to upper-case; an empty string clears the hint. Any value that isn't a known country
-// (one with a column in country_count) is rejected, so a hint can never name a country the click
-// stats can't record.
+// (utils' validCountries) is rejected.
 func SetExpectedCountry(ctx context.Context, id uuid.UUID, code string) error {
 	code = strings.ToUpper(strings.TrimSpace(code))
 	if code != "" && !utils.ValidCountryCode(code) {

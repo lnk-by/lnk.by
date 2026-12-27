@@ -44,17 +44,7 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	key := req.PathParameters[service.IdParam]
 	slog.Info("Handling redirect", "RawPath", req.RawPath, "param[key]", key)
 
-	// UTC, to match stats.Process (which derives the day/hour counter columns from the
-	// UTC event timestamp). Lambdas run in UTC so this is a no-op there, but it keeps the
-	// limit-check column aligned with the increment column on any runtime.
-	now := time.Now().UTC()
-	dayCol := fmt.Sprintf("d%02d", now.Day())
-	hourCol := fmt.Sprintf("hour%02d", now.Hour())
-	year := strconv.Itoa(now.Year())
-	month := strconv.Itoa(int(now.Month()))
-	date := now.Format("2006-01-02")
-
-	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
+	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key)
 	if err != nil {
 		// A preview crawler hitting an EXPIRED link: drop its cached preview + thumbnail. Synchronous
 		// (a lambda can't rely on a goroutine after it returns); only for crawlers, so it's rare.

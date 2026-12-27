@@ -182,12 +182,17 @@ func run() error {
 		slog.Error("Failed to intialize mixmind", "error", err)
 	}
 
-	// Delete click stats older than each org's plan allows (statsHistoryDays + grace), daily.
+	// The click job, daily: click_event partitions ahead, and months past the longest plan history dropped
+	// (folded into lifetime totals; archived to CLICK_ARCHIVE for plans that keep stats without limit).
 	// STATS_PURGE_INTERVAL: a Go duration (default 24h); "0" or "off" disables it.
 	if every, err := purgeInterval(os.Getenv("STATS_PURGE_INTERVAL")); err != nil {
 		return err
 	} else if every > 0 {
-		go stats.RunPurgeLoop(context.Background(), every)
+		cfg, err := stats.RetentionConfigFromEnv(context.Background())
+		if err != nil {
+			return err
+		}
+		go stats.RunRetentionLoop(context.Background(), cfg, every)
 	}
 
 	// Renew subscriptions whose period has ended and retry failed payments, hourly.

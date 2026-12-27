@@ -43,8 +43,7 @@ func parseCSV(t *testing.T, b []byte) [][]string {
 }
 
 func TestStatsExport(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@export.test")
 		org := createOrg(t, alice, "ExportCorp")

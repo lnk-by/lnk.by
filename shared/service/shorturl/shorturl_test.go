@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"strconv"
 	"testing"
 	"time"
 
@@ -22,7 +21,7 @@ import (
 )
 
 // Tables touched by CreateShortURL: the shorturl row plus one row per counter.
-var statsTables = []string{"shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+var statsTables = []string{"shorturl", "click_event"}
 
 func TestMain(m *testing.M) {
 	os.Exit(
@@ -297,20 +296,29 @@ func TestValidForRedirect(t *testing.T) {
 		url, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com"}`), nil, nil)
 		require.NoError(t, err)
 
-		// RetrieveValidSQL (the redirect query) LEFT-joins the per-period counter rows, which
-		// don't exist until the first click — the limits just come out full. It needs the
-		// current period injected: day-of-month col, hour col, year, month, date (UTC).
-		now := time.Now().UTC()
-		args := []string{
-			fmt.Sprintf("d%02d", now.Day()),
-			fmt.Sprintf("hour%02d", now.Hour()),
-			strconv.Itoa(now.Year()),
-			strconv.Itoa(int(now.Month())),
-			now.Format("2006-01-02"),
-		}
-		got, err := service.RetrieveValue(context.Background(), RetrieveValidSQL, url.Key, args...)
+		// RetrieveValidSQL (the redirect query) returns the limits as what is left; unset limits stay MaxInt32
+		got, err := service.RetrieveValue(context.Background(), RetrieveValidSQL, url.Key)
 		require.NoError(t, err)
 		assert.Equal(t, "http://example.com", got.Target)
+		assert.Equal(t, math.MaxInt32, got.TotalLimit)
+
+		// the clicks recorded count against the limits that are set: lifetime (with the archived months'
+		// clicks), today and this hour (UTC)
+		limited, err := CreateShortURL(context.Background(), []byte(`{"target":"http://example.com","totalLimit":10,"dailyLimit":5,"hourlyLimit":4}`), nil, nil)
+		require.NoError(t, err)
+		conn, err := sdb.Get(context.Background())
+		require.NoError(t, err)
+		defer conn.Release()
+		_, err = conn.Exec(context.Background(), "UPDATE shorturl SET archived_clicks = 3 WHERE key = $1", limited.Key)
+		require.NoError(t, err)
+		for i := 0; i < 2; i++ {
+			_, err = conn.Exec(context.Background(), `INSERT INTO click_event (ts, key, country, referrer, device, os, browser)
+				VALUES (now(), $1, 'UNKNOWN', '(direct)', 'desktop', 'other', 'other')`, limited.Key)
+			require.NoError(t, err)
+		}
+		got, err = service.RetrieveValue(context.Background(), RetrieveValidSQL, limited.Key)
+		require.NoError(t, err)
+		assert.Equal(t, []int{5, 3, 2}, []int{got.TotalLimit, got.DailyLimit, got.HourlyLimit})
 	})
 }
 
@@ -322,25 +330,21 @@ func TestLimitIsolatedPerPeriod(t *testing.T) {
 		url, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","hourlyLimit":1,"dailyLimit":1}`), nil, nil)
 		require.NoError(t, err)
 
-		// fully exhaust the limits in a long-ago period (year 2000)
+		// fully exhaust the limits in an earlier period: 3 clicks yesterday
+		yesterday := time.Now().UTC().AddDate(0, 0, -1)
 		conn, err := sdb.Get(ctx)
 		require.NoError(t, err)
-		_, err = conn.Exec(ctx, "INSERT INTO hourly_count (key, bucket_date, hour10) VALUES ($1, DATE '2000-01-01', 99)", url.Key)
+		_, err = conn.Exec(ctx, "SELECT click_ensure_partition($1::date)", yesterday.Format(time.DateOnly))
 		require.NoError(t, err)
-		_, err = conn.Exec(ctx, "INSERT INTO daily_count (key, yr, mon, d01) VALUES ($1, 2000, 1, 99)", url.Key)
-		require.NoError(t, err)
+		for i := 0; i < 3; i++ {
+			_, err = conn.Exec(ctx, `INSERT INTO click_event (ts, key, country, referrer, device, os, browser)
+				VALUES ($1, $2, 'UNKNOWN', '(direct)', 'desktop', 'other', 'other')`, yesterday, url.Key)
+			require.NoError(t, err)
+		}
 		conn.Release()
 
-		// today's limits are still full — the 2000 counts are scoped out by the period join
-		now := time.Now().UTC()
-		args := []string{
-			fmt.Sprintf("d%02d", now.Day()),
-			fmt.Sprintf("hour%02d", now.Hour()),
-			strconv.Itoa(now.Year()),
-			strconv.Itoa(int(now.Month())),
-			now.Format("2006-01-02"),
-		}
-		got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key, args...)
+		// today's limits are still full — yesterday's clicks are outside the current day and hour
+		got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
 		require.NoError(t, err)
 		msg, _ := GetLimitExceededMessage(got)
 		assert.Empty(t, msg, "a different period's maxed counter must not block the current period")

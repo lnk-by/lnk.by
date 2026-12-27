@@ -27,8 +27,7 @@ func redirectQuery(t *testing.T, key, rawQuery string) string {
 // TestUTMPassthrough covers the redirect side of docs/UTM.md: the per-link inherit/on/off setting, the
 // org default, QR translation, target precedence, and the signed-target skip.
 func TestUTMPassthrough(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@utm.test")
 		org := createOrg(t, alice, "UTMCorp")
@@ -101,8 +100,7 @@ func TestUTMPassthroughLandingPage(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "qr_code", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "qr_code", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@utmlp.test")
 		org := createOrg(t, alice, "UTMLP")
@@ -165,8 +163,7 @@ func TestUTMLinkSettingsPermissions(t *testing.T) {
 // Editing a link's target (e.g. in the UTM builder) screens the new target like a create: a flagged one
 // is refused and the old target kept; re-saving an unchanged target isn't re-screened.
 func TestUTMUpdateScreensChangedTarget(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "blocked_attempt", "fraud_daily",
-		"total_count", "daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "blocked_attempt", "fraud_daily", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@utmscr.test")
 		org := createOrg(t, alice, "UTMScr")

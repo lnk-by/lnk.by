@@ -1,3 +1,8 @@
+DROP TABLE IF EXISTS click_archive;
+DROP TABLE IF EXISTS click_event CASCADE;
+DROP FUNCTION IF EXISTS click_ensure_partitions(INT);
+DROP FUNCTION IF EXISTS click_ensure_partition(DATE);
+DROP FUNCTION IF EXISTS shorturl_click_events() CASCADE;
 DROP TABLE IF EXISTS audit_archive;
 DROP TABLE IF EXISTS audit_log CASCADE;
 DROP FUNCTION IF EXISTS audit_purge_org(UUID);
@@ -19,11 +24,8 @@ DROP INDEX IF EXISTS idx_api_token_org;
 DROP TABLE IF EXISTS api_token;
 DROP TABLE IF EXISTS qr_code;
 
-DROP TABLE IF EXISTS click_dim_hourly;
 
-DROP TABLE IF EXISTS click_dim_daily;
 
-DROP TABLE IF EXISTS bot_hourly_count;
 
 DROP INDEX IF EXISTS idx_sealed_context_org;
 
@@ -68,12 +70,7 @@ DROP TABLE IF EXISTS entitlement;
 DROP TABLE IF EXISTS plan;
 DROP SEQUENCE IF EXISTS plan_id_seq;
 
-DROP TABLE IF EXISTS total_count;
 
-DROP TABLE IF EXISTS daily_count;
 
-DROP TABLE IF EXISTS hourly_count;
 
-DROP TABLE IF EXISTS useragent_count;
 
-DROP TABLE IF EXISTS country_count;

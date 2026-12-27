@@ -240,7 +240,7 @@ func TestCampaignOwnerOrAdmin(t *testing.T) {
 }
 
 func TestShortURLOwnerOrAdminDelete(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@su.test")
 		org := createOrg(t, alice, "SUCorp")
@@ -270,7 +270,7 @@ func TestShortURLOwnerOrAdminDelete(t *testing.T) {
 
 // A link's QR design: any org member can read it; only the owner or an org admin can save it.
 func TestShortURLQRDesign(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "shorturl_qr", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "shorturl_qr", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@qr.test")
 		org := createOrg(t, alice, "QRCorp")
@@ -431,7 +431,7 @@ func TestCampaignUpdateDeleteAndErrors(t *testing.T) {
 }
 
 func TestShortURLCreateAndRedirect(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		// anonymous quick-shorten is public and ownerless
 		status, su := do(t, http.MethodPost, "/shorturls", "", "", map[string]string{"target": "http://example.com"})
@@ -455,7 +455,7 @@ func TestShortURLCreateAndRedirect(t *testing.T) {
 // short link shows a thumbnail; a normal browser still gets a 302. This is the end-to-end behaviour
 // the manual WhatsApp test exercises.
 func TestRedirectServesPreviewToCrawler(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		status, su := do(t, http.MethodPost, "/shorturls", "", "", map[string]string{"target": "https://example.com/article"})
 		require.Equal(t, http.StatusCreated, status)
@@ -491,7 +491,7 @@ func TestRedirectServesPreviewToCrawler(t *testing.T) {
 }
 
 func TestEntitlements(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@ent.test")
 		org := createOrg(t, alice, "EntCorp")
@@ -529,7 +529,7 @@ func TestEntitlements(t *testing.T) {
 }
 
 func TestShortURLStats(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@stats.test")
 		org := createOrg(t, alice, "StatsCorp")
@@ -575,8 +575,7 @@ func TestShortURLStats(t *testing.T) {
 }
 
 func TestStatsSummary(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count",
-		"hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@summary.test")
 		org := createOrg(t, alice, "SummaryCorp")
@@ -633,8 +632,7 @@ func TestStatsSummary(t *testing.T) {
 }
 
 func TestShortURLQRCodes(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "qr_code", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@qr.test")
 		org := createOrg(t, alice, "QRCorp")
@@ -722,7 +720,7 @@ func TestRedirectHourlyLimitUsesUTC(t *testing.T) {
 	time.Local = time.FixedZone("TEST+05", 5*3600) // diverges from UTC on hour/day
 	defer func() { time.Local = orig }()
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		status, su := do(t, http.MethodPost, "/shorturls", "", "", map[string]any{"target": "http://example.com", "hourlyLimit": 1})
 		require.Equal(t, http.StatusCreated, status)
@@ -931,7 +929,7 @@ func TestPageButtonsConditional(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@cond.test")
 		org := createOrg(t, alice, "CondCorp")
@@ -969,7 +967,7 @@ func TestPageButtonsConditional(t *testing.T) {
 }
 
 func TestTransparentRouterRedirect(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@tr.test")
 		org := createOrg(t, alice, "TrCorp")
@@ -1018,7 +1016,7 @@ func TestShortURLLandingPage(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@lp.test")
 		org := createOrg(t, alice, "LPCorp")
@@ -1092,7 +1090,7 @@ func TestShortURLLandingPage(t *testing.T) {
 }
 
 func TestRouterAPI(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@rt.test")
 		org := createOrg(t, alice, "RtCorp")
@@ -1166,7 +1164,7 @@ func TestPageRouterButtons(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "router", "router_branch", "landingpage", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@hub.test")
 		org := createOrg(t, alice, "HubCorp")
@@ -1256,7 +1254,7 @@ func TestSeatLimit(t *testing.T) {
 // TestClaimGuestLinks: a guest-created ownerless link can be claimed once into an org, and then
 // can't be re-claimed or stolen by another account.
 func TestClaimGuestLinks(t *testing.T) {
-	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}, func() {
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "click_event"}, func() {
 		// a guest (no auth) creates an ownerless short link
 		status, link := do(t, http.MethodPost, "/shorturls", "", "", map[string]string{"target": "http://example.com/guest"})
 		require.Equal(t, http.StatusCreated, status)

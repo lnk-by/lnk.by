@@ -346,7 +346,6 @@ export function StatsDashboard({
   const dims = cur?.dims;
   const pdims = cmpRange && !multi ? (prev?.dims ?? {}) : null;
   const qrScans = dims?.source?.qr ?? 0;
-  const dimsLate = cur?.dimsSince && cur.dimsSince > (cur.from ?? range.from);
   // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
@@ -373,17 +372,10 @@ export function StatsDashboard({
     </Card>
   );
 
-  // breakdown lines have hours (and local days) only from dimsHourlySince on; before it, days are UTC days
-  const hourlySince = cur?.dimsHourlySince ?? today;
-  const splitOn = Object.keys(lines).some((id) => id !== "all");
   const teaser = !multi && Object.keys(lines).some(lineLocked);
-  const beforeHourly = splitOn && range.from < hourlySince;
-  const sinceText = fmtDate(hourlySince + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" });
-  const hourlyNote = beforeHourly ? t("Lines by source, QR code and tag have hours from {date} on.", { date: sinceText }) : null;
-  const timeNote = gran === "hour" ? hourlyNote : beforeHourly && !view.utc ? t("Before {date}, lines by source, QR code and tag are grouped by UTC day.", { date: sinceText }) : null;
 
   // checkboxes that pick the lines of the time charts (shared by both); they are the charts' legend too
-  const linePicks = (note: string | null, bars: boolean) => (
+  const linePicks = (bars: boolean) => (
     <div className="line-picks" role="group" aria-label={t("Lines on the chart")}>
       <label className="line-dim">
         <span className="muted">{t("Lines by")}</span>
@@ -418,7 +410,6 @@ export function StatsDashboard({
           {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")}
         </span>
       )}
-      {note && !teaser && <span className="muted line-note">{note}</span>}
     </div>
   );
 
@@ -528,7 +519,7 @@ export function StatsDashboard({
               {cmpTitle && !multi ? <> · {t("compared with {period}", { period: cmpTitle })}</> : ""}
             </span>
           </div>
-          {timeChart && teaser && <div className="chart-tools">{linePicks(null, gran === "hour")}</div>}
+          {timeChart && teaser && <div className="chart-tools">{linePicks(gran === "hour")}</div>}
           {timeChart && (
             <div className={teaser ? "locked-wrap" : undefined}>
               <div className={teaser ? "locked-content" : undefined} aria-hidden={teaser || undefined}>
@@ -538,7 +529,7 @@ export function StatsDashboard({
                   series={timeChart.series}
                   kind={gran === "hour" && !multi ? "bar" : "line"}
                   height={220}
-                  legend={teaser ? <span /> : showPicks ? linePicks(timeNote, gran === "hour") : undefined}
+                  legend={teaser ? <span /> : showPicks ? linePicks(gran === "hour") : undefined}
                 />
               </div>
               {teaser && <LockOverlay note={t("These lines are available on a higher plan")} />}
@@ -556,7 +547,7 @@ export function StatsDashboard({
               ticks={hourChart.ticks}
               series={hourChart.series}
               kind="bar"
-              legend={showPicks ? linePicks(hourlyNote, true) : undefined}
+              legend={showPicks ? linePicks(true) : undefined}
             />
           )}
         </div>
@@ -565,12 +556,6 @@ export function StatsDashboard({
       {level < 3 && !multi && <div className="dash-grid">{breakdownCard}</div>}
       <Gated need={3} level={level}>
         <>
-          {dimsLate && (
-            <div className="dash-note">
-              {t("Referrers, sources, devices and countries are recorded from {date} on; clicks before that count in the totals only.", { date: fmtDate(cur!.dimsSince!.slice(0, 10) + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" }) })}
-              {!view.utc && <> {t("Breakdowns are grouped by UTC day, so the period's edges can differ from your time zone by a few hours.")}</>}
-            </div>
-          )}
           <div className="dash-grid">
             <Card title={t("Referrers")} sub={t("where clicks came from")}>
               <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} />
