@@ -24,6 +24,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
+	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/notify"
@@ -216,6 +217,18 @@ func run() error {
 		return err
 	}
 	defer stopNotify()
+	// Audit log maintenance (docs/AUDIT.md): partitions ahead, deleted orgs/users after their grace period,
+	// archive + drop of months past AUDIT_RETENTION_MONTHS to AUDIT_ARCHIVE. AUDIT_JOB_INTERVAL: a Go
+	// duration (default 24h); "0" or "off" disables it (then run cmd/audit-archive from cron).
+	if every, err := loopInterval("AUDIT_JOB_INTERVAL", os.Getenv("AUDIT_JOB_INTERVAL"), 24*time.Hour, "24h"); err != nil {
+		return err
+	} else if every > 0 {
+		cfg, err := audit.ConfigFromEnv(context.Background())
+		if err != nil {
+			return fmt.Errorf("invalid audit configuration: %w", err)
+		}
+		go audit.RunLoop(context.Background(), cfg, every)
+	}
 
 	// Unified deployment: also serve the built React app from SERVE_UI. Unset = split (API only).
 	var handler http.Handler = router

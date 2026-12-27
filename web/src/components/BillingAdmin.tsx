@@ -197,6 +197,7 @@ export function featureName(f: string): string {
     api_token_ttls: t("API token lifetimes"),
     preview_refresh_min_days: t("Fastest link-preview refresh"),
     max_notification_subscriptions: t("Notification subscriptions"),
+    audit_days: t("Audit log, days"),
   };
   return names[f] ?? f;
 }

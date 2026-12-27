@@ -75,18 +75,21 @@ func oauthCallback(c *gin.Context) {
 	// Params arrive as query (GET redirect) or form body (Apple's form_post); FormValue covers both.
 	if c.Request.FormValue("error") != "" {
 		oauthFail(c, "denied")
+		authFailure(c, "auth.login.failed", "", "oauth_denied", http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	}
 	code := c.Request.FormValue("code")
 	next, verifier, link, err := parseOAuthState(c.Request.FormValue("state"))
 	if err != nil || code == "" {
 		oauthFail(c, "state")
+		authFailure(c, "auth.login.failed", "", "oauth_state", http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	}
 	ctx := c.Request.Context()
 	access, idToken, err := exchangeCode(ctx, p, code, verifier, oauthRedirectURI(c, p.name))
 	if err != nil {
 		oauthFail(c, "exchange")
+		authFailure(c, "auth.login.failed", "", "oauth_exchange", http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	}
 	var ext localauth.ExternalIdentity
@@ -97,6 +100,7 @@ func oauthCallback(c *gin.Context) {
 	}
 	if err != nil {
 		oauthFail(c, "userinfo")
+		authFailure(c, "auth.login.failed", "", "oauth_userinfo", http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	}
 
@@ -112,6 +116,9 @@ func oauthCallback(c *gin.Context) {
 			return
 		}
 		c.Redirect(http.StatusFound, appBaseURL(c)+"/settings?linked="+p.name)
+		if acc, aerr := localauth.ByID(ctx, uid); aerr == nil && acc != nil {
+			authSuccess(c, "auth.identity_linked", acc.ID, acc.Email, map[string]any{"provider": p.name})
+		}
 		return
 	}
 
@@ -119,12 +126,15 @@ func oauthCallback(c *gin.Context) {
 	switch {
 	case errors.Is(err, localauth.ErrLinkRequired):
 		oauthFail(c, "link_required")
+		authFailure(c, "auth.login.failed", ext.Email, "oauth_link_required", http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	case err != nil || acc == nil:
 		oauthFail(c, "failed")
+		authFailure(c, "auth.login.failed", ext.Email, "oauth_failed", http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	case acc.Status != utils.StatusActive:
 		oauthFail(c, "account_"+string(acc.Status))
+		authFailure(c, "auth.login.failed", acc.Email, "account_"+string(acc.Status), http.StatusFound, map[string]any{"method": "oauth:" + p.name})
 		return
 	}
 	sess, err := auth.GenerateSessionToken(auth.SessionSecret(), acc.ID, acc.Email, nil, sessionTTL)
@@ -134,6 +144,7 @@ func oauthCallback(c *gin.Context) {
 	}
 	// Hand the token to the SPA's callback route, which stores it and navigates to `next`.
 	c.Redirect(http.StatusFound, appBaseURL(c)+"/auth/callback?token="+url.QueryEscape(sess)+"&next="+url.QueryEscape(next))
+	authSuccess(c, "auth.login", acc.ID, acc.Email, map[string]any{"method": "oauth:" + p.name})
 }
 
 func oauthFail(c *gin.Context, reason string) {

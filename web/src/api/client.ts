@@ -6,6 +6,9 @@ import { t } from "../lib/i18n";
 import { localZone } from "../lib/period";
 import type {
   AdminOrg,
+  AuditArchiveFile,
+  AuditPage,
+  AuditQuery,
   BillingCatalog,
   BillingPeriod,
   BillingPreview,
@@ -611,6 +614,31 @@ export const api = {
     return { blob: await res.blob(), name: m?.[1] ?? `lnkby-stats.${format}` };
   },
 
+  // ---- audit log: the platform's (superadmin, orgId null) or one organization's (its admins) ----
+  auditLog: (orgId: string | null, q: AuditQuery) =>
+    request<AuditPage>(`${orgId ? `/organizations/${orgId}/audit` : "/audit"}?${auditParams(q)}`),
+  // The whole filtered result as CSV (streamed by the server).
+  auditExport: async (orgId: string | null, q: AuditQuery): Promise<{ blob: Blob; name: string }> => {
+    const { cursor: _c, offset: _o, limit: _l, ...rest } = q;
+    const res = await fetch(`${BASE}${orgId ? `/organizations/${orgId}/audit` : "/audit"}?${auditParams(rest)}&format=csv`, { headers: authHeaders() });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Export failed."));
+    }
+    const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+    return { blob: await res.blob(), name: m?.[1] ?? "lnkby-audit.csv" };
+  },
+  auditArchives: (orgId?: string) =>
+    request<{ files: AuditArchiveFile[]; configured: boolean }>(`/audit/archives${orgId ? `?org=${encodeURIComponent(orgId)}` : ""}`),
+  auditArchiveDownload: async (f: AuditArchiveFile): Promise<Blob> => {
+    const res = await fetch(`${BASE}/audit/archives/${encodeURIComponent(f.id)}/download`, { headers: authHeaders() });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Download failed."));
+    }
+    return res.blob();
+  },
+
   // ---- pages ----
 
   pageTemplates: () => request<PageTemplate[]>("/page-templates", { orgScoped: true }),
@@ -672,3 +700,15 @@ export const api = {
     return data as { path: string };
   },
 };
+
+function authHeaders(): Record<string, string> {
+  return session.token ? { Authorization: `Bearer ${session.token}` } : {};
+}
+
+function auditParams(q: AuditQuery): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  }
+  return p.toString();
+}

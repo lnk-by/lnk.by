@@ -390,6 +390,21 @@ func TestFailedRenewalsRetryThenFree(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 4, failed)
+
+	// the audit log: the plan the payment bought, three failed renewals, then the downgrade — by the system
+	count := func(sql string) int {
+		conn, err := shareddb.Get(ctx)
+		require.NoError(t, err)
+		defer conn.Release()
+		var n int
+		require.NoError(t, conn.QueryRow(ctx, sql, org).Scan(&n))
+		return n
+	}
+	assert.Equal(t, 1, count(`SELECT count(*) FROM audit_log WHERE org_id = $1 AND action = 'plan.changed' AND actor_system = 'billing'
+		AND changes->'plan'->>'before' = '0' AND changes->'plan'->>'after' = '1'`))
+	assert.Equal(t, 3, count(`SELECT count(*) FROM audit_log WHERE org_id = $1 AND action = 'subscription.renewal_failed' AND actor_kind = 'system'`))
+	assert.Equal(t, 1, count(`SELECT count(*) FROM audit_log WHERE org_id = $1 AND action = 'plan.changed' AND actor_system = 'billing.renewal'
+		AND changes->'plan'->>'after' = '0' AND changes->'reason'->>'after' = 'renewal payment failed'`))
 }
 
 func TestRetrySucceedsAfterDeclineIsLifted(t *testing.T) {

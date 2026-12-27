@@ -8,6 +8,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/customer"
 	"github.com/lnk.by/shared/service/entitlement"
@@ -41,7 +42,13 @@ func autoModerate(ctx context.Context, orgID, userID *uuid.UUID, reason string) 
 		return
 	}
 	if !entitlement.Unlimited(ent.MaxBlockedAttempts) && n >= ent.MaxBlockedAttempts {
-		_ = customer.SetStatus(ctx, *userID, utils.StatusBlocked, fmt.Sprintf("auto-blocked: %d flagged URL submissions (%s)", n, reason))
+		if customer.SetStatus(ctx, *userID, utils.StatusBlocked, fmt.Sprintf("auto-blocked: %d flagged URL submissions (%s)", n, reason)) == nil {
+			audit.Log(ctx, audit.Entry{
+				Action: "user.auto_blocked", OrgID: orgID, ObjectType: "user", ObjectID: userID.String(),
+				Actor:   &audit.Actor{Kind: audit.ActorSystem, System: "urlrisk"},
+				Changes: audit.Fields(map[string]any{"status": string(utils.StatusBlocked), "flaggedAttempts": n, "reason": reason}),
+			})
+		}
 	}
 }
 
@@ -101,6 +108,12 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	// offender; then refuse.
 	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID, userID)
 	_ = blocked.RecordDaily(ctx, time.Now())
+	if userID != nil { // a signed-in submitter; anonymous attempts are only in the moderation queue (volume)
+		audit.Log(ctx, audit.Entry{
+			Action: "link.flagged", OrgID: orgID, ObjectType: "link", ObjectLabel: target, Result: audit.ResultFailure,
+			Changes: audit.Fields(map[string]any{"target": target, "reason": v.Reason, "detector": v.Detector}),
+		})
+	}
 	moderate(ctx, orgID, userID, v.Reason)
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",

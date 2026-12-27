@@ -38,6 +38,7 @@ const EMPTY: Plan = {
   apiTokenTtls: "30d,90d,365d",
   previewRefreshMinDays: 30,
   maxNotificationSubscriptions: 0,
+  auditDays: 0,
   audience: "everyone",
   editors: "superadmin",
   section: "main",
@@ -145,6 +146,7 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "maxApiTokens", label: t("Max API tokens  (0 = no API, -1 = unlimited)") },
   { key: "previewRefreshMinDays", label: t("Fastest link-preview refresh, days  (≥ 1)") },
   { key: "maxNotificationSubscriptions", label: t("Max notification subscriptions  (-1 = unlimited)") },
+  { key: "auditDays", label: t("Audit log, days  (0 = none, -1 = unlimited)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [

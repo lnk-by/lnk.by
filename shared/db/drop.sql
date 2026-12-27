@@ -1,3 +1,11 @@
+DROP TABLE IF EXISTS audit_archive;
+DROP TABLE IF EXISTS audit_log CASCADE;
+DROP FUNCTION IF EXISTS audit_purge_org(UUID);
+DROP FUNCTION IF EXISTS audit_anonymize_user(UUID, TEXT);
+DROP FUNCTION IF EXISTS audit_ensure_partitions(INT);
+DROP FUNCTION IF EXISTS audit_ensure_partition(DATE);
+DROP FUNCTION IF EXISTS audit_log_append_only();
+
 DROP SCHEMA IF EXISTS notify CASCADE;
 DROP TABLE IF EXISTS form_submission;
 DROP TABLE IF EXISTS billing_fake_decline;

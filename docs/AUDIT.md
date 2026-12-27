@@ -1,0 +1,270 @@
+# Audit log
+
+Who did what, when, from where, and what changed. One append-only table, written by the API itself,
+readable by superadmins (everything) and by an organization's admins (their organization, within their
+plan's window). Old months are archived to files (S3 or a directory) and dropped from the database.
+
+Code: `shared/service/audit` (model, recording, queries, archive, job), `shared/httpapi/audit_*.go`
+(middleware, explicit entries, sign-in events, the API), `server/cmd/audit-archive`, web
+`components/AuditLog.tsx` + `routes/OrgAudit.tsx` / `routes/AdminAudit.tsx`. Schema: migration
+`0044_audit_log.sql`.
+
+## Model
+
+`audit_log`, partitioned by month on `occurred_at` (partitions `audit_log_yYYYYmMM`, UTC bounds; primary
+key `(occurred_at, id)`, ids are UUIDv7). One row per event:
+
+| Column | Meaning |
+|--------|---------|
+| `occurred_at` | when (UTC in the API, CSV and archives) |
+| `org_id`, `org_name` | the organization the event belongs to; NULL = platform-level (sign-ins, superadmin grants, the deletion of an organization). The name is a snapshot, so it survives renames and deletion |
+| `actor_kind` | `user`, `api_token`, `support`, `system`, `anonymous` (below) |
+| `actor_id`, `actor_email` | the user (snapshot of the email); for an API token, the token's owner |
+| `token_id`, `token_name` | API token entries: which token (name snapshot; never the secret) |
+| `actor_system` | system entries: the component (`billing`, `billing.renewal`, `urlrisk`, `audit`) |
+| `action` | dotted code, `<object>.<verb>`: `link.updated`, `member.role_changed`, `auth.login.failed`, … |
+| `object_type`, `object_id`, `object_label` | what was acted on; the label is a snapshot (a link's key, a campaign's name, a member's email) |
+| `changes` | JSONB `{field: {before, after, note}}`: only the fields that changed (below) |
+| `result`, `http_status` | `success` / `failure` (HTTP ≥ 400), and the status the caller got |
+| `route` | automatic entries: the route template, e.g. `PUT /shorturls/:id` |
+| `client_ip`, `user_agent`, `request_id` | from the request; `request_id` is also the `X-Request-Id` response header (a caller's own well-formed `X-Request-Id` is kept), so a support ticket can quote it |
+
+Indexes: org + time, actor + time, action prefix, object, IP, request id.
+
+### Actors
+
+- **user**: a signed-in person (session or dev login).
+- **api_token**: a request made with an API token; the entry names the token *and* its owner.
+- **support**: a platform superadmin acting inside an organization they are not a member of (a
+  superadmin who *is* a member acts as a user). Superadmins see their identity; the organization's admins
+  see "lnk.by support" with no email, id or IP, and can't search or sort support entries by actor or IP.
+- **system**: a background job (renewals, URL-risk auto-blocks, the audit job).
+- **anonymous**: added to the four kinds of the original plan, for events with no signed-in caller —
+  failed sign-ins, password-reset and sign-in-code requests.
+
+## What is recorded
+
+Three layers, one entry per request:
+
+1. **Explicit entries** for the actions that matter, with the readable before/after:
+   organizations (create, rename, status, settings, limits, content moved, deletion), membership
+   (invite, invite sent/canceled, join, role change, removal, member limits), superadmins (invite,
+   grant, revoke), plans and billing (plan changes incl. the superadmin override, plan catalog edits,
+   prices, billing settings, checkout, cancel/resume, renewals and failed renewals), system settings,
+   API tokens (name only), links (create, update, delete, claim, move, page/router change), QR codes,
+   pages, routers, campaigns, brand protections, URL moderation (allow/block), flagged URL attempts,
+   automatic account blocks, user accounts (status, limits, plan).
+   Most are produced generically from the `auditSpecs` table in `httpapi/audit_capture.go`: for a listed
+   route the middleware reads the object through its own GET route (an internal "twin" request with
+   the caller's credentials, not logged and not audited) before and after the handler and diffs the two.
+   Changes that happen inside a transaction are recorded *in that transaction* with
+   `audit.Record(ctx, tx, entry)`, so a rollback drops the entry too: organization deletion
+   (`org.deleted`), plan changes by billing and renewals, renewal results. `audit.Log` is the
+   non-transactional variant (errors are logged, never fail the request).
+2. **Automatic entries** (`api.post`, `api.put`, `api.patch`, `api.delete`) for every other mutating
+   request of a signed-in caller: route template, object id from the path, status — never the body.
+   Skipped: public high-volume and non-changing routes (`/go/…`, form submit, page preview, billing
+   quote, payment webhooks) and sign-in routes (recorded as `auth.*`). GETs are not recorded.
+3. **Sign-in events** (`auth.*`): `auth.login` (method `password`, `code`, `dev`, `oauth:google` /
+   `oauth:github` / `oauth:facebook`), `auth.login.failed` (reason: invalid credentials, unknown or
+   blocked account, unverified email, OAuth state/exchange errors, …), `auth.login.throttled`,
+   `auth.logout`, `auth.signup` / `auth.signup.failed`, `auth.email_verified` /
+   `auth.email_verification.failed`, `auth.password_reset.requested` / `.completed` / `.failed` /
+   `.throttled`, `auth.login_code.requested`, `auth.identity_linked` / `auth.identity_unlinked`,
+   `auth.extension_token_created`. They are platform-level (superadmins only). A failure names the
+   account only when the attempted email belongs to one; otherwise only a short SHA-256 of the
+   normalized email is kept (`changes.emailSha256`), so typos and probing don't fill the log with
+   strangers' addresses. The IP is always kept. With `AUTH_MODE=jwt` (Cognito) sign-in happens at the
+   identity provider and is not seen here.
+
+**No duplicates:** an explicit entry marks the request; the automatic entry is then skipped — unless the
+request failed (status ≥ 400), in which case the automatic failure entry is written as well. Known,
+intended pairs: a refused flagged URL (`link.flagged` plus the failed `api.post`), and choosing the free
+plan at checkout (`plan.changed` from the billing transaction plus `subscription.checkout`).
+
+Cost: the automatic entry is one INSERT after the handler. Measured locally: ~0.8 ms per mutating request
+(200 × PUT vs 200 × GET of the same route: 6.5 ms vs 5.7 ms including curl). The redirect (`/go`) is
+untouched.
+
+### Redaction
+
+`audit.Diff(before, after, opts…)` builds `changes` and never stores secrets:
+
+- secret fields — `password`, `passwordHash`, `secret`, `token`, `accessToken`, `refreshToken`,
+  `apiKey`, `authorization`, `cookie`, `session`, `privateKey`, `signature`, `code`, `otp`,
+  `webhookSecret`, `credentials`, … (also as suffixes, e.g. `smtpPassword`) — become
+  `{before: <was set>, after: <is set>, note: "redacted"}`;
+- content fields — `headers`, `body`, `payload`, form `submissions` / `answers` — become
+  `{note: "omitted"}` (they may hold personal data of third parties);
+- noise (`createdAt`, `updatedAt`, `lastUsedAt`) is skipped; long strings are cut at 500 characters;
+  large nested values are replaced by `"[large value]"`;
+- route-specific options: a system setting marked secret stores no value, a page's `configuration` is
+  omitted, invitation tokens appear only as `inv:<hash prefix>`.
+
+`audit.Redact` / `audit.IsSecret` are the building blocks; `TestRedaction` covers them.
+
+## Append-only
+
+A trigger on `audit_log` refuses UPDATE and DELETE (`insufficient_privilege`). The only exceptions are
+two `SECURITY DEFINER` functions that set a transaction-local flag (`audit.privileged`):
+
+- `audit_purge_org(org UUID)` — deletes a deleted organization's entries (after the grace period);
+- `audit_anonymize_user(uid UUID, label TEXT)` — replaces a deleted user's email snapshot (only the
+  `actor_email` and `object_label` columns may change).
+
+The archive job's `DROP TABLE` of a whole month partition is the only other removal. `TRUNCATE` is not
+caught by row triggers (the test helpers rely on it); in production revoke it from the application role:
+
+```sql
+REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM lnkby_app;
+```
+
+(the functions run as their owner, so purge/anonymize keep working).
+
+## API
+
+| Route | Who |
+|-------|-----|
+| `GET /audit` | superadmins: every entry; `org` filters by organization id or name |
+| `GET /organizations/:id/audit` | the organization's admins (members: 403), within the plan window; superadmins: everything |
+| `GET /audit/archives` | superadmins: archived files (`?org=` for one organization's), and whether an archive is configured |
+| `GET /audit/archives/:id/download` | superadmins: the file, streamed from the store, `X-Checksum-Sha256` header |
+
+Filters (every column): `from` / `to` (RFC 3339, or `YYYY-MM-DD` — a `to` date is inclusive), `actor`
+(email / token name / component substring, or a user id), `actorKind`, `action` (prefix: `member.`),
+`objectType`, `objectId`, `object` (label substring), `result`, `ip` (address or CIDR), `requestId`,
+`org`. Sorting: `sort` = `occurredAt` (default), `org`, `actor`, `actorKind`, `action`, `objectType`,
+`objectId`, `objectLabel`, `result`, `httpStatus`, `clientIp`; `order` = `desc` (default) / `asc`.
+
+Paging: `limit` up to 500 (default 100). Time order pages by keyset — `nextCursor` → `cursor` — and is
+cheap at any depth. Other orders page by `offset` (`nextOffset`), capped at 10,000 entries deep: narrow
+the filter (a date range) to go further. `format=csv` streams the whole filtered result (no cap) as CSV;
+cells that would start a spreadsheet formula are prefixed with `'`. Exports and archive downloads are
+themselves recorded (`audit.exported`, `audit.archive_downloaded`).
+
+### Plan window
+
+The entitlement `audit_days`: Free 0 (no audit view: 403), Starter 30, Pro 365, Enterprise -1
+(unlimited); composable in custom plans (0 / 30 / 365 / unlimited). It limits what an organization's
+admins *see*; entries are kept regardless of plan (retention below), so upgrading shows the history.
+The answer carries `windowDays`.
+
+## Retention and archive
+
+The job (`audit.RunJob`) runs in the server every `AUDIT_JOB_INTERVAL` (default `24h`; `off` disables
+it), or once via `cd server && go run ./cmd/audit-archive` (cron / a scheduled task — the AWS deployment
+has no long-running process; exits non-zero on failure). Each run, idempotently:
+
+1. creates the current and the next 2 months' partitions (entries also create theirs on demand);
+2. purges deleted organizations' entries after `AUDIT_DELETED_ORG_DAYS` (default 90);
+3. anonymizes deleted users after `AUDIT_DELETED_USER_DAYS` (default 90);
+4. archives every month older than `AUDIT_RETENTION_MONTHS` (default 13, so a full year back is always
+   in the database), then drops its partition.
+
+| Variable | Default | |
+|----------|---------|---|
+| `AUDIT_RETENTION_MONTHS` | 13 | months kept in the database |
+| `AUDIT_ARCHIVE` | unset | `s3://bucket/prefix/` or `file:///absolute/path/`. **Unset: nothing is archived and nothing is dropped** (a warning is logged) |
+| `AUDIT_JOB_INTERVAL` | 24h | server timer; `off` / `0` |
+| `AUDIT_DELETED_ORG_DAYS` | 90 | grace before a deleted organization's entries are purged |
+| `AUDIT_DELETED_USER_DAYS` | 90 | grace before a deleted user's email is replaced |
+
+### Archive format and verification
+
+Per month: `YYYY/MM/platform.jsonl.gz` (every entry of the month) and `YYYY/MM/org-<uuid>.jsonl.gz` (one
+per organization, so an organization's history can be handed over on its own). Gzip JSON Lines, one
+entry per line in the API's JSON shape, ordered by time.
+
+A month is dropped only when all of this holds, in order: every file is written to a temporary file while
+its SHA-256 and line count are computed; uploaded; **read back from the store** and its hash and line
+count compared; then, in one transaction, the partition is locked, its row count compared once more with
+the files, the files are recorded in `audit_archive` (month, organization, location, entries, sha256,
+bytes) and the partition is dropped. Any failure keeps the partition and the next run retries the whole
+month (files are overwritten; `audit_archive` rows are upserted), so the job is safe to re-run.
+
+### S3 setup
+
+The server uses its usual AWS credentials (role / environment). It needs on the prefix:
+`s3:PutObject`, `s3:GetObject` (the read-back and downloads). It never deletes.
+
+Recommended: a dedicated bucket with versioning and **Object Lock** (compliance or governance mode), so
+archived months can't be altered or deleted before the retention ends, and a lifecycle rule moving them
+to cheaper storage. Keep archives for 7 years (a common requirement for financial / security records;
+check what applies to you).
+
+Object Lock default retention (set when creating the bucket with Object Lock enabled):
+
+```json
+{
+  "ObjectLockEnabled": "Enabled",
+  "Rule": {
+    "DefaultRetention": { "Mode": "COMPLIANCE", "Years": 7 }
+  }
+}
+```
+
+Lifecycle (Glacier Instant Retrieval after 90 days, expiry after 7 years + a margin):
+
+```json
+{
+  "Rules": [
+    {
+      "ID": "audit-archive",
+      "Filter": { "Prefix": "audit/" },
+      "Status": "Enabled",
+      "Transitions": [ { "Days": 90, "StorageClass": "GLACIER_IR" } ],
+      "Expiration": { "Days": 2600 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 30 }
+    }
+  ]
+}
+```
+
+IAM policy for the server's role:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:PutObject", "s3:GetObject"],
+      "Resource": "arn:aws:s3:::lnkby-audit-archive/audit/*"
+    }
+  ]
+}
+```
+
+with `AUDIT_ARCHIVE=s3://lnkby-audit-archive/audit/`. (Glacier Instant Retrieval keeps downloads from
+the superadmin page working; deeper classes would need a restore first.)
+
+## Deleted organizations and users
+
+- **Organization deleted** (`DeleteCascade`): a platform-level `org.deleted` entry (name, plan, members
+  re-homed) is written in the deletion transaction; the organization's own entries are *kept*, still
+  under its id and name snapshot, so a superadmin can see what happened before. After
+  `AUDIT_DELETED_ORG_DAYS` the job removes them (`audit_purge_org`) unless the organization exists again;
+  the `org.deleted` entry itself stays.
+- **User deleted**: after `AUDIT_DELETED_USER_DAYS` their email snapshot becomes
+  `deleted user #<first 8 hex of the id>` (`audit_anonymize_user`), as actor and as object. What they
+  did stays attributable to the same pseudonymous id.
+- Archives are immutable by design: months already archived keep the original data. Answer erasure
+  requests for archived months by deleting the affected files where the law requires it (Object Lock in
+  governance mode allows a privileged delete; compliance mode does not — choose accordingly).
+
+## Privacy
+
+The log holds personal data (emails, IPs, user agents) for security and accountability (a legitimate
+interest under GDPR art. 6(1)(f)); it holds no passwords, tokens or form contents. Organization admins see
+only their organization's entries, without support staff identities. Unknown emails of failed sign-ins
+are stored only hashed.
+
+## Deferred
+
+- **Restoring an archived month** into the database for querying (today: download the files; they are
+  JSON Lines, so `zcat | jq` or loading them into a scratch table works).
+- **Tamper evidence**: a hash chain (each entry carries the hash of the previous one, per month) or
+  signed monthly manifests, on top of append-only + Object Lock.
+- **Notifications**: feeding selected actions (sign-in failures, role changes, superadmin grants) into the
+  notification service (`feature/notifications`) as events; the dotted action names were chosen to match.
+- Archive listing per organization for its own admins (today superadmins only).

@@ -14,6 +14,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/entitlement"
 )
 
@@ -486,7 +487,7 @@ func Checkout(ctx context.Context, in CheckoutInput, now time.Time) (CheckoutRes
 	case ChangeNew:
 		if pv.Change.ChargeMinor == 0 {
 			// a free plan (or one fully discounted): no payment, no subscription
-			err := withTx(ctx, func(tx pgx.Tx) error { return entitlement.SetOrgPlanTx(ctx, tx, in.OrgID, in.Plan) })
+			err := withTx(ctx, func(tx pgx.Tx) error { return setPlan(ctx, tx, in.OrgID, in.Plan, "", "free plan chosen") })
 			res.Status = "applied"
 			return res, err
 		}
@@ -602,7 +603,7 @@ func applyUpgrade(ctx context.Context, tx pgx.Tx, subID uuid.UUID, q Quote, now 
 		subID, q.Plan, string(q.Period), raw, now, q.Period.AddTo(now)).Scan(&orgID); err != nil {
 		return fmt.Errorf("failed to upgrade the subscription: %w", err)
 	}
-	return entitlement.SetOrgPlanTx(ctx, tx, orgID, q.Plan)
+	return setPlan(ctx, tx, orgID, q.Plan, "billing", "upgrade paid")
 }
 
 // HandleEvent applies a provider's report about one of our payments. It is idempotent: a payment that
@@ -671,7 +672,7 @@ func paid(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time
 		if _, err := tx.Exec(ctx, "UPDATE payment SET subscription = $2 WHERE id = $1", p.ID, subID); err != nil {
 			return err
 		}
-		return entitlement.SetOrgPlanTx(ctx, tx, p.OrgID, p.Quote.Plan)
+		return setPlan(ctx, tx, p.OrgID, p.Quote.Plan, "billing", "payment succeeded")
 	case KindProration:
 		if p.Subscription == nil {
 			return fmt.Errorf("proration payment %v has no subscription", p.ID)
@@ -732,4 +733,28 @@ func Resume(ctx context.Context, orgID uuid.UUID) (*Subscription, error) {
 		return nil, err
 	}
 	return GetSubscription(ctx, orgID)
+}
+
+// setPlan moves an organization to plan inside tx and records plan.changed in the same transaction. A
+// non-empty component attributes the change to the system (a payment event or the renewal loop) rather
+// than to whoever is signed in.
+func setPlan(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, plan int, component, reason string) error {
+	var from int
+	if err := tx.QueryRow(ctx, "SELECT plan FROM organization WHERE id = $1", orgID).Scan(&from); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if err := entitlement.SetOrgPlanTx(ctx, tx, orgID, plan); err != nil {
+		return err
+	}
+	if from == plan {
+		return nil
+	}
+	e := audit.Entry{
+		Action: "plan.changed", OrgID: &orgID, ObjectType: "organization", ObjectID: orgID.String(),
+		Changes: map[string]audit.Change{"plan": {Before: from, After: plan}, "reason": {After: reason}},
+	}
+	if component != "" {
+		e.Actor = &audit.Actor{Kind: audit.ActorSystem, System: component}
+	}
+	return audit.Record(ctx, tx, e)
 }

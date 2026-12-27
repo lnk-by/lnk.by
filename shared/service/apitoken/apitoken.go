@@ -51,6 +51,7 @@ type Owner struct {
 	OrganizationID uuid.UUID
 	CustomerID     uuid.UUID
 	Email          string
+	Name           string // the token's name (for the audit log)
 }
 
 // Looks reports whether raw has the shape of an API token (it may still be unknown or expired).
@@ -197,10 +198,10 @@ func Authenticate(ctx context.Context, raw string) (*Owner, error) {
 	defer conn.Release()
 	o := &Owner{}
 	var lastUsed *time.Time
-	err = conn.QueryRow(ctx, `SELECT t.id, t.organization_id, t.customer_id, c.email, t.last_used_at
+	err = conn.QueryRow(ctx, `SELECT t.id, t.organization_id, t.customer_id, c.email, t.name, t.last_used_at
 		FROM api_token t JOIN customer c ON c.id = t.customer_id
 		WHERE t.token_hash = $1 AND (t.expires_at IS NULL OR t.expires_at > now())`, hash(raw)).
-		Scan(&o.TokenID, &o.OrganizationID, &o.CustomerID, &o.Email, &lastUsed)
+		Scan(&o.TokenID, &o.OrganizationID, &o.CustomerID, &o.Email, &o.Name, &lastUsed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrUnknown
 	}

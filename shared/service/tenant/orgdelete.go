@@ -8,6 +8,7 @@ import (
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/audit"
 )
 
 // defaultOrgName is the personal organization a user gets at registration and, via auto-heal, again
@@ -179,7 +180,9 @@ func DeleteCascade(ctx context.Context, orgID uuid.UUID) ([]HealedMember, error)
 	// The org's own entitlement override bundle (organization.entitlement_id) is a leaf nothing else
 	// points to; capture it now so we can delete it after the org and not leak it.
 	var bundleID *string
-	if err := tx.QueryRow(ctx, "SELECT entitlement_id FROM organization WHERE id = $1", orgID).Scan(&bundleID); err != nil {
+	var orgName string
+	var orgPlan int
+	if err := tx.QueryRow(ctx, "SELECT entitlement_id, name, plan FROM organization WHERE id = $1", orgID).Scan(&bundleID, &orgName, &orgPlan); err != nil {
 		return nil, fmt.Errorf("failed to read organization bundle: %w", err)
 	}
 
@@ -213,6 +216,15 @@ func DeleteCascade(ctx context.Context, orgID uuid.UUID) ([]HealedMember, error)
 			return nil, fmt.Errorf("failed to re-home stranded member: %w", err)
 		}
 		healed = append(healed, HealedMember{CustomerID: cid, NewOrgID: o.ID})
+	}
+
+	// The audit entry commits with the deletion. It is platform-level (the organization is gone); the org's
+	// own entries stay for the grace period (AUDIT_DELETED_ORG_DAYS) and are then purged by the audit job.
+	if err := audit.Record(ctx, tx, audit.Entry{
+		Action: "org.deleted", ObjectType: "organization", ObjectID: orgID.String(), ObjectLabel: orgName,
+		Changes: audit.Fields(map[string]any{"name": orgName, "plan": orgPlan, "rehomedMembers": len(stranded)}),
+	}); err != nil {
+		return nil, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -278,6 +278,7 @@ the set was frozen (migration 0021):
 | `qr_stats` | bool | org | `/stats/summary` and the links export: QR scans vs link clicks and scans per QR code, per day, also below `stats_level` 3 (hours still need 3), so QR statistics can be sold on their own (migration 0036) |
 | `link_passwords` | bool | org | setting or changing a short link's password on create/update (removing one never is; links protected before a downgrade stay protected). Off on Free, on from Starter (migration 0041, docs/LINK_PASSWORD.md) |
 | `stats_history_days` | int | org | `GET /stats/summary` clamps `from`; the daily purge deletes older stats (+30 days grace; migration 0032) |
+| `audit_days` | int | org | `GET /organizations/:id/audit`: how many days back the org's admins see (0 = no audit view, -1 = unlimited; Free 0, Starter 30, Pro 365, Enterprise -1; superadmins always see everything; migration 0044, docs/AUDIT.md) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,
 Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pricing is settled.
