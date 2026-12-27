@@ -49,7 +49,7 @@ func TestParseImportCSVHeaders(t *testing.T) {
 	assert.Equal(t, "https://a.example/", r.Target)
 	assert.Equal(t, "hi", r.Key)
 	assert.Equal(t, 5, r.DailyLimit)
-	assert.Equal(t, time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC), r.ValidUntil)
+	assert.Equal(t, time.Date(2027, 1, 31, 23, 59, 59, 0, time.UTC), r.ValidUntil, "a date-only validUntil lasts through that day")
 	assert.Equal(t, []string{`column "Title" is not supported and was ignored`, `column "tags" is not supported and was ignored`}, p.Warnings)
 
 	// missing target column / duplicated column
@@ -85,6 +85,33 @@ func TestParseImportCSVCellErrorsAndDates(t *testing.T) {
 	for _, want := range []string{"validFrom", "totalLimit", "hourlyLimit"} {
 		assert.Contains(t, p.Rows[1].Err.Error(), want)
 	}
+}
+
+// A date-only validFrom is the start of the day and a date-only validUntil its last second, both in the
+// given zone (the web app sends the browser's); a time or an explicit zone is taken as written.
+func TestParseImportCSVDateOnlyBounds(t *testing.T) {
+	jerusalem, err := time.LoadLocation("Asia/Jerusalem")
+	require.NoError(t, err)
+	p, err := ParseImportCSV([]byte("target,validFrom,validUntil\n"+
+		"https://a.example/,2027-03-01,2027-03-31\n"+ // date only: whole days, Jerusalem time (UTC+2, then UTC+3 from 26 March)
+		"https://b.example/,2027-03-01 09:00,2027-03-31 12:00\n"+ // a time: as written
+		"https://c.example/,2027-03-01T00:00:00Z,2027-03-31T00:00:00Z\n"), jerusalem) // a zone: as written
+	require.NoError(t, err)
+	require.Len(t, p.Rows, 3)
+	for _, r := range p.Rows {
+		require.NoError(t, r.Err)
+	}
+	assert.Equal(t, time.Date(2027, 3, 1, 0, 0, 0, 0, jerusalem).UTC(), p.Rows[0].ValidFrom)
+	assert.Equal(t, time.Date(2027, 3, 31, 23, 59, 59, 0, jerusalem).UTC(), p.Rows[0].ValidUntil)
+	assert.Equal(t, time.Date(2027, 3, 31, 20, 59, 59, 0, time.UTC), p.Rows[0].ValidUntil, "summer time already applies on 31 March")
+	assert.Equal(t, time.Date(2027, 3, 1, 7, 0, 0, 0, time.UTC), p.Rows[1].ValidFrom)
+	assert.Equal(t, time.Date(2027, 3, 31, 9, 0, 0, 0, time.UTC), p.Rows[1].ValidUntil)
+	assert.Equal(t, time.Date(2027, 3, 31, 0, 0, 0, 0, time.UTC), p.Rows[2].ValidUntil)
+
+	// the same day as both bounds is a valid one-day window
+	p, err = ParseImportCSV([]byte("target,validFrom,validUntil\nhttps://a.example/,2027-03-31,2027-03-31\n"), nil)
+	require.NoError(t, err)
+	assert.True(t, p.Rows[0].ValidUntil.After(p.Rows[0].ValidFrom))
 }
 
 func TestParseImportCSVLimits(t *testing.T) {

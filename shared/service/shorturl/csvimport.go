@@ -315,9 +315,9 @@ func buildRow(rec, cols []string, line int, loc *time.Location) ImportRow {
 		case "campaign":
 			row.Campaign = v
 		case "validFrom":
-			row.ValidFrom, err = parseImportTime(v, loc)
+			row.ValidFrom, err = parseImportTime(v, loc, false)
 		case "validUntil":
-			row.ValidUntil, err = parseImportTime(v, loc)
+			row.ValidUntil, err = parseImportTime(v, loc, true)
 		case "totalLimit":
 			row.TotalLimit, err = parseLimit(v)
 		case "dailyLimit":
@@ -336,12 +336,20 @@ func buildRow(rec, cols []string, line int, loc *time.Location) ImportRow {
 }
 
 var importTimeLayouts = []string{
-	"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02",
+	"2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02 15:04",
 }
 
-// parseImportTime accepts RFC 3339 (with a zone) or an ISO-like date / date-time read in loc.
-func parseImportTime(s string, loc *time.Location) (time.Time, error) {
+// parseImportTime accepts RFC 3339 (with a zone) or an ISO-like date / date-time read in loc. A date
+// without a time is the start of that day, or with endOfDay (validUntil) its last second: "validUntil
+// 2027-03-31" means through March 31, not until it begins.
+func parseImportTime(s string, loc *time.Location, endOfDay bool) (time.Time, error) {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
+		return t.UTC(), nil
+	}
+	if t, err := time.ParseInLocation(time.DateOnly, s, loc); err == nil {
+		if endOfDay {
+			t = time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 0, loc)
+		}
 		return t.UTC(), nil
 	}
 	for _, l := range importTimeLayouts {
