@@ -28,6 +28,9 @@ export interface ShortURL {
   // The custom password page (a "password"-template page of the org) shown instead of the built-in
   // password form; null = the built-in one; omitted on update = unchanged.
   passwordPageId?: string | null;
+  // how long a browser stays unlocked after the right password, in seconds; 0 = ask every time, null = the
+  // platform default (GET /config linkPasswordRememberSeconds)
+  passwordRememberSeconds?: number | null;
   createdAt: string;
   updatedAt: string;
 }

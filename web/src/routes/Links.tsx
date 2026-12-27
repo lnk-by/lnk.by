@@ -4,7 +4,8 @@ import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
 import { anonStore } from "../lib/anonStore";
 import { loadEntitlements } from "../lib/entitlements";
-import { getShortUrlBase, shortUrl } from "../lib/config";
+import { getLinkPasswordRemember, getShortUrlBase, shortUrl } from "../lib/config";
+import { describeRemember, fromParts, REMEMBER_UNITS, toParts, UNIT_SECONDS, type RememberParts, type RememberUnit } from "../lib/remember";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
@@ -251,7 +252,9 @@ export default function Links() {
     error: string | null;
     pw: PasswordEdit;
     pwPage: string; // the custom password page's id, "" = the built-in form
+    remember: RememberParts; // "remember the unlock for"; an empty amount = the platform default
   } | null>(null);
+  const [rememberDefault, setRememberDefault] = useState(43200); // the platform default, seconds (GET /config)
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
   const [orgUtmDefault, setOrgUtmDefault] = useState<boolean | null>(null); // org's UTM passthrough default (null = unknown)
@@ -297,6 +300,7 @@ export default function Links() {
       });
     };
     setShortBase(await getShortUrlBase().catch(() => ""));
+    void getLinkPasswordRemember().then(setRememberDefault);
 
     if (!isLoggedIn) {
       setEnt(null);
@@ -519,6 +523,9 @@ export default function Links() {
         error: null,
         pw: { pw: "", clear: false },
         pwPage: su.passwordPageId ?? "",
+        remember: su.passwordRememberSeconds != null
+          ? toParts(su.passwordRememberSeconds)
+          : { amount: "", unit: toParts(rememberDefault).unit },
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
@@ -554,6 +561,11 @@ export default function Links() {
       setEditing({ ...editing, error: t("A destination URL is required.") });
       return;
     }
+    const remember = fromParts(editing.remember);
+    if ("error" in remember) {
+      setEditing({ ...editing, error: remember.error });
+      return;
+    }
     const pw = editing.pw.clear ? "" : editing.pw.pw;
     if (pw && [...pw].length < PW_MIN) {
       setEditing({ ...editing, error: t("The password must be at least {n} characters.", { n: PW_MIN }) });
@@ -571,6 +583,7 @@ export default function Links() {
         ...(pw && { password: pw }),
         ...(editing.pw.clear && { clearPassword: true }),
         passwordPageId: editing.pwPage || null,
+        passwordRememberSeconds: remember.seconds,
       };
       delete body.hasPassword;
       const saved = await api.updateShortURL(editing.key, body);
@@ -1219,6 +1232,9 @@ export default function Links() {
                 pages={pwPages}
                 pageId={passwordPageChoice(editing.pwPage, pwPages)}
                 onPageChange={(pwPage) => setEditing({ ...editing, pwPage })}
+                remember={editing.remember}
+                rememberDefault={rememberDefault}
+                onRememberChange={(remember) => setEditing({ ...editing, remember })}
               />
               {isLoggedIn && !editing.full.hasPassword && (
                 // A protected link has no target preview (crawlers get the password page's neutral card).
@@ -1330,6 +1346,9 @@ function PasswordControl({
   pages,
   pageId,
   onPageChange,
+  remember,
+  rememberDefault,
+  onRememberChange,
 }: {
   value: PasswordEdit;
   hasPassword: boolean;
@@ -1338,6 +1357,9 @@ function PasswordControl({
   pages: LandingPage[]; // the org's password pages
   pageId: string; // "" = the built-in form
   onPageChange: (id: string) => void;
+  remember: RememberParts;
+  rememberDefault: number; // seconds: what an empty amount means
+  onRememberChange: (v: RememberParts) => void;
 }) {
   // The password is shown only while the eye button is held down (mouse, touch or Space/Enter).
   const [peek, setPeek] = useState(false);
@@ -1412,26 +1434,104 @@ function PasswordControl({
           <UpgradeButton label={t("Upgrade")} />
         </div>
       )}
-      {choosesPasswordPage(hasPassword, value) && (
-        <div className="pw-row pw-page-row">
-          <label className="pw-page">
-            <span>{t("Password page")}</span>
-            <select value={pageId} onChange={(e) => onPageChange(e.target.value)}>
-              <option value="">{t("Default")}</option>
-              {pages.map((p) => (
-                <option key={p.id} value={p.id}>{p.name}</option>
-              ))}
-            </select>
-          </label>
-          {pageId ? (
-            <a className="linklike" href={`/pages/${encodeURIComponent(pageId)}`} target="_blank" rel="noopener">{t("Edit page ↗")}</a>
-          ) : (
-            <a className="linklike" href="/pages?create=password" target="_blank" rel="noopener" title={t("Your own page around the password field: logo, texts and colors.")}>
-              {t("Create one ↗")}
-            </a>
-          )}
-        </div>
+      {(allowed || hasPassword) && (
+        <PasswordOptions
+          active={choosesPasswordPage(hasPassword, value)}
+          pages={pages}
+          pageId={pageId}
+          onPageChange={onPageChange}
+          remember={remember}
+          rememberDefault={rememberDefault}
+          onRememberChange={onRememberChange}
+        />
       )}
     </div>
+  );
+}
+
+function unitLabel(u: RememberUnit): string {
+  switch (u) {
+    case "minutes": return t("minutes");
+    case "hours": return t("hours");
+    default: return t("days");
+  }
+}
+
+// The options of a protected link, under the password box: how long a browser stays unlocked and which
+// page asks for the password. Always shown, so they can be found; disabled until the link has (or is
+// getting) a password.
+function PasswordOptions({
+  active,
+  pages,
+  pageId,
+  onPageChange,
+  remember,
+  rememberDefault,
+  onRememberChange,
+}: {
+  active: boolean;
+  pages: LandingPage[];
+  pageId: string;
+  onPageChange: (id: string) => void;
+  remember: RememberParts;
+  rememberDefault: number;
+  onRememberChange: (v: RememberParts) => void;
+}) {
+  const amount = remember.amount.trim();
+  const parsed = fromParts(remember);
+  const perUnit = rememberDefault / UNIT_SECONDS[remember.unit];
+  let hint: string;
+  if ("error" in parsed) hint = parsed.error;
+  else if (amount === "") hint = t("Empty: the default ({duration}). 0: ask every time.", { duration: describeRemember(rememberDefault) });
+  else if (parsed.seconds === 0) hint = t("Visitors enter the password on every click.");
+  else hint = t("0: ask every time.");
+  return (
+    <>
+      <div className={"pw-row pw-remember-row" + (active ? "" : " pw-off")}>
+        <label className="pw-page">
+          <span>{t("Remember the unlock for")}</span>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            className="pw-remember-num"
+            value={remember.amount}
+            placeholder={Number.isInteger(perUnit) ? String(perUnit) : ""}
+            disabled={!active}
+            aria-invalid={"error" in parsed}
+            onChange={(e) => onRememberChange({ ...remember, amount: e.target.value })}
+          />
+        </label>
+        <select
+          value={remember.unit}
+          disabled={!active}
+          aria-label={t("Unit")}
+          onChange={(e) => onRememberChange({ ...remember, unit: e.target.value as RememberUnit })}
+        >
+          {REMEMBER_UNITS.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
+        </select>
+        {active && <span className={"pw-hint" + ("error" in parsed ? " pw-hint-error" : "")}>{hint}</span>}
+      </div>
+      <div className={"pw-row pw-page-row" + (active ? "" : " pw-off")}>
+        <label className="pw-page">
+          <span>{t("Password page")}</span>
+          <select value={pageId} disabled={!active} onChange={(e) => onPageChange(e.target.value)}>
+            <option value="">{t("Default")}</option>
+            {pages.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </label>
+        {pageId ? (
+          <a className="linklike" href={`/pages/${encodeURIComponent(pageId)}`} target="_blank" rel="noopener">{t("Edit page ↗")}</a>
+        ) : (
+          <a className="linklike" href="/pages?create=password" target="_blank" rel="noopener" title={t("Your own page around the password field: logo, texts and colors.")}>
+            {t("Create one ↗")}
+          </a>
+        )}
+      </div>
+      {!active && <div className="pw-hint">{t("Set a password to choose these.")}</div>}
+    </>
   );
 }

@@ -1196,3 +1196,9 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 .pw-control .pw-eye:disabled { opacity: .35; cursor: default; }
 .pw-control .pw-page { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--slate); min-width: 0; }
 .pw-control .pw-page select { min-width: 0; max-width: 260px; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.pw-control .pw-remember-row select { padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.pw-control .pw-remember-num { width: 76px; padding: 7px 9px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); }
+.pw-control .pw-remember-num[aria-invalid="true"] { border-color: var(--danger, #c0392b); }
+.pw-control .pw-hint { font-size: 12px; color: var(--slate-2); }
+.pw-control .pw-hint-error { color: var(--danger, #c0392b); }
+.pw-control .pw-off label, .pw-control .pw-off select, .pw-control .pw-off input { opacity: .55; }
