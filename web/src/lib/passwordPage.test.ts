@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LandingPage } from "../api/types";
-import { choosesPasswordPage, passwordPageChoice, passwordPages } from "./passwordPage";
+import { choosesPasswordPage, passwordPageChoice, passwordPages, showPagePreview, showsPasswordPage } from "./passwordPage";
 
 const page = (id: string, name: string, template: string) => ({ id, name, template }) as LandingPage;
 
@@ -25,5 +25,25 @@ describe("password pages", () => {
     expect(passwordPageChoice("gone", pw)).toBe("");
     expect(passwordPageChoice(null, pw)).toBe("");
     expect(passwordPageChoice(undefined, pw)).toBe("");
+  });
+});
+
+describe("password page usage and preview", () => {
+  it("counts a link only while it is protected", () => {
+    expect(showsPasswordPage({ hasPassword: true, passwordPageId: "p1" }, "p1")).toBe(true);
+    expect(showsPasswordPage({ hasPassword: false, passwordPageId: "p1" }, "p1")).toBe(false); // password removed
+    expect(showsPasswordPage({ hasPassword: true, passwordPageId: "p2" }, "p1")).toBe(false);
+    expect(showsPasswordPage({ hasPassword: true, passwordPageId: null }, "p1")).toBe(false);
+  });
+
+  it("previews in a sandboxed frame that can run the eye button but not submit the form", () => {
+    const doc = document.implementation.createHTMLDocument("");
+    showPagePreview({ document: doc } as unknown as Window, "<form><input></form>", "Members", "Preview note", "rtl");
+    const frame = doc.querySelector("iframe")!;
+    expect(doc.title).toBe("Members");
+    expect(doc.documentElement.dir).toBe("rtl");
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame.srcdoc).toBe("<form><input></form>");
+    expect(doc.body.textContent).toContain("Preview note");
   });
 });
