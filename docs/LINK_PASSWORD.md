@@ -106,14 +106,14 @@ page editor like any other page.
 
 ## How long an unlock lasts
 
-Each link chooses it in the editor's Password section ("Remember the unlock for": a number and minutes, hours
-or days), stored as `shorturl.password_remember_seconds`:
+Each link chooses it in the editor's Password section ("Remember the unlock for": a number and seconds, minutes,
+hours or days), stored as `shorturl.password_remember_seconds`:
 
 | Value | Meaning |
 |---|---|
 | empty (`NULL`) | The platform default: `LINK_PASSWORD_REMEMBER` (`90m`, `12h`, `7d`; `0` = ask every time), or 12 hours when unset or invalid. `GET /config` reports it as `linkPasswordRememberSeconds`. |
 | `0` | Ask every time: no cookie is set, so every click asks for the password. A 15-minute token is still minted for an interstitial landing page's button. |
-| 60 … 31,536,000 | That many seconds, up to 365 days. |
+| 1 … 31,536,000 | That many seconds, up to 365 days. |
 
 - The API field is `passwordRememberSeconds` (omitted on update = unchanged, `null` = the default).
 - A shorter choice applies at once: a cookie whose expiry is later than now + the link's current duration is

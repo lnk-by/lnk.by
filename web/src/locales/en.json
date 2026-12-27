@@ -171,6 +171,10 @@
     "one": "{count} scan",
     "other": "{count} scans"
   },
+  "{count} seconds": {
+    "one": "{count} second",
+    "other": "{count} seconds"
+  },
   "{count} selected": {
     "one": "{count} selected",
     "other": "{count} selected"

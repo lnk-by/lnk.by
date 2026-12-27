@@ -8,7 +8,8 @@ describe("remember the unlock for", () => {
     expect(toParts(43200)).toEqual({ amount: "12", unit: "hours" });
     expect(toParts(5400)).toEqual({ amount: "90", unit: "minutes" });
     expect(toParts(0)).toEqual({ amount: "0", unit: "hours" });
-    expect(toParts(90)).toEqual({ amount: "2", unit: "minutes" }); // not whole minutes: rounded up
+    expect(toParts(90)).toEqual({ amount: "90", unit: "seconds" });
+    expect(toParts(120)).toEqual({ amount: "2", unit: "minutes" });
   });
 
   it("turns the number and unit into seconds, empty meaning the default", () => {
@@ -17,6 +18,7 @@ describe("remember the unlock for", () => {
     expect(fromParts({ amount: "0", unit: "days" })).toEqual({ seconds: 0 });
     expect(fromParts({ amount: "12", unit: "hours" })).toEqual({ seconds: 43200 });
     expect(fromParts({ amount: "30", unit: "minutes" })).toEqual({ seconds: 1800 });
+    expect(fromParts({ amount: "45", unit: "seconds" })).toEqual({ seconds: 45 });
     expect(fromParts({ amount: "365", unit: "days" })).toEqual({ seconds: MAX_REMEMBER_SECONDS });
   });
 
@@ -26,10 +28,11 @@ describe("remember the unlock for", () => {
     }
     expect(fromParts({ amount: "366", unit: "days" })).toHaveProperty("error");
     expect(fromParts({ amount: "8761", unit: "hours" })).toHaveProperty("error");
+    expect(fromParts({ amount: String(MAX_REMEMBER_SECONDS + 1), unit: "seconds" })).toHaveProperty("error");
   });
 
   it("round-trips", () => {
-    for (const s of [0, 60, 1800, 3600, 43200, 86400, 30 * 86400, MAX_REMEMBER_SECONDS]) {
+    for (const s of [0, 1, 45, 60, 90, 1800, 3600, 43200, 86400, 30 * 86400, MAX_REMEMBER_SECONDS]) {
       expect(fromParts(toParts(s))).toEqual({ seconds: s });
     }
   });
@@ -38,6 +41,7 @@ describe("remember the unlock for", () => {
     expect(describeRemember(43200)).toBe("12 hours");
     expect(describeRemember(2 * 86400)).toBe("2 days"); // (plural forms load with the app catalog)
     expect(describeRemember(5400)).toBe("90 minutes");
+    expect(describeRemember(45)).toBe("45 seconds");
     expect(describeRemember(0)).toBe("ask every time");
   });
 });

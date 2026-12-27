@@ -1451,6 +1451,7 @@ function PasswordControl({
 
 function unitLabel(u: RememberUnit): string {
   switch (u) {
+    case "seconds": return t("seconds");
     case "minutes": return t("minutes");
     case "hours": return t("hours");
     default: return t("days");

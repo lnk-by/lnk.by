@@ -1196,6 +1196,7 @@
   "This link is password-protected.": "Эта ссылка защищена паролем.",
   "This organization": "Эта организация",
   "This page is for platform superadmins only.": "Эта страница доступна только суперадминистраторам платформы.",
+  "This page only sets how the password prompt looks. The password itself is set on each link: Edit link → Password.": "Эта страница задаёт только внешний вид запроса пароля. Сам пароль задаётся в каждой ссылке: «Изменить ссылку» → «Пароль».",
   "This page stands in for a payment provider. No card is needed and no money moves.": "Эта страница заменяет платёжную систему. Карта не нужна, деньги не списываются.",
   "This payment is already paid.": "Этот платёж уже оплачен.",
   "This payment was declined.": "Этот платёж отклонён.",
@@ -1445,6 +1446,7 @@
   "request time — now.getHours(), now.getDayOfWeek() …": "время запроса — now.getHours(), now.getDayOfWeek() …",
   "required": "обязательный",
   "scans": "сканирования",
+  "seconds": "секунд",
   "seconds; 0 = unlimited": "секунды; 0 = без ограничений",
   "soon": "скоро",
   "summed over the period": "сумма за период",
@@ -1574,6 +1576,12 @@
     "few": "{count} сканирования",
     "many": "{count} сканирований",
     "other": "{count} сканирования"
+  },
+  "{count} seconds": {
+    "one": "{count} секунда",
+    "few": "{count} секунды",
+    "many": "{count} секунд",
+    "other": "{count} секунды"
   },
   "{count} selected": "Выбрано: {count}",
   "{count} short links": {

@@ -1182,6 +1182,7 @@
   "This link is password-protected.": "קישור זה מוגן בסיסמה.",
   "This organization": "הארגון הזה",
   "This page is for platform superadmins only.": "הדף הזה מיועד למנהלי־על של הפלטפורמה בלבד.",
+  "This page only sets how the password prompt looks. The password itself is set on each link: Edit link → Password.": "הדף הזה קובע רק את מראה בקשת הסיסמה. הסיסמה עצמה נקבעת בכל קישור: עריכת קישור ← סיסמה.",
   "This page stands in for a payment provider. No card is needed and no money moves.": "הדף הזה מחליף ספק תשלומים. לא צריך כרטיס ושום כסף לא עובר.",
   "This payment is already paid.": "התשלום הזה כבר שולם.",
   "This payment was declined.": "התשלום הזה נדחה.",
@@ -1426,6 +1427,7 @@
   "request time — now.getHours(), now.getDayOfWeek() …": "זמן הבקשה — now.getHours(), now.getDayOfWeek() …",
   "required": "חובה",
   "scans": "סריקות",
+  "seconds": "שניות",
   "seconds; 0 = unlimited": "שניות; 0 = ללא הגבלה",
   "soon": "בקרוב",
   "summed over the period": "סכום לתקופה",
@@ -1538,6 +1540,11 @@
     "one": "סריקה אחת",
     "two": "שתי סריקות",
     "other": "{count} סריקות"
+  },
+  "{count} seconds": {
+    "one": "שנייה אחת",
+    "two": "שתי שניות",
+    "other": "{count} שניות"
   },
   "{count} selected": "{count} נבחרו",
   "{count} short links": {
