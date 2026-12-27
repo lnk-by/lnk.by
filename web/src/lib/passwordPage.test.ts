@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LandingPage } from "../api/types";
-import { choosesPasswordPage, passwordPageChoice, passwordPages, showPagePreview, showsPasswordPage } from "./passwordPage";
+import { choosesPasswordPage, continueExplainer, passwordPageChoice, passwordPages, showPagePreview, showsPasswordPage, withContinueExplainer } from "./passwordPage";
 
 const page = (id: string, name: string, template: string) => ({ id, name, template }) as LandingPage;
 
@@ -38,12 +38,47 @@ describe("password page usage and preview", () => {
 
   it("previews in a sandboxed frame that can run the eye button but not submit the form", () => {
     const doc = document.implementation.createHTMLDocument("");
-    showPagePreview({ document: doc } as unknown as Window, "<form><input></form>", "Members", "Preview note", "rtl");
+    const texts = { note: "Preview note", explain: "Only a preview", ok: "OK" };
+    showPagePreview({ document: doc } as unknown as Window, "<body><form><input></form></body>", "Members", texts, "rtl");
     const frame = doc.querySelector("iframe")!;
     expect(doc.title).toBe("Members");
     expect(doc.documentElement.dir).toBe("rtl");
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
-    expect(frame.srcdoc).toBe("<form><input></form>");
+    expect(frame.srcdoc).toMatch(/^<body><form><input><\/form><script>\(function continueExplainer/);
     expect(doc.body.textContent).toContain("Preview note");
+  });
+});
+
+describe("Continue in the preview", () => {
+  const texts = { note: "n", explain: "Visitors go on to the target </script> <!--", ok: "Got it" };
+  const dialog = () => document.querySelector(".lnkby-preview-explain");
+  const fire = (el: Element, e: Event) => el.dispatchEvent(e);
+
+  it("the script cannot be closed early by the texts", () => {
+    const s = withContinueExplainer("<body></body>", texts, "ltr");
+    const code = s.slice(s.indexOf("<script>") + 8, s.lastIndexOf("</script>"));
+    expect(code).not.toMatch(/<\/script|<!--/i);
+  });
+
+  it("explains on the button and on Enter; OK, Escape and the backdrop close it", () => {
+    document.body.innerHTML = `<form><input id="pw"><button class="pw-submit" type="submit">Continue</button></form>`;
+    continueExplainer({ explain: "Visitors go on to the target", ok: "Got it", dir: "ltr" });
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true });
+    fire(document.querySelector(".pw-submit")!, click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(dialog()?.textContent).toContain("Visitors go on to the target");
+    (dialog()!.querySelector("button") as HTMLButtonElement).click();
+    expect(dialog()).toBeNull();
+
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    fire(document.getElementById("pw")!, enter);
+    expect(enter.defaultPrevented).toBe(true);
+    expect(dialog()).not.toBeNull();
+    fire(document.body, new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(dialog()).toBeNull();
+
+    fire(document.querySelector(".pw-submit")!, new MouseEvent("click", { bubbles: true, cancelable: true }));
+    fire(dialog()!, new MouseEvent("click", { bubbles: true }));
+    expect(dialog()).toBeNull();
   });
 });

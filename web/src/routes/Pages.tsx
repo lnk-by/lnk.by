@@ -219,7 +219,17 @@ export default function Pages() {
     if (!win) return;
     try {
       const html = previews[page.id] ?? (await api.previewPage(page.template, page.configuration as Record<string, unknown>));
-      showPagePreview(win, html, page.name, t("Preview: visitors of a protected link see this page; the password works only there."), uiDir());
+      showPagePreview(
+        win,
+        html,
+        page.name,
+        {
+          note: t("Preview: visitors of a protected link see this page; the password works only there."),
+          explain: t("This is only a preview. On the real page, a visitor who enters the link's password and presses Continue goes on to the link's target."),
+          ok: t("OK"),
+        },
+        uiDir(),
+      );
     } catch {
       win.close();
       setError(t("Preview unavailable — is the server running?"));

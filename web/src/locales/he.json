@@ -1183,6 +1183,7 @@
   "This destination looks like a signed URL, so no parameters are added to it.": "כתובת היעד נראית כמו כתובת חתומה, ולכן לא מוסיפים לה פרמטרים.",
   "This invitation has expired — ask an admin to send a new one.": "תוקף ההזמנה פג — יש לבקש ממנהל לשלוח הזמנה חדשה.",
   "This invitation link is not valid.": "קישור ההזמנה הזה אינו תקין.",
+  "This is only a preview. On the real page, a visitor who enters the link's password and presses Continue goes on to the link's target.": "זו רק תצוגה מקדימה. בדף האמיתי, מבקר שמזין את סיסמת הקישור ולוחץ על „המשך” עובר ליעד של הקישור.",
   "This link is password-protected.": "קישור זה מוגן בסיסמה.",
   "This organization": "הארגון הזה",
   "This page is for platform superadmins only.": "הדף הזה מיועד למנהלי־על של הפלטפורמה בלבד.",

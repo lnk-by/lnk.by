@@ -1197,6 +1197,7 @@
   "This destination looks like a signed URL, so no parameters are added to it.": "Этот адрес похож на подписанный URL, поэтому параметры к нему не добавляются.",
   "This invitation has expired — ask an admin to send a new one.": "Срок действия приглашения истёк — попросите администратора отправить новое.",
   "This invitation link is not valid.": "Эта ссылка-приглашение недействительна.",
+  "This is only a preview. On the real page, a visitor who enters the link's password and presses Continue goes on to the link's target.": "Это только предпросмотр. На настоящей странице посетитель, который вводит пароль ссылки и нажимает «Продолжить», переходит к цели ссылки.",
   "This link is password-protected.": "Эта ссылка защищена паролем.",
   "This organization": "Эта организация",
   "This page is for platform superadmins only.": "Эта страница доступна только суперадминистраторам платформы.",
