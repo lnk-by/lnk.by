@@ -1,7 +1,9 @@
 # Click events: one raw row per click instead of counter tables
 
-Status: **agreed direction, not implemented** (December 2026). Supersedes the deferred "stats compaction"
-idea and the counter redesign in [STATS_COUNTERS.md](STATS_COUNTERS.md).
+Status: **implemented** on branch `feature/click-events` (migration 0045, December 2026). Supersedes the
+deferred "stats compaction" idea and the counter redesign in [STATS_COUNTERS.md](STATS_COUNTERS.md). The
+"Design" and "Benchmark" sections are the proposal as measured; [What was built](#what-was-built) records
+the decisions and where the code differs from the proposal.
 
 ## Problem
 
@@ -41,6 +43,68 @@ Today every click runs about six counter `UPDATE`s on shared rows (`total_count`
 
 Infrastructure note: production's RDS volume is 20 GB gp2 (`manage-infra.yml`); switch to gp3
 (3,000 IOPS baseline at any size, slightly cheaper). 20 GB holds about 80M kept clicks.
+
+## What was built
+
+Decisions (December 2026):
+
+* **A. Raw rows only, no rollup yet.** Every statistic is a query on `click_event`. All summary and export
+  reads go through one internal layer (`shared/service/stats/query.go`: `clicksCTE`), so a nightly
+  `click_daily` can be put behind it later without changing the API or the UI.
+* **B. Lifetime totals survive retention.** Before a month's partition is dropped, its clicks are added to
+  `shorturl.archived_clicks`. Lifetime totals and total limits are `archived_clicks + count(*)`. The
+  redirect still writes one `INSERT`.
+* **C. Retention per plan, enforced on read.** Months are kept as long as the longest finite plan needs
+  (`statsHistoryDays` + 30 days grace, at least 30). A shorter plan is enforced when stats are read:
+  `ClampHistory` for summary and export, and the `since` argument of the per-link `Retrieve`. A dropped
+  month that holds clicks of organizations whose plan keeps stats without limit is archived first, one
+  gzip JSON Lines file per organization, then read back and verified (line count and SHA-256) and recorded
+  in `click_archive`. Without `CLICK_ARCHIVE` such a month is kept and a warning is logged: nothing is
+  discarded silently.
+* **D. Start fresh.** No backfill: migration 0045 drops the counter tables and their data.
+
+Schema (`shared/db/migrations/0045_click_events.sql`, mirrored in `create.sql`):
+
+| column | |
+|---|---|
+| `ts` | partition key (monthly partitions `click_event_yYYYYmMM`) |
+| `key` | the short link (the `shorturl` primary key) |
+| `org_id` | the link's organization, read from `shorturl` at insert time |
+| `bot` | bots are stored too: they count for limits and are shown separately |
+| `country`, `referrer`, `device`, `os`, `browser` | normalized as before (`ClickOf`); the referrer is a host |
+| `qr` | a QR scan's ref; a ref not registered on the link is stored as `(unknown)`; NULL = not a QR scan |
+| `ref`, `utm_source`, `utm_medium`, `utm_campaign` | visitor-supplied tags, sanitized and bounded to 64 characters |
+
+Indexes are `(key, ts)` and `(org_id, ts)`. Partitions are created with
+`autovacuum_vacuum_insert_scale_factor = 0.02`.
+
+Differences from the proposal:
+
+* **No IP and no visitor id yet.** Unique visitors need a privacy decision first (a salted hash rotated
+  daily, or none at all). A nullable column can be added later without rewriting anything.
+* **No foreign key to `shorturl`.** Triggers on `shorturl` keep `click_event` consistent instead: deleting
+  a link deletes its clicks (a custom key created again starts from zero), and moving a link to another
+  organization (or claiming a guest link) moves its clicks' `org_id`.
+* **Grouping happens in the viewer's time zone** (`ts AT TIME ZONE $tz`), for the breakdowns too. They
+  were per UTC day before. The summary's `dimsSince` and `dimsHourlySince` fields are gone, because every
+  breakdown now has full resolution from the first click.
+* **The per-day distinct-value cap is gone.** It existed to bound the counter tables. Raw rows grow with
+  clicks, not with distinct values, and the summary still folds the long tail into `(other)` past the top
+  100 values.
+* **Limits.** `RetrieveValidSQL` counts rows only for the limits that are set. An unset limit is
+  `2147483647`, so a common redirect reads no click rows. The day and hour are UTC.
+* **Partitions on demand.** The click job keeps two months ahead. If an insert still finds no partition
+  (on AWS, where the job doesn't run), `Process` creates it and retries.
+
+Operations:
+
+* The click job runs in the standalone server every `STATS_PURGE_INTERVAL` (default `24h`; `off`
+  disables it). It creates partitions ahead, folds expired months into `archived_clicks`, archives them
+  where needed and drops them.
+* `CLICK_ARCHIVE`: `s3://bucket/prefix/` or `file:///absolute/dir/` (the same store types as
+  `AUDIT_ARCHIVE`). Files are `clicks/YYYY/MM/org-<id>.jsonl.gz`.
+* Not scheduled on AWS yet. The lambdas create partitions on demand, but nothing drops old months there.
+  Follow-up: a scheduled lambda, like the preview refresh.
 
 ## Benchmark
 

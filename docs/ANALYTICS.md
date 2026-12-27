@@ -3,6 +3,12 @@
 Branch: `feature/analytics-referrers-compare` (from `main` @ d0ed99e). Status: **implemented** (phases below); not yet
 merged. The checklist at the end tracks what is done, so the work can be resumed from this file alone.
 
+> **Storage superseded (migration 0045).** Clicks are now stored as one raw row each in `click_event`, and every
+> statistic is a query on it: see [CLICK_EVENTS.md](CLICK_EVENTS.md). The counter and breakdown tables described
+> below (`total_count`, `daily_count`, `hourly_count`, `bot_hourly_count`, `click_dim_*`, `useragent_count`,
+> `country_count`) and the purge are gone. The API, the goals and the UI described here still apply, except that
+> breakdowns are now in the viewer's time zone and `dimsSince` / `dimsHourlySince` were removed.
+
 ## Goals (from the product owner)
 
 1. Click stats by **referrer host**.
@@ -157,17 +163,15 @@ The receivers classify bot vs human with the user-agent parser already in use.
   "dims": {"referrer": {"x.com": 40}, "country": {}, "device": {}, "os": {}, "browser": {},
            "source": {"qr": 10, "link": 1190}, "qr": {"flyer": 7}, "ref": {}, "utm_source": {}},
   "dimsByDay": {"source": {"qr": {"2026-12-01": 3}, "link": {"2026-12-01": 37}},   // source, qr and tags; local dates
-                "qr": {"flyer": {"2026-12-01": 3}}},                                // from dimsHourlySince, UTC days before
+                "qr": {"flyer": {"2026-12-01": 3}}},
   "dimsByHourDate": {"source": {"qr": {"2026-12-01": [0, 1, "..."]}}, "qr": {}},    // local date -> 24 hours
   "dimsByHour": {"source": {"qr": {"18": 2}}, "qr": {"flyer": {"18": 2}}},          // local hour of day
-  "dimsHourlySince": "2026-12-20",                                                   // hourly breakdowns start
-  "links": [{"key": "abc", "clicks": 600}], "campaigns": [{"id": "...", "clicks": 900}],
-  "dimsSince": "2026-12-19"                // first day the breakdown table has data
+  "links": [{"key": "abc", "clicks": 600}], "campaigns": [{"id": "...", "clicks": 900}]
 }
 ```
 
-Timezone: day/hour series are rebuilt from hourly rows shifted to `tz`, so they are exact. Breakdowns are stored per
-UTC day, so with a non-UTC `tz` their range edges can be off by the offset (under a day); acceptable and documented.
+Timezone: every series, breakdowns included, is grouped in `tz` from the raw clicks (since migration 0045), so all
+of them are exact.
 
 Comparison needs no extra endpoint: the UI requests the summary once per series (current + previous period, or up
 to 5 links/campaigns).
@@ -229,7 +233,7 @@ The scope, range and time zone of `/stats/summary`, as granular rows instead of 
 | `links` | each link: key, target, campaign, status, created_at, clicks, bots (+ qr_scans at level 3) | 1 |
 | `daily` | local date × link: clicks, bots | 2 |
 | `hourly` | local hour × link: clicks, bots | 3 |
-| `breakdowns` | UTC day × link × dimension × value: clicks | 3 |
+| `breakdowns` | local date × link × dimension × value: clicks | 3 |
 
 `format=csv&table=…` (UTF-8 with a BOM, so Excel shows Hebrew/Russian), `format=json` (every allowed table, or
 `table=…`), `format=zip` (a CSV per allowed table). Rows are streamed; `statsHistoryDays` clamps `from` as in the
@@ -242,8 +246,8 @@ old all-time CSV and summary-JSON buttons (the per-link `GET /shorturls/:id/stat
   daily series, level 1 totals. To be revisited with pricing (referrers on Starter, say).
 - The superadmin's Analytics page has a "This organization / All organizations" switch; link and
   campaign detail pages read platform-wide for a superadmin, so they work for any org's link.
-- The server listens on `PORT` (default 8080); `STATS_PURGE_INTERVAL` (default 24h, `off`) runs the purge.
-- Purge covers active orgs only; personal (org-less) links are not purged yet.
+- The server listens on `PORT` (default 8080); `STATS_PURGE_INTERVAL` (default 24h, `off`) runs the click job
+  (retention since migration 0045, see CLICK_EVENTS.md).
 - The old single-design QR endpoints (`/shorturls/:id/qr`) act on the link's first QR code; the
   `shorturl_qr` table is no longer read or written and can be dropped later.
 - Apply `shared/db/migrations/0032_analytics_v2.sql` before running this branch on an existing DB.
