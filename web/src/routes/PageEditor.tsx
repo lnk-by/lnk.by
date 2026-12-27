@@ -209,6 +209,7 @@ export default function PageEditor() {
       scrollY: scrollY.current,
       bottomInset: fields.some((f) => f.type === "color") ? 64 : 0,
       focus,
+      tips: { password: t("This page only sets how the password prompt looks. The password itself is set on each link: Edit link → Password.") },
       labels,
       multiline: fields.filter((f) => f.type === "textarea").map((f) => f.key),
       lists,

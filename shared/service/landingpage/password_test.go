@@ -65,7 +65,7 @@ func TestPasswordPageEditingAndBaked(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the editor shows the fixed form with a sample error, and the editable texts as fields
-	for _, want := range []string{`name="password"`, `class="pw-error"`, `data-field="buttonLabel"`, `data-field="headline"`, `data-field="logo"`, `data-field="footer"`} {
+	for _, want := range []string{`name="password"`, `class="pw-error"`, `data-field="buttonLabel"`, `data-field="headline"`, `data-field="logo"`, `data-field="footer"`, `data-editor-tip="password"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("editing preview lacks %q", want)
 		}

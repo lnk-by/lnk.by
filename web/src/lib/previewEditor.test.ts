@@ -433,3 +433,35 @@ describe("previewEditorScript", () => {
     expect(s.slice(8, -9)).not.toMatch(/<\/script|<!--/i);
   });
 });
+
+describe("explanations (data-editor-tip)", () => {
+  const TIP = "The password is set on each link.";
+  function mountTip(tips?: Record<string, string>) {
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<form><div class="pw-field" data-editor-tip="password"><input readonly><button title="Hold">eye</button></div></form><p id="out">x</p>`;
+    previewEditor(cfg({ tips }));
+  }
+  const field = () => document.querySelector<HTMLElement>("[data-editor-tip]")!;
+
+  it("adds the tip (shown on hover by CSS) and drops the inner native titles", () => {
+    mountTip({ password: TIP });
+    expect(field().querySelector(".lnkby-tip")?.textContent).toBe(TIP);
+    expect(field().querySelector("[title]")).toBeNull();
+  });
+
+  it("a click or tap toggles it, a click elsewhere closes it", () => {
+    mountTip({ password: TIP });
+    click(field().querySelector("input")!);
+    expect(field().classList.contains("lnkby-tip-open")).toBe(true);
+    click(field());
+    expect(field().classList.contains("lnkby-tip-open")).toBe(false);
+    click(field());
+    click(document.getElementById("out")!);
+    expect(field().classList.contains("lnkby-tip-open")).toBe(false);
+  });
+
+  it("does nothing without a text for it", () => {
+    mountTip();
+    expect(field().querySelector(".lnkby-tip")).toBeNull();
+  });
+});

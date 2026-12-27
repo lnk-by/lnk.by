@@ -45,6 +45,9 @@ export interface PreviewCfg {
   // leading character to drop (Telegram's "@").
   urls: Record<string, { title?: string; ph: string; prefix?: string; hint?: string; strip?: string }>;
   cats: PreviewCats[] | null; // a menu's category groups (null: not a menu)
+  // Explanations by data-editor-tip, shown over the marked element on hover and on a click or tap (touch
+  // screens have no hover), e.g. "password": the password page's field.
+  tips?: Record<string, string>;
   str: Record<
     | "photo" | "picture" | "link" | "answerType" | "categories" | "moveUp" | "moveDown" | "duplicate" | "remove"
     | "ok" | "choice" | "newCategory" | "rename" | "delete" | "noGroups" | "addLink" | "linkTitle" | "drag" | "dropRemove",
@@ -119,6 +122,11 @@ export function previewEditor(cfg: PreviewCfg): void {
     ".lnkby-tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}",
     ".lnkby-tag{all:unset;cursor:pointer;font:600 11px/1.2 system-ui,sans-serif;padding:3px 8px;border-radius:999px;border:1px solid currentColor;opacity:.6}",
     ".lnkby-tag:hover{opacity:1}",
+    "[data-editor-tip]{position:relative;cursor:help}",
+    "[data-editor-tip] *{cursor:help}",
+    ".lnkby-tip{position:absolute;z-index:65;top:calc(100% + 8px);inset-inline-start:0;width:max-content;max-width:min(300px,calc(100vw - 24px));padding:8px 10px;background:#1b2030;color:#fff;border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.25);font:13px/1.4 system-ui,sans-serif;text-align:start;white-space:normal;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s}",
+    ".lnkby-tip::before{content:'';position:absolute;bottom:100%;inset-inline-start:16px;border:6px solid transparent;border-bottom-color:#1b2030}",
+    "[data-editor-tip]:hover>.lnkby-tip,[data-editor-tip].lnkby-tip-open>.lnkby-tip{opacity:1;visibility:visible}",
   ].join("\n");
   doc.head.appendChild(style);
 
@@ -133,6 +141,25 @@ export function previewEditor(cfg: PreviewCfg): void {
     },
     true,
   );
+
+  // ---- explanations (data-editor-tip) ----
+  doc.querySelectorAll<HTMLElement>("[data-editor-tip]").forEach((el) => {
+    const text = cfg.tips && cfg.tips[el.getAttribute("data-editor-tip") || ""];
+    if (!text) return;
+    const tip = make("span", "lnkby-tip");
+    tip.setAttribute("role", "tooltip");
+    tip.textContent = text;
+    el.appendChild(tip);
+    el.querySelectorAll("[title]").forEach((n) => n.removeAttribute("title")); // one tip at a time
+    el.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const open = !el.classList.contains("lnkby-tip-open");
+      doc.querySelectorAll(".lnkby-tip-open").forEach((n) => n.classList.remove("lnkby-tip-open"));
+      if (open) el.classList.add("lnkby-tip-open");
+    });
+  });
+  doc.addEventListener("click", () => doc.querySelectorAll(".lnkby-tip-open").forEach((n) => n.classList.remove("lnkby-tip-open")));
 
   // ---- texts ----
   function caretEnd(el: HTMLElement, select?: boolean) {
