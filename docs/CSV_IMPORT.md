@@ -76,8 +76,27 @@ returns `404`.
   paste from a spreadsheet).
 - The file must be UTF-8, with or without a BOM. RFC 4180 quoting is supported: quoted delimiters, `""`
   escapes, and newlines inside quotes. Stray quotes are tolerated.
-- A file whose first line is a URL is read as a headerless list of `target[,key]` rows. This makes it easy to
-  paste a plain list of URLs.
+- A file whose first line is a URL is read as a headerless list: each line is one URL, the whole line. A
+  comma does not split it. A tab separates the URL from a key, which is what pasting two spreadsheet columns
+  produces. This makes it easy to paste a plain list of URLs.
+
+### Commas in URLs
+
+A comma is legal in a URL, for example in map coordinates (`/@32.07,34.78,15z`) or image CDN options
+(`/w_400,h_300/`). In a comma-separated file, put such a URL in double quotes:
+`"https://maps.example/@32.07,34.78,15z",office`. Excel and Google Sheets add the quotes when they save a CSV,
+the template has an example row, and semicolon- or tab-separated files don't need quotes.
+
+An unquoted comma splits the URL into cells. The import catches this where it can:
+
+| What happened | Result |
+|---|---|
+| The row has more non-empty cells than the header has columns. | Row error, with a hint to quote the URL. |
+| The key cell holds `/ ? # % = &`, which is usually the rest of the URL. | Row error that says so. |
+| The destination ends in a digit and the next cell looks like a number (`34.78`, `15z`). | Warning naming the line. The row is still valid, because `https://a.example/1` with key `2` is a legitimate row. |
+
+A split that leaves a valid-looking destination and key can't be detected. The dry-run table shows each row's
+destination and code, so check it before importing.
 - Blank lines are skipped.
 
 ## Limits

@@ -1118,7 +1118,7 @@
   "The change takes effect on {date}. Until then you keep your current plan.": "השינוי ייכנס לתוקף ב-{date}. עד אז התוכנית הנוכחית נשארת.",
   "The expiry must be after the start time.": "מועד התפוגה חייב להיות אחרי מועד ההתחלה.",
   "The file is larger than {size}.": "הקובץ גדול מ־{size}.",
-  "The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated.": "השורה הראשונה מגדירה את שמות העמודות: target (חובה), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. מופרדות בפסיק, נקודה־פסיק או טאב.",
+  "The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated. Put a URL that contains commas in double quotes.": "השורה הראשונה מגדירה את שמות העמודות: target (חובה), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. מופרדות בפסיק, נקודה־פסיק או טאב. כתובת URL שמכילה פסיקים יש להקיף במירכאות כפולות.",
   "The last payment for {plan} failed": "התשלום האחרון עבור {plan} נכשל",
   "The owner organization only": "רק הארגון הבעלים",
   "The owner's admins": "המנהלים של הבעלים",

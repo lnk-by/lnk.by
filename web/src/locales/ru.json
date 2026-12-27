@@ -1132,7 +1132,7 @@
   "The change takes effect on {date}. Until then you keep your current plan.": "Изменение вступит в силу {date}. До тех пор у вас остаётся текущий тариф.",
   "The expiry must be after the start time.": "Срок действия должен заканчиваться позже времени начала.",
   "The file is larger than {size}.": "Файл больше {size}.",
-  "The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated.": "Первая строка задаёт названия столбцов: target (обязательный), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Разделитель — запятая, точка с запятой или табуляция.",
+  "The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated. Put a URL that contains commas in double quotes.": "Первая строка задаёт названия столбцов: target (обязательный), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Разделитель — запятая, точка с запятой или табуляция. URL, содержащий запятые, заключите в двойные кавычки.",
   "The last payment for {plan} failed": "Последний платёж за тариф {plan} не прошёл",
   "The owner organization only": "Только организация-владелец",
   "The owner's admins": "Админы владельца",

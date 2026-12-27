@@ -28,14 +28,12 @@ func TestParseImportCSVEdgeFiles(t *testing.T) {
 	assert.Equal(t, 3, p.Rows[0].Line)
 	assert.Equal(t, 6, p.Rows[1].Line)
 
-	// a BOM before a headerless list; a wide headerless file reads target and key only, with a warning
-	p, err = ParseImportCSV([]byte("\xef\xbb\xbfhttps://a.example/,k1,extra1,extra2\nhttps://b.example/\n"), nil)
+	// a BOM before a headerless list, which is one URL per line (the whole line) or URL<TAB>key
+	p, err = ParseImportCSV([]byte("\xef\xbb\xbfhttps://a.example/\tk1\textra\nhttps://b.example/\n"), nil)
 	require.NoError(t, err)
 	require.Len(t, p.Rows, 2)
 	assert.Equal(t, ImportRow{Line: 1, Target: "https://a.example/", Key: "k1"}, p.Rows[0])
 	assert.Equal(t, ImportRow{Line: 2, Target: "https://b.example/"}, p.Rows[1])
-	require.Len(t, p.Warnings, 1)
-	assert.Contains(t, p.Warnings[0], "2 more ignored")
 
 	// header only, only blank rows, only a BOM: nothing to import
 	for _, in := range []string{"target,key\n", "target\n,\n  \n", "\xef\xbb\xbf  \n"} {

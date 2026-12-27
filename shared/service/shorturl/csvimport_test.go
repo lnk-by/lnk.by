@@ -61,11 +61,13 @@ func TestParseImportCSVHeaders(t *testing.T) {
 }
 
 func TestParseImportCSVHeaderless(t *testing.T) {
-	p, err := ParseImportCSV([]byte("https://a.example/\nhttps://b.example/,bee\n\n"), nil)
+	// a comma doesn't split a headerless line (it's legal in a URL); a TAB adds a key
+	p, err := ParseImportCSV([]byte("https://a.example/\nhttps://b.example/,bee\nhttps://c.example/\tcee\n\n"), nil)
 	require.NoError(t, err)
-	require.Len(t, p.Rows, 2)
+	require.Len(t, p.Rows, 3)
 	assert.Equal(t, ImportRow{Line: 1, Target: "https://a.example/"}, p.Rows[0])
-	assert.Equal(t, ImportRow{Line: 2, Target: "https://b.example/", Key: "bee"}, p.Rows[1])
+	assert.Equal(t, ImportRow{Line: 2, Target: "https://b.example/,bee"}, p.Rows[1])
+	assert.Equal(t, ImportRow{Line: 3, Target: "https://c.example/", Key: "cee"}, p.Rows[2])
 }
 
 func TestParseImportCSVCellErrorsAndDates(t *testing.T) {
@@ -113,10 +115,70 @@ func TestImportTemplateParses(t *testing.T) {
 	p, err := ParseImportCSV(ImportTemplateCSV(), nil)
 	require.NoError(t, err)
 	assert.Empty(t, p.Warnings)
-	require.Len(t, p.Rows, 2)
+	require.Len(t, p.Rows, 3)
 	for _, r := range p.Rows {
 		assert.NoError(t, r.Err)
 	}
+	assert.Equal(t, "https://www.google.com/maps/@32.0853,34.7818,15z", p.Rows[2].Target, "a quoted comma stays in the URL")
+	assert.Contains(t, string(ImportTemplateCSV()), `"https://www.google.com/maps/@32.0853,34.7818,15z"`)
+}
+
+// A comma is legal in a URL. Quoted, it stays in the destination; unquoted, it splits the URL into
+// cells, which is caught where possible (docs/CSV_IMPORT.md).
+func TestParseImportCSVCommaInURL(t *testing.T) {
+	const maps = "https://maps.example/@32.07,34.78,15z"
+
+	// quoted: the whole URL, no error, no warning
+	p, err := ParseImportCSV([]byte("target,key\n\""+maps+"\",office\n"), nil)
+	require.NoError(t, err)
+	assert.Equal(t, maps, p.Rows[0].Target)
+	assert.Equal(t, "office", p.Rows[0].Key)
+	assert.NoError(t, p.Rows[0].Err)
+	assert.Empty(t, p.Warnings)
+
+	// unquoted, more cells than the header: a row error, the other rows unaffected
+	p, err = ParseImportCSV([]byte("key,target\noffice,"+maps+"\nok,https://a.example/\n"), nil)
+	require.NoError(t, err)
+	require.Len(t, p.Rows, 2)
+	require.Error(t, p.Rows[0].Err)
+	assert.Contains(t, p.Rows[0].Err.Error(), "double quotes")
+	assert.NoError(t, p.Rows[1].Err)
+
+	// trailing empty cells (Excel's stray separators) are not "more cells"
+	p, err = ParseImportCSV([]byte("target,key\nhttps://a.example/,k,,\n"), nil)
+	require.NoError(t, err)
+	assert.NoError(t, p.Rows[0].Err)
+
+	// unquoted, the rest of the URL landed in the key: an error that says why
+	p, err = ParseImportCSV([]byte("target,key\nhttps://cdn.example/w_400,h_300/img.jpg\n"), nil)
+	require.NoError(t, err)
+	require.Error(t, p.Rows[0].Err)
+	assert.Contains(t, p.Rows[0].Err.Error(), "rest of a URL")
+
+	// unquoted, a number after a number: possibly valid, so a warning naming the line
+	p, err = ParseImportCSV([]byte("target,key\nhttps://a.example/x,k\nhttps://maps.example/@32.07,34.78\n"), nil)
+	require.NoError(t, err)
+	assert.NoError(t, p.Rows[1].Err)
+	require.Len(t, p.Warnings, 1)
+	assert.Contains(t, p.Warnings[0], "line 3")
+
+	// none of this applies to semicolon- or tab-separated files: the comma is just part of the URL
+	p, err = ParseImportCSV([]byte("target;key\n"+maps+";office\n"), nil)
+	require.NoError(t, err)
+	assert.Equal(t, maps, p.Rows[0].Target)
+	assert.NoError(t, p.Rows[0].Err)
+	assert.Empty(t, p.Warnings)
+}
+
+// A headerless list is one URL per line, the whole line; a TAB (two pasted spreadsheet columns) adds a key.
+func TestParseImportCSVURLList(t *testing.T) {
+	p, err := ParseImportCSV([]byte("https://maps.example/@32.07,34.78,15z\r\n\n\"https://a.example/a,b\"\nhttps://b.example/;x=1\tmykey\n"), nil)
+	require.NoError(t, err)
+	require.Len(t, p.Rows, 3)
+	assert.Equal(t, ImportRow{Line: 1, Target: "https://maps.example/@32.07,34.78,15z"}, p.Rows[0])
+	assert.Equal(t, ImportRow{Line: 3, Target: "https://a.example/a,b"}, p.Rows[1])
+	assert.Equal(t, ImportRow{Line: 4, Target: "https://b.example/;x=1", Key: "mykey"}, p.Rows[2])
+	assert.Empty(t, p.Warnings)
 }
 
 func TestValidateKeyRules(t *testing.T) {

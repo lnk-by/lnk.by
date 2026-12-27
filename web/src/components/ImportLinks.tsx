@@ -128,7 +128,7 @@ export function ImportLinks({
           {!report && (
             <>
               <p className="muted import-help">
-                {t("The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated.")}
+                {t("The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated. Put a URL that contains commas in double quotes.")}
               </p>
               <label className="btn btn-ghost import-file">
                 {t("Choose a CSV file…")}
