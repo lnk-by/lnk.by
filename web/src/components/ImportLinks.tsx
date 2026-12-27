@@ -132,7 +132,7 @@ export function ImportLinks({
               </p>
               <label className="btn btn-ghost import-file">
                 {t("Choose a CSV file…")}
-                <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" onChange={(e) => void pickFile(e)} hidden />
+                <input type="file" accept=".csv,.tsv,.txt" onChange={(e) => void pickFile(e)} hidden />
               </label>
               {fileName && <span className="muted import-filename" dir="ltr">{fileName}</span>}
               <textarea
