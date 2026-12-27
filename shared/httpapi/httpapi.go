@@ -693,6 +693,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	// The owner's custom preview (title/description/image) over the captured one.
 	registerPreviewOverrideRoutes(router)
+	registerVisitorRoutes(router)
 	// Batch-read cached previews for the links on the Links page: GET /link-previews?keys=a,b,c
 	router.GET("/link-previews", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -2605,6 +2606,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
 		over("maxNotificationSubscriptions", b.MaxNotificationSubscriptions, org.MaxNotificationSubscriptions),
 		over("auditDays", b.AuditDays, org.AuditDays),
+		over("maxVisitorPeriodDays", b.MaxVisitorPeriodDays, org.MaxVisitorPeriodDays),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),

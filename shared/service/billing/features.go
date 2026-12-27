@@ -62,6 +62,7 @@ var Features = []Feature{
 	{"preview_refresh_min_days", KindDays, func(e entitlement.Entitlements) string { return itoa(e.PreviewRefreshMinDays) }},
 	{"max_notification_subscriptions", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxNotificationSubscriptions) }},
 	{"audit_days", KindCount, func(e entitlement.Entitlements) string { return itoa(e.AuditDays) }},
+	{"max_visitor_period_days", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxVisitorPeriodDays) }},
 }
 
 // FeatureByKey finds a composable feature.

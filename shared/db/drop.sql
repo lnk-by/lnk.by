@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS visitor_secret;
 DROP TABLE IF EXISTS click_archive;
 DROP TABLE IF EXISTS click_event CASCADE;
 DROP FUNCTION IF EXISTS click_ensure_partitions(INT);

@@ -437,6 +437,38 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /organizations/{id}/visitor-settings:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Read an organization's visitor counting period (any member).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisitorSettings" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Set an organization's visitor counting period (org admin, or superadmin).
+      description: >-
+        period: null = the platform default, else day, week, month, quarter or year, not longer than the plan's
+        planMax (400 otherwise). When the period that applies changes, the open secret is destroyed now:
+        visitors before and after the change are counted apart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                period: { $ref: "#/components/schemas/VisitorPeriodOrNull" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisitorSettings" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/entitlements:
     get:
       tags: [auth]
@@ -2523,6 +2555,25 @@ components:
         platformDefaultDays: { type: integer, description: "The platform default (PREVIEW_REFRESH_DEFAULT_DAYS); 0 = off" }
         planMinDays: { type: integer, description: "The plan's fastest allowed interval (previewRefreshMinDays)" }
         effectiveDays: { type: integer, description: "What applies: max(choice or platform default, planMinDays); 0 = off" }
+    VisitorSettings:
+      type: object
+      description: An organization's visitor counting period (docs/CLICK_EVENTS.md, "Visitors").
+      properties:
+        period: { $ref: "#/components/schemas/VisitorPeriodOrNull" }
+        platformDefault: { $ref: "#/components/schemas/VisitorPeriod" }
+        planMax: { $ref: "#/components/schemas/VisitorPeriod" }
+        effective: { $ref: "#/components/schemas/VisitorPeriod" }
+        currentFrom: { type: string, format: date-time, description: Start of the open period (absent before its first click) }
+        currentTo: { type: string, format: date-time, description: End of the open period }
+    VisitorPeriod:
+      type: string
+      enum: [day, week, month, quarter, year]
+      description: A counting period, aligned to the calendar in UTC (weeks start on Monday).
+    VisitorPeriodOrNull:
+      type: string
+      nullable: true
+      enum: [day, week, month, quarter, year]
+      description: The organization's choice; null = the platform default.
     Error:
       type: object
       properties:
@@ -2837,6 +2888,7 @@ components:
         maxTtlSeconds: { type: integer, description: "Max link lifetime in seconds; 0 = unlimited. Not yet enforced (valid_until is not settable at create)." }
         statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
         previewRefreshMinDays: { type: integer, minimum: 1, description: "Fastest automatic link-preview refresh allowed, in days (lower = more)." }
+        maxVisitorPeriodDays: { type: integer, minimum: 1, maximum: 366, description: "Longest visitor counting period, in days: 1 a day, 7 a week, 31 a month, 92 3 months, 366 a year." }
     EntitlementBundle:
       type: object
       description: >-
@@ -2855,6 +2907,7 @@ components:
         statsLevel: { type: integer, nullable: true, description: "0..3; null = inherit." }
         smartRouting: { type: boolean, nullable: true }
         previewRefreshMinDays: { type: integer, nullable: true, minimum: 1, description: "Days, lower = more; null = inherit." }
+        maxVisitorPeriodDays: { type: integer, nullable: true, minimum: 1, maximum: 366, description: "Longest visitor counting period in days; null = inherit." }
     Member:
       type: object
       properties:
@@ -3111,12 +3164,18 @@ components:
         historyFrom: { type: string, format: date, description: Set when `from` was clamped by the plan's history limit }
         total: { type: integer, description: Human clicks in range }
         bots: { type: integer }
+        visitors: { type: integer, description: "Unique visitors of the human clicks in range, counted per counting period (a person coming back in another period counts again)" }
+        returning: { type: integer, description: "Of visitors, those seen on an earlier day (within their counting period)" }
+        visitorPeriods:
+          type: array
+          description: The organization's counting periods overlapping the range (one organization's scope only)
+          items: { type: object, properties: { period: { $ref: "#/components/schemas/VisitorPeriod" }, from: { type: string, format: date-time }, to: { type: string, format: date-time } } }
         byDay: { type: object, additionalProperties: { type: integer }, description: Local date -> clicks }
         byHour: { type: object, additionalProperties: { type: integer }, description: Local hour of day "00".."23" -> clicks }
         byHourDate: { type: object, additionalProperties: { type: array, items: { type: integer } }, description: Local date -> 24 clicks per hour }
         dims:
           type: object
-          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other)"
+          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other). At level 3 also visitors -> {unique, returning} (visitor counts, not clicks), with the same series in dimsByDay, dimsByHourDate and dimsByHour."
           additionalProperties: { type: object, additionalProperties: { type: integer } }
         dimsByDay:
           type: object

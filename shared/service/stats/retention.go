@@ -88,6 +88,9 @@ func RunRetention(ctx context.Context, cfg RetentionConfig, now time.Time) (Rete
 	if err := EnsurePartitions(ctx, cfg.AheadMonths); err != nil {
 		return rep, err
 	}
+	if err := WipeExpiredSecrets(ctx, now); err != nil {
+		return rep, err
+	}
 	keepDays, unlimited, err := historyNeeds(ctx)
 	if err != nil {
 		return rep, err

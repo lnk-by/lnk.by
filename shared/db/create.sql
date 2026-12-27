@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	link_passwords        BOOLEAN,  -- may protect a short link with a password
 	max_notification_subscriptions INT, -- notification subscriptions (webhooks, Slack, …) per organization; -1 = unlimited
 	audit_days            INT,      -- days of audit log an org admin may view; 0 = no audit view, -1 = unlimited
+	max_visitor_period_days INT,    -- longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -60,17 +61,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -86,6 +87,9 @@ CREATE TABLE IF NOT EXISTS organization (
 	-- Automatic link-preview refresh (docs/LINK_PREVIEW.md): NULL = platform default, 0 = off, else days
 	-- (never faster than the plan's preview_refresh_min_days).
 	preview_refresh_days SMALLINT CONSTRAINT organization_preview_refresh_days_check CHECK (preview_refresh_days BETWEEN 0 AND 365),
+	-- Visitor counting period (docs/CLICK_EVENTS.md, "Visitors"): NULL = platform default (never longer
+	-- than the plan's max_visitor_period_days).
+	visitor_period VARCHAR(8) CHECK (visitor_period IN ('day', 'week', 'month', 'quarter', 'year')),
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -590,7 +594,9 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('preview_refresh_min_days', '30', 'Monthly', 0), ('preview_refresh_min_days', '7', 'Weekly', 1), ('preview_refresh_min_days', '1', 'Daily', 2),
 	('link_passwords', 'false', NULL, 0), ('link_passwords', 'true', NULL, 1),
 	('max_notification_subscriptions', '1', NULL, 0), ('max_notification_subscriptions', '5', NULL, 1), ('max_notification_subscriptions', '25', NULL, 2), ('max_notification_subscriptions', '-1', 'Unlimited', 3),
-	('audit_days', '0', NULL, 0), ('audit_days', '30', NULL, 1), ('audit_days', '365', NULL, 2), ('audit_days', '-1', 'Unlimited', 3)
+	('audit_days', '0', NULL, 0), ('audit_days', '30', NULL, 1), ('audit_days', '365', NULL, 2), ('audit_days', '-1', 'Unlimited', 3),
+	('max_visitor_period_days', '1', 'A day', 0), ('max_visitor_period_days', '7', 'A week', 1), ('max_visitor_period_days', '31', 'A month', 2),
+	('max_visitor_period_days', '92', '3 months', 3), ('max_visitor_period_days', '366', 'A year', 4)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -617,7 +623,9 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('preview_refresh_min_days', '30', 'USD', 0), ('preview_refresh_min_days', '7', 'USD', 100), ('preview_refresh_min_days', '1', 'USD', 300),
 	('link_passwords', 'false', 'USD', 0), ('link_passwords', 'true', 'USD', 200),
 	('max_notification_subscriptions', '1', 'USD', 0), ('max_notification_subscriptions', '5', 'USD', 200), ('max_notification_subscriptions', '25', 'USD', 500), ('max_notification_subscriptions', '-1', 'USD', 1200),
-	('audit_days', '0', 'USD', 0), ('audit_days', '30', 'USD', 200), ('audit_days', '365', 'USD', 600), ('audit_days', '-1', 'USD', 1200)
+	('audit_days', '0', 'USD', 0), ('audit_days', '30', 'USD', 200), ('audit_days', '365', 'USD', 600), ('audit_days', '-1', 'USD', 1200),
+	('max_visitor_period_days', '1', 'USD', 0), ('max_visitor_period_days', '7', 'USD', 100), ('max_visitor_period_days', '31', 'USD', 200),
+	('max_visitor_period_days', '92', 'USD', 300), ('max_visitor_period_days', '366', 'USD', 500)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -661,7 +669,8 @@ CREATE TABLE IF NOT EXISTS click_event (
 	ref          VARCHAR(64),                   -- ?ref= / ?via=
 	utm_source   VARCHAR(64),
 	utm_medium   VARCHAR(64),
-	utm_campaign VARCHAR(64)
+	utm_campaign VARCHAR(64),
+	visitor      BIGINT                         -- anonymous visitor code (migration 0046); NULL = unknown
 ) PARTITION BY RANGE (ts);
 
 -- Per link (charts of a link or a few, the limit checks) and per organization (org-wide charts).
@@ -723,6 +732,21 @@ CREATE TRIGGER shorturl_click_events_delete AFTER DELETE ON shorturl
 DROP TRIGGER IF EXISTS shorturl_click_events_move ON shorturl;
 CREATE TRIGGER shorturl_click_events_move AFTER UPDATE OF organization_id ON shorturl
 	FOR EACH ROW WHEN (OLD.organization_id IS DISTINCT FROM NEW.organization_id) EXECUTE FUNCTION shorturl_click_events();
+
+-- The secrets, one per organization and period (org_id NULL = links without an organization). The row is
+-- kept after the period ends, with the secret wiped: the statistics need the period boundaries.
+CREATE TABLE IF NOT EXISTS visitor_secret (
+	id         UUID         PRIMARY KEY,
+	org_id     UUID,                       -- no FK: the rows of a deleted organization are removed with it by the app
+	period     VARCHAR(8)   NOT NULL,
+	starts_at  TIMESTAMPTZ  NOT NULL,
+	ends_at    TIMESTAMPTZ  NOT NULL,
+	secret     BYTEA,                      -- encrypted with the application key (VISITOR_KEY); NULL once wiped
+	created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+-- at most one secret per organization starting at a moment (the race between two instances creating it)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_visitor_secret_start ON visitor_secret (COALESCE(org_id, '00000000-0000-0000-0000-000000000000'::UUID), starts_at);
+CREATE INDEX IF NOT EXISTS idx_visitor_secret_live ON visitor_secret (ends_at) WHERE secret IS NOT NULL;
 
 -- Archive files of dropped months (organizations on plans that keep stats without limit).
 CREATE TABLE IF NOT EXISTS click_archive (

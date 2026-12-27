@@ -46,6 +46,8 @@ An interactive wizard (`lnkby setup` / `./setup.sh`) that writes `server/.env`:
   their clicks to the links' lifetime totals. `CLICK_ARCHIVE` (`s3://bucket/prefix/` or `file:///dir/`) receives
   the clicks of plans that keep stats without limit before their month is dropped. Unset: such months are kept
   (docs/CLICK_EVENTS.md).
+- **Visitor codes (optional):** `VISITOR_KEY` encrypts the per-period secrets behind the anonymous visitor
+  codes (unique / returning visitors). Unset: a key derived from `SESSION_SECRET` is used.
 
 ## Two tiers (same script, different hardening)
 

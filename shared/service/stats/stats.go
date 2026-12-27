@@ -63,13 +63,14 @@ func (e *Event) SetQuery(q map[string]string) {
 // insertSQL records one click in click_event (docs/CLICK_EVENTS.md). The organization is read from the link
 // itself (the source of truth, also for a guest link claimed later: a trigger moves its rows). A QR ref that
 // isn't registered on the link is stored as (unknown). Arguments: $1 ts, $2 key, $3 bot, $4 country,
-// $5 referrer, $6 device, $7 os, $8 browser, $9 qr (NULL = not a QR scan), $10 ref, $11–$13 utm_*.
-const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign)
+// $5 referrer, $6 device, $7 os, $8 browser, $9 qr (NULL = not a QR scan), $10 ref, $11–$13 utm_*,
+// $14 the visitor code (NULL = unknown).
+const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign, visitor)
 SELECT $1, $2::text, (SELECT organization_id FROM shorturl WHERE key = $2::text), $3, $4, $5, $6, $7, $8,
 	CASE WHEN $9::text IS NULL THEN NULL
 	     WHEN EXISTS (SELECT 1 FROM qr_code q WHERE q.key = $2::text AND q.ref = $9::text) THEN $9::text
 	     ELSE '` + ValueUnknown + `' END,
-	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, '')`
+	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14`
 
 // Click is one click as stored: the event reduced to the values the statistics group by.
 type Click struct {
@@ -79,6 +80,7 @@ type Click struct {
 	Country, Referrer, Device, OS, Browser string
 	QR                                     *string
 	Ref, UTMSource, UTMMedium, UTMCampaign string
+	Visitor                                *int64 // the anonymous visitor code (visitor.go); set by Process
 }
 
 // ClickOf reduces an event to its stored values: the referrer normalized to a host, the user agent to
@@ -104,7 +106,7 @@ func ClickOf(e Event) Click {
 
 func insertStmt(c Click) db.Stmt {
 	return db.Stmt{SQL: insertSQL, Args: []any{c.TS, c.Key, c.Bot, c.Country, c.Referrer, c.Device, c.OS, c.Browser,
-		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign}}
+		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor}}
 }
 
 // Process records one click: one row in click_event, and the click's notification events, in one atomic
@@ -114,7 +116,9 @@ func Process(ctx context.Context, event Event) error {
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()
 	}
-	stmts := append([]db.Stmt{insertStmt(ClickOf(event))}, notifyStmts(event)...)
+	c := ClickOf(event)
+	c.Visitor = visitorOf(ctx, event, c)
+	stmts := append([]db.Stmt{insertStmt(c)}, notifyStmts(event)...)
 	err := db.BulkExec(ctx, stmts)
 	if isNoPartition(err) {
 		if perr := EnsurePartition(ctx, event.Timestamp); perr != nil {

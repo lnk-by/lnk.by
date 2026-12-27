@@ -198,6 +198,7 @@ export function featureName(f: string): string {
     preview_refresh_min_days: t("Fastest link-preview refresh"),
     max_notification_subscriptions: t("Notification subscriptions"),
     audit_days: t("Audit log, days"),
+    max_visitor_period_days: t("Longest visitor counting period, days"),
   };
   return names[f] ?? f;
 }

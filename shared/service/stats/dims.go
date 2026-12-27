@@ -23,6 +23,12 @@ const (
 	DimUTMSource   = "utm_source"
 	DimUTMMedium   = "utm_medium"
 	DimUTMCampaign = "utm_campaign"
+
+	// DimVisitors is not a breakdown of clicks but the visitor counts, shaped like one so the time charts
+	// can show them as lines: values ValueUnique and ValueReturning (docs/CLICK_EVENTS.md, "Visitors").
+	DimVisitors    = "visitors"
+	ValueUnique    = "unique"
+	ValueReturning = "returning"
 )
 
 // Dims lists every dimension, in display order.

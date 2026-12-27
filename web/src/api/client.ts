@@ -4,6 +4,7 @@
 import { session } from "../lib/session";
 import { t } from "../lib/i18n";
 import { localZone } from "../lib/period";
+import type { VisitorPeriod } from "../lib/visitors";
 import type {
   AdminOrg,
   AuditArchiveFile,
@@ -69,6 +70,7 @@ import type {
   LinkPreviewOverride,
   LinkPreviewState,
   PreviewSettings,
+  VisitorSettings,
   Stats,
   StatsSummary,
   SummaryParams,
@@ -329,6 +331,10 @@ export const api = {
   getOrgLinkSettings: (orgId: string) => request<LinkSettings>(`/organizations/${orgId}/link-settings`, { orgScoped: true }),
   setOrgLinkSettings: (orgId: string, body: LinkSettings) =>
     request<LinkSettings>(`/organizations/${orgId}/link-settings`, { method: "PUT", body, orgScoped: true }),
+  getOrgVisitorSettings: (orgId: string) =>
+    request<VisitorSettings>(`/organizations/${orgId}/visitor-settings`, { orgScoped: true }),
+  setOrgVisitorSettings: (orgId: string, period: VisitorPeriod | null) =>
+    request<VisitorSettings>(`/organizations/${orgId}/visitor-settings`, { method: "PUT", body: { period }, orgScoped: true }),
   getOrgPreviewSettings: (orgId: string) =>
     request<PreviewSettings>(`/organizations/${orgId}/preview-settings`, { orgScoped: true }),
   setOrgPreviewSettings: (orgId: string, refreshDays: number | null) =>

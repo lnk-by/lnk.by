@@ -4,13 +4,15 @@ import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { CountrySelect } from "../components/CountrySelect";
 import { ConnectedAccounts } from "../components/ConnectedAccounts";
+import { useConfirm } from "../components/Confirm";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
 import { setTheme, themes, type ThemeChoice } from "../lib/theme";
-import { t } from "../lib/i18n";
+import { fmtDate, t } from "../lib/i18n";
 import { avatarColor, initials } from "../lib/avatar";
-import type { Me, Organization, PreviewSettings } from "../api/types";
+import type { Me, Organization, PreviewSettings, VisitorSettings } from "../api/types";
+import { VISITOR_PERIODS, VISITOR_PERIOD_DAYS, visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
 import { rich } from "../lib/rich";
 
 // User-level settings: profile, appearance (theme), plan and organizations. Admin/platform
@@ -18,6 +20,7 @@ import { rich } from "../lib/rich";
 export default function Settings() {
   const { isLoggedIn } = useSession();
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const theme = useTheme();
   const [me, setMe] = useState<Me | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
@@ -33,6 +36,10 @@ export default function Settings() {
   const [orgPreview, setOrgPreview] = useState<PreviewSettings | null>(null);
   const [previewSaved, setPreviewSaved] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // The active org's visitor counting period, same edit-rights gate.
+  const [orgVisitors, setOrgVisitors] = useState<VisitorSettings | null>(null);
+  const [visitorsSaved, setVisitorsSaved] = useState(false);
+  const [visitorsError, setVisitorsError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isLoggedIn) return;
@@ -55,8 +62,9 @@ export default function Settings() {
         api.getOrgExpectedCountry(oid),
         api.getOrgLinkSettings(oid).catch(() => null),
         api.getOrgPreviewSettings(oid).catch(() => null),
+        api.getOrgVisitorSettings(oid).catch(() => null),
       ])
-        .then(([members, geo, links, previews]) => {
+        .then(([members, geo, links, previews, visitors]) => {
           if (!active) return;
           const mine = members.find((m) => m.customerId === meData?.userId);
           if (meData?.superadmin || mine?.role === "admin") {
@@ -64,6 +72,7 @@ export default function Settings() {
             setOrgGeo({ orgId: oid, name: org?.name ?? t("this organization"), code: geo.expectedCountry });
             if (links) setOrgUtm(links.utmPassthrough);
             if (previews) setOrgPreview(previews);
+            if (visitors) setOrgVisitors(visitors);
           }
         })
         .catch(() => {});
@@ -106,6 +115,25 @@ export default function Settings() {
       setTimeout(() => setPreviewSaved(false), 1500);
     } catch (e) {
       setPreviewError(e instanceof Error ? e.message : t("Couldn't save."));
+    }
+  }
+
+  async function saveOrgVisitors(period: VisitorPeriod | null) {
+    if (!orgGeo || !orgVisitors) return;
+    const next = period ?? orgVisitors.platformDefault;
+    const changes = Math.min(VISITOR_PERIOD_DAYS[next], VISITOR_PERIOD_DAYS[orgVisitors.planMax]) !== VISITOR_PERIOD_DAYS[orgVisitors.effective];
+    if (changes && !(await confirm({
+      title: t("Change the visitor counting period?"),
+      body: t("A new key starts now, so visitors from before and after the change are counted separately."),
+      confirmLabel: t("Change"),
+    }))) return;
+    setVisitorsError(null);
+    try {
+      setOrgVisitors(await api.setOrgVisitorSettings(orgGeo.orgId, period));
+      setVisitorsSaved(true);
+      setTimeout(() => setVisitorsSaved(false), 1500);
+    } catch (e) {
+      setVisitorsError(e instanceof Error ? e.message : t("Couldn't save."));
     }
   }
 
@@ -233,6 +261,45 @@ export default function Settings() {
                 t("Your plan allows at most every {count} days.", { count: orgPreview.planMinDays })
               ) : (
                 t("Pages that don't change are checked less often.")
+              )}
+            </div>
+          </div>
+        )}
+
+        {orgGeo && orgVisitors && (
+          <div className="card pad">
+            <div className="chart-head"><h2>{t("Visitor counting period")}</h2></div>
+            <div className="muted" style={{ marginBottom: 12 }}>
+              <p style={{ margin: "0 0 8px" }}>
+                {rich(t("To count unique visitors of {organization} without storing IP addresses, each click gets an anonymous visitor code made from the IP address and browser with a secret key. The key is replaced every period and the old one is destroyed, after which nobody can link a code back to a visitor, including us."), {
+                  organization: <strong style={{ color: "var(--ink)" }}>{orgGeo.name}</strong>,
+                })}
+              </p>
+              <p style={{ margin: 0 }}>
+                {t("A longer period counts unique and returning visitors over longer ranges (for example, a whole month). A shorter period links less together: visitors can only be told apart within it. With a day, nobody is counted as returning.")}
+              </p>
+            </div>
+            <label className="field-row">
+              <span>{t("Count visitors per")}</span>
+              <select value={orgVisitors.period ?? ""} onChange={(e) => void saveOrgVisitors(e.target.value === "" ? null : (e.target.value as VisitorPeriod))}>
+                <option value="">{t("Platform default ({period})", { period: visitorPeriodLabel(orgVisitors.platformDefault).toLowerCase() })}</option>
+                {VISITOR_PERIODS.map((p) => (
+                  <option key={p} value={p} disabled={VISITOR_PERIOD_DAYS[p] > VISITOR_PERIOD_DAYS[orgVisitors.planMax]}>{visitorPeriodLabel(p)}</option>
+                ))}
+              </select>
+            </label>
+            <div className="muted" style={{ fontSize: 12.5, marginTop: 8, minHeight: 16 }}>
+              {visitorsError ? (
+                <span className="err">{visitorsError}</span>
+              ) : visitorsSaved ? (
+                t("Saved.")
+              ) : (
+                <>
+                  {orgVisitors.effective !== (orgVisitors.period ?? orgVisitors.platformDefault)
+                    ? t("Your plan allows at most {period}, so that applies.", { period: visitorPeriodLabel(orgVisitors.planMax).toLowerCase() })
+                    : t("Changing the period starts a new key now, so visitors from before and after the change are counted separately.")}
+                  {orgVisitors.currentTo && <> {t("The current key is destroyed on {date}.", { date: fmtDate(orgVisitors.currentTo, { dateStyle: "medium" }) })}</>}
+                </>
               )}
             </div>
           </div>

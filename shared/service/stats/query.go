@@ -27,7 +27,7 @@ func clicksCTE(s Scope) string {
 	var b strings.Builder
 	b.WriteString("WITH " + scopeCTE + `, c AS (
 	SELECT e.key, e.bot, e.country, e.referrer, e.device, e.os, e.browser, e.qr, e.ref,
-	       e.utm_source, e.utm_medium, e.utm_campaign, (e.ts AT TIME ZONE $5) AS lt
+	       e.utm_source, e.utm_medium, e.utm_campaign, e.visitor, (e.ts AT TIME ZONE $5) AS lt
 	FROM click_event e
 	WHERE e.ts >= $6 AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1)`)
 	if s.CampaignID != nil || s.NoCampaign || s.Keys != nil {

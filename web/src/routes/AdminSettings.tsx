@@ -6,6 +6,7 @@ import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
 import { getAuthConfig } from "../lib/config";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
+import { visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
 import type { Customer, Entitlements, Organization, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
@@ -21,6 +22,11 @@ type Link = { email: string; url: string };
 const inviteSubject = () => t("You're invited as an admin on lnk.by");
 function inviteBody(l: Link): string {
   return t("You've been invited to become an administrator on lnk.by.\n\nSign in (or create an account with {email}), then open this link to accept:\n{url}", { email: l.email, url: l.url });
+}
+
+// The label of a choice setting's value (visitor counting periods are the only choices so far).
+function choiceLabel(v: string): string {
+  return visitorPeriodLabel(v as VisitorPeriod);
 }
 
 // One editable configuration row.
@@ -53,6 +59,10 @@ function SettingRow({ s, onSaved, onError }: { s: Setting; onSaved: (key: string
           <select className="filter-select" value={value} onChange={(e) => setValue(e.target.value)}>
             <option value="on">{t("On")}</option>
             <option value="off">{t("Off")}</option>
+          </select>
+        ) : s.kind === "choice" ? (
+          <select className="filter-select" value={value} onChange={(e) => setValue(e.target.value)}>
+            {(s.options ?? []).map((o) => <option key={o} value={o}>{choiceLabel(o)}</option>)}
           </select>
         ) : (
           <input className="fld-input" style={{ maxWidth: 240 }} value={value} placeholder={s.default} onChange={(e) => setValue(e.target.value)} />

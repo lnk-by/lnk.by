@@ -47,6 +47,13 @@ type Summary struct {
 	Total int `json:"total"` // human clicks
 	Bots  int `json:"bots"`
 
+	// Visitors are the distinct anonymous visitor codes of the human clicks in range, and Returning those
+	// of them seen on an earlier day. A code lives one counting period, so a range spanning periods counts
+	// a person once per period (VisitorPeriods). Clicks without a code are not counted.
+	Visitors       int                 `json:"visitors"`
+	Returning      int                 `json:"returning"`
+	VisitorPeriods []VisitorPeriodSpan `json:"visitorPeriods,omitempty"` // the periods overlapping the range (one organization's)
+
 	ByDay      map[string]int            `json:"byDay,omitempty"`      // local date -> clicks
 	ByHour     map[string]int            `json:"byHour,omitempty"`     // local hour of day "00".."23" -> clicks
 	ByHourDate map[string][]int          `json:"byHourDate,omitempty"` // local date -> [24] clicks
@@ -130,6 +137,13 @@ func ParseRange(from, to, tz string) (time.Time, time.Time, *time.Location, erro
 	return f, t, loc, nil
 }
 
+// VisitorPeriodSpan is one counting period of an organization.
+type VisitorPeriodSpan struct {
+	Period Period    `json:"period"`
+	From   time.Time `json:"from"`
+	To     time.Time `json:"to"`
+}
+
 // Summarize computes a Summary. levels: 1 totals, 2 +days, 3 +hours and breakdowns (the plan's statsLevel).
 func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error) {
 	if q.Loc == nil {
@@ -165,6 +179,10 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 		if err := dims(ctx, conn, with, args, out, []string{DimSource, DimQR}, false); err != nil {
 			return nil, err
 		}
+	}
+	// after the breakdowns: their maps are made there
+	if err := visitors(ctx, conn, q, out, level >= 3); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -387,4 +405,152 @@ func topN(m map[string]int, n int) map[string]int {
 		}
 	}
 	return out
+}
+
+// visitors fills Visitors, Returning and VisitorPeriods and, with series, the DimVisitors "breakdown" by
+// local date, date and hour, and hour of day. A visitor is returning in a bucket when its code was first
+// seen on an earlier local day; the first sighting is looked for from the start of the earliest counting
+// period overlapping the range, as a code never outlives its period.
+func visitors(ctx context.Context, conn *pgxpool.Conn, q SummaryQuery, out *Summary, series bool) error {
+	args := clickArgs(q)
+	from, to := args[5].(time.Time), args[6].(time.Time)
+	spans, lookback, err := visitorSpans(ctx, conn, q.OrgID, from, to)
+	if err != nil {
+		return err
+	}
+	if q.OrgID != nil {
+		out.VisitorPeriods = spans
+	}
+	keyFilter := ""
+	if q.CampaignID != nil || q.NoCampaign || q.Keys != nil {
+		keyFilter = " AND e.key IN (SELECT key FROM k)"
+	}
+	rows, err := conn.Query(ctx, clicksCTE(q.Scope)+`, fs AS (
+	SELECT e.visitor, min((e.ts AT TIME ZONE $5)::date) AS first_day
+	FROM click_event e
+	WHERE e.ts >= $8 AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1) AND NOT e.bot AND e.visitor IS NOT NULL`+keyFilter+`
+	GROUP BY e.visitor
+), v AS (
+	SELECT c.lt::date AS d, extract(hour FROM c.lt)::int AS h, c.visitor, fs.first_day < c.lt::date AS ret
+	FROM c JOIN fs ON fs.visitor = c.visitor
+	WHERE NOT c.bot
+)
+SELECT GROUPING(d, h), d, h, count(DISTINCT visitor)::int, (count(DISTINCT visitor) FILTER (WHERE ret))::int
+FROM v GROUP BY GROUPING SETS ((d, h), (d), (h), ())`, append(args, lookback)...)
+	if err != nil {
+		return fmt.Errorf("failed to query visitors: %w", err)
+	}
+	defer rows.Close()
+	type cell struct{ unique, returning int }
+	byDay, byHour := map[string]cell{}, map[int]cell{}
+	byHourDate := map[string]map[int]cell{}
+	for rows.Next() {
+		var grouping int
+		var d *time.Time
+		var h *int
+		var c cell
+		if err := rows.Scan(&grouping, &d, &h, &c.unique, &c.returning); err != nil {
+			return fmt.Errorf("failed to read visitors: %w", err)
+		}
+		switch grouping { // a bit per column left out of the grouping: d = 2, h = 1
+		case 0:
+			date := d.Format(time.DateOnly)
+			if byHourDate[date] == nil {
+				byHourDate[date] = map[int]cell{}
+			}
+			byHourDate[date][*h] = c
+		case 1:
+			byDay[d.Format(time.DateOnly)] = c
+		case 2:
+			byHour[*h] = c
+		case 3:
+			out.Visitors, out.Returning = c.unique, c.returning
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !series || out.Visitors == 0 {
+		return nil
+	}
+	if out.Dims == nil {
+		out.Dims = map[string]map[string]int{}
+	}
+	out.Dims[DimVisitors] = map[string]int{ValueUnique: out.Visitors, ValueReturning: out.Returning}
+	if out.DimsByDay == nil {
+		out.DimsByDay = map[string]map[string]map[string]int{}
+	}
+	if out.DimsByHourDate == nil {
+		out.DimsByHourDate = map[string]map[string]map[string][]int{}
+	}
+	if out.DimsByHour == nil {
+		out.DimsByHour = map[string]map[string]map[string]int{}
+	}
+	days := map[string]map[string]int{ValueUnique: {}, ValueReturning: {}}
+	for date, c := range byDay {
+		days[ValueUnique][date] = c.unique
+		if c.returning > 0 {
+			days[ValueReturning][date] = c.returning
+		}
+	}
+	out.DimsByDay[DimVisitors] = days
+	hourDates := map[string]map[string][]int{ValueUnique: {}, ValueReturning: {}}
+	for date, hours := range byHourDate {
+		u, r := make([]int, 24), make([]int, 24)
+		for h, c := range hours {
+			u[h], r[h] = c.unique, c.returning
+		}
+		hourDates[ValueUnique][date], hourDates[ValueReturning][date] = u, r
+	}
+	out.DimsByHourDate[DimVisitors] = hourDates
+	hours := map[string]map[string]int{ValueUnique: {}, ValueReturning: {}}
+	for h, c := range byHour {
+		hours[ValueUnique][fmt.Sprintf("%02d", h)] = c.unique
+		if c.returning > 0 {
+			hours[ValueReturning][fmt.Sprintf("%02d", h)] = c.returning
+		}
+	}
+	out.DimsByHour[DimVisitors] = hours
+	return nil
+}
+
+// visitorSpans lists an organization's counting periods overlapping [from, to) and the start of the earliest
+// (for the platform, nil, only that start), never more than a year before from.
+func visitorSpans(ctx context.Context, conn *pgxpool.Conn, org *uuid.UUID, from, to time.Time) ([]VisitorPeriodSpan, time.Time, error) {
+	lookback := from
+	if org == nil { // the platform: only the earliest start matters
+		var earliest *time.Time
+		if err := conn.QueryRow(ctx, "SELECT min(starts_at) FROM visitor_secret WHERE starts_at < $2 AND ends_at > $1", from, to).Scan(&earliest); err != nil {
+			return nil, lookback, fmt.Errorf("failed to read visitor periods: %w", err)
+		}
+		if earliest != nil && earliest.Before(lookback) {
+			lookback = *earliest
+		}
+		if limit := from.AddDate(-1, 0, 0); lookback.Before(limit) {
+			lookback = limit
+		}
+		return nil, lookback, nil
+	}
+	rows, err := conn.Query(ctx, `SELECT period, starts_at, ends_at FROM visitor_secret
+		WHERE org_id = $1 AND starts_at < $3 AND ends_at > $2
+		ORDER BY starts_at`, org, from, to)
+	if err != nil {
+		return nil, lookback, fmt.Errorf("failed to read visitor periods: %w", err)
+	}
+	defer rows.Close()
+	var out []VisitorPeriodSpan
+	for rows.Next() {
+		var sp VisitorPeriodSpan
+		if err := rows.Scan(&sp.Period, &sp.From, &sp.To); err != nil {
+			return nil, lookback, err
+		}
+		if sp.From.Before(lookback) {
+			lookback = sp.From
+		}
+		out = append(out, sp)
+	}
+	if earliest := from.AddDate(-1, 0, 0); lookback.Before(earliest) {
+		lookback = earliest
+	}
+	return out, lookback, rows.Err()
 }

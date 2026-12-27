@@ -106,6 +106,57 @@ Operations:
 * Not scheduled on AWS yet. The lambdas create partitions on demand, but nothing drops old months there.
   Follow-up: a scheduled lambda, like the preview refresh.
 
+## Visitors (unique and returning)
+
+`click_event` holds no IP address. To count people anyway, each click gets an anonymous **visitor
+code** (`click_event.visitor BIGINT`, migration 0046):
+
+```
+visitor = first 8 bytes of HMAC-SHA256(secret, ip \0 browser)
+```
+
+* **The secret belongs to one organization and one counting period** (`visitor_secret`; organization
+  NULL for guest links). A different organization gets a different code for the same person, so codes
+  can't be joined across tenants. When the period ends the secret is wiped (an hour after, for clicks
+  in flight; the row stays for its bounds). From then on nobody, including us, can recompute a code
+  from an IP address: the stored codes are anonymous.
+* **Periods** are day, week (Monday), month, quarter and year, aligned to the calendar in UTC. Up to a
+  week `browser` is the full User-Agent. For longer periods it is the device, OS and browser family,
+  so a browser update doesn't make a new visitor.
+* **Who picks the period.** The superadmin sets the platform default in System settings
+  (`visitors.period`, default `month`). An org admin may choose another in Settings → "Visitor counting
+  period" (`PUT /organizations/{id}/visitor-settings`, `null` = the default). The plan caps both:
+  `entitlement.max_visitor_period_days` (1, 7, 31, 92, 366; the defaults are a day for plan 0, a month
+  for 1, 3 months for 2, a year for 3). A shorter period is more private, a longer one counts across
+  longer ranges.
+* **A change takes effect now.** When the period that applies changes (an org admin's choice, the
+  default, or the plan), the open secret is wiped and the next click starts a new one. Visitors before
+  and after the change are counted apart. Processes cache secrets and re-check every 5 minutes.
+* **The secrets are encrypted** with AES-GCM under `VISITOR_KEY` (any string; hashed to a key) or,
+  without it, a key derived from `SESSION_SECRET`. With neither, they are stored in plain and a warning
+  is logged. A secret that can't be decrypted (the key changed) is closed and a new one started.
+
+Counting (`Summary.visitors`, `Summary.returning`, level 1 and up):
+
+* **Unique** = distinct codes of the human clicks in range. A person counts once per period: a range
+  across two months counts someone who came in both twice.
+* **Returning** = of those, visitors whose first click in their period (looked up to a year back) was
+  on an earlier local day. With a day period nobody is returning; the dashboard says so.
+* At stats level 3 the same counts come as a `visitors` pseudo-dimension (`unique`, `returning`) in
+  `dims`, `dimsByDay`, `dimsByHourDate` and `dimsByHour`. The dashboard offers it as "Visitors" in the
+  line picker of the time charts, not in the breakdown card. Weekly points add up days, so the line is
+  labelled "daily, summed per week".
+* `visitorPeriods` lists the organization's periods overlapping the range, for the "counted per month"
+  note.
+
+Follow-ups:
+
+* The lambdas need `VISITOR_KEY` (or `SESSION_SECRET`) in their environment, else they store secrets
+  in plain. Belongs with moving secrets to SSM / Secrets Manager.
+* The CSV/XLSX export has no visitor columns yet.
+* The click job wipes expired secrets in the standalone server. On AWS a secret is wiped when the next
+  one is created, which waits for the organization's next click.
+
 ## Benchmark
 
 The numbers behind this design. Scripts to reproduce them are in [bench/click-events/](bench/click-events/).
