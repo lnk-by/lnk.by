@@ -625,6 +625,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			if !su.PasswordPageID.Set && existing != nil {
 				su.PasswordPageID = existing.PasswordPageID // omitted: unchanged
 			}
+			if !su.PasswordRemember.Set && existing != nil {
+				su.PasswordRemember = existing.PasswordRemember // omitted: unchanged
+			}
 			if su.HasPassword {
 				// A protected link has no target preview: drop any cached one, capture none.
 				if su.PasswordChanged() {
@@ -2712,6 +2715,8 @@ func publicConfig(c *gin.Context) {
 		"passwordMinLength":    pol.MinLen,
 		"passwordRequireMixed": pol.RequireMixed,
 		"mailEnabled":          mailer.HasRealTransport(), // server can send email → offer server-send on invites
+		// the unlock duration of a password-protected link that doesn't choose its own (LINK_PASSWORD_REMEMBER)
+		"linkPasswordRememberSeconds": int(linkpassword.DefaultRemember().Seconds()),
 	}, nil)
 }
 

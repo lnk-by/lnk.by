@@ -69,7 +69,7 @@ func TestTokenSignVerify(t *testing.T) {
 
 func TestCookie(t *testing.T) {
 	exp := time.Now().Add(UnlockTTL)
-	c := Cookie("abc", "tok", exp, true)
+	c := Cookie("abc", "tok", exp, UnlockTTL, true)
 	assert.Equal(t, CookieName("abc"), c.Name)
 	assert.True(t, strings.HasPrefix(c.Name, cookiePrefix))
 	assert.NotEqual(t, CookieName("abc"), CookieName("abd"))
@@ -78,7 +78,7 @@ func TestCookie(t *testing.T) {
 	assert.True(t, c.Secure)
 	assert.Equal(t, http.SameSiteLaxMode, c.SameSite)
 	assert.Equal(t, int(UnlockTTL.Seconds()), c.MaxAge)
-	assert.False(t, Cookie("abc", "tok", exp, false).Secure, "not Secure over plain HTTP")
+	assert.False(t, Cookie("abc", "tok", exp, UnlockTTL, false).Secure, "not Secure over plain HTTP")
 
 	// a weird custom key still yields a valid cookie name
 	assert.NoError(t, (&http.Cookie{Name: CookieName("a b;c=d"), Value: "x"}).Valid())

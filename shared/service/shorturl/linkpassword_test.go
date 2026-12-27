@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/stretchr/testify/assert"
@@ -96,4 +97,62 @@ func TestPasswordPageRefJSON(t *testing.T) {
 	out, err = json.Marshal(&ShortURL{})
 	require.NoError(t, err)
 	assert.Contains(t, string(out), `"passwordPageId":null`)
+}
+
+// passwordRememberSeconds: omitted = unchanged (no SQL value), null = the default, a number = set;
+// bounded to 0..365 days.
+func TestPasswordRememberJSON(t *testing.T) {
+	for body, want := range map[string]*string{
+		`{}`:                                nil,
+		`{"passwordRememberSeconds":null}`:  linkPasswordPtr(""),
+		`{"passwordRememberSeconds":0}`:     linkPasswordPtr("0"),
+		`{"passwordRememberSeconds":86400}`: linkPasswordPtr("86400"),
+	} {
+		var u ShortURL
+		require.NoError(t, json.Unmarshal([]byte(body), &u), body)
+		assert.Equal(t, want, u.PasswordRemember.param(), body)
+	}
+	for _, body := range []string{`{"passwordRememberSeconds":1.5}`, `{"passwordRememberSeconds":"1h"}`} {
+		var u ShortURL
+		assert.Error(t, json.Unmarshal([]byte(body), &u), body)
+	}
+	n := func(v int) *int { return &v }
+	assert.NoError(t, (&ShortURL{Target: "http://a.example", PasswordRemember: SecondsRef{Secs: n(0)}}).Validate())
+	assert.NoError(t, (&ShortURL{Target: "http://a.example", PasswordRemember: SecondsRef{Secs: n(31536000)}}).Validate())
+	assert.ErrorIs(t, (&ShortURL{Target: "http://a.example", PasswordRemember: SecondsRef{Secs: n(-1)}}).Validate(), service.ErrValidation)
+	assert.ErrorIs(t, (&ShortURL{Target: "http://a.example", PasswordRemember: SecondsRef{Secs: n(31536001)}}).Validate(), service.ErrValidation)
+
+	out, err := json.Marshal(&ShortURL{PasswordRemember: SecondsRef{Secs: n(3600)}})
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"passwordRememberSeconds":3600`)
+	out, err = json.Marshal(&ShortURL{})
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"passwordRememberSeconds":null`)
+}
+
+// PasswordLock carries the link's own unlock duration (nil = the platform default).
+func TestLinkPasswordLockRemember(t *testing.T) {
+	db.WithTables(t, append([]string{"organization"}, statsTables...), func() {
+		ctx := context.Background()
+		org, err := service.Create(ctx, organization.CreateSQL, []byte(`{"name":"Pw"}`))
+		require.NoError(t, err)
+		_, err = organization.SetPlan(ctx, org.ID, 1)
+		require.NoError(t, err)
+
+		def, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","password":"letmein"}`), &org.ID, nil)
+		require.NoError(t, err)
+		lock, err := PasswordLock(ctx, def.Key)
+		require.NoError(t, err)
+		assert.Nil(t, lock.Remember)
+
+		every, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","password":"letmein","passwordRememberSeconds":0}`), &org.ID, nil)
+		require.NoError(t, err)
+		lock, err = PasswordLock(ctx, every.Key)
+		require.NoError(t, err)
+		require.NotNil(t, lock.Remember)
+		assert.Equal(t, time.Duration(0), *lock.Remember)
+
+		_, err = CreateShortURL(ctx, []byte(`{"target":"http://example.com","password":"letmein","passwordRememberSeconds":-5}`), &org.ID, nil)
+		assert.ErrorIs(t, err, service.ErrValidation)
+	})
 }

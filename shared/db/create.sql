@@ -269,6 +269,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- Optional custom password page (a landing page of the "password" template) shown instead of the
 	-- built-in password form; NULL = the built-in one. FK added after landingpage below.
 	password_page_id UUID,
+	-- How long a browser stays unlocked after the right password: 0 = ask every time, NULL = the
+	-- platform default (LINK_PASSWORD_REMEMBER, 12 hours unless set); at most 365 days.
+	password_remember_seconds INT CONSTRAINT shorturl_password_remember_range CHECK (password_remember_seconds BETWEEN 0 AND 31536000),
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

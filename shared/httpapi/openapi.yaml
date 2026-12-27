@@ -2516,6 +2516,15 @@ components:
             of the "password" template in the link's organization (400 otherwise). null = the built-in form;
             omitted on update = unchanged. Deleting the page falls back to the built-in form. See
             docs/LINK_PASSWORD.md, "Custom password page".
+        passwordRememberSeconds:
+          type: integer
+          minimum: 0
+          maximum: 31536000
+          nullable: true
+          description: >-
+            How long a browser stays unlocked after the right password, in seconds; 0 = ask every time. null = the
+            platform default (GET /config linkPasswordRememberSeconds); omitted on update = unchanged. Shortening it
+            applies at once to browsers unlocked before.
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     LinkSettings:

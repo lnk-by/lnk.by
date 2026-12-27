@@ -63,16 +63,20 @@ type ShortURL struct {
 	// the link's org) shown instead of the built-in password form; null = the built-in form. Omitted on
 	// update = unchanged. See docs/LINK_PASSWORD.md, "Custom password page".
 	PasswordPageID PageRef `json:"passwordPageId"`
-	custom       bool
+	// PasswordRemember is how long a browser stays unlocked after the right password, in seconds (0 = ask
+	// every time); null = the platform default (linkpassword.DefaultRemember). Omitted on update =
+	// unchanged.
+	PasswordRemember SecondsRef `json:"passwordRememberSeconds"`
+	custom           bool
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.HasPassword, &u.PasswordPageID.ID, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.HasPassword, &u.PasswordPageID.ID, &u.PasswordRemember.Secs, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash, u.PasswordPageID.param()}
+	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash, u.PasswordPageID.param(), u.PasswordRemember.param()}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -168,6 +172,9 @@ func (u *ShortURL) Validate() error {
 		return errors.New("a target URL or landing page is required")
 	}
 	if err := validateKey(u.Key); err != nil {
+		return err
+	}
+	if err := u.PasswordRemember.validate(); err != nil {
 		return err
 	}
 	if utf8.RuneCountInString(u.Target) > MaxTargetLen {
@@ -266,9 +273,10 @@ const (
 // RetrieveValidSQL (the public redirect path) is intentionally unscoped.
 var (
 	// $14 = utm_passthrough (utmCreate), $15 = the password hash ('' / NULL = none), $16 = the password
-	// page (PageRef.param: NULL / '' = none).
-	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid)")
-	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
+	// page (PageRef.param: NULL / '' = none), $17 = the unlock duration (SecondsRef.param: NULL / '' =
+	// the default).
+	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int)")
+	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
 	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
 	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
@@ -284,6 +292,7 @@ var (
 			` + fmt.Sprintf(utmColumns, "u") + `,
 			u.password_hash IS NOT NULL,
 			u.password_page_id,
+			u.password_remember_seconds,
 			u.created_at, u.updated_at
 		FROM shorturl u
 		LEFT JOIN total_count t on t.key=u.key
@@ -293,17 +302,19 @@ var (
 	// $14 = utm_passthrough (utmUpdate); $15 = the password change (see passwordHash): NULL keeps the
 	// password, '' removes it, otherwise the new hash. Any change bumps password_version, which
 	// invalidates outstanding unlock cookies. $16 = the password page (PageRef.param): NULL keeps it, ''
-	// clears it, otherwise the page id. $17 = org scope.
+	// clears it, otherwise the page id. $17 = the unlock duration (SecondsRef.param): NULL keeps it, ''
+	// resets it to the default, otherwise seconds. $18 = org scope.
 	UpdateSQL = service.UpdateSQL[*ShortURL](`UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12, landing_page_id = $13,
 		utm_passthrough = ` + utmUpdate + `,
 		password_hash = CASE WHEN $15::text IS NULL THEN password_hash ELSE NULLIF($15::text, '') END,
 		password_version = password_version + CASE WHEN $15::text IS NULL THEN 0 ELSE 1 END,
-		password_page_id = CASE WHEN $16::text IS NULL THEN password_page_id ELSE NULLIF($16::text, '')::uuid END
-		WHERE key = $1 AND ($17::uuid IS NULL OR organization_id = $17)`)
+		password_page_id = CASE WHEN $16::text IS NULL THEN password_page_id ELSE NULLIF($16::text, '')::uuid END,
+		password_remember_seconds = CASE WHEN $17::text IS NULL THEN password_remember_seconds ELSE NULLIF($17::text, '')::int END
+		WHERE key = $1 AND ($18::uuid IS NULL OR organization_id = $18)`)
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
+	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.

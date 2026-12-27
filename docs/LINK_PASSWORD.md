@@ -2,7 +2,7 @@
 
 A short link can carry a password. Visitors see a small password page; once they enter the password they
 are redirected to the target (or the link's landing page / router), and the browser remembers the unlock
-for that link for 12 hours.
+for that link for 12 hours, or for as long as the link chooses (see [How long an unlock lasts](#how-long-an-unlock-lasts)).
 
 Code: `shared/service/linkpassword` (the gate, token, limiter and pages, transport-agnostic),
 `shared/service/shorturl` (storage, plan gate), `shared/httpapi` (`/go/:id` GET+POST, API) and
@@ -96,13 +96,30 @@ page editor like any other page.
 
 - Name `lnk_unlock_<16 hex of sha256(key)>` (any key gives a valid name), `Path=/` (the link's public path
   differs between deployments), `HttpOnly`, `SameSite=Lax`, `Secure` when the request came over HTTPS
-  (`TLS` or `X-Forwarded-Proto: https`; always on the lambda), `Max-Age` 12 h.
+  (`TLS` or `X-Forwarded-Proto: https`; always on the lambda), `Max-Age` = the link's unlock duration.
 - Value `v1.<password_version>.<expiry unix>.<HMAC-SHA256>` over `(key, version, expiry)`, keyed with
   `SESSION_SECRET`. Bound to the link (another link's cookie doesn't verify) and to the password version
   (changing or removing the password invalidates every outstanding cookie).
 - Without `SESSION_SECRET` (e.g. `AUTH_MODE=jwt`, or the lambda without it) a random per-process secret
   is used: unlocks then don't survive a restart or move between instances — visitors are simply asked
   again. Set `SESSION_SECRET` on the redirect lambda for a stable experience.
+
+## How long an unlock lasts
+
+Each link chooses it in the editor's Password section ("Remember the unlock for": a number and minutes, hours
+or days), stored as `shorturl.password_remember_seconds`:
+
+| Value | Meaning |
+|---|---|
+| empty (`NULL`) | The platform default: `LINK_PASSWORD_REMEMBER` (`90m`, `12h`, `7d`; `0` = ask every time), or 12 hours when unset or invalid. `GET /config` reports it as `linkPasswordRememberSeconds`. |
+| `0` | Ask every time: no cookie is set, so every click asks for the password. A 15-minute token is still minted for an interstitial landing page's button. |
+| 60 … 31,536,000 | That many seconds, up to 365 days. |
+
+- The API field is `passwordRememberSeconds` (omitted on update = unchanged, `null` = the default).
+- A shorter choice applies at once: a cookie whose expiry is later than now + the link's current duration is
+  ignored, so switching to "ask every time" locks out browsers unlocked before. A longer choice applies from
+  the next unlock.
+- Changing or removing the password still cancels every unlock (the password version).
 
 ## Brute force
 
@@ -155,4 +172,4 @@ new one (both point at the same lambda); the workflow's *Remove* step now looks 
   follow-up, as for login.
 - The form page isn't in the shared server i18n catalog yet (I8), and the crawler card is English only.
 - A custom password page has no language switcher (see Custom password page → Language).
-- No "remember on this device" choice or per-link unlock duration; 12 h is fixed (`linkpassword.UnlockTTL`).
+- No per-organization default for the unlock duration (only per link and platform-wide).

@@ -4,7 +4,9 @@
 -- (on from Starter up, like the other paid toggles) gates SETTING a password; removing one is always
 -- allowed. Placeholder feature option + monthly USD price for billing (to be reviewed with pricing).
 -- password_page_id optionally picks a custom password page (a landing page of the "password" template);
--- deleting the page falls back to the built-in form (ON DELETE SET NULL).
+-- deleting the page falls back to the built-in form (ON DELETE SET NULL). password_remember_seconds is how
+-- long a browser stays unlocked after the right password (0 = ask every time, NULL = the platform default,
+-- LINK_PASSWORD_REMEMBER, 12 hours unless set); at most 365 days.
 --
 --   psql "$DB_URL" -f shared/db/migrations/0041_link_password.sql
 --
@@ -16,6 +18,8 @@ ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS password_hash TEXT;              -
 ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS password_version INT NOT NULL DEFAULT 0;
 ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS password_page_id UUID REFERENCES landingpage(id) ON DELETE SET NULL;
 CREATE INDEX IF NOT EXISTS idx_shorturl_password_page ON shorturl(password_page_id);
+ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS password_remember_seconds INT
+	CONSTRAINT shorturl_password_remember_range CHECK (password_remember_seconds BETWEEN 0 AND 31536000);
 
 ALTER TABLE entitlement ADD COLUMN IF NOT EXISTS link_passwords BOOLEAN;      -- NULL = inherit
 UPDATE entitlement SET link_passwords = false WHERE id IN ('root', 'anon', 'anonymous', 'def:org:0', 'def:usr:0') AND link_passwords IS NULL;

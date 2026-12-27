@@ -468,3 +468,77 @@ func TestLinkPasswordCustomPage(t *testing.T) {
 		assert.NotContains(t, r.body, "ACME vault")
 	})
 }
+
+// passwordRememberSeconds: set on create, kept when omitted on update, reset by null, validated, and it
+// drives the unlock cookie (0 = ask every time, a shorter choice applies at once).
+func TestLinkPasswordRemember(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@remember.test")
+		org := createOrg(t, alice, "RememberCorp")
+		setPlan(t, org, 1)
+
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://secret.example/r", "password": "letmein", "passwordRememberSeconds": 3600})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		assert.Equal(t, float64(3600), su["passwordRememberSeconds"])
+
+		// the unlock cookie lasts the link's hour
+		r := visit(t, key, pw("letmein"), "Mozilla/5.0")
+		require.Equal(t, http.StatusSeeOther, r.status)
+		require.Len(t, r.cookies, 1)
+		hourCookie := r.cookies[0]
+		assert.Equal(t, 3600, hourCookie.MaxAge)
+
+		// put sends the link as read, with the given fields changed; a nil value removes the field
+		put := func(fields map[string]any) (int, map[string]any) {
+			t.Helper()
+			status, cur := do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+			require.Equal(t, http.StatusOK, status)
+			for k, v := range fields {
+				if v == nil {
+					delete(cur, k)
+				} else {
+					cur[k] = v
+				}
+			}
+			return do(t, http.MethodPut, "/shorturls/"+key, alice, org, cur)
+		}
+		// omitted on update = unchanged
+		status, got := put(map[string]any{"passwordRememberSeconds": nil})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(3600), got["passwordRememberSeconds"])
+
+		// out of range → 400, nothing changes
+		for _, bad := range []any{-1, 31536001, 1.5, "1h"} {
+			status, _ = put(map[string]any{"passwordRememberSeconds": bad})
+			assert.Equal(t, http.StatusBadRequest, status, "%v", bad)
+		}
+
+		// 0 = ask every time: the earlier cookie stops working at once, and unlocking sets none
+		status, got = put(map[string]any{"passwordRememberSeconds": 0})
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(0), got["passwordRememberSeconds"])
+		assert.Equal(t, http.StatusOK, visit(t, key, nil, "Mozilla/5.0", hourCookie).status, "the form again")
+		r = visit(t, key, pw("letmein"), "Mozilla/5.0")
+		require.Equal(t, http.StatusSeeOther, r.status)
+		assert.Equal(t, "https://secret.example/r", r.location)
+		assert.Empty(t, r.cookies)
+
+		// null = the platform default again (12 hours)
+		status, cur := do(t, http.MethodGet, "/shorturls/"+key, alice, org, nil)
+		require.Equal(t, http.StatusOK, status)
+		cur["passwordRememberSeconds"] = nil // present and null
+		status, got = do(t, http.MethodPut, "/shorturls/"+key, alice, org, cur)
+		require.Equal(t, http.StatusOK, status)
+		assert.Nil(t, got["passwordRememberSeconds"])
+		r = visit(t, key, pw("letmein"), "Mozilla/5.0")
+		require.Len(t, r.cookies, 1)
+		assert.Equal(t, int((12 * time.Hour).Seconds()), r.cookies[0].MaxAge)
+
+		// /config tells the web app the default
+		status, cfg := do(t, http.MethodGet, "/config", "", "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(12*3600), cfg["linkPasswordRememberSeconds"])
+	})
+}

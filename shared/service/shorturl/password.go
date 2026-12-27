@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
@@ -51,23 +53,28 @@ func PasswordLock(ctx context.Context, key string) (linkpassword.Lock, error) {
 	defer conn.Release()
 
 	var (
-		l      linkpassword.Lock
-		pageID *uuid.UUID
-		name   *string
-		cfg    landingpage.Config
+		l        linkpassword.Lock
+		pageID   *uuid.UUID
+		remember *int
+		name     *string
+		cfg      landingpage.Config
 	)
 	err = conn.QueryRow(ctx, `
-		SELECT COALESCE(s.password_hash, ''), s.password_version, p.id, p.name, COALESCE(p.config, '{}'::jsonb)
+		SELECT COALESCE(s.password_hash, ''), s.password_version, s.password_remember_seconds, p.id, p.name, COALESCE(p.config, '{}'::jsonb)
 		FROM shorturl s
 		LEFT JOIN landingpage p ON p.id = s.password_page_id AND p.status = 'active' AND p.template = $2
 			AND p.organization_id IS NOT DISTINCT FROM s.organization_id
 		WHERE s.key = $1 AND s.status = 'active'`, key, landingpage.PasswordTemplate).
-		Scan(&l.Hash, &l.Version, &pageID, &name, &cfg)
+		Scan(&l.Hash, &l.Version, &remember, &pageID, &name, &cfg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, fmt.Errorf("%w: short URL %s", service.ErrNotFound, key)
 	}
 	if err != nil {
 		return l, fmt.Errorf("failed to read the password of %q: %w", key, err)
+	}
+	if remember != nil {
+		d := time.Duration(*remember) * time.Second
+		l.Remember = &d
 	}
 	if pageID != nil {
 		l.Page = &landingpage.LandingPage{ID: *pageID, Template: landingpage.PasswordTemplate, Configuration: cfg}
@@ -112,7 +119,7 @@ func (r PageRef) MarshalJSON() ([]byte, error) {
 	return json.Marshal(r.ID)
 }
 
-// param is the SQL parameter of the reference: NULL = unchanged, '' = none, otherwise the id.
+// param is the SQL parameter of the reference: NULL = unchanged, an empty string = none, otherwise the id.
 func (r PageRef) param() *string {
 	if !r.Set && r.ID == nil {
 		return nil
@@ -120,6 +127,57 @@ func (r PageRef) param() *string {
 	s := ""
 	if r.ID != nil {
 		s = r.ID.String()
+	}
+	return &s
+}
+
+// SecondsRef is a write-optional number of seconds in a JSON body, like PageRef: an omitted field leaves
+// the stored value unchanged (Set false), null resets it to the default, a whole number sets it. It
+// reads and writes as a plain nullable number.
+type SecondsRef struct {
+	Secs *int
+	Set  bool
+}
+
+// UnmarshalJSON is called for null too (encoding/json does so for Unmarshalers), so null counts as set.
+func (r *SecondsRef) UnmarshalJSON(b []byte) error {
+	r.Set = true
+	if string(b) == "null" {
+		r.Secs = nil
+		return nil
+	}
+	var n int
+	if err := json.Unmarshal(b, &n); err != nil {
+		return fmt.Errorf("%w: passwordRememberSeconds must be a whole number of seconds", service.ErrValidation)
+	}
+	r.Secs = &n
+	return nil
+}
+
+func (r SecondsRef) MarshalJSON() ([]byte, error) {
+	if r.Secs == nil {
+		return []byte("null"), nil
+	}
+	return json.Marshal(*r.Secs)
+}
+
+// validate bounds the unlock duration to 0 (ask every time) .. linkpassword.MaxRemember.
+func (r SecondsRef) validate() error {
+	if r.Secs != nil && (*r.Secs < 0 || *r.Secs > int(linkpassword.MaxRemember.Seconds())) {
+		return fmt.Errorf("%w: passwordRememberSeconds must be between 0 (ask every time) and %d (365 days)",
+			service.ErrValidation, int(linkpassword.MaxRemember.Seconds()))
+	}
+	return nil
+}
+
+// param is the SQL parameter: NULL = unchanged, an empty string = the default, otherwise the seconds.
+func (r SecondsRef) param() *string {
+	if !r.Set && r.Secs == nil {
+		return nil
+	}
+	s := ""
+	if r.Secs != nil {
+		s = strconv.Itoa(*r.Secs)
 	}
 	return &s
 }

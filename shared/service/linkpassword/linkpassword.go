@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -34,8 +35,15 @@ const (
 	MinLength = 4
 	MaxLength = 72
 
-	// UnlockTTL is how long a successful unlock is remembered for that link in that browser.
+	// UnlockTTL is the built-in default of how long a successful unlock is remembered for that link in
+	// that browser. LINK_PASSWORD_REMEMBER overrides it platform-wide (DefaultRemember), and each link
+	// may choose its own (Lock.Remember).
 	UnlockTTL = 12 * time.Hour
+	// MaxRemember caps any remember duration, the link's or the platform default.
+	MaxRemember = 365 * 24 * time.Hour
+	// tokenOnlyTTL is the life of the unlock token a link that asks every time (remember 0) still mints:
+	// no cookie is set, but an interstitial landing page's CTA needs the token to resolve the target.
+	tokenOnlyTTL = 15 * time.Minute
 
 	// FormField is the password field of the form POST.
 	FormField = "password"
@@ -47,6 +55,54 @@ const (
 
 	tokenVersion = "v1"
 )
+
+// ParseRemember reads a remember duration: a Go duration ("90m", "12h") or whole days ("7d"); "0" means
+// ask every time. It must be within 0..MaxRemember.
+func ParseRemember(s string) (time.Duration, error) {
+	s = strings.TrimSpace(s)
+	var d time.Duration
+	if n, ok := strings.CutSuffix(s, "d"); ok {
+		days, err := strconv.Atoi(n)
+		if err != nil {
+			return 0, fmt.Errorf("%q is not a duration (e.g. 30m, 12h, 7d)", s)
+		}
+		d = time.Duration(days) * 24 * time.Hour
+	} else {
+		var err error
+		if d, err = time.ParseDuration(s); err != nil {
+			return 0, fmt.Errorf("%q is not a duration (e.g. 30m, 12h, 7d)", s)
+		}
+	}
+	if d < 0 || d > MaxRemember {
+		return 0, fmt.Errorf("%q is outside 0..%dd", s, int(MaxRemember/(24*time.Hour)))
+	}
+	return d, nil
+}
+
+var (
+	defaultRememberOnce sync.Once
+	defaultRemember     time.Duration
+)
+
+// DefaultRemember is how long an unlock is remembered for a link that doesn't choose: the env
+// LINK_PASSWORD_REMEMBER (see ParseRemember) when set and valid, else UnlockTTL.
+func DefaultRemember() time.Duration {
+	defaultRememberOnce.Do(func() { defaultRemember = rememberFromEnv(os.Getenv("LINK_PASSWORD_REMEMBER")) })
+	return defaultRemember
+}
+
+// rememberFromEnv reads the LINK_PASSWORD_REMEMBER value: empty or invalid (logged) → UnlockTTL.
+func rememberFromEnv(v string) time.Duration {
+	if v == "" {
+		return UnlockTTL
+	}
+	d, err := ParseRemember(v)
+	if err != nil {
+		slog.Warn("LINK_PASSWORD_REMEMBER ignored; using the built-in default", "error", err, "default", UnlockTTL)
+		return UnlockTTL
+	}
+	return d
+}
 
 // ErrInvalid is returned (wrapped) by Validate for a password outside the length bounds.
 var ErrInvalid = errors.New("invalid link password")
@@ -119,6 +175,19 @@ func Sign(key string, version int, exp time.Time) string {
 	return tokenVersion + "." + strconv.Itoa(version) + "." + strconv.FormatInt(e, 10) + "." + mac(key, version, e)
 }
 
+// tokenExp returns a token's expiry (zero when it can't be read; Verify decides validity).
+func tokenExp(token string) time.Time {
+	parts := strings.Split(token, ".")
+	if len(parts) != 4 {
+		return time.Time{}
+	}
+	exp, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(exp, 0)
+}
+
 // Verify reports whether token is a valid, unexpired unlock token for key at password version.
 func Verify(token, key string, version int, now time.Time) bool {
 	parts := strings.Split(token, ".")
@@ -142,15 +211,15 @@ func CookieName(key string) string {
 	return cookiePrefix + hex.EncodeToString(sum[:8])
 }
 
-// Cookie builds the unlock cookie (lifetime UnlockTTL, ending at exp): HttpOnly, SameSite=Lax, Secure
-// when the request came over HTTPS.
-func Cookie(key, token string, exp time.Time, secure bool) *http.Cookie {
+// Cookie builds the unlock cookie (lifetime ttl, ending at exp): HttpOnly, SameSite=Lax, Secure when
+// the request came over HTTPS.
+func Cookie(key, token string, exp time.Time, ttl time.Duration, secure bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     CookieName(key),
 		Value:    token,
 		Path:     "/",
 		Expires:  exp,
-		MaxAge:   int(UnlockTTL.Seconds()),
+		MaxAge:   int(ttl.Seconds()),
 		HttpOnly: true,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
@@ -182,6 +251,16 @@ type Lock struct {
 	// Page is the link's custom password page (a landing page of the Password-page template, active and
 	// in the link's org), nil for the built-in form. See docs/LINK_PASSWORD.md, "Custom password page".
 	Page *landingpage.LandingPage
+	// Remember is the link's own unlock duration (0 = ask every time), nil for DefaultRemember.
+	Remember *time.Duration
+}
+
+// remember is how long an unlock of this link is remembered (0 = not at all).
+func (l Lock) remember() time.Duration {
+	if l.Remember != nil {
+		return min(max(*l.Remember, 0), MaxRemember)
+	}
+	return DefaultRemember()
 }
 
 // Visit is what Gate needs to know about a request to a protected link.
@@ -218,15 +297,18 @@ type Result struct {
 // expired or exhausted link never shows a form.
 //
 //   - a preview crawler gets a neutral "protected link" page (no target title/image, no redirect);
-//   - a valid unlock cookie → Unlocked;
+//   - a valid unlock cookie → Unlocked, unless it outlives the link's current remember duration (the
+//     owner shortened it, or chose "ask every time"): a shorter choice applies at once;
 //   - GET → the password form;
-//   - POST → rate limit (per client IP + link), then check: correct → Unlocked + SetCookie, wrong → the
+//   - POST → rate limit (per client IP + link), then check: correct → Unlocked + SetCookie (no cookie
+//     when the link asks every time), wrong → the
 //     form again with an error (403), too many attempts → the form with an error (429 + Retry-After).
 func Gate(v Visit, lock Lock, now time.Time) Result {
 	if v.Crawler {
 		return page(http.StatusOK, crawlerPageFor(lock.Page, v.ShortURL))
 	}
-	if v.Cookie != "" && Verify(v.Cookie, v.Key, lock.Version, now) {
+	remember := lock.remember()
+	if v.Cookie != "" && Verify(v.Cookie, v.Key, lock.Version, now) && !tokenExp(v.Cookie).After(now.Add(remember)) {
 		return Result{Unlocked: true, Token: v.Cookie}
 	}
 	form := formRenderer(lock.Page, v.AcceptLanguage)
@@ -241,9 +323,13 @@ func Gate(v Visit, lock Lock, now time.Time) Result {
 	if !Check(lock.Hash, v.Password) {
 		return page(http.StatusForbidden, form(msgWrong, 0))
 	}
-	exp := now.Add(UnlockTTL)
+	if remember == 0 {
+		// ask every time: no cookie, only a short-lived token for an interstitial page's CTA
+		return Result{Unlocked: true, Token: Sign(v.Key, lock.Version, now.Add(tokenOnlyTTL))}
+	}
+	exp := now.Add(remember)
 	token := Sign(v.Key, lock.Version, exp)
-	return Result{Unlocked: true, Token: token, SetCookie: Cookie(v.Key, token, exp, v.Secure)}
+	return Result{Unlocked: true, Token: token, SetCookie: Cookie(v.Key, token, exp, remember, v.Secure)}
 }
 
 // formRenderer returns the password form for this visit: the link's custom password page when it has
