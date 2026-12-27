@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from "react";
 import { api } from "../api/client";
 import type { ImportErrorCode, ImportReport, ImportRow } from "../api/types";
+import { ImportColumns } from "./ImportColumns";
 import { fmtNum, t } from "../lib/i18n";
 import { useEscape } from "../lib/useEscape";
 
@@ -118,7 +119,7 @@ export function ImportLinks({
             <h2>{t("Import links from CSV")}</h2>
             <div className="sub">
               {t("Up to {rows} rows and {size} per import.", { rows: fmtNum(MAX_ROWS), size: "1 MiB" })}{" "}
-              <a className="import-template" href={api.importTemplateUrl()} download>⬇ {t("Download the template")}</a>
+              <a className="btn btn-ghost btn-sm import-template" href={api.importTemplateUrl()} download title={t("Download a CSV file with all the columns and example rows")}>⬇ {t("Download the template")}</a>
             </div>
           </div>
           <button className="iconbtn" onClick={onClose} aria-label={t("Close")}>✕</button>
@@ -127,9 +128,7 @@ export function ImportLinks({
         <div className="import-body">
           {!report && (
             <>
-              <p className="muted import-help">
-                {t("The first line names the columns: target (required), key, campaign, validFrom, validUntil, totalLimit, dailyLimit, hourlyLimit. Comma, semicolon or tab separated. Put a URL that contains commas in double quotes.")}
-              </p>
+              <ImportColumns />
               <label className="btn btn-ghost import-file">
                 {t("Choose a CSV file…")}
                 <input type="file" accept=".csv,.tsv,.txt" onChange={(e) => void pickFile(e)} hidden />
