@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
@@ -7,9 +7,10 @@ import { ensureActiveOrg } from "../lib/org";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useSession } from "../lib/useSession";
 import type { LandingPage, PageTemplate, ShortURL } from "../api/types";
-import { t } from "../lib/i18n";
+import { dir as uiDir, t } from "../lib/i18n";
 import { serverLabel } from "../components/FieldControl";
 import { rich } from "../lib/rich";
+import { PASSWORD_TEMPLATE, showPagePreview, showsPasswordPage } from "../lib/passwordPage";
 
 
 const TEMPLATE_ICON: Record<string, string> = {
@@ -22,6 +23,7 @@ const TEMPLATE_ICON: Record<string, string> = {
   menu: "🍽️",
   form: "📝",
   languages: "🗣️",
+  [PASSWORD_TEMPLATE]: "🔒",
 };
 
 // A function, not a constant: the descriptions are translated at render time.
@@ -36,6 +38,7 @@ function templateDesc(name: string): string | undefined {
     case "menu": return t("A menu or list — any number of items, each with a picture, name and text.");
     case "form": return t("A form or survey — text, single- and multi-choice questions; answers are logged.");
     case "languages": return t("A first screen where visitors pick their language — each language opens its own page or link.");
+    case PASSWORD_TEMPLATE: return t("Your own page for password-protected links — logo, texts and colors around the password field.");
     default: return undefined;
   }
 }
@@ -47,6 +50,10 @@ export default function Pages() {
   const [searchParams] = useSearchParams();
   // When present, we arrived from a link's 🪪 button: pick (or create) a page to attach to it.
   const attachTo = searchParams.get("attachTo");
+  // ?create=<template> (e.g. the link editor's "create a password page"): make a page of that template
+  // right away and open it in the editor.
+  const createParam = searchParams.get("create");
+  const autoCreated = useRef(false);
   const [attaching, setAttaching] = useState<string | null>(null);
 
   const [pages, setPages] = useState<LandingPage[]>([]);
@@ -88,6 +95,15 @@ export default function Pages() {
     if (isLoggedIn) void load();
     else setLoading(false);
   }, [isLoggedIn, load]);
+
+  useEffect(() => {
+    if (!createParam || autoCreated.current || loading) return;
+    const tpl = templates.find((x) => x.name === createParam);
+    if (!tpl) return;
+    autoCreated.current = true;
+    void createFrom(tpl);
+    // createFrom is a plain function of this render; the ref makes this run once.
+  }, [createParam, templates, loading]);
 
   // Render a live thumbnail of each existing page from its own configuration,
   // so the card shows the real page (not just a template icon).
@@ -187,13 +203,41 @@ export default function Pages() {
   }
 
   // Which links use each page — pages are shared, so a page can be used by several links.
+  // A password page is "used" by the protected links that show it.
   const usage = new Map<string, ShortURL[]>();
   for (const l of links) {
-    if (!l.landingPageId) continue;
-    const arr = usage.get(l.landingPageId) ?? [];
-    arr.push(l);
-    usage.set(l.landingPageId, arr);
+    for (const id of [l.landingPageId, l.passwordPageId && showsPasswordPage(l, l.passwordPageId) ? l.passwordPageId : null]) {
+      if (!id) continue;
+      const arr = usage.get(id) ?? [];
+      arr.push(l);
+      usage.set(id, arr);
+    }
   }
+  // A password page's "Open": it has no address of its own, so its rendering opens in a new tab.
+  async function previewPassword(page: LandingPage) {
+    const win = window.open("", "_blank"); // in the click itself, or a popup blocker may refuse it
+    if (!win) return;
+    try {
+      const html = previews[page.id] ?? (await api.previewPage(page.template, page.configuration as Record<string, unknown>));
+      showPagePreview(
+        win,
+        html,
+        page.name,
+        {
+          note: t("Preview: visitors of a protected link see this page; the password works only there."),
+          explain: t("This is only a preview. On the real page, a visitor who enters the link's password and presses Continue goes on to the link's target."),
+          ok: t("OK"),
+        },
+        uiDir(),
+      );
+    } catch {
+      win.close();
+      setError(t("Preview unavailable — is the server running?"));
+    }
+  }
+
+  // Attaching a landing page to a link: a password page can't be one.
+  const shown = attachTo ? pages.filter((p) => p.template !== PASSWORD_TEMPLATE) : pages;
 
   const toggleSel = (pageId: string) =>
     setSelected((s) => {
@@ -261,7 +305,7 @@ export default function Pages() {
 
       {loading ? (
         <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>
-      ) : pages.length === 0 ? (
+      ) : shown.length === 0 ? (
         <div className="card"><div className="empty">{t("No pages yet — click “New page” to make one.")}</div></div>
       ) : (
         <>
@@ -282,7 +326,7 @@ export default function Pages() {
             </div>
           )}
           <div className="pagegrid">
-            {pages.map((page) => (
+            {shown.map((page) => (
             <div className={"card pagecard" + (selected.has(page.id) ? " selected" : "")} key={page.id}>
               {!attachTo && (
                 <label className="pagecard-check" title={t("Select")}>
@@ -304,9 +348,15 @@ export default function Pages() {
                 {!attachTo && (
                   <div className="pagecard-usage">
                     {(usage.get(page.id)?.length ?? 0) === 0 ? (
-                      <span className="usage-free">{t("Not attached")}</span>
+                      page.template === PASSWORD_TEMPLATE ? (
+                        <span className="usage-free">{t("Not used by any link. Choose it in a link's Edit link → Password.")}</span>
+                      ) : (
+                        <span className="usage-free">{t("Not attached")}</span>
+                      )
                     ) : (
-                      usage.get(page.id)!.map((l) => (
+                      [
+                        <span key="" className="usage-count">{t("Used by {count} links:", { count: usage.get(page.id)!.length })}</span>,
+                        ...usage.get(page.id)!.map((l) => (
                         <button
                           key={l.key}
                           type="button"
@@ -315,9 +365,10 @@ export default function Pages() {
                           dir="ltr"
                           onClick={() => navigate(`/?focus=${encodeURIComponent(l.key)}`)}
                         >
-                          🔗 {l.key}
+                          {page.template === PASSWORD_TEMPLATE ? "🔒" : "🔗"} {l.key}
                         </button>
-                      ))
+                      )),
+                      ]
                     )}
                   </div>
                 )}
@@ -334,10 +385,17 @@ export default function Pages() {
                 ) : (
                   <>
                     <button className="iconbtn" onClick={() => navigate(`/pages/${page.id}`)}>{t("Edit")}</button>
-                    {page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">{t("Open ↗")}</a>}
-                    <button className="iconbtn" disabled={linking === page.id} onClick={() => void createLink(page)}>
-                      {linking === page.id ? "…" : t("🔗 Short link")}
-                    </button>
+                    {/* A password page is shown by a protected link's password gate, not at its own address. */}
+                    {page.template === PASSWORD_TEMPLATE ? (
+                      <button className="iconbtn" onClick={() => void previewPassword(page)} title={t("A password page has no address of its own: this shows how it looks.")}>{t("Preview ↗")}</button>
+                    ) : (
+                      page.url && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">{t("Open ↗")}</a>
+                    )}
+                    {page.template !== PASSWORD_TEMPLATE && (
+                      <button className="iconbtn" disabled={linking === page.id} onClick={() => void createLink(page)}>
+                        {linking === page.id ? "…" : t("🔗 Short link")}
+                      </button>
+                    )}
                     <button className="iconbtn" onClick={() => void duplicate(page)}>{t("Duplicate")}</button>
                     <button className="iconbtn danger" onClick={() => void remove(page)}>{t("Delete")}</button>
                   </>
@@ -364,7 +422,7 @@ export default function Pages() {
 
       {picking && (
         <TemplatePicker
-          templates={templates}
+          templates={attachTo ? templates.filter((x) => x.name !== PASSWORD_TEMPLATE) : templates}
           creating={creating}
           onPick={createFrom}
           onClose={() => { if (!creating) setPicking(false); }}

@@ -275,6 +275,7 @@ the set was frozen (migration 0021):
 | `max_api_tokens` | int | org | API token create (`POST /apitokens`); 0 also disables existing tokens (migration 0034, docs/API_TOKENS.md) |
 | `api_token_ttls` | text | org | API token create: the lifetimes offered, comma-separated `<n>h` / `<n>d` / `never`, first = default (paid `30d,90d,365d,never`; floor `30d,90d,365d`; migration 0034, re-runnable) |
 | `qr_stats` | bool | org | `/stats/summary` and the links export: QR scans vs link clicks and scans per QR code, per day, also below `stats_level` 3 (hours still need 3), so QR statistics can be sold on their own (migration 0036) |
+| `link_passwords` | bool | org | setting or changing a short link's password on create/update (removing one never is; links protected before a downgrade stay protected). Off on Free, on from Starter (migration 0041, docs/LINK_PASSWORD.md) |
 | `stats_history_days` | int | org | `GET /stats/summary` clamps `from`; the daily purge deletes older stats (+30 days grace; migration 0032) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,

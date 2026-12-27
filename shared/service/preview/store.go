@@ -32,7 +32,9 @@ func versionedImage(image string, fetchedAt time.Time) string {
 // Store upserts a short link's captured (automatic) preview — a new capture: the automatic refresh is
 // scheduled one base interval of the link's policy ahead, its counters reset. It never touches the
 // link owner's overrides (link_preview_override) nor their "keep this preview" choice (auto_refresh),
-// so both survive every re-capture.
+// so both survive every re-capture. A password-protected link never gets one (crawlers get a neutral
+// page for it, docs/LINK_PASSWORD.md) — checked in the same statement, so a capture that was in flight
+// when the password was set can't sneak the target's preview in.
 func Store(ctx context.Context, key string, m Meta) error {
 	return storeCapture(ctx, key, m, baseIntervalFor(ctx, key))
 }
@@ -51,11 +53,39 @@ func storeCapture(ctx context.Context, key string, m Meta, base time.Duration) e
 	defer conn.Release()
 	_, err = conn.Exec(ctx,
 		`INSERT INTO link_preview (key, title, description, image, generated, card_icon, source_image, checked_at, next_refresh_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8)
+		 SELECT $1::text, $2::text, $3::text, $4::text, $5::boolean, $6::bytea, $7::text, now(), $8::timestamptz
+		 WHERE NOT EXISTS (SELECT 1 FROM shorturl WHERE key = $1::text AND password_hash IS NOT NULL)
 		 ON CONFLICT (key) DO UPDATE SET title = $2, description = $3, image = $4, generated = $5, card_icon = $6,
 		   source_image = $7, fetched_at = now(), checked_at = now(), next_refresh_at = $8, unchanged_runs = 0, failed_runs = 0`,
 		key, m.Title, m.Description, m.Image, m.Generated, m.CardIcon, m.SourceImage, next)
 	return err
+}
+
+// Protected reports whether a link is password-protected, so its target preview must not be captured.
+// A lookup error counts as protected (fail closed: skipping a preview is harmless).
+func Protected(ctx context.Context, key string) bool {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return true
+	}
+	defer conn.Release()
+	var protected bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM shorturl WHERE key = $1 AND password_hash IS NOT NULL)`, key).Scan(&protected); err != nil {
+		return true
+	}
+	return protected
+}
+
+// Forget drops a link's cached preview row and re-hosted thumbnail — used when a password is set on it.
+// Best effort.
+func Forget(ctx context.Context, key string) {
+	if conn, err := db.Get(ctx); err == nil {
+		_, _ = conn.Exec(ctx, `DELETE FROM link_preview WHERE key = $1`, key)
+		conn.Release()
+	}
+	if err := landingpage.DeletePreviewImage(ctx, key); err != nil {
+		slog.Debug("preview image cleanup skipped", "key", key, "error", err)
+	}
 }
 
 // Load returns a short link's effective preview — the captured one with the owner's overrides on top
@@ -108,6 +138,9 @@ func LoadMany(ctx context.Context, keys []string, orgScope *uuid.UUID) (map[stri
 // A fetch failure (timeout / 403 / 404 / LinkedIn-style 999) is NOT surfaced as an error: we fall back
 // to a domain card, so the caller always gets a usable preview and never a 500.
 func Refresh(ctx context.Context, key, target string) (Meta, error) {
+	if Protected(ctx, key) {
+		return Meta{}, nil // a protected link has no target preview
+	}
 	m, err := Fetch(ctx, target)
 	if err != nil {
 		slog.Debug("preview fetch failed; using a domain card", "key", key, "error", err)
@@ -130,6 +163,9 @@ func Capture(key, target string) {
 	defer func() { _ = recover() }() // runs in a goroutine — a store/render hiccup must never crash the process
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second) // allow for the image fetch+resize
 	defer cancel()
+	if Protected(ctx, key) {
+		return // never fetch (or re-host) a protected link's target preview
+	}
 	m, err := Fetch(ctx, target)
 	if err != nil {
 		slog.Debug("preview fetch failed; using a domain card", "key", key, "error", err)

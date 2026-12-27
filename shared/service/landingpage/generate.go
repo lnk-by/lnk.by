@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/gofrs/uuid"
@@ -35,6 +36,11 @@ var layoutFuncs = template.FuncMap{
 	// optional fields as clickable placeholders and mark list items for in-place editing. Bound per
 	// render, never from the page's config, so a published page can't switch it on.
 	"editing": func() bool { return false },
+	// gate is the password gate's state (see RenderPasswordGate): non-nil only when the gate renders a
+	// Password page for a visitor. Bound per render, never from the page's config.
+	"gate": func() *GateState { return nil },
+	// retryIn fills a "{n}" (minutes) into a translated text.
+	"retryIn": func(s string, n int) string { return strings.ReplaceAll(s, "{n}", strconv.Itoa(n)) },
 	// catIDs joins a menu item's category ids ("soups vegan") for its data-cats attribute.
 	"catIDs": catIDs,
 	// linkSlots lists a link-in-bio page's used link slots (link1..link5), for the editor preview.
@@ -143,17 +149,17 @@ func Generate(p *LandingPage) (string, error) {
 // languages), using the template for the page's type (p.Template). The page's values for that language
 // replace the default ones (see Localize); a page with several languages gets a language bar.
 func GenerateLang(p *LandingPage, lang string) (string, error) {
-	return render(p, lang, false)
+	return render(p, lang, false, nil)
 }
 
 // GenerateEditing renders a language of a page for the editor's preview: like GenerateLang, but empty
 // optional fields render as clickable placeholders and list items carry data-list / data-index /
 // data-item-field marks the editor uses to edit them in place. Never published.
 func GenerateEditing(p *LandingPage, lang string) (string, error) {
-	return render(p, lang, true)
+	return render(p, lang, true, nil)
 }
 
-func render(p *LandingPage, lang string, editing bool) (string, error) {
+func render(p *LandingPage, lang string, editing bool, gate *GateState) (string, error) {
 	langs := Languages(p.Configuration)
 	if !slices.Contains(langs, lang) {
 		lang = langs[0]
@@ -170,6 +176,7 @@ func render(p *LandingPage, lang string, editing bool) (string, error) {
 	set.Funcs(template.FuncMap{
 		"t":           func(s string) string { return translate(lang, s) },
 		"editing":     func() bool { return editing },
+		"gate":        func() *GateState { return gate },
 		"menuFilters": func(data map[string]any) []FilterGroup { return menuFilters(data, editing) },
 	})
 

@@ -10,7 +10,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords";
   label: string;
   kind: "int" | "bool" | "text";
   unlimited?: number;
@@ -42,6 +42,7 @@ const fields = (): Field[] => [
   { key: "customQRRefs", label: t("Custom QR refs"), kind: "bool" },
   { key: "qrStats", label: t("QR statistics"), kind: "bool", help: t("QR scans vs link clicks and per QR code, on any stats level") },
   { key: "previewRefreshMinDays", label: t("Fastest link-preview refresh, days"), kind: "int", help: t("≥ 1; lower = more often") },
+  { key: "linkPasswords", label: t("Password-protected links"), kind: "bool" },
 ];
 
 function fmtEffective(v: number | boolean | string | undefined, f: Field): string {

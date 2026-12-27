@@ -137,7 +137,7 @@ export const api = {
   devLogin: (email: string) =>
     request<LoginResult>("/dev/login", { method: "POST", body: { email }, anonymous: true }),
 
-  config: () => request<{ shortUrlBase: string; authMode: string; oauthProviders: string[]; passwordMinLength: number; passwordRequireMixed: boolean; mailEnabled: boolean }>("/config", { anonymous: true }),
+  config: () => request<{ shortUrlBase: string; authMode: string; oauthProviders: string[]; passwordMinLength: number; passwordRequireMixed: boolean; mailEnabled: boolean; linkPasswordRememberSeconds?: number }>("/config", { anonymous: true }),
 
   // --- local auth (AUTH_MODE=local): the server is the identity provider ---
   signup: (email: string, name: string, password: string) =>

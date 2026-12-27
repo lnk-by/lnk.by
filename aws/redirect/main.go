@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/lnk.by/aws/adapter"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/linkpassword"
 	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/router"
 	"github.com/lnk.by/shared/service/routing"
@@ -79,9 +81,23 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		}, nil
 	}
 
+	// A password-protected link: a crawler gets a neutral card, a visitor the password form until they
+	// unlock it (same gate as the standalone server, docs/LINK_PASSWORD.md). After validity and limits,
+	// so an expired/exhausted link never shows a form.
+	method := req.RequestContext.HTTP.Method
+	var unlock linkpassword.Result
+	if url.HasPassword {
+		var resp *events.APIGatewayV2HTTPResponse
+		if unlock, resp = gatePassword(ctx, req, url); resp != nil {
+			return *resp, nil
+		}
+	} else if method != "" && method != http.MethodGet && method != http.MethodHead {
+		return events.APIGatewayV2HTTPResponse{StatusCode: http.StatusMethodNotAllowed}, nil
+	}
+
 	// Messenger/social preview crawlers get the target's cached OG tags (if any), not a redirect, so a
 	// shared short link shows a thumbnail. Not counted as a click.
-	if preview.IsCrawler(req.Headers["user-agent"]) {
+	if !url.HasPassword && preview.IsCrawler(req.Headers["user-agent"]) {
 		if meta, ok := preview.Load(ctx, key); ok {
 			host := req.Headers["host"]
 			if host == "" {
@@ -108,22 +124,101 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
 		location = router.ResolveURL(ctx, url, rc)
 	case url.LandingPageID != nil:
-		// Carry the entry key so an interstitial page can resolve its CTA's onward target.
+		// Carry the entry key so an interstitial page can resolve its CTA's onward target (and, for a
+		// protected link, the unlock token the target lookup asks for).
 		location += "?s=" + url.Key
+		if unlock.Token != "" {
+			location += "&u=" + neturl.QueryEscape(unlock.Token)
+		}
 	}
 	// UTM passthrough (docs/UTM.md), exactly as the standalone server's redirect does.
 	if query, err := neturl.ParseQuery(req.RawQueryString); err == nil || len(query) > 0 {
 		location = url.WithForwardedParams(ctx, location, query)
 	}
 
-	return events.APIGatewayV2HTTPResponse{
-		StatusCode: http.StatusMovedPermanently, // TODO: in future we can return 302 if the URL TTL is short or 307 or  308 if we will support methods other then GET
+	status := http.StatusMovedPermanently // TODO: in future we can return 302 if the URL TTL is short or 307 or  308 if we will support methods other then GET
+	switch {
+	case method == http.MethodPost:
+		status = http.StatusSeeOther // after the password form: GET the destination
+	case url.HasPassword:
+		status = http.StatusFound // never a permanent redirect for a protected link
+	}
+	resp := events.APIGatewayV2HTTPResponse{
+		StatusCode: status,
 		Headers: map[string]string{
 			"Location":        location,
 			"Cache-Control":   "no-store, no-cache, must-revalidate, max-age=0",
 			"Referrer-Policy": "no-referrer", // don't leak the short-URL origin; some WAFs (Akamai) block on it
 		},
-	}, nil
+	}
+	if unlock.SetCookie != nil {
+		resp.Cookies = []string{unlock.SetCookie.String()}
+	}
+	return resp, nil
+}
+
+// gatePassword runs the password gate (linkpassword.Gate) for a protected link. A non-nil response is
+// the page to return (form, crawler card or error); nil means the visitor is unlocked and the redirect
+// continues (with Result.SetCookie to send after a successful form POST).
+func gatePassword(ctx context.Context, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL) (linkpassword.Result, *events.APIGatewayV2HTTPResponse) {
+	lock, err := shorturl.PasswordLock(ctx, url.Key)
+	if err != nil {
+		status, body := transport.Respond(http.StatusOK, nil, err)
+		return linkpassword.Result{}, &events.APIGatewayV2HTTPResponse{StatusCode: status, Headers: map[string]string{"Content-Type": "application/json"}, Body: body}
+	}
+	method := req.RequestContext.HTTP.Method
+	password := ""
+	if method == http.MethodPost {
+		password = formPassword(req)
+	}
+	host := req.Headers["host"]
+	if host == "" {
+		host = req.RequestContext.DomainName
+	}
+	res := linkpassword.Gate(linkpassword.Visit{
+		Method:         method,
+		Key:            url.Key,
+		ClientIP:       req.RequestContext.HTTP.SourceIP,
+		AcceptLanguage: req.Headers["accept-language"],
+		Crawler:        preview.IsCrawler(req.Headers["user-agent"]),
+		Cookie:         requestCookie(req, linkpassword.CookieName(url.Key)),
+		Password:       password,
+		Secure:         true, // API Gateway is HTTPS-only
+		ShortURL:       "https://" + host + req.RawPath,
+	}, lock, time.Now())
+	if res.Unlocked {
+		return res, nil
+	}
+	return res, &events.APIGatewayV2HTTPResponse{StatusCode: res.Status, Headers: res.Headers, Body: res.Body}
+}
+
+// requestCookie returns the value of the named cookie of an API Gateway v2 request ("" if absent).
+func requestCookie(req events.APIGatewayV2HTTPRequest, name string) string {
+	r := http.Request{Header: http.Header{"Cookie": req.Cookies}}
+	if c, err := r.Cookie(name); err == nil {
+		return c.Value
+	}
+	return ""
+}
+
+// formPassword reads the password field of the form POST body (possibly base64-encoded by API Gateway).
+func formPassword(req events.APIGatewayV2HTTPRequest) string {
+	body := req.Body
+	if req.IsBase64Encoded {
+		b, err := base64.StdEncoding.DecodeString(body)
+		if err != nil {
+			return ""
+		}
+		body = string(b)
+	}
+	if len(body) > 8<<10 {
+		return ""
+	}
+	values, err := neturl.ParseQuery(body)
+	if err != nil {
+		return ""
+	}
+	return values.Get(linkpassword.FormField)
 }
 
 func mustJSON(v any) []byte {

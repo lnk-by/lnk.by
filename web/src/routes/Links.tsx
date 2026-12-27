@@ -4,7 +4,8 @@ import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
 import { anonStore } from "../lib/anonStore";
 import { loadEntitlements } from "../lib/entitlements";
-import { getShortUrlBase, shortUrl } from "../lib/config";
+import { getLinkPasswordRemember, getShortUrlBase, shortUrl } from "../lib/config";
+import { describeRemember, fromParts, REMEMBER_UNITS, toParts, UNIT_SECONDS, type RememberParts, type RememberUnit } from "../lib/remember";
 import { UpgradeButton } from "../components/Upgrade";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
@@ -20,6 +21,7 @@ import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 import type { ShareContent } from "../lib/share";
+import { choosesPasswordPage, passwordPageChoice, passwordPages } from "../lib/passwordPage";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
@@ -33,7 +35,17 @@ interface Row {
   campaignId: string | null;
   landingPageId: string | null;
   routerId: string | null;
+  hasPassword: boolean;
 }
+
+// The password control of the link editor: a new password to set ("" = keep) and whether to remove the
+// current one on save.
+interface PasswordEdit {
+  pw: string;
+  clear: boolean;
+}
+
+const PW_MIN = 4; // server: linkpassword.MinLength
 
 type SortCol = "short" | "target" | "campaign" | "clicks" | "created" | "expires";
 type LinkStatus = "active" | "scheduled" | "expired";
@@ -81,6 +93,14 @@ function bulkShareContent(urls: string[], msg: string): ShareContent {
 const ShareIcon = (
   <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true" style={{ display: "block" }}>
     <path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z" />
+  </svg>
+);
+
+// The eye glyph of the password field's press-and-hold "show" button.
+const EyeIcon = (
+  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ display: "block" }}>
+    <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+    <circle cx="12" cy="12" r="3" />
   </svg>
 );
 
@@ -230,7 +250,11 @@ export default function Links() {
     full: ShortURL;
     saving: boolean;
     error: string | null;
+    pw: PasswordEdit;
+    pwPage: string; // the custom password page's id, "" = the built-in form
+    remember: RememberParts; // "remember the unlock for"; an empty amount = the platform default
   } | null>(null);
+  const [rememberDefault, setRememberDefault] = useState(43200); // the platform default, seconds (GET /config)
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
   const [orgUtmDefault, setOrgUtmDefault] = useState<boolean | null>(null); // org's UTM passthrough default (null = unknown)
@@ -244,6 +268,7 @@ export default function Links() {
   const shareOverlay = useOverlayClose(() => setSharing(null));
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [pages, setPages] = useState<LandingPage[]>([]);
+  const pwPages = useMemo(() => passwordPages(pages), [pages]);
   const [shortBase, setShortBase] = useState("");
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
@@ -275,13 +300,14 @@ export default function Links() {
       });
     };
     setShortBase(await getShortUrlBase().catch(() => ""));
+    void getLinkPasswordRemember().then(setRememberDefault);
 
     if (!isLoggedIn) {
       setEnt(null);
       resetSchedule(0);
       const anon = anonStore.list();
       setRows(
-        anon.map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null })),
+        anon.map((a) => ({ key: a.key, target: a.target, clicks: null, created: a.createdAt, validFrom: 0, validUntil: 0, campaignId: null, landingPageId: null, routerId: null, hasPassword: false })),
       );
       pruneSelection(anon.map((a) => a.key));
       setLoading(false);
@@ -325,6 +351,7 @@ export default function Links() {
           campaignId: s.campaignId,
           landingPageId: s.landingPageId,
           routerId: s.routerId,
+          hasPassword: !!s.hasPassword,
         })),
       );
       pruneSelection(list.map((s) => s.key));
@@ -446,6 +473,7 @@ export default function Links() {
           campaignId: su.campaignId ?? null,
           landingPageId: su.landingPageId ?? null,
           routerId: su.routerId ?? null,
+          hasPassword: !!su.hasPassword,
         },
         ...prev,
       ]);
@@ -493,6 +521,11 @@ export default function Links() {
         full: su,
         saving: false,
         error: null,
+        pw: { pw: "", clear: false },
+        pwPage: su.passwordPageId ?? "",
+        remember: su.passwordRememberSeconds != null
+          ? toParts(su.passwordRememberSeconds)
+          : { amount: "", unit: toParts(rememberDefault).unit },
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
@@ -500,6 +533,16 @@ export default function Links() {
       setError(e instanceof Error ? e.message : t("Couldn't load that link."));
     }
   }
+
+  // While the editor is open, coming back to this tab re-reads the pages: the "create a password page"
+  // link opens the page editor in another tab.
+  const editingOpen = editing != null;
+  useEffect(() => {
+    if (!editingOpen || !isLoggedIn) return;
+    const onFocus = () => void api.listPages().then(setPages).catch(() => {});
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [editingOpen, isLoggedIn]);
 
   async function saveEdit() {
     if (!editing) return;
@@ -518,16 +561,34 @@ export default function Links() {
       setEditing({ ...editing, error: t("A destination URL is required.") });
       return;
     }
+    const remember = fromParts(editing.remember);
+    if ("error" in remember) {
+      setEditing({ ...editing, error: remember.error });
+      return;
+    }
+    const pw = editing.pw.clear ? "" : editing.pw.pw;
+    if (pw && [...pw].length < PW_MIN) {
+      setEditing({ ...editing, error: t("The password must be at least {n} characters.", { n: PW_MIN }) });
+      return;
+    }
     setEditing({ ...editing, saving: true, error: null });
     try {
-      await api.updateShortURL(editing.key, {
+      // Send the write-only password inputs only when they change something (never the read-only flag).
+      const body: Partial<ShortURL> = {
         ...editing.full,
         target,
         utmPassthrough: editing.passthrough,
         validFrom: from.toISOString(),
         validUntil: until.toISOString(),
-      });
-      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime() } : r)));
+        ...(pw && { password: pw }),
+        ...(editing.pw.clear && { clearPassword: true }),
+        passwordPageId: editing.pwPage || null,
+        passwordRememberSeconds: remember.seconds,
+      };
+      delete body.hasPassword;
+      const saved = await api.updateShortURL(editing.key, body);
+      const hasPassword = saved?.hasPassword ?? (pw ? true : editing.pw.clear ? false : !!editing.full.hasPassword);
+      setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime(), hasPassword } : r)));
       setEditing(null);
     } catch (e) {
       setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : t("Couldn't save.") });
@@ -992,6 +1053,9 @@ export default function Links() {
                           <a className="lk-short" dir="ltr" href={full} target="_blank" rel="noreferrer" title={full}>
                             {r.key}
                           </a>
+                          {r.hasPassword && (
+                            <span className="lk-lock" title={t("Password-protected")} aria-label={t("Password-protected")}>🔒</span>
+                          )}
                         </td>
                         <td className="col-target">
                           {r.landingPageId ? (
@@ -1160,7 +1224,20 @@ export default function Links() {
                 <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
               </label>
               <div className="sched-hint">{capHint}</div>
-              {isLoggedIn && (
+              <PasswordControl
+                value={editing.pw}
+                hasPassword={!!editing.full.hasPassword}
+                allowed={!!ent?.linkPasswords}
+                onChange={(pw) => setEditing({ ...editing, pw })}
+                pages={pwPages}
+                pageId={passwordPageChoice(editing.pwPage, pwPages)}
+                onPageChange={(pwPage) => setEditing({ ...editing, pwPage })}
+                remember={editing.remember}
+                rememberDefault={rememberDefault}
+                onRememberChange={(remember) => setEditing({ ...editing, remember })}
+              />
+              {isLoggedIn && !editing.full.hasPassword && (
+                // A protected link has no target preview (crawlers get the password page's neutral card).
                 // The messenger card as it will look, with the owner's custom title/description/image.
                 // Saved on its own (its own buttons), independently of the active window below.
                 <LinkPreviewEditor
@@ -1254,6 +1331,208 @@ export default function Links() {
           </div>
         </div>
       )}
+    </>
+  );
+}
+
+// PasswordControl sets, changes or removes a link's password in the link editor (docs/LINK_PASSWORD.md).
+// The current password is never shown (only its hash is stored); setting one needs the plan's
+// linkPasswords, removing one is always possible.
+function PasswordControl({
+  value,
+  hasPassword,
+  allowed,
+  onChange,
+  pages,
+  pageId,
+  onPageChange,
+  remember,
+  rememberDefault,
+  onRememberChange,
+}: {
+  value: PasswordEdit;
+  hasPassword: boolean;
+  allowed: boolean;
+  onChange: (v: PasswordEdit) => void;
+  pages: LandingPage[]; // the org's password pages
+  pageId: string; // "" = the built-in form
+  onPageChange: (id: string) => void;
+  remember: RememberParts;
+  rememberDefault: number; // seconds: what an empty amount means
+  onRememberChange: (v: RememberParts) => void;
+}) {
+  // The password is shown only while the eye button is held down (mouse, touch or Space/Enter).
+  const [peek, setPeek] = useState(false);
+  if (hasPassword && value.clear) {
+    return (
+      <div className="pw-control">
+        <span className="pw-title">🔒 {t("Password")}</span>
+        <div className="pw-row">
+          <span className="muted">{t("The password will be removed when you save.")}</span>
+          <button type="button" className="linklike" onClick={() => onChange({ ...value, clear: false })}>{t("Undo")}</button>
+        </div>
+      </div>
+    );
+  }
+  const hide = () => setPeek(false);
+  const remove = hasPassword && (
+    <button type="button" className="iconbtn icon danger" title={t("Remove password")} aria-label={t("Remove password")} onClick={() => onChange({ pw: "", clear: true })}>
+      🗑
+    </button>
+  );
+  return (
+    <div className="pw-control">
+      <span className="pw-title">{hasPassword ? "🔒 " : ""}{t("Password")}</span>
+      {hasPassword && <span className="pw-state">{t("This link is password-protected.")}</span>}
+      {allowed ? (
+        <div className="pw-row pw-input-row">
+          <div className="pw-field">
+            <input
+              type={peek ? "text" : "password"}
+              value={value.pw}
+              autoComplete="new-password"
+              maxLength={72}
+              placeholder={hasPassword ? t("New password (leave empty to keep)") : t("Optional — visitors must enter it")}
+              aria-label={hasPassword ? t("New password") : t("Password")}
+              onChange={(e) => onChange({ ...value, pw: e.target.value })}
+            />
+            <button
+              type="button"
+              className="pw-eye"
+              title={t("Hold to show the password")}
+              aria-label={t("Hold to show the password")}
+              aria-pressed={peek}
+              disabled={!value.pw}
+              // preventDefault keeps the focus (and caret) in the input while the button is held
+              onPointerDown={(e) => {
+                e.preventDefault();
+                setPeek(true);
+              }}
+              onPointerUp={hide}
+              onPointerLeave={hide}
+              onPointerCancel={hide}
+              onKeyDown={(e) => {
+                if (e.key === " " || e.key === "Enter") {
+                  e.preventDefault();
+                  setPeek(true);
+                }
+              }}
+              onKeyUp={hide}
+              onBlur={hide}
+              onContextMenu={(e) => e.preventDefault()} // a long touch press must not open the context menu
+            >
+              {EyeIcon}
+            </button>
+          </div>
+          {remove}
+        </div>
+      ) : hasPassword ? (
+        <div className="pw-row">{remove}</div>
+      ) : (
+        <div className="pw-row">
+          <span className="muted">{t("Password-protected links are available on paid plans.")}</span>
+          <UpgradeButton label={t("Upgrade")} />
+        </div>
+      )}
+      {(allowed || hasPassword) && (
+        <PasswordOptions
+          active={choosesPasswordPage(hasPassword, value)}
+          pages={pages}
+          pageId={pageId}
+          onPageChange={onPageChange}
+          remember={remember}
+          rememberDefault={rememberDefault}
+          onRememberChange={onRememberChange}
+        />
+      )}
+    </div>
+  );
+}
+
+function unitLabel(u: RememberUnit): string {
+  switch (u) {
+    case "seconds": return t("seconds");
+    case "minutes": return t("minutes");
+    case "hours": return t("hours");
+    default: return t("days");
+  }
+}
+
+// The options of a protected link, under the password box: how long a browser stays unlocked and which
+// page asks for the password. Always shown, so they can be found; disabled until the link has (or is
+// getting) a password.
+function PasswordOptions({
+  active,
+  pages,
+  pageId,
+  onPageChange,
+  remember,
+  rememberDefault,
+  onRememberChange,
+}: {
+  active: boolean;
+  pages: LandingPage[];
+  pageId: string;
+  onPageChange: (id: string) => void;
+  remember: RememberParts;
+  rememberDefault: number;
+  onRememberChange: (v: RememberParts) => void;
+}) {
+  const amount = remember.amount.trim();
+  const parsed = fromParts(remember);
+  const perUnit = rememberDefault / UNIT_SECONDS[remember.unit];
+  let hint: string;
+  if ("error" in parsed) hint = parsed.error;
+  else if (amount === "") hint = t("Empty: the default ({duration}). 0: ask every time.", { duration: describeRemember(rememberDefault) });
+  else if (parsed.seconds === 0) hint = t("Visitors enter the password on every click.");
+  else hint = t("0: ask every time.");
+  return (
+    <>
+      <div className={"pw-row pw-remember-row" + (active ? "" : " pw-off")}>
+        <label className="pw-page">
+          <span>{t("Remember the unlock for")}</span>
+          <input
+            type="number"
+            min={0}
+            step={1}
+            inputMode="numeric"
+            className="pw-remember-num"
+            value={remember.amount}
+            placeholder={Number.isInteger(perUnit) ? String(perUnit) : ""}
+            disabled={!active}
+            aria-invalid={"error" in parsed}
+            onChange={(e) => onRememberChange({ ...remember, amount: e.target.value })}
+          />
+        </label>
+        <select
+          value={remember.unit}
+          disabled={!active}
+          aria-label={t("Unit")}
+          onChange={(e) => onRememberChange({ ...remember, unit: e.target.value as RememberUnit })}
+        >
+          {REMEMBER_UNITS.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
+        </select>
+        {active && <span className={"pw-hint" + ("error" in parsed ? " pw-hint-error" : "")}>{hint}</span>}
+      </div>
+      <div className={"pw-row pw-page-row" + (active ? "" : " pw-off")}>
+        <label className="pw-page">
+          <span>{t("Password page")}</span>
+          <select value={pageId} disabled={!active} onChange={(e) => onPageChange(e.target.value)}>
+            <option value="">{t("Default")}</option>
+            {pages.map((p) => (
+              <option key={p.id} value={p.id}>{p.name}</option>
+            ))}
+          </select>
+        </label>
+        {pageId ? (
+          <a className="linklike" href={`/pages/${encodeURIComponent(pageId)}`} target="_blank" rel="noopener">{t("Edit page ↗")}</a>
+        ) : (
+          <a className="linklike" href="/pages?create=password" target="_blank" rel="noopener" title={t("Your own page around the password field: logo, texts and colors.")}>
+            {t("Create one ↗")}
+          </a>
+        )}
+      </div>
+      {!active && <div className="pw-hint">{t("Set a password to choose these.")}</div>}
     </>
   );
 }

@@ -70,7 +70,8 @@ func recentClicksSQL(now time.Time, days int) string {
 
 // dueSQL selects the links due for an automatic refresh, most overdue first ($1 = the platform default
 // days, $2 = limit): the link is active now (status + validity window, as the redirect), points to an
-// http(s) target (not a landing page or a router), the owner hasn't kept its preview (auto_refresh),
+// http(s) target (not a landing page or a router), isn't password-protected (its target is never
+// fetched for a preview, docs/LINK_PASSWORD.md), the owner hasn't kept its preview (auto_refresh),
 // its organization (or the platform default) hasn't turned refresh off, it's due (NULL = captured before
 // scheduling), it was clicked recently, and not every field is overridden (nothing would show).
 func dueSQL(now time.Time) string {
@@ -84,6 +85,7 @@ func dueSQL(now time.Time) string {
 	  AND (lp.next_refresh_at IS NULL OR lp.next_refresh_at <= now())
 	  AND s.status = 'active' AND now() BETWEEN s.valid_from AND s.valid_until
 	  AND s.landing_page_id IS NULL AND s.router_id IS NULL
+	  AND s.password_hash IS NULL
 	  AND s.target ~* '^https?://'
 	  AND COALESCE(org.preview_refresh_days, $1) <> 0
 	  AND NOT (COALESCE(o.title, '') <> '' AND COALESCE(o.description, '') <> '' AND COALESCE(o.image, '') <> '')

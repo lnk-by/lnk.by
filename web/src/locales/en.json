@@ -83,6 +83,10 @@
     "one": "Show all {count}",
     "other": "Show all {count}"
   },
+  "Used by {count} links:": {
+    "one": "Used by {count} link:",
+    "other": "Used by {count} links:"
+  },
   "Your current plan allows {count} campaigns. Upgrade to add more.": {
     "one": "Your current plan allows {count} campaign. Upgrade to add more.",
     "other": "Your current plan allows {count} campaigns. Upgrade to add more."
@@ -170,6 +174,10 @@
   "{count} scans": {
     "one": "{count} scan",
     "other": "{count} scans"
+  },
+  "{count} seconds": {
+    "one": "{count} second",
+    "other": "{count} seconds"
   },
   "{count} selected": {
     "one": "{count} selected",

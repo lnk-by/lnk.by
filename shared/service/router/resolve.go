@@ -2,6 +2,7 @@ package router
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/lnk.by/shared/service/routing"
@@ -57,6 +58,12 @@ func ResolveURL(ctx context.Context, entry *shorturl.ShortURL, rc routing.Contex
 		next, err := shorturl.LoadActive(ctx, *targetKey)
 		if err != nil {
 			break
+		}
+		if next.HasPassword {
+			// A password-protected branch is never resolved past: send the visitor to that link itself,
+			// so its own password page applies. Otherwise an unprotected entry link routed to it would
+			// hand out the protected target without asking.
+			return "/go/" + url.PathEscape(next.Key)
 		}
 		su = next
 	}

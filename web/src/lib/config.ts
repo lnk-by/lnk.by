@@ -19,6 +19,17 @@ export function shortUrl(base: string, key: string): string {
   return `${base.replace(/\/$/, "")}/${key}`;
 }
 
+// How long a password-protected link that doesn't choose stays unlocked in a browser, in seconds (the
+// platform default, LINK_PASSWORD_REMEMBER; 12 hours unless set).
+let cachedRemember: Promise<number> | null = null;
+export function getLinkPasswordRemember(): Promise<number> {
+  cachedRemember ??= api
+    .config()
+    .then((c) => c.linkPasswordRememberSeconds ?? 43200)
+    .catch(() => 43200);
+  return cachedRemember;
+}
+
 // The server's auth mode + enabled social providers, so the sign-in UI renders the right controls.
 interface AuthConfig {
   authMode: string;
