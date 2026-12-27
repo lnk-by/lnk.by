@@ -21,7 +21,8 @@ Query parameters:
 
 - `campaignId`: the campaign for rows with an empty `campaign` cell. The web app sends the campaign selected on
   the Links view.
-- `tz`: an IANA zone for dates that have no offset. The default is UTC.
+- `tz`: an IANA zone, such as `Asia/Jerusalem`, for dates that have no offset. The default is UTC. The web app sends
+  the browser's zone.
 - `format=csv`: returns the per-row results as CSV instead of JSON.
 
 Requires an active org (`X-Org-Id`, or an API token). Superadmins without an org get 403.
@@ -66,8 +67,8 @@ returns `404`.
   | `target` **(required)** | url, destination, longUrl, link | An absolute http(s) URL, up to 2048 characters. |
   | `key` | backHalf, shortCode, code, slug, alias | An optional custom code, up to 32 characters, with no spaces or `/ ? # %`. |
   | `campaign` | campaignId, campaignName | A campaign name (case-insensitive) or id in the org. |
-  | `validFrom` | start, starts, from | `YYYY-MM-DD`, `YYYY-MM-DD HH:MM[:SS]` or RFC 3339. |
-  | `validUntil` | end, expires, expiry, until | Same formats as `validFrom`. The plan's maximum lifetime still caps it. |
+  | `validFrom` | start, starts, from | `YYYY-MM-DD`, `YYYY-MM-DD HH:MM[:SS]` (also with `T`) or RFC 3339. A date alone is the start of that day. |
+  | `validUntil` | end, expires, expiry, until | Same formats as `validFrom`. A date alone means through the end of that day (23:59:59). The plan's maximum lifetime still caps it. |
   | `totalLimit`, `dailyLimit`, `hourlyLimit` | limit, clickLimit (total) | A whole number ≥ 0. Empty or 0 means unlimited. |
 
 - Unknown columns are ignored and reported in `warnings`. This includes `title` and `tags`: the link model

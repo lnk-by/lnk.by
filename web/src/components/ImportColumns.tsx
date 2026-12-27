@@ -1,17 +1,19 @@
 import { useState, type ReactNode } from "react";
 import { t } from "../lib/i18n";
+import { localZone } from "../lib/period";
 
 // The CSV import's column reference (docs/CSV_IMPORT.md): one chip per column, in template order. Hovering
 // or focusing a chip opens a card with what the column means, the other header names it is recognized
 // by, and examples; the date columns list every accepted format. The aliases and formats mirror
-// shared/service/shorturl/csvimport.go (columnAliases, parseImportTime).
+// shared/service/shorturl/csvimport.go (columnAliases, parseImportTime). Zone-less dates are read in the
+// browser's zone, which the import request sends (api.importShortURLs).
 
 interface Column {
   name: string;
   required?: boolean;
   aliases: string[];
   examples?: string[];
-  dates?: boolean;
+  dates?: "from" | "until";
   about: () => string;
 }
 
@@ -32,11 +34,11 @@ const COLUMNS: Column[] = [
     about: () => t("A campaign of this organization, by name (any case) or id. Empty: the campaign selected on the Links view, if any."),
   },
   {
-    name: "validFrom", aliases: ["start", "starts", "from"], dates: true,
+    name: "validFrom", aliases: ["start", "starts", "from"], dates: "from",
     about: () => t("When the link starts working. Empty: right away."),
   },
   {
-    name: "validUntil", aliases: ["end", "expires", "expiry", "until"], dates: true,
+    name: "validUntil", aliases: ["end", "expires", "expiry", "until"], dates: "until",
     about: () => t("When the link stops working. Your plan's maximum lifetime still applies. Empty: the default lifetime."),
   },
   {
@@ -53,7 +55,7 @@ const COLUMNS: Column[] = [
   },
 ];
 
-function DateFormats() {
+function DateFormats({ bound }: { bound: "from" | "until" }) {
   const rows: [string, string][] = [
     [t("Date"), "2027-03-31"],
     [t("Date and time"), "2027-03-31 23:59"],
@@ -71,7 +73,12 @@ function DateFormats() {
           ))}
         </tbody>
       </table>
-      <div className="col-note">{t("Without a time zone, the time is read as UTC. Other formats, such as 31/03/2027, are rejected.")}</div>
+      <div className="col-note">
+        {bound === "until"
+          ? t("A date alone means through the end of that day.")
+          : t("A date alone means from the start of that day.")}{" "}
+        {t("Without a time zone, times are in your time zone ({zone}). Other formats, such as 31/03/2027, are rejected.", { zone: localZone() })}
+      </div>
     </>
   );
 }
@@ -94,7 +101,7 @@ function Card({ c }: { c: Column }) {
       </div>
       <p>{c.about()}</p>
       {examples}
-      {c.dates && <DateFormats />}
+      {c.dates && <DateFormats bound={c.dates} />}
       {c.aliases.length > 0 && (
         <div className="col-aliases">
           <span className="col-label">{t("Also recognized as:")}</span> <span dir="ltr">{c.aliases.join(", ")}</span>

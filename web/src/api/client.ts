@@ -3,6 +3,7 @@
 
 import { session } from "../lib/session";
 import { t } from "../lib/i18n";
+import { localZone } from "../lib/period";
 import type {
   AdminOrg,
   BillingCatalog,
@@ -432,9 +433,10 @@ export const api = {
     request<{ moved: number }>("/shorturls/campaign", { method: "POST", body: { keys, campaignId }, orgScoped: true }),
 
   // bulk import from CSV: a dry run reports every row without creating; the real run creates the valid
-  // rows. campaignId is the default campaign for rows that name none.
+  // rows. campaignId is the default campaign for rows that name none. Dates without a zone are read in
+  // the browser's zone (what the person typed them in).
   importShortURLs: (csv: string, opts: { dryRun: boolean; campaignId?: string | null }) => {
-    const q = new URLSearchParams();
+    const q = new URLSearchParams({ tz: localZone() });
     if (opts.dryRun) q.set("dryRun", "1");
     if (opts.campaignId) q.set("campaignId", opts.campaignId);
     return request<ImportReport>(`/shorturls/import?${q}`, { method: "POST", body: { csv }, orgScoped: true });
