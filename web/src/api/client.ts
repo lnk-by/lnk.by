@@ -51,6 +51,7 @@ import type {
   Setting,
   ShortURL,
   LinkSettings,
+  ImportReport,
   LinkPreview,
   LinkPreviewOverride,
   LinkPreviewState,
@@ -429,6 +430,16 @@ export const api = {
   // move links to a campaign within the org (campaignId null/"" detaches). Owner-or-admin.
   moveToCampaign: (keys: string[], campaignId: string | null) =>
     request<{ moved: number }>("/shorturls/campaign", { method: "POST", body: { keys, campaignId }, orgScoped: true }),
+
+  // bulk import from CSV: a dry run reports every row without creating; the real run creates the valid
+  // rows. campaignId is the default campaign for rows that name none.
+  importShortURLs: (csv: string, opts: { dryRun: boolean; campaignId?: string | null }) => {
+    const q = new URLSearchParams();
+    if (opts.dryRun) q.set("dryRun", "1");
+    if (opts.campaignId) q.set("campaignId", opts.campaignId);
+    return request<ImportReport>(`/shorturls/import?${q}`, { method: "POST", body: { csv }, orgScoped: true });
+  },
+  importTemplateUrl: () => `${BASE}/shorturls/import/template`,
 
   listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
 

@@ -549,6 +549,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			moveShortURLsCampaign(c)
 		}
 	})
+	// Bulk import from CSV (dry run, then the real import) through the single-create rules; any org
+	// member who may create links. See docs/CSV_IMPORT.md.
+	router.POST("/shorturls/import", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			importShortURLs(c)
+		}
+	})
+	router.GET("/shorturls/import/template", importTemplate)
 	// Public: an interstitial landing page resolves its CTA's onward target by the entry key.
 	router.GET("/shorturls/:id/target", resolveShortURLTarget)
 	router.PUT("/shorturls/:id", func(c *gin.Context) {

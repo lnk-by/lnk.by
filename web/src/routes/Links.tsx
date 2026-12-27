@@ -15,6 +15,7 @@ import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
 import { LinkPreviewEditor } from "../components/LinkPreviewEditor";
+import { ImportLinks } from "../components/ImportLinks";
 import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
@@ -210,6 +211,7 @@ export default function Links() {
   }); // bulk-op selection, by key — restored on return
   const [copiedN, setCopiedN] = useState(0); // transient "copied N" confirmation
   const [moving, setMoving] = useState(false); // bulk "move to campaign" modal open
+  const [importing, setImporting] = useState(false); // CSV import modal open
   const [moveTarget, setMoveTarget] = useState(""); // chosen campaign id ("" = no campaign)
   const [pageSize, setPageSize] = useState(() => {
     const n = Number(lsGet(LS_PAGESIZE));
@@ -782,6 +784,13 @@ export default function Links() {
           <h1>{t("Links")}</h1>
           <div className="sub">{isLoggedIn ? t("Signed in") : t("Saved in this browser")}</div>
         </div>
+        {isLoggedIn && (
+          <div className="right">
+            <button className="btn btn-ghost" onClick={() => setImporting(true)} title={t("Import links from CSV")}>
+              ⇪ {t("Import")}
+            </button>
+          </div>
+        )}
       </div>
 
       <form className="card create" onSubmit={create}>
@@ -1169,6 +1178,14 @@ export default function Links() {
             </div>
           </div>
         </div>
+      )}
+      {importing && (
+        <ImportLinks
+          campaignId={campaignFilter && campaignFilter !== "none" ? campaignFilter : null}
+          campaignName={campaignName.get(campaignFilter) ?? ""}
+          onClose={() => setImporting(false)}
+          onImported={() => void load()}
+        />
       )}
       {moving && (
         <div className="modal-overlay" onClick={() => setMoving(false)}>

@@ -55,6 +55,10 @@
     "one": "I understand this permanently deletes the organization with all the content listed above and removes {count} member.",
     "other": "I understand this permanently deletes the organization with all the content listed above and removes {count} members."
   },
+  "Import {count} links": {
+    "one": "Import {count} link",
+    "other": "Import {count} links"
+  },
   "Move its {count} items to another organization — its short links keep working.": {
     "one": "Move its {count} item to another organization — its short links keep working.",
     "other": "Move its {count} items to another organization — its short links keep working."

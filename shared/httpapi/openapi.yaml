@@ -1184,6 +1184,43 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /shorturls/import:
+    post:
+      tags: [shorturls]
+      summary: Bulk-import short links from CSV (dry run, then the real import; partial success). See docs/CSV_IMPORT.md.
+      description: |
+        Header row with columns (case-insensitive, any order): target (required), key, campaign (name or id),
+        validFrom, validUntil (YYYY-MM-DD, YYYY-MM-DD HH:MM or RFC 3339), totalLimit, dailyLimit, hourlyLimit.
+        Unknown columns are ignored with a warning. Comma, semicolon or tab separated; UTF-8 with or without BOM.
+        At most 1000 rows and 1 MiB. Every row goes through the same rules as POST /shorturls (plan limits, URL risk
+        screening, reserved codes). A key that already exists in the org with the same target is reported as "exists",
+        so a retried import doesn't create doubles. Previews are captured in the background after the response.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: dryRun, in: query, schema: { type: boolean }, description: "Validate every row and report, create nothing" }
+        - { name: campaignId, in: query, schema: { type: string, format: uuid }, description: "Campaign for rows with an empty campaign cell" }
+        - { name: tz, in: query, schema: { type: string, example: Europe/Berlin }, description: "IANA zone for dates without an offset (default UTC)" }
+        - { name: format, in: query, schema: { type: string, enum: [csv] }, description: "Return the per-row results as CSV" }
+      requestBody:
+        required: true
+        content:
+          text/csv: { schema: { type: string } }
+          multipart/form-data: { schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } } }
+          application/json: { schema: { type: object, required: [csv], properties: { csv: { type: string } } } }
+      responses:
+        "200": { description: "Dry run, or nothing created", content: { application/json: { schema: { $ref: "#/components/schemas/ImportResult" } }, text/csv: { schema: { type: string } } } }
+        "201": { description: "At least one link created", content: { application/json: { schema: { $ref: "#/components/schemas/ImportResult" } }, text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /shorturls/import/template:
+    get:
+      tags: [shorturls]
+      summary: Download the CSV import template (public)
+      security: [ {} ]
+      responses:
+        "200": { description: CSV template, content: { text/csv: { schema: { type: string } } } }
   /shorturls/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:
@@ -1994,6 +2031,29 @@ components:
               configuration: { type: object, additionalProperties: true }
 
   schemas:
+    ImportResult:
+      type: object
+      properties:
+        dryRun: { type: boolean }
+        total: { type: integer }
+        ok: { type: integer, description: "Dry run: rows that would be created" }
+        created: { type: integer }
+        exists: { type: integer, description: "Rows whose key already exists in the org with the same target" }
+        failed: { type: integer }
+        warnings: { type: array, items: { type: string } }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              row: { type: integer, description: "Line number in the file (1 = header)" }
+              target: { type: string }
+              key: { type: string }
+              status: { type: string, enum: [ok, created, exists, error] }
+              code: { type: string, enum: [invalid, invalid_url, key_taken, key_duplicate, blocked, plan_limit, forbidden, not_found, error] }
+              reason: { type: string }
+              shortUrl: { type: string }
+              link: { $ref: "#/components/schemas/ShortURL" }
     Status:
       type: string
       enum: [active, cancelled, deleted]

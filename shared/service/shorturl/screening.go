@@ -76,11 +76,15 @@ func supportContact() string {
 	return "support@lnk.by"
 }
 
-// screenTarget refuses to shorten a target our screening flags as phishing/malware. The
+// screenTargetWith refuses to shorten a target our screening flags as phishing/malware. The
 // error is user-facing: it says why and offers an appeal path. We reject at creation (rather
 // than warn at redirect) so a known-bad link never lives under our domain — which would get
 // the whole domain blocklisted. Protecting our reputation is the point.
-func screenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) error {
+//
+// The repeat-offender penalty is supplied by the caller: a single create counts every flagged
+// submission (autoModerate); a bulk import counts a flagged FILE once, so one messy spreadsheet can't
+// auto-block a legitimate user (every flagged row is still logged for review).
+func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UUID, moderate func(ctx context.Context, orgID, userID *uuid.UUID, reason string)) error {
 	if !screeningEnabled() {
 		return nil
 	}
@@ -97,15 +101,15 @@ func screenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) 
 	// offender; then refuse.
 	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID, userID)
 	_ = blocked.RecordDaily(ctx, time.Now())
-	autoModerate(ctx, orgID, userID, v.Reason)
+	moderate(ctx, orgID, userID, v.Reason)
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
 		service.ErrUnsafeURL, v.Reason, supportContact())
 }
 
-// ScreenTarget is screenTarget for a link update that changes its target.
+// ScreenTarget is the create-time target screening for a link update that changes its target.
 func ScreenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) error {
-	return screenTarget(ctx, target, orgID, userID)
+	return screenTargetWith(ctx, target, orgID, userID, autoModerate)
 }
 
 // screenCustomKey blocks a custom short code that a brand has reserved (approved protection),
