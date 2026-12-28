@@ -142,6 +142,69 @@ function FlowDetail({ kind, id }: { kind: FlowKind; id: string }) {
   const navigate = useNavigate();
   const [from, setFrom] = useState(daysAgo(29));
   const [to, setTo] = useState(daysAgo(0));
+  const [rep, setRep] = useState<FlowReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function downloadCSV() {
+    try {
+      const { blob, name } = await api.flowCSV(kind, id, { from, to, tz: localZone() });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t("Export failed."));
+    }
+  }
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>{rep?.name || t("Flow")}</h1>
+          <div className="sub">
+            {kind === "router" ? t("Smart route — where each visit was sent") : t("Page — where its visitors went next")}
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn btn-ghost btn-sm" onClick={() => void downloadCSV()} disabled={!rep}>{t("Export CSV")}</button>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/analytics/flows")}>{t("← All flows")}</button>
+        </div>
+      </div>
+      <FlowRange from={from} to={to} setFrom={setFrom} setTo={setTo} />
+      {error && <div className="err">{error}</div>}
+      <FlowPanel kind={kind} id={id} from={from} to={to} onReport={setRep} />
+    </>
+  );
+}
+
+// FlowRange is the date range of a flow report (7 / 30 / 90 days, or any range).
+export function FlowRange({ from, to, setFrom, setTo, loading }: { from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void; loading?: boolean }) {
+  return (
+    <div className="card pad" style={{ marginBottom: 16 }}>
+      <RangePicker
+        from={from}
+        to={to}
+        setFrom={setFrom}
+        setTo={setTo}
+        presets={[
+          { label: t("7 days"), from: daysAgo(6), to: daysAgo(0) },
+          { label: t("30 days"), from: daysAgo(29), to: daysAgo(0) },
+          { label: t("90 days"), from: daysAgo(89), to: daysAgo(0) },
+        ]}
+      />
+      {loading && <span className="spinner" aria-label={t("Loading")} />}
+    </div>
+  );
+}
+
+export const flowDefaultRange = () => ({ from: daysAgo(29), to: daysAgo(0) });
+
+// FlowPanel loads and shows one flow report: the tiles, every exit with its share, and the chart. Used by the
+// flow page and, embedded, by a link's analytics page (its route and its landing page).
+export function FlowPanel({ kind, id, from, to, onReport }: { kind: FlowKind; id: string; from: string; to: string; onReport?: (r: FlowReport | null) => void }) {
   const tz = localZone();
   const [rep, setRep] = useState<FlowReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -153,27 +216,18 @@ function FlowDetail({ kind, id }: { kind: FlowKind; id: string }) {
     setError(null);
     api
       .flowReport(kind, id, { from, to, tz })
-      .then((r) => alive && setRep(r))
+      .then((r) => {
+        if (!alive) return;
+        setRep(r);
+        onReport?.(r);
+      })
       .catch((e) => alive && setError(e instanceof Error ? e.message : t("Couldn't load statistics.")))
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
+    // onReport is a callback prop: reloading on its identity would loop
   }, [kind, id, from, to, tz]);
-
-  async function downloadCSV() {
-    try {
-      const { blob, name } = await api.flowCSV(kind, id, { from, to, tz });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.click();
-      URL.revokeObjectURL(url);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("Export failed."));
-    }
-  }
 
   const isRouter = kind === "router";
   const noExitLabel = isRouter ? t("No rule matched (the link's own target)") : t("Left without choosing");
@@ -194,34 +248,7 @@ function FlowDetail({ kind, id }: { kind: FlowKind; id: string }) {
   const base = rep ? Math.max(rep.entries, rep.exited) : 0;
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>{rep?.name || t("Flow")}</h1>
-          <div className="sub">
-            {isRouter ? t("Smart route — where each visit was sent") : t("Page — where its visitors went next")}
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn btn-ghost btn-sm" onClick={() => void downloadCSV()} disabled={!rep}>{t("Export CSV")}</button>
-          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/analytics/flows")}>{t("← All flows")}</button>
-        </div>
-      </div>
-
-      <div className="card pad" style={{ marginBottom: 16 }}>
-        <RangePicker
-          from={from}
-          to={to}
-          setFrom={setFrom}
-          setTo={setTo}
-          presets={[
-            { label: t("7 days"), from: daysAgo(6), to: daysAgo(0) },
-            { label: t("30 days"), from: daysAgo(29), to: daysAgo(0) },
-            { label: t("90 days"), from: daysAgo(89), to: daysAgo(0) },
-          ]}
-        />
-        {loading && <span className="spinner" aria-label={t("Loading")} />}
-      </div>
-
+      {loading && !rep && <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>}
       {error && <div className="err">{error}</div>}
       {rep?.historyFrom && <div className="dash-note">{t("Your plan keeps statistics from {date} on; earlier days are not shown.", { date: rep.historyFrom })}</div>}
 
@@ -244,7 +271,6 @@ function FlowDetail({ kind, id }: { kind: FlowKind; id: string }) {
               <div className="t-sub">{pct(rep.noExit, rep.entries)}</div>
             </div>
           </div>
-
           {rep.entryLinks.length === 0 && (
             <div className="dash-note">{isRouter ? t("No link uses this route yet, so it has no entries.") : t("No short link opens this page yet, so it has no entries.")}</div>
           )}

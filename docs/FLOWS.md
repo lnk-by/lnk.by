@@ -204,11 +204,20 @@ Entries are filtered by the click rows' own organization; exits by the source al
 checked that the router or page belongs to the caller's organization). An exit row belongs to the picked
 link's organization, which for an old router may be another one or none.
 
+
+**On a link's analytics page.** A link's own Analytics page (the analytics icon on the Links page) shows, below
+its dashboard, the flow of the link's route and of its landing page when it has them, with their own date range
+and a link to the full flow page. A route or page shared by several links counts them all, and says so.
+
 ## Deferred
 
 - **Visit / journey id and multi-step funnels.** Each step is recorded on its own (router → link, page → exit).
   Chaining steps (entry → page → exit → next page …) needs a visit id carried along (in the `from` tag or the page
   URL) and stored on the rows. With it, flows could also be narrowed by campaign (the entry link's).
+- **Campaign filter on the flow report** (user: "sounds interesting", backlog 2026-12-28). When several links of
+  different campaigns share one router or page (a poster QR in campaign A, a newsletter link in campaign B), show
+  the split / the exits per campaign. Router hops could be filtered already (the hop row has the entry click's
+  timestamp); page exits need the visit id above. Until then: one entry link and router per campaign.
 - **A/B winner by downstream outcome.** The split report shows where visits were sent; picking a winner needs what
   happened after (a page exit, a conversion) attributed back to the branch: needs the visit id.
 - **Conversion tracking** (a pixel / server callback on the destination site).
