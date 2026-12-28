@@ -327,6 +327,43 @@ jobs:
           echo "✅ Reusing existing artifact: ${out_name}.zip"
         fi
 
+        # configure_env sets the variables this workflow manages, from the GitHub environment, on every deploy
+        # (create and update). They are merged over the lambda's current ones, so variables set by hand on the
+        # lambda (e.g. VISITOR_KEY) are kept; a managed variable that is empty here (an optional archive left
+        # unset) is removed. Values are not printed: only the names.
+        configure_env() {
+          local managed current merged name
+          managed=$(jq -n --arg DB_URL "$DB_URL" --arg DB_USER "$DB_USER" --arg DB_PASSWORD "$DB_PASSWORD" --arg S3_BUCKET "$S3_BUCKET" \
+            '{DB_URL: $DB_URL, DB_USER: $DB_USER, DB_PASSWORD: $DB_PASSWORD, S3_BUCKET: $S3_BUCKET}')
+          # The API lambda authenticates in-process (the router), so it needs JWT verification
+          # config (Cognito JWKS). Access tokens have no "aud", so JWT_AUDIENCE is left unset.
+          if [[ "$out_name" == "aws_api" ]]; then
+            managed=$(echo "$managed" | jq \
+              --arg jwks "https://cognito-idp.${AWS_REGION}.amazonaws.com/${AWS_USER_POOL_ID}/.well-known/jwks.json" \
+              --arg iss "https://cognito-idp.${AWS_REGION}.amazonaws.com/${AWS_USER_POOL_ID}" \
+              '. + {AUTH_MODE: "jwt", JWT_JWKS_URL: $jwks, JWT_ISSUER: $iss}')
+          fi
+          # Optional, per lambda: the click job's archive; the audit job writes its archive and the API
+          # serves its files to the superadmin (docs/AUDIT.md).
+          local optional=()
+          [[ "$out_name" == "aws_stats_retention" ]] && optional+=(CLICK_ARCHIVE)
+          [[ "$out_name" == "aws_audit_job" || "$out_name" == "aws_api" ]] && optional+=(AUDIT_ARCHIVE)
+          for name in "${optional[@]}"; do
+            managed=$(echo "$managed" | jq --arg k "$name" --arg v "${!name}" '. + {($k): $v}')
+          done
+
+          current=$(aws lambda get-function-configuration --function-name "$out_name" --query 'Environment.Variables' --output json)
+          if [[ -z "$current" || "$current" == "null" ]]; then
+            current='{}'
+          fi
+          merged=$(jq -n --argjson cur "$current" --argjson man "$managed" '$cur + $man | with_entries(select(.value != ""))')
+          jq -n --argjson v "$merged" '{Variables: $v}' > lambda-env.json
+          echo "🔧 Environment of $out_name: $(echo "$merged" | jq -r 'keys | join(", ")')"
+          aws lambda update-function-configuration --function-name "$out_name" --environment file://lambda-env.json > /dev/null
+          rm -f lambda-env.json
+          aws lambda wait function-updated --function-name "$out_name"
+        }
+
         echo "🔧 Checking if Lambda exists..."
         set +e
         aws lambda get-function --function-name "$out_name" >/dev/null 2>&1
@@ -335,7 +372,10 @@ jobs:
 
         if [[ $exists -eq 0 ]]; then
           echo "Lambda exists. Updating code and config..."
-          aws lambda update-function-code --function-name "$out_name" --zip-file "fileb://${out_name}.zip"
+          aws lambda update-function-code --function-name "$out_name" --zip-file "fileb://${out_name}.zip" > /dev/null
+          # the configuration can't change while the code update is in progress
+          aws lambda wait function-updated --function-name "$out_name"
+          configure_env
           echo "✅ Lambda update complete."
           exit 0
         fi
@@ -393,24 +433,7 @@ jobs:
             fi
         done
 
-        echo "🔧 Configuring environment..."
-        env_vars="DB_URL=$DB_URL,DB_USER=$DB_USER,DB_PASSWORD=$DB_PASSWORD,S3_BUCKET=$S3_BUCKET"
-        # The API lambda authenticates in-process (the router), so it needs JWT verification
-        # config (Cognito JWKS). Access tokens have no "aud", so JWT_AUDIENCE is left unset.
-        if [[ "$out_name" == "aws_api" ]]; then
-          env_vars="${env_vars},AUTH_MODE=jwt,JWT_JWKS_URL=https://cognito-idp.${AWS_REGION}.amazonaws.com/${AWS_USER_POOL_ID}/.well-known/jwks.json,JWT_ISSUER=https://cognito-idp.${AWS_REGION}.amazonaws.com/${AWS_USER_POOL_ID}"
-        fi
-        if [[ "$out_name" == "aws_stats_retention" && -n "$CLICK_ARCHIVE" ]]; then
-          env_vars="${env_vars},CLICK_ARCHIVE=$CLICK_ARCHIVE"
-        fi
-        # The audit job writes the archive; the API serves its files to the superadmin (docs/AUDIT.md).
-        if [[ ( "$out_name" == "aws_audit_job" || "$out_name" == "aws_api" ) && -n "$AUDIT_ARCHIVE" ]]; then
-          env_vars="${env_vars},AUDIT_ARCHIVE=$AUDIT_ARCHIVE"
-        fi
-        echo "Configurating lambda: Variables={$env_vars}"
-        aws lambda update-function-configuration \
-          --function-name "$out_name" \
-          --environment "Variables={$env_vars}"
+        configure_env
 
         echo "🔧 Configuring VPC..."
         VPC_ID=$(aws ec2 describe-vpcs --filters "Name=isDefault,Values=true" --query 'Vpcs[0].VpcId' --output text)
