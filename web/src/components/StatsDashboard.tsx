@@ -642,7 +642,7 @@ export function StatsDashboard({
               <RankedCompare rows={rowsOf(dims?.[techDim], pdims?.[techDim], techLabel)} total={sum(dims?.[techDim])} onPick={pickOf(techDim)} picked={pickedOf(techDim)} />
             </Card>
           </div>
-          {mapped && <div style={{ marginBottom: 16 }}><WorldMap byCountry={mapped} /></div>}
+          {mapped && <div style={{ marginBottom: 16 }}><WorldMap byCountry={mapped} onPick={pickOf("country")} picked={pickedOf("country")} /></div>}
         </>
       </Gated>
 

@@ -446,6 +446,8 @@ a.iconbtn { text-decoration: none; display: inline-flex; align-items: center; }
 .worldmap svg { width: 100%; height: auto; display: block; }
 .worldmap path { fill: var(--line-2); stroke: var(--bg); stroke-width: 0.3; transition: fill 0.15s ease; }
 .worldmap path:hover { stroke: var(--primary); stroke-width: 0.8; }
+.worldmap path.pickable { cursor: pointer; }
+.worldmap path.picked { stroke: var(--ink); stroke-width: 1.2; }
 
 .breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .breakdown { grid-template-columns: 1fr; } }
