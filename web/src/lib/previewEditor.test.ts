@@ -491,7 +491,7 @@ describe("brochure PDF: click and drop", () => {
     expect(messages).toEqual([{ type: "doc", key: "document" }]);
   });
 
-  it("highlights the area while a file is dragged over it and sends the dropped file", () => {
+  it("highlights the area while a file is dragged over it and sends the dropped file's bytes", async () => {
     const box = mountDoc(`<figure class="page"><img src="/p1.jpg"></figure>`);
     const img = box.querySelector("img")!;
     expect(drag(img, "dragenter").defaultPrevented).toBe(true);
@@ -501,7 +501,11 @@ describe("brochure PDF: click and drop", () => {
     const file = new File(["%PDF-1.4"], "guide.pdf", { type: "application/pdf" });
     expect(drag(img, "drop", [file]).defaultPrevented).toBe(true);
     expect(box.classList.contains("lnkby-drop")).toBe(false);
-    expect(messages).toEqual([{ type: "docFile", key: "document", file }]);
+    // the frame reads the file and sends its bytes (the editor can't read a file dropped in the frame)
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    const m = messages[0] as { type: string; key: string; name: string; mime: string; data: ArrayBuffer };
+    expect([m.type, m.key, m.name, m.mime]).toEqual(["docFile", "document", "guide.pdf", "application/pdf"]);
+    expect(new TextDecoder().decode(m.data)).toBe("%PDF-1.4");
   });
 
   it("clears the highlight when the drag leaves, and ignores drops while busy", () => {

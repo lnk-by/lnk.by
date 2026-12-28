@@ -23,7 +23,10 @@ import { PASSWORD_TEMPLATE } from "../lib/passwordPage";
 // A message from the preview's in-place editor (lib/previewEditor).
 type PreviewMsg = PreviewTarget & {
   type: "field" | "image" | "item" | "itemImage" | "op" | "focus" | "scroll" | "links" | "cat" | "reload" | "doc" | "docFile";
-  file?: File; // "docFile": a PDF dropped on the preview
+  // "docFile": a PDF dropped on the preview, as its bytes (the frame alone may read the dropped file)
+  data?: ArrayBuffer;
+  mime?: string;
+  error?: boolean;
   value?: string;
   reload?: boolean;
   op?: string;
@@ -382,7 +385,12 @@ export default function PageEditor() {
         docInput.current?.click();
         return;
       case "docFile":
-        if (m.key && m.file) void uploadDoc(m.key, m.file);
+        if (!m.key) return;
+        if (m.error || !(m.data instanceof ArrayBuffer)) {
+          setError(t("Couldn't read the dropped file."));
+          return;
+        }
+        void uploadDoc(m.key, new File([m.data], m.name || "document.pdf", { type: m.mime || "application/pdf" }));
         return;
       case "op":
         if (m.list !== undefined && m.op) void listOp(m.list, m.op as ListOp, m.index ?? 0, m.kind, m.to);

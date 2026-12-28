@@ -264,7 +264,16 @@ export function previewEditor(cfg: PreviewCfg): void {
       e.preventDefault();
       off();
       const file = e.dataTransfer && e.dataTransfer.files[0];
-      if (file && !box.hasAttribute("data-busy")) send({ type: "docFile", key, file }); // a File survives postMessage
+      if (!file || box.hasAttribute("data-busy")) return;
+      // Read it here: a file dropped in this (sandboxed, opaque-origin) frame can be read only by this frame,
+      // so the editor gets its bytes, not the File (posting the File itself makes its upload fail).
+      const reader = new FileReader();
+      reader.onload = () => {
+        const data = reader.result as ArrayBuffer;
+        parent.postMessage({ lnkby: { type: "docFile", key, name: file.name, mime: file.type, data } }, "*", [data]);
+      };
+      reader.onerror = () => send({ type: "docFile", key, name: file.name, error: true });
+      reader.readAsArrayBuffer(file);
     });
   });
 
