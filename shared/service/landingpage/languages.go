@@ -139,6 +139,7 @@ var builtin = map[string]map[string]string{
 		"Too many attempts. Try again in {n} min.": "Слишком много попыток. Повторите через {n} мин.",
 		"Page":                          "Страница",
 		"Upload a PDF to show it here.": "Загрузите PDF, чтобы показать его здесь.",
+		"Click to upload a PDF, or drop one here.": "Нажмите, чтобы загрузить PDF, или перетащите его сюда.",
 	},
 	"he": {
 		"You're invited":           "הוזמנת",
@@ -164,6 +165,7 @@ var builtin = map[string]map[string]string{
 		"Too many attempts. Try again in {n} min.": "יותר מדי ניסיונות. נסו שוב בעוד {n} דק׳.",
 		"Page":                          "עמוד",
 		"Upload a PDF to show it here.": "יש להעלות PDF כדי להציג אותו כאן.",
+		"Click to upload a PDF, or drop one here.": "יש ללחוץ כדי להעלות PDF, או לגרור אותו לכאן.",
 	},
 }
 

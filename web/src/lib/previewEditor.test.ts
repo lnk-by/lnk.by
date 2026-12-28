@@ -104,7 +104,7 @@ const cfg = (over: Partial<PreviewCfg> = {}): PreviewCfg => ({
     photo: "Photo", picture: "Picture", link: "Link", answerType: "Answer type", categories: "Categories",
     moveUp: "Up", moveDown: "Down", duplicate: "Duplicate", remove: "Remove", ok: "OK", choice: "Choice",
     newCategory: "New", rename: "Rename", delete: "Delete", noGroups: "None", addLink: "Add link",
-    linkTitle: "Links", drag: "Drag", dropRemove: "Drop to remove",
+    linkTitle: "Links", drag: "Drag", dropRemove: "Drop to remove", pdf: "Upload a PDF", dropPdf: "Drop the PDF",
   },
   ...over,
 });
@@ -463,5 +463,84 @@ describe("explanations (data-editor-tip)", () => {
   it("does nothing without a text for it", () => {
     mountTip();
     expect(field().querySelector(".lnkby-tip")).toBeNull();
+  });
+});
+
+// A brochure's document area (data-doc-field): its empty placeholder asks the editor for a PDF on click,
+// and a file dropped anywhere on it goes to the editor.
+describe("brochure PDF: click and drop", () => {
+  const drag = (target: EventTarget, type: string, files: File[] = []) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: { types: ["Files"], files, dropEffect: "none" } });
+    target.dispatchEvent(e);
+    return e;
+  };
+  const zone = () => document.querySelector<HTMLElement>(".lnkby-dropzone");
+  const mountDoc = (inner: string) => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<header><h1>Title</h1></header><main class="doc" data-doc-field="document">${inner}</main>`;
+    previewEditor(cfg());
+    messages = [];
+    return document.querySelector<HTMLElement>("main")!;
+  };
+  // the editor listens on window; drop the listeners each test adds
+  let winAdded: [string, EventListenerOrEventListenerObject][] = [];
+  beforeEach(() => {
+    winAdded = [];
+    const orig = window.addEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((type: string, l: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) => {
+      winAdded.push([type, l]);
+      orig(type, l, o);
+    });
+  });
+  afterEach(() => {
+    for (const [type, l] of winAdded) window.removeEventListener(type, l);
+    zone()?.remove();
+  });
+
+  it("asks for a PDF when the empty placeholder is clicked", () => {
+    const box = mountDoc(`<div class="empty">Click to upload</div>`);
+    const empty = box.querySelector<HTMLElement>(".empty")!;
+    expect(empty.title).toBe("Upload a PDF");
+    click(empty);
+    expect(messages).toEqual([{ type: "doc", key: "document" }]);
+  });
+
+  it("covers the whole page while a file is dragged, and sends the bytes of a file dropped anywhere", async () => {
+    mountDoc(`<figure class="page"><img src="/p1.jpg"></figure>`);
+    const title = document.querySelector("h1")!; // outside the document area
+    expect(drag(title, "dragenter").defaultPrevented).toBe(true);
+    expect(zone()?.textContent).toBe("Drop the PDF");
+    expect(drag(title, "dragover").defaultPrevented).toBe(true);
+    const file = new File(["%PDF-1.4"], "guide.pdf", { type: "application/pdf" });
+    expect(drag(title, "drop", [file]).defaultPrevented).toBe(true);
+    expect(zone()).toBeNull();
+    // the frame reads the file and sends its bytes (the editor can't read a file dropped in the frame)
+    await vi.waitFor(() => expect(messages).toHaveLength(1));
+    const m = messages[0] as { type: string; key: string; name: string; mime: string; data: ArrayBuffer };
+    expect([m.type, m.key, m.name, m.mime]).toEqual(["docFile", "document", "guide.pdf", "application/pdf"]);
+    expect(new TextDecoder().decode(m.data)).toBe("%PDF-1.4");
+  });
+
+  it("hides the overlay when the drag leaves, and ignores drops while busy", () => {
+    const box = mountDoc(`<div class="empty">x</div>`);
+    drag(box, "dragenter");
+    drag(box, "dragleave");
+    expect(zone()).toBeNull();
+    window.dispatchEvent(new MessageEvent("message", { data: { lnkbyDocBusy: "Rendering pages…" }, source: window }));
+    expect(zone()?.textContent).toBe("Rendering pages…");
+    drag(box, "drop", [new File(["x"], "a.pdf")]);
+    click(box.querySelector(".empty")!);
+    expect(messages).toEqual([]);
+    window.dispatchEvent(new MessageEvent("message", { data: { lnkbyDocBusy: null }, source: window }));
+    expect(zone()).toBeNull();
+  });
+
+  it("still stops a dropped file from opening on a page without a document", () => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<h1 data-field="title">T</h1>`;
+    previewEditor(cfg());
+    expect(drag(document.body, "drop", [new File(["x"], "a.pdf")]).defaultPrevented).toBe(true);
+    expect(zone()).toBeNull();
   });
 });
