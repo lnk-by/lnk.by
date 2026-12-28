@@ -25,6 +25,7 @@ on:
           - aws/template/list
           - aws/preview/refresh
           - aws/stats/retention
+          - aws/audit/job
 
       manage:
         description: "What to manage (kept for compatibility; always Lambda)"
@@ -97,6 +98,9 @@ jobs:
       # Optional: where the click job archives the clicks of plans that keep stats without limit before their
       # month is dropped (s3://bucket/prefix/). Use a PRIVATE bucket, not S3_BUCKET (public). Unset: kept.
       CLICK_ARCHIVE: ${{ vars.CLICK_ARCHIVE }}
+      # Optional, likewise: where the audit job archives months past AUDIT_RETENTION_MONTHS before dropping them
+      # (s3://bucket/prefix/, a PRIVATE bucket). Unset: nothing is archived and nothing is dropped.
+      AUDIT_ARCHIVE: ${{ vars.AUDIT_ARCHIVE }}
     steps:
     - name: Checkout repository
       uses: actions/checkout@v4
@@ -184,9 +188,9 @@ jobs:
             route="/"
             authorize=false
             ;;
-          refresh|drain|retention)
-            # aws/preview/refresh, aws/notify/drain, aws/stats/retention: no HTTP route; an EventBridge
-            # schedule invokes them (Config Schedule below).
+          refresh|drain|retention|job)
+            # aws/preview/refresh, aws/notify/drain, aws/stats/retention, aws/audit/job: no HTTP route; an
+            # EventBridge schedule invokes them (Config Schedule below).
             method=""
             suffix=""
             route="/"
@@ -356,8 +360,8 @@ jobs:
         if [[ "$out_name" == "aws_notify_drain" ]]; then
           timeout=60
         fi
-        # The click job folds, archives and drops whole months: give it time.
-        if [[ "$out_name" == "aws_stats_retention" ]]; then
+        # The click and audit jobs fold, archive and drop whole months: give them time.
+        if [[ "$out_name" == "aws_stats_retention" || "$out_name" == "aws_audit_job" ]]; then
           memory=256
           timeout=900
         fi
@@ -399,6 +403,10 @@ jobs:
         if [[ "$out_name" == "aws_stats_retention" && -n "$CLICK_ARCHIVE" ]]; then
           env_vars="${env_vars},CLICK_ARCHIVE=$CLICK_ARCHIVE"
         fi
+        # The audit job writes the archive; the API serves its files to the superadmin (docs/AUDIT.md).
+        if [[ ( "$out_name" == "aws_audit_job" || "$out_name" == "aws_api" ) && -n "$AUDIT_ARCHIVE" ]]; then
+          env_vars="${env_vars},AUDIT_ARCHIVE=$AUDIT_ARCHIVE"
+        fi
         echo "Configurating lambda: Variables={$env_vars}"
         aws lambda update-function-configuration \
           --function-name "$out_name" \
@@ -424,12 +432,12 @@ jobs:
       run: |
         set -e
         rule="${out_name}_schedule"
-        # The preview refresh runs hourly; the notification drain every minute; the click job daily.
+        # The preview refresh runs hourly; the notification drain every minute; the click and audit jobs daily.
         # put-rule/put-targets overwrite, so a re-deploy is idempotent.
         rate="rate(1 hour)"
         if [[ "$out_name" == "aws_notify_drain" ]]; then
           rate="rate(1 minute)"
-        elif [[ "$out_name" == "aws_stats_retention" ]]; then
+        elif [[ "$out_name" == "aws_stats_retention" || "$out_name" == "aws_audit_job" ]]; then
           rate="rate(1 day)"
         fi
         echo "🔧 EventBridge rule $rule: $rate → $out_name"
@@ -541,16 +549,25 @@ jobs:
             ]
           }"
 
-    - name: Config Click Archive Access
-      # The click job writes the archive files and reads them back to verify them (docs/CLICK_EVENTS.md).
-      if: ${{ endsWith(inputs.operation, 'Deploy') && env.lambda_path == 'aws/stats/retention' && env.CLICK_ARCHIVE != '' }}
+    - name: Config Archive Access
+      # The click and audit jobs write their archive files and read them back to verify them
+      # (docs/CLICK_EVENTS.md, docs/AUDIT.md); each gets GetObject/PutObject on its own prefix.
+      # The lambdas share the LAMBDA_MANAGER role, so the policy (named per archive) is the same whichever
+      # deploys first; the API needs the audit one to serve the archived files.
+      if: ${{ endsWith(inputs.operation, 'Deploy') && ((env.lambda_path == 'aws/stats/retention' && env.CLICK_ARCHIVE != '') || ((env.lambda_path == 'aws/audit/job' || env.lambda_path == 'aws/api') && env.AUDIT_ARCHIVE != '')) }}
       run: |
         set -e
-        bucket=$(echo "$CLICK_ARCHIVE" | sed -E 's|^s3://([^/]+).*|\1|')
-        prefix=$(echo "$CLICK_ARCHIVE" | sed -E 's|^s3://[^/]+/?||')
+        archive="$CLICK_ARCHIVE"
+        policy=AllowClickArchive
+        if [[ "$lambda_path" != "aws/stats/retention" ]]; then
+          archive="$AUDIT_ARCHIVE"
+          policy=AllowAuditArchive
+        fi
+        bucket=$(echo "$archive" | sed -E 's|^s3://([^/]+).*|\1|')
+        prefix=$(echo "$archive" | sed -E 's|^s3://[^/]+/?||')
         aws iam put-role-policy \
           --role-name LAMBDA_MANAGER \
-          --policy-name AllowClickArchive \
+          --policy-name "$policy" \
           --policy-document "{
             \"Version\": \"2012-10-17\",
             \"Statement\": [
