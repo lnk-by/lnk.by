@@ -72,14 +72,16 @@ type FlowExit struct {
 const maxURLExits = 100
 
 // flowSQL counts a source's entries ('' kind) and exits per local day. Arguments: $1 source id, $2 org (NULL
-// = platform), $3 zone, $4/$5 the range as instants, $6 the source kind. The org filter uses the rows' own
-// org_id and its (org_id, ts) index for click_event, (src_id, ts) for exit_event.
+// = platform), $3 zone, $4/$5 the range as instants, $6 the source kind. Entries are filtered by the rows'
+// own org_id; exits by the source alone (the caller has checked the source belongs to the org), because an
+// exit row belongs to the picked link's organization, which for a router created before targets were
+// restricted to its own organization's links may be another one (or none, a guest link).
 const flowSQL = `
 WITH c AS (
 	SELECT e.key, e.to_router, e.to_page, e.from_router, e.from_page, (e.ts AT TIME ZONE $3)::date AS d
 	FROM click_event e
-	WHERE e.ts >= $4 AND e.ts < $5 AND ($2::uuid IS NULL OR e.org_id = $2) AND NOT e.bot
-	  AND (e.%[1]s = $1 OR e.%[2]s = $1)
+	WHERE e.ts >= $4 AND e.ts < $5 AND NOT e.bot
+	  AND ((e.%[1]s = $1 AND ($2::uuid IS NULL OR e.org_id = $2)) OR e.%[2]s = $1)
 )
 SELECT '' AS kind, '' AS id, d, count(*) FROM c WHERE %[1]s = $1 GROUP BY d
 UNION ALL

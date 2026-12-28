@@ -234,3 +234,65 @@ func TestPageButtonsTagged(t *testing.T) {
 		assert.True(t, strings.HasSuffix(buttons[0]["href"].(string), "/"+su["key"].(string)+"?from=p."+pid), buttons[0]["href"])
 	})
 }
+
+// TestRouterTargetsOwnOrgOnly: a router may only send visitors to active links of its own organization (a
+// routed visit is a click of the picked link), and the report still counts the exits of a router saved
+// before that rule, whose branch points at a guest link (no organization).
+func TestRouterTargetsOwnOrgOnly(t *testing.T) {
+	testdb.WithTables(t, flowTestTables, func() {
+		alice := login(t, "alice@routerorg.test")
+		org := createOrg(t, alice, "RouterOrgCorp")
+		setPlan(t, org, 1)
+		bob := login(t, "bob@routerorg.test")
+		bobOrg := createOrg(t, bob, "BobRouterOrg")
+		mk := func(token, o string, body map[string]any) string {
+			status, su := do(t, http.MethodPost, "/shorturls", token, o, body)
+			require.Equal(t, http.StatusCreated, status)
+			return su["key"].(string)
+		}
+		own, entry := mk(alice, org, map[string]any{"target": "https://own.example/"}), mk(alice, org, map[string]any{"target": "https://entry.example/"})
+		bobs := mk(bob, bobOrg, map[string]any{"target": "https://bob.example/"})
+		guest := mk("", "", map[string]any{"target": "https://guest.example/"})
+
+		// a member of the org: refused (the API's org-scoped key check answers 404)
+		for _, k := range []string{bobs, guest, "nosuchkey"} {
+			status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{"name": "R", "mode": "auto",
+				"branches": []map[string]any{{"label": "X", "targetKey": k, "conditionCel": "rnd < 0.5"}}})
+			assert.Contains(t, []int{http.StatusBadRequest, http.StatusNotFound}, status, "branch to %s: %v", k, r)
+		}
+		// a superadmin isn't limited to one org by the API, so the router's own org decides (400)
+		root := login(t, "root@test.io")
+		rootOrg := createOrg(t, root, "RootRouterOrg")
+		setPlan(t, rootOrg, 1)
+		for _, k := range []string{bobs, guest, own} { // (a key that doesn't exist is a 404 from the API check)
+			status, r := do(t, http.MethodPost, "/routers", root, rootOrg, map[string]any{"name": "R", "mode": "auto",
+				"branches": []map[string]any{{"label": "X", "targetKey": k, "conditionCel": "rnd < 0.5"}}})
+			assert.Equal(t, http.StatusBadRequest, status, "branch to %s: %v", k, r)
+			status, _ = do(t, http.MethodPost, "/routers", root, rootOrg, map[string]any{"name": "R", "mode": "auto", "defaultTargetKey": k})
+			assert.Equal(t, http.StatusBadRequest, status, "default %s", k)
+		}
+		rootOwn := mk(root, rootOrg, map[string]any{"target": "https://rootown.example/"})
+		status, _ := do(t, http.MethodPost, "/routers", root, rootOrg, map[string]any{"name": "R", "mode": "auto", "defaultTargetKey": rootOwn})
+		assert.Equal(t, http.StatusCreated, status, "its own org's link is fine")
+		status, r := do(t, http.MethodPost, "/routers", alice, org, map[string]any{"name": "R", "mode": "auto",
+			"branches": []map[string]any{{"label": "Own", "targetKey": own, "conditionCel": "rnd < 2"}}})
+		require.Equal(t, http.StatusCreated, status, r)
+		rid := r["id"].(string)
+		status, _ = do(t, http.MethodPut, "/routers/"+rid, root, rootOrg, map[string]any{"name": "R", "mode": "auto",
+			"branches": []map[string]any{{"label": "Guest", "targetKey": guest, "conditionCel": "rnd < 2"}}})
+		assert.Equal(t, http.StatusBadRequest, status, "an update by a superadmin is checked against the router's org too")
+
+		// a router saved before the rule: point its branch at the guest link directly
+		testdb.ScanInt(t, "WITH u AS (UPDATE router_branch SET target_key = $1 WHERE router_id = $2::uuid RETURNING 1) SELECT count(*) FROM u", guest, rid)
+		status, _ = do(t, http.MethodPut, "/shorturls/"+entry+"/router", alice, org, map[string]any{"routerId": rid})
+		require.Equal(t, http.StatusOK, status)
+		for i := 0; i < 3; i++ {
+			assert.Equal(t, "https://guest.example/", flowVisit(t, entry, ""))
+		}
+		rep := flowOf(t, alice, org, "router", rid)
+		assert.Equal(t, float64(3), rep["entries"])
+		assert.Equal(t, float64(3), rep["exited"])
+		assert.Equal(t, float64(0), rep["noExit"])
+		assert.Equal(t, map[string]int{guest: 3}, exitClicks(rep))
+	})
+}

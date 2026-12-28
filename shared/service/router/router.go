@@ -162,6 +162,9 @@ func CreateRouter(ctx context.Context, r *Router, orgID, userID *uuid.UUID) (*Ro
 		r.ID, r.Name, r.Mode, r.OrganizationID, r.CustomerID, r.Status, r.DefaultTargetKey); err != nil {
 		return nil, fmt.Errorf("failed to insert router: %w", err)
 	}
+	if err := validateTargets(ctx, tx, r, r.OrganizationID); err != nil {
+		return nil, err
+	}
 	if err := insertBranches(ctx, tx, r.ID, r.Branches); err != nil {
 		return nil, err
 	}
@@ -169,6 +172,56 @@ func CreateRouter(ctx context.Context, r *Router, orgID, userID *uuid.UUID) (*Ro
 		return nil, fmt.Errorf("failed to commit router: %w", err)
 	}
 	return GetRouter(ctx, r.ID.String(), orgID)
+}
+
+// validateTargets checks that every branch target and the default target is an active link of the router's
+// own organization. A router may only send visitors to its organization's links: a routed visit counts as a
+// click of the picked link (its statistics and click limits), so a link of another organization, or a guest
+// link with none, must not be a target.
+func validateTargets(ctx context.Context, tx pgx.Tx, r *Router, orgID *uuid.UUID) error {
+	var keys []string
+	seen := map[string]bool{}
+	add := func(k *string) {
+		if k != nil && *k != "" && !seen[*k] {
+			seen[*k] = true
+			keys = append(keys, *k)
+		}
+	}
+	add(r.DefaultTargetKey)
+	for _, b := range r.Branches {
+		add(b.TargetKey)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT key FROM shorturl WHERE key = ANY($1) AND status = 'active'
+		AND organization_id IS NOT DISTINCT FROM $2`, keys, orgID)
+	if err != nil {
+		return fmt.Errorf("failed to check router targets: %w", err)
+	}
+	defer rows.Close()
+	found := map[string]bool{}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			return fmt.Errorf("failed to check router targets: %w", err)
+		}
+		found[k] = true
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("failed to check router targets: %w", err)
+	}
+	var bad []string
+	for _, k := range keys {
+		if !found[k] {
+			bad = append(bad, k)
+		}
+	}
+	if len(bad) > 0 {
+		return fmt.Errorf("%w: a router can only send visitors to active links of its own organization; not one: %s",
+			service.ErrValidation, strings.Join(bad, ", "))
+	}
+	return nil
 }
 
 // insertBranches writes the branch rows in slice order (position = index), so the caller's order
@@ -299,6 +352,13 @@ func UpdateRouter(ctx context.Context, id string, r *Router, orgScope *uuid.UUID
 	}
 	if tag.RowsAffected() == 0 {
 		return nil, fmt.Errorf("%w: router %s", service.ErrNotFound, id)
+	}
+	var routerOrg *uuid.UUID // the router's own organization (orgScope is nil for a superadmin)
+	if err := tx.QueryRow(ctx, "SELECT organization_id FROM router WHERE id = $1", rid).Scan(&routerOrg); err != nil {
+		return nil, fmt.Errorf("failed to read router: %w", err)
+	}
+	if err := validateTargets(ctx, tx, r, routerOrg); err != nil {
+		return nil, err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM router_branch WHERE router_id = $1", rid); err != nil {
 		return nil, fmt.Errorf("failed to clear router branches: %w", err)

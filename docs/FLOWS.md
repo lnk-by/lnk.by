@@ -169,6 +169,13 @@ Pages baked before this release have no script, so their non-short exits and unt
 recorded (clicks of short links still count as clicks, just not as exits). **Re-save the page** (the editor's Save
 re-bakes it). There is no re-bake-on-deploy mechanism; a one-off "republish all pages" job is a possible follow-up.
 
+**A router's targets are its own organization's links.** A routed visit is a click of the picked link (its
+statistics and click limits), so every branch target and the default target must be an active link of the
+router's organization: saving a router that points elsewhere (another organization's link, a guest link)
+is refused with 400. The API's org-scoped key check already refused this for org members; the service
+check also covers superadmins, whom the API doesn't limit to one organization. A router saved before
+this rule keeps working, and its report still counts such exits (below).
+
 ## Report
 
 `GET /stats/flows/{router|page}/{id}?from&to&tz[&format=csv]`: org-scoped like `/stats/summary` (`X-Org-Id`, or
@@ -191,6 +198,11 @@ plus `(entries)` and totals.
 Web: **Analytics → Flows** (`/analytics/flows`) lists smart routes and pages; `/analytics/flows/:kind/:id` shows the
 tiles (entries, exited, no exit), the exit table with % of entries, a chart of entries and the top exits over time,
 and CSV export. Linked from the smart-route editor and the page editor.
+
+
+Entries are filtered by the click rows' own organization; exits by the source alone (the report has already
+checked that the router or page belongs to the caller's organization). An exit row belongs to the picked
+link's organization, which for an old router may be another one or none.
 
 ## Deferred
 
