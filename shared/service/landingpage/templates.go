@@ -6,7 +6,7 @@ package landingpage
 type Field struct {
 	Key     string   `json:"key"`
 	Label   string   `json:"label"`
-	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | number | select | language | channels | list | categoryGroups | categories
+	Type    string   `json:"type"`              // text | textarea | color | url | tel | email | image | document | number | select | language | channels | list | categoryGroups | categories
 	Item    []Field  `json:"item,omitempty"`    // for Type=="list": the fields of one repeated item
 	Options []string `json:"options,omitempty"` // for Type=="select": the choices
 }
@@ -141,6 +141,23 @@ var Templates = []TemplateInfo{
 		Defaults: map[string]any{
 			"name": "Your name", "bio": "A short line about you.",
 			"bg": "#0e0f13", "textColor": "#e9ebef", "buttonBg": "#5c78ff", "buttonColor": "#ffffff",
+		},
+	},
+	{
+		// A brochure: an uploaded PDF (one per language) shown as images of its pages (docs/BROCHURE.md).
+		Name:  "brochure",
+		Label: "Brochure (PDF)",
+		Fields: []Field{
+			{Key: "title", Label: "Title", Type: "text"},
+			{Key: "document", Label: "PDF", Type: "document"},
+			{Key: "downloadLabel", Label: "Download button (blank = no download)", Type: "text"},
+			{Key: "bg", Label: "Background", Type: "color"},
+			{Key: "textColor", Label: "Text color", Type: "color"},
+			{Key: "accent", Label: "Accent", Type: "color"},
+		},
+		Defaults: map[string]any{
+			"title": "Our brochure", "downloadLabel": "Download PDF",
+			"bg": "#f3f1ec", "textColor": "#1d1d1f", "accent": "#1b35e0",
 		},
 	},
 	{

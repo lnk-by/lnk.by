@@ -2112,6 +2112,34 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /documents:
+    post:
+      tags: [landingpages]
+      summary: Upload a PDF for a brochure page; renders its pages to images
+      description: >-
+        The PDF's pages are rendered to JPEG images at a few widths, with their text and web links, and stored
+        with the PDF (the download); the response's document is the JSON string the page's "document" field
+        keeps. Waits for the rendering (about half a second a page; at most 60 pages). Not a PDF, a
+        password-protected PDF or too many pages → 400; over the plan's per-file limit (maxUploadMb) or the
+        organization's storage (storageMb) → 413 (docs/BROCHURE.md, docs/UPLOADS.md).
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Rendered and stored
+          content: { application/json: { schema: { type: object, properties: { document: { type: string }, pages: { type: integer } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /images:
     post:
       tags: [landingpages]

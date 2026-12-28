@@ -48,6 +48,8 @@ var layoutFuncs = template.FuncMap{
 	"linkSlots": linkSlots,
 	// menuFilters is the menu's category filter (see categories.go); bound per render.
 	"menuFilters": func(map[string]any) []FilterGroup { return nil },
+	// brochure prepares a page's document (an uploaded PDF, document.go) for the brochure layout.
+	"brochure": brochureView,
 	// nativeName is a language's own name ("Русский"), for the language chooser's buttons.
 	"nativeName": NativeName,
 	// Takes any value: a question without choices yet has no "options" key at all.

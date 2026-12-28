@@ -80,6 +80,11 @@ Not counted:
   organization needs a one-off job, and charging old files against a new quota could lock an organization
   out of uploading at deploy time. Their rows can be backfilled later if needed.
 
+## Documents (PDF brochures)
+
+A brochure's PDF and its rendered page images are one upload (kind `document`) with their total size;
+see docs/BROCHURE.md.
+
 ## Not done yet
 
 - A periodic sweep of unreferenced page images (they are released only when a page of the organization is

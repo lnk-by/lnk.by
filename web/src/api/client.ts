@@ -714,6 +714,11 @@ export const api = {
   // page image upload (direct to S3 when the server's store is S3), returns { path }
   uploadImage: (file: File, onProgress?: (fraction: number) => void): Promise<{ path: string }> =>
     uploadFile<{ path: string }>(file, "image", { onProgress }),
+
+  // a brochure's PDF (direct to S3 when the server's store is S3); the server renders its pages (seconds)
+  // and returns the document as the JSON string the page's "document" field keeps (docs/BROCHURE.md)
+  uploadDocument: (file: File, onProgress?: (fraction: number) => void): Promise<{ document: string; pages: number }> =>
+    uploadFile<{ document: string; pages: number }>(file, "document", { onProgress }),
 };
 
 // ---- uploads (docs/UPLOADS.md) ----

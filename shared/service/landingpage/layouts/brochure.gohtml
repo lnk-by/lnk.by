@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="{{.lang}}" dir="{{.dir}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>{{.title}}</title>
+  <style>
+    :root { --bg: {{.bg}}; --text: {{.textColor}}; --accent: {{.accent}}; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg, #f3f1ec); color: var(--text, #1d1d1f); font-family: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .head { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--bg, #f3f1ec); border-bottom: 1px solid rgba(128,128,128,0.2); }
+    .head h1 { flex: 1; margin: 0; font-size: 17px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .download { flex: none; padding: 7px 14px; border-radius: 999px; background: var(--accent, #1b35e0); color: #fff; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .doc { max-width: 980px; margin: 0 auto; padding: 12px 8px 64px; display: flex; flex-direction: column; gap: 12px; }
+    .page { position: relative; margin: 0; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+    .page img { display: block; width: 100%; height: auto; }
+    .page a.area { position: absolute; display: block; }
+    .page a.area:focus-visible { outline: 3px solid var(--accent, #1b35e0); }
+    .text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: pre-wrap; }
+    .empty { margin: 48px auto; max-width: 420px; padding: 32px 24px; text-align: center; border: 2px dashed rgba(128,128,128,0.4); border-radius: 12px; opacity: 0.75; }
+  </style>
+</head>
+<body>
+  {{$doc := brochure .document}}
+  <header class="head">
+    <h1 dir="auto" data-field="title">{{.title}}</h1>
+    {{if and $doc .downloadLabel}}<a class="download" href="{{$doc.Download}}" download="{{$doc.Name}}" dir="auto" data-field="downloadLabel">{{.downloadLabel}}</a>{{end}}
+  </header>
+  <main class="doc">
+    {{if $doc}}
+      {{range $doc.Pages}}
+      <figure class="page" aria-label="{{t "Page"}} {{.N}}">
+        <img src="{{.Src}}" srcset="{{.Srcset}}" sizes="(min-width: 996px) 980px, calc(100vw - 16px)" width="{{.W}}" height="{{.H}}" alt="" {{if not .Eager}}loading="lazy" decoding="async"{{end}}>
+        {{range .Links}}<a class="area" href="{{.Href}}" style="{{.Style}}" rel="noopener" target="_blank" aria-label="{{.Href}}"></a>{{end}}
+        {{if .Text}}<div class="text">{{.Text}}</div>{{end}}
+      </figure>
+      {{end}}
+    {{else}}
+      <div class="empty">{{t "Upload a PDF to show it here."}}</div>
+    {{end}}
+  </main>
+  {{template "interstitial" .}}
+  {{template "langbar" .}}
+</body>
+</html>

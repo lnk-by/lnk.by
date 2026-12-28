@@ -33,7 +33,7 @@ export function serverLabels(): string[] {
     t("Submit button"), t("Send answers to (URL — blank = only stored)"), t("HTTP method"),
     t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
     t("Languages"), t("Language"), t("Opens (your short link or any URL)"),
-    t("Categories"),
+    t("Categories"), t("Brochure (PDF)"), t("PDF"), t("Download button (blank = no download)"),
     // select options (the stored value stays English; only the shown text is translated)
     t("text"), t("textarea"), t("radio"), t("checkbox"),
   ];
@@ -67,6 +67,8 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix, 
       );
     case "image":
       return <ImageField id={id} value={value} onChange={onChange} />;
+    case "document":
+      return <DocumentField id={id} value={value} onChange={onChange} inherited={placeholder} />;
     case "select":
       return (
         <select id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)}>
@@ -119,6 +121,69 @@ function ImageField({ id, value, onChange }: { id: string; value: string; onChan
         {busy ? (progress !== null && progress < 1 ? <span dir="ltr">{Math.round(progress * 100)}%</span> : <span className="spinner" />) : value ? t("Replace image") : t("Upload image")}
       </label>
       <input id={id} type="file" accept="image/*" hidden onChange={(e) => void pick(e)} />
+      {err && <div className="err" style={{ fontSize: 12 }}>{err}</div>}
+    </div>
+  );
+}
+
+// A brochure's document as the page config keeps it (shared/service/landingpage/document.go).
+interface DocInfo { base: string; name: string; bytes: number; widths: number[]; pages: { w: number; h: number }[] }
+
+function parseDoc(v: string | undefined): DocInfo | null {
+  if (!v) return null;
+  try {
+    const d = JSON.parse(v) as DocInfo;
+    return d && typeof d.base === "string" && Array.isArray(d.pages) && Array.isArray(d.widths) && d.pages.length ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+// DocumentField uploads a brochure's PDF: the server renders its pages, which takes a few seconds.
+// inherited: in another language, the default language's document (shown when this one has none).
+function DocumentField({ id, value, onChange, inherited }: { id: string; value: string; onChange: (v: string) => void; inherited?: string }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const doc = parseDoc(value);
+  const fallback = doc ? null : parseDoc(inherited);
+
+  async function pick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setErr(null);
+    setProgress(null);
+    try {
+      const { document } = await api.uploadDocument(file, setProgress);
+      onChange(document);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : t("Upload failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="image-field">
+      {doc && (
+        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          <img className="image-preview" style={{ maxHeight: 90 }} src={doc.base + `p1-${doc.widths[0]}.jpg`} alt="" />
+          <div style={{ fontSize: 13 }}>
+            <div dir="auto" style={{ fontWeight: 600, wordBreak: "break-all" }}>{doc.name}</div>
+            <div className="muted">{t("{n} pages", { n: doc.pages.length })} · {Math.max(1, Math.round(doc.bytes / 1024))} KB</div>
+          </div>
+        </div>
+      )}
+      {fallback && <div className="muted" style={{ fontSize: 12 }}>{t("Shows the default language's PDF ({name}) until you upload one for this language.", { name: fallback.name })}</div>}
+      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <label className="btn btn-ghost btn-sm" htmlFor={id} style={{ cursor: busy ? "wait" : "pointer" }}>
+          {busy ? (progress !== null && progress < 1 ? <span dir="ltr">{Math.round(progress * 100)}%</span> : <><span className="spinner" /> {t("Rendering pages…")}</>) : doc ? t("Replace PDF") : t("Upload PDF")}
+        </label>
+        {doc && !busy && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onChange("")}>{t("Remove")}</button>}
+      </div>
+      <input id={id} type="file" accept="application/pdf,.pdf" hidden disabled={busy} onChange={(e) => void pick(e)} />
       {err && <div className="err" style={{ fontSize: 12 }}>{err}</div>}
     </div>
   );

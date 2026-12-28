@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/gofrs/uuid"
 
@@ -21,6 +22,7 @@ import (
 const (
 	UploadImage   = "image"   // a page image (POST /images)
 	UploadPreview = "preview" // a link's custom preview image
+	// UploadDocument ("document", document.go): a PDF and its page images, one row keyed by their folder.
 )
 
 // MB is the unit of the upload limits.
@@ -202,11 +204,31 @@ func UploadKeys(ctx context.Context, org uuid.UUID) ([]string, error) {
 // must not break the caller).
 func DeleteStored(ctx context.Context, keys []string) {
 	defer func() { _ = recover() }()
-	for _, k := range keys {
+	for _, k := range expandFolders(ctx, keys) {
 		if err := store.Delete(ctx, k); err != nil {
 			slog.Warn("failed to delete stored upload", "key", k, "error", err)
 		}
 	}
+}
+
+// expandFolders replaces a folder key (a document's, ending in "/") by the files in it.
+func expandFolders(ctx context.Context, keys []string) []string {
+	var out []string
+	for _, k := range keys {
+		if !strings.HasSuffix(k, "/") {
+			out = append(out, k)
+			continue
+		}
+		for _, ext := range []string{"jpg", "pdf", "json"} {
+			files, err := store.List(ctx, k, ext)
+			if err != nil {
+				slog.Warn("failed to list a stored folder", "key", k, "error", err)
+				continue
+			}
+			out = append(out, files...)
+		}
+	}
+	return out
 }
 
 // ReleaseUnusedImages deletes an organization's page images that no landing page refers to any more
@@ -221,9 +243,9 @@ func ReleaseUnusedImages(ctx context.Context, org uuid.UUID) {
 		return
 	}
 	rows, err := conn.Query(ctx, `DELETE FROM upload u
-		WHERE u.organization_id = $1 AND u.kind = $2 AND u.created_at < now() - $3::interval
+		WHERE u.organization_id = $1 AND u.kind IN ($2, $4) AND u.created_at < now() - $3::interval
 		  AND NOT EXISTS (SELECT 1 FROM landingpage p WHERE strpos(p.config::text, u.store_key) > 0)
-		RETURNING u.store_key`, org, UploadImage, orphanGrace)
+		RETURNING u.store_key`, org, UploadImage, orphanGrace, UploadDocument)
 	if err != nil {
 		conn.Release()
 		slog.Warn("failed to release unused images", "org", org, "error", err)

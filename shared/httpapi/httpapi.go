@@ -875,6 +875,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	// Uploads of any purpose, direct to S3 when the page store is S3 (uploads.go, docs/UPLOADS.md).
 	registerUploadRoutes(router)
+	// A brochure's PDF: rendered to page images (docs/BROCHURE.md). Org-scoped.
+	router.POST("/documents", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			uploadDocument(c)
+		}
+	})
 
 	// Page editor support: the field schema per template, and a live preview (bakes HTML
 	// from posted config without saving). Top-level paths to avoid clashing with
