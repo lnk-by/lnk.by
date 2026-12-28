@@ -805,6 +805,7 @@ paths:
         - { name: plan, in: query, schema: { type: integer } }
         - { name: minAmount, in: query, schema: { type: integer }, description: Minor units, inclusive }
         - { name: maxAmount, in: query, schema: { type: integer }, description: Minor units, inclusive }
+        - { name: refundOf, in: query, schema: { type: string, format: uuid }, description: "A payment id: its refunds" }
         - { name: sort, in: query, schema: { type: string, enum: [date, amount], default: date } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 }, description: (JSON only) }
@@ -837,6 +838,50 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/payments/{id}/refunds:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [billing]
+      summary: Refund all or part of a succeeded payment, optionally ending the subscription now (superadmin)
+      description: |
+        docs/BILLING.md, "Refunds". Only succeeded first payments, renewals and upgrades; several partial refunds
+        may follow each other up to the payment's amount. The refund is a payment of kind `refund` with a
+        negative amount and `refundOf`. With `cancel` the organization's subscription ends now and the
+        organization moves to the Free plan. The same `idempotencyKey` (or `Idempotency-Key` header) for the
+        same payment returns the first refund (`replayed: true`) instead of refunding again. Recorded in the
+        audit log (`billing.payment_refunded`).
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                amount: { type: integer, description: "Minor units; omitted = everything still refundable" }
+                reason: { type: string, maxLength: 1000 }
+                cancel: { type: boolean, default: false, description: Also end the subscription now }
+                idempotencyKey: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: The refund, the refunded payment with its new totals, and the subscription afterwards
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  refund: { $ref: "#/components/schemas/AdminPayment" }
+                  payment: { $ref: "#/components/schemas/AdminPayment" }
+                  subscription: { type: object, nullable: true }
+                  canceled: { type: boolean }
+                  replayed: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "402": { description: The provider refused the refund (kept as a failed refund) }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /admin/organizations/{id}/subscription:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -852,6 +897,7 @@ paths:
                 properties:
                   subscription: { type: object, nullable: true, description: "Subscription fields plus providerRef and amount (major units)" }
                   provider: { type: object, nullable: true, properties: { name: { type: string }, test: { type: boolean } } }
+                  fakeDeclines: { type: boolean, description: "Test providers only: the \"decline renewals (test)\" switch" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /billing/webhook/{provider}:
@@ -3313,6 +3359,8 @@ components:
         provider: { type: string }
         message: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
+        refundOf: { type: string, format: uuid, nullable: true, description: "A refund (negative amountMinor): the payment it refunds" }
+        refundedMinor: { type: integer, description: "Succeeded refunds of this payment (positive minor units)" }
     AdminPayment:
       type: object
       properties:
@@ -3321,6 +3369,7 @@ components:
         amountMinor: { type: integer }
         currency: { type: string }
         amount: { type: string, description: "amountMinor in major units, e.g. \"9.00\"" }
+        minorDigits: { type: integer, description: "Decimals of the currency's minor unit (2 for USD, 0 for JPY, 3 for KWD)" }
         kind: { type: string, enum: [initial, renewal, proration, refund] }
         status: { type: string, enum: [pending, succeeded, failed] }
         message: { type: string, nullable: true, description: Failure reason from the provider }
@@ -3333,6 +3382,10 @@ components:
         subscription: { type: string, format: uuid, nullable: true }
         org: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
         user: { type: object, nullable: true, properties: { id: { type: string, format: uuid }, email: { type: string }, name: { type: string } } }
+        refundOf: { type: string, format: uuid, nullable: true, description: "A refund (negative amountMinor): the payment it refunds" }
+        reason: { type: string, nullable: true, description: "A refund: the superadmin's reason" }
+        refundedMinor: { type: integer, description: "Succeeded refunds of this payment (positive minor units)" }
+        refundableMinor: { type: integer, description: "What can still be refunded (amount less succeeded and pending refunds); 0 when not refundable" }
     FakeCheckoutResult:
       type: object
       properties:

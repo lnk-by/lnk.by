@@ -30,7 +30,11 @@ type Provider interface {
 	StartCheckout(ctx context.Context, req CheckoutRequest) (Checkout, error)
 	// Charge charges a saved payment method: renewals and proration. IdempotencyKey is required.
 	Charge(ctx context.Context, req ChargeRequest) (Result, error)
-	Refund(ctx context.Context, providerPaymentRef string, amount Money) error
+	// Refund returns amount (positive, at most what is left of the payment) of a succeeded payment to the
+	// customer. paymentRef is the provider's reference of that payment (our payment.provider_ref; may be
+	// empty for a provider that keys refunds by our payment id). IdempotencyKey is required: a retry with
+	// the same key must not refund twice. Returns the provider's reference of the refund.
+	Refund(ctx context.Context, req RefundRequest) (string, error)
 	// ParseWebhook verifies the provider's signature and translates the call into an Event.
 	ParseWebhook(r *http.Request) (Event, error)
 }
@@ -64,6 +68,17 @@ type ChargeRequest struct {
 	Amount         Money
 	Description    string
 	IdempotencyKey string // required: a retry with the same key must not charge twice
+}
+
+// RefundRequest refunds (part of) a succeeded payment.
+type RefundRequest struct {
+	PaymentID      uuid.UUID // our id of the payment refunded
+	RefundID       uuid.UUID // our id of the refund (a payment row of kind refund)
+	OrgID          uuid.UUID
+	PaymentRef     string // the provider's reference of the payment refunded
+	Amount         Money  // positive
+	Reason         string
+	IdempotencyKey string // required
 }
 
 // Status of a charge.

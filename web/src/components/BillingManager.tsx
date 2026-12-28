@@ -1,15 +1,20 @@
 // The superadmin billing manager (docs/BILLING.md, "Billing manager (superadmin)"): every payment across
 // organizations with server-side filters, sorting by date or amount, offset paging, the succeeded totals
-// per currency, CSV export, and a row's details (quote lines, provider reference, failure message). With
-// an organization id it also shows that organization's current subscription.
+// per currency, CSV export, and a row's details (quote lines, provider reference, failure message, refunds)
+// with the Refund… action. With an organization id it also shows that organization's current subscription
+// and, while the fake provider is active, its test controls.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api/client";
-import type { AdminPayment, AdminPaymentPage, AdminSubscription, Plan } from "../api/types";
+import type { AdminPayment, AdminPaymentPage, AdminSubscription, Plan, RefundResult } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
 import { periodName } from "../lib/plans";
-import { noBillingFilters, paymentKindLabel, paymentStatusLabel, subscriptionStatusLabel, toQuery, type BillingFilters } from "../lib/billing";
+import {
+  noBillingFilters, paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, subscriptionStatusLabel, toQuery, type BillingFilters,
+} from "../lib/billing";
 import { QuoteLines, TestBadge } from "./BillingQuote";
+import FakeProviderControls from "./FakeProviderControls";
+import RefundDialog from "./RefundDialog";
 
 const PAGE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +31,14 @@ function save(blob: Blob, name: string) {
 const statusPill = (s: AdminPayment["status"]) =>
   s === "succeeded" ? "pill-approved" : s === "failed" ? "pill-rejected" : "pill-pending";
 
-function SubscriptionSummary({ sub, test }: { sub: AdminSubscription | null; test: boolean }) {
+interface SubState {
+  sub: AdminSubscription | null;
+  test: boolean;
+  fakeDeclines: boolean;
+}
+
+function SubscriptionSummary({ state, onChanged, setError }: { state: SubState; onChanged: () => void; setError: (e: string | null) => void }) {
+  const { sub, test } = state;
   if (!sub) {
     return <div className="card pad muted" style={{ marginBottom: 16 }}>{t("This organization has no subscription.")}</div>;
   }
@@ -53,23 +65,78 @@ function SubscriptionSummary({ sub, test }: { sub: AdminSubscription | null; tes
         )}
         <span dir="ltr">{sub.provider}{sub.providerRef ? ` · ${sub.providerRef}` : ""}</span>
       </div>
+      {test && (
+        <FakeProviderControls orgId={sub.orgId} live={live} pastDue={sub.status === "past_due"} declines={state.fakeDeclines} onChanged={onChanged} setError={setError} />
+      )}
     </div>
   );
 }
 
-function Details({ p }: { p: AdminPayment }) {
+// The refunds of a payment (its details), newest first.
+function Refunds({ p, version }: { p: AdminPayment; version: number }) {
+  const [list, setList] = useState<AdminPayment[] | null>(null);
+  useEffect(() => {
+    let stale = false;
+    api.adminPayments({ refundOf: p.id, limit: 200 }).then(
+      (r) => !stale && setList(r.payments),
+      () => !stale && setList([]),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [p.id, version]);
+  if (!list || list.length === 0) return null;
+  return (
+    <div style={{ display: "grid", gap: 2 }}>
+      <span className="muted">{t("Refunds")}:</span>
+      {list.map((r) => (
+        <div key={r.id} style={{ paddingInlineStart: 10 }}>
+          {fmtDateTime(r.createdAt)} · <strong style={{ fontVariantNumeric: "tabular-nums" }}>{formatMoney(r.amountMinor, r.currency, true)}</strong> ·{" "}
+          <span className={"pill " + statusPill(r.status)} title={r.message ?? undefined}>{paymentStatusLabel(r.status)}</span>
+          {r.user && <> · <span dir="ltr">{r.user.email}</span></>}
+          {r.reason && <div className="muted" style={{ whiteSpace: "pre-wrap" }}>“{r.reason}”</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Details({ p, version, onRefund }: { p: AdminPayment; version: number; onRefund: (p: AdminPayment) => void }) {
+  const state = refundState(p);
   return (
     <div style={{ padding: "6px 4px 12px", display: "grid", gap: 10, gridTemplateColumns: "minmax(220px, 360px) 1fr", alignItems: "start" }}>
       <QuoteLines quote={p.quote} />
       <div style={{ display: "grid", gap: 4, fontSize: 13 }}>
         {p.message && <div className="err" style={{ margin: 0 }}>{p.message}</div>}
+        {p.kind === "refund" && (
+          <>
+            <div><span className="muted">{t("Refund of")}:</span> <code dir="ltr">{p.refundOf ?? "—"}</code></div>
+            {p.reason && <div><span className="muted">{t("Reason")}:</span> <span style={{ whiteSpace: "pre-wrap" }}>{p.reason}</span></div>}
+          </>
+        )}
+        {(state || p.refundableMinor > 0) && (
+          <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            {state && (
+              <span>
+                <span className="pill pill-pending">{refundStateLabel(state)}</span>{" "}
+                {formatMoney(p.refundedMinor, p.currency, true)} / {formatMoney(p.amountMinor, p.currency, true)}
+              </span>
+            )}
+            {p.refundableMinor > 0 && (
+              <button className="btn btn-sm btn-ghost" onClick={(e) => { e.stopPropagation(); onRefund(p); }}>
+                ↩ {t("Refund…")}
+              </button>
+            )}
+          </div>
+        )}
+        {p.kind !== "refund" && <Refunds p={p} version={version} />}
         <div><span className="muted">{t("Provider")}:</span> <span dir="ltr">{p.provider}</span></div>
         <div><span className="muted">{t("Provider reference")}:</span> <code dir="ltr">{p.providerRef ?? "—"}</code></div>
         <div><span className="muted">{t("Payment")}:</span> <code dir="ltr">{p.id}</code></div>
         <div><span className="muted">{t("Subscription")}:</span> <code dir="ltr">{p.subscription ?? "—"}</code></div>
         <div><span className="muted">{t("Organization")}:</span> {p.org.name} <code dir="ltr">{p.org.id}</code></div>
         <div>
-          <span className="muted">{t("Paid by")}:</span>{" "}
+          <span className="muted">{p.kind === "refund" ? t("Refunded by") : t("Paid by")}:</span>{" "}
           {p.user ? <>{p.user.name} <span dir="ltr">{p.user.email}</span></> : <span className="muted">{p.kind === "renewal" ? t("automatic renewal") : t("deleted account")}</span>}
         </div>
       </div>
@@ -84,7 +151,10 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
   const [paging, setPaging] = useState<{ key: string; offset: number }>({ key: "", offset: 0 });
   const [page, setPage] = useState<AdminPaymentPage | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [sub, setSub] = useState<{ sub: AdminSubscription | null; test: boolean } | null>(null);
+  const [sub, setSub] = useState<SubState | null>(null);
+  const [version, setVersion] = useState(0); // bumped after a test action or a refund: reload
+  const [refunding, setRefunding] = useState<AdminPayment | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -116,10 +186,10 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
       return;
     }
     api.adminOrgSubscription(orgId).then(
-      (r) => setSub({ sub: r.subscription, test: r.provider?.test ?? false }),
+      (r) => setSub({ sub: r.subscription, test: r.provider?.test ?? false, fakeDeclines: r.fakeDeclines ?? false }),
       () => setSub(null),
     );
-  }, [orgId]);
+  }, [orgId, version]);
 
   useEffect(() => {
     if (badAmount) {
@@ -145,7 +215,18 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
     return () => {
       stale = true;
     };
-  }, [query, badAmount, offset]);
+  }, [query, badAmount, offset, version]);
+
+  const reload = () => setVersion((v) => v + 1);
+  const refunded = (r: RefundResult) => {
+    setRefunding(null);
+    setNotice(
+      r.canceled
+        ? t("Refunded {amount}; the subscription is canceled.", { amount: formatMoney(-r.refund.amountMinor, r.refund.currency, true) })
+        : t("Refunded {amount}.", { amount: formatMoney(-r.refund.amountMinor, r.refund.currency, true) }),
+    );
+    reload();
+  };
 
   const set = (k: keyof BillingFilters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
   const toggleSort = (col: "date" | "amount") => setSort((s) => (s.col === col ? { col, desc: !s.desc } : { col, desc: true }));
@@ -184,7 +265,7 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
       {orgId && sub && (
         <>
           {shownName && <h2 style={{ fontSize: 18, margin: "0 0 8px" }}>{shownName}</h2>}
-          <SubscriptionSummary sub={sub.sub} test={sub.test} />
+          <SubscriptionSummary state={sub} onChanged={reload} setError={setError} />
         </>
       )}
       <div className="card">
@@ -209,6 +290,7 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
         </div>
 
         {error && <div className="err" style={{ margin: "0 16px 12px" }}>{error}</div>}
+        {notice && <div className="ok-note" style={{ margin: "0 16px 12px" }}>{notice}</div>}
 
         <div className="table-wrap">
           <table className="links">
@@ -272,12 +354,13 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
                     <td style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{formatMoney(p.amountMinor, p.currency, true)}</td>
                     <td>
                       <span className={"pill " + statusPill(p.status)} title={p.message ?? undefined}>{paymentStatusLabel(p.status)}</span>
+                      {refundState(p) && <> <span className="pill pill-pending" title={formatMoney(p.refundedMinor, p.currency, true)}>{refundStateLabel(refundState(p)!)}</span></>}
                     </td>
                     <td dir="ltr">{p.provider}</td>
                     <td>{p.period ? periodName(p.period) : "—"}</td>
                   </tr>
                   {open === p.id && (
-                    <tr><td colSpan={cols} style={{ background: "var(--surface-2)" }}><Details p={p} /></td></tr>
+                    <tr><td colSpan={cols} style={{ background: "var(--surface-2)" }}><Details p={p} version={version} onRefund={setRefunding} /></td></tr>
                   )}
                 </Fragment>
               ))}
@@ -295,6 +378,7 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
           </div>
         )}
       </div>
+      {refunding && <RefundDialog payment={refunding} onDone={refunded} onClose={() => setRefunding(null)} />}
     </>
   );
 }

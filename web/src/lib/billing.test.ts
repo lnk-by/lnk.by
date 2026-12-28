@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noBillingFilters, toQuery } from "./billing";
+import { minorToInput, noBillingFilters, parseMinorAmount, refundState, toQuery } from "./billing";
 
 describe("billing manager filters", () => {
   it("drops empty filters", () => {
@@ -29,5 +29,35 @@ describe("billing manager filters", () => {
   it("reports an amount that isn't one", () => {
     expect(toQuery({ ...noBillingFilters, max: "ten" }).badAmount).toBe(true);
     expect(toQuery({ ...noBillingFilters, min: "1.234", currency: "USD" }).badAmount).toBe(true);
+  });
+});
+
+describe("refund amounts", () => {
+  it("parses major units with the currency's decimals", () => {
+    expect(parseMinorAmount("12.5", 2)).toBe(1250);
+    expect(parseMinorAmount("12,50", 2)).toBe(1250);
+    expect(parseMinorAmount("0.01", 2)).toBe(1);
+    expect(parseMinorAmount("1200", 0)).toBe(1200);
+    expect(parseMinorAmount("1.234", 3)).toBe(1234);
+    expect(parseMinorAmount("1.234", 2)).toBeNull();
+    expect(parseMinorAmount("1.5", 0)).toBeNull();
+    expect(parseMinorAmount("-1", 2)).toBeNull();
+    expect(parseMinorAmount("abc", 2)).toBeNull();
+    expect(parseMinorAmount("", 2)).toBeNull();
+  });
+
+  it("formats minor units for the amount field", () => {
+    expect(minorToInput(1250, 2)).toBe("12.50");
+    expect(minorToInput(5, 2)).toBe("0.05");
+    expect(minorToInput(1200, 0)).toBe("1200");
+    expect(minorToInput(1234, 3)).toBe("1.234");
+  });
+
+  it("tells full and partial refunds apart", () => {
+    expect(refundState({ kind: "initial", amountMinor: 900, refundedMinor: 0 })).toBeNull();
+    expect(refundState({ kind: "initial", amountMinor: 900 })).toBeNull();
+    expect(refundState({ kind: "renewal", amountMinor: 900, refundedMinor: 300 })).toBe("partial");
+    expect(refundState({ kind: "renewal", amountMinor: 900, refundedMinor: 900 })).toBe("full");
+    expect(refundState({ kind: "refund", amountMinor: -900, refundedMinor: 0 })).toBeNull();
   });
 });

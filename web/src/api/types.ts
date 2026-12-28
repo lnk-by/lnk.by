@@ -755,6 +755,8 @@ export interface Payment {
   provider: string;
   message: string | null;
   createdAt: string;
+  refundOf?: string | null; // a refund (negative amount): the payment it refunds
+  refundedMinor?: number; // succeeded refunds of this payment (positive)
 }
 
 export interface PlanPrice {
@@ -1004,6 +1006,19 @@ export interface AdminPayment {
   subscription: string | null;
   org: { id: string; name: string };
   user: { id: string; email: string; name: string } | null;
+  minorDigits: number; // decimals of the currency's minor unit
+  refundOf: string | null; // a refund: the payment it refunds
+  reason: string | null; // a refund: why
+  refundedMinor: number; // succeeded refunds of this payment (positive)
+  refundableMinor: number; // what can still be refunded; 0 when nothing can
+}
+
+export interface RefundResult {
+  refund: AdminPayment;
+  payment: AdminPayment;
+  subscription: AdminSubscription | null;
+  canceled: boolean;
+  replayed: boolean;
 }
 
 export interface CurrencyTotal {
@@ -1033,6 +1048,7 @@ export interface AdminPaymentQuery {
   plan?: string;
   minAmount?: string; // minor units
   maxAmount?: string;
+  refundOf?: string; // a payment id: its refunds
   sort?: "date" | "amount";
   order?: "asc" | "desc";
   limit?: number;

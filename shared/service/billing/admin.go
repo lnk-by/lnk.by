@@ -7,6 +7,7 @@ package billing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -30,9 +31,10 @@ type PaymentFilter struct {
 	Kind      string     // initial | renewal | proration | refund
 	Provider  string
 	Currency  string
-	Plan      *int   // the plan the payment bought (from its quote)
-	MinAmount *int64 // amount_minor >= MinAmount
-	MaxAmount *int64 // amount_minor <= MaxAmount
+	Plan      *int       // the plan the payment bought (from its quote)
+	MinAmount *int64     // amount_minor >= MinAmount
+	MaxAmount *int64     // amount_minor <= MaxAmount
+	RefundOf  *uuid.UUID // the refunds of one payment
 }
 
 // PaymentSort orders the list by date (created_at, the default) or amount; newest/largest first unless
@@ -48,7 +50,8 @@ type AdminPayment struct {
 	CreatedAt    time.Time    `json:"createdAt"`
 	AmountMinor  int64        `json:"amountMinor"`
 	Currency     string       `json:"currency"`
-	Amount       string       `json:"amount"` // AmountMinor in major units, e.g. "9.00"
+	Amount       string       `json:"amount"`      // AmountMinor in major units, e.g. "9.00"
+	MinorDigits  int          `json:"minorDigits"` // decimals of Currency's minor unit (payment.MinorDigits)
 	Kind         string       `json:"kind"`
 	Status       string       `json:"status"`
 	Message      *string      `json:"message"`
@@ -61,6 +64,13 @@ type AdminPayment struct {
 	Subscription *uuid.UUID   `json:"subscription"`
 	Org          PaymentOrg   `json:"org"`
 	User         *PaymentUser `json:"user"` // nil: a renewal (no one paid by hand) or a deleted account
+	// Refunds (docs/BILLING.md, "Refunds"). A refund row has RefundOf (the payment refunded) and Reason;
+	// a refundable payment has RefundedMinor (succeeded refunds, positive) and RefundableMinor (what is
+	// left: the amount less succeeded and pending refunds; 0 for anything that can't be refunded).
+	RefundOf        *uuid.UUID `json:"refundOf"`
+	Reason          *string    `json:"reason"`
+	RefundedMinor   int64      `json:"refundedMinor"`
+	RefundableMinor int64      `json:"refundableMinor"`
 }
 
 // PaymentOrg / PaymentUser name the organization billed and the user who paid.
@@ -169,6 +179,9 @@ func (f PaymentFilter) where() (string, []any, error) {
 	if f.MaxAmount != nil {
 		add("p.amount_minor <= ?", *f.MaxAmount)
 	}
+	if f.RefundOf != nil {
+		add("p.refund_of = ?", *f.RefundOf)
+	}
 	if len(conds) == 0 {
 		return "", nil, nil
 	}
@@ -178,7 +191,14 @@ func (f PaymentFilter) where() (string, []any, error) {
 const adminPaymentFrom = ` FROM payment p JOIN organization o ON o.id = p.org_id LEFT JOIN customer c ON c.id = p.created_by`
 
 const adminPaymentCols = `p.id, p.created_at, p.amount_minor, p.currency, p.kind, p.status, p.message, p.quote, p.provider,
-	p.provider_ref, p.subscription, o.id, o.name, c.id, c.email, c.name`
+	p.provider_ref, p.subscription, o.id, o.name, c.id, c.email, c.name, p.refund_of, p.reason,
+	COALESCE(rf.done, 0), COALESCE(rf.held, 0)`
+
+// adminPaymentRefunds sums each payment's refunds (refund rows are negative): done = succeeded, held =
+// succeeded + pending (what is no longer refundable). It is a lateral join over idx_payment_refund_of.
+const adminPaymentRefunds = ` LEFT JOIN LATERAL (SELECT -sum(r.amount_minor) FILTER (WHERE r.status = 'succeeded') AS done,
+	-sum(r.amount_minor) FILTER (WHERE r.status IN ('succeeded', 'pending')) AS held
+	FROM payment r WHERE r.refund_of = p.id) rf ON true`
 
 func (s PaymentSort) orderBy() (string, error) {
 	dir := "DESC"
@@ -199,15 +219,21 @@ func scanAdminPayment(row pgx.Row) (AdminPayment, error) {
 	var quote []byte
 	var uid *uuid.UUID
 	var email, name *string
+	var held int64
 	if err := row.Scan(&p.ID, &p.CreatedAt, &p.AmountMinor, &p.Currency, &p.Kind, &p.Status, &p.Message, &quote, &p.Provider,
-		&p.ProviderRef, &p.Subscription, &p.Org.ID, &p.Org.Name, &uid, &email, &name); err != nil {
+		&p.ProviderRef, &p.Subscription, &p.Org.ID, &p.Org.Name, &uid, &email, &name, &p.RefundOf, &p.Reason,
+		&p.RefundedMinor, &held); err != nil {
 		return p, fmt.Errorf("failed to read a payment: %w", err)
+	}
+	if refundable(p.Kind, p.Status) {
+		p.RefundableMinor = max(p.AmountMinor-held, 0)
 	}
 	if err := json.Unmarshal(quote, &p.Quote); err != nil {
 		return p, fmt.Errorf("failed to read the payment quote: %w", err)
 	}
 	p.Plan, p.PlanName, p.Period = p.Quote.Plan, p.Quote.PlanName, p.Quote.Period
 	p.Amount = payment.Money{AmountMinor: p.AmountMinor, Currency: p.Currency}.Decimal()
+	p.MinorDigits = payment.MinorDigits(p.Currency)
 	if uid != nil {
 		p.User = &PaymentUser{ID: *uid}
 		if email != nil {
@@ -247,7 +273,7 @@ func QueryPayments(ctx context.Context, f PaymentFilter, s PaymentSort, limit, o
 		return page, fmt.Errorf("failed to count payments: %w", err)
 	}
 	n := len(args)
-	rows, err := conn.Query(ctx, "SELECT "+adminPaymentCols+adminPaymentFrom+where+order+
+	rows, err := conn.Query(ctx, "SELECT "+adminPaymentCols+adminPaymentFrom+adminPaymentRefunds+where+order+
 		fmt.Sprintf(" LIMIT $%d OFFSET $%d", n+1, n+2), append(args, limit, offset)...)
 	if err != nil {
 		return page, fmt.Errorf("failed to list payments: %w", err)
@@ -310,7 +336,7 @@ func StreamPayments(ctx context.Context, f PaymentFilter, s PaymentSort, fn func
 		return fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
-	rows, err := conn.Query(ctx, "SELECT "+adminPaymentCols+adminPaymentFrom+where+order, args...)
+	rows, err := conn.Query(ctx, "SELECT "+adminPaymentCols+adminPaymentFrom+adminPaymentRefunds+where+order, args...)
 	if err != nil {
 		return fmt.Errorf("failed to list payments: %w", err)
 	}
@@ -342,4 +368,18 @@ func AdminGetSubscription(ctx context.Context, orgID uuid.UUID) (*AdminSubscript
 		return nil, err
 	}
 	return &AdminSubscription{Subscription: sub, ProviderRef: sub.ProviderRef, Amount: sub.Quote.Money().Decimal()}, nil
+}
+
+// AdminGetPayment returns one payment as the billing manager lists it.
+func AdminGetPayment(ctx context.Context, id uuid.UUID) (AdminPayment, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return AdminPayment{}, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	p, err := scanAdminPayment(conn.QueryRow(ctx, "SELECT "+adminPaymentCols+adminPaymentFrom+adminPaymentRefunds+" WHERE p.id = $1", id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, fmt.Errorf("%w: payment %v", service.ErrNotFound, id)
+	}
+	return p, err
 }

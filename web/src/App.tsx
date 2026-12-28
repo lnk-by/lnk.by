@@ -24,7 +24,7 @@ import BrandProtection from "./routes/BrandProtection";
 import AdminSafety from "./routes/AdminSafety";
 import AdminSettings from "./routes/AdminSettings";
 import AdminAudit from "./routes/AdminAudit";
-import AdminBilling from "./routes/AdminBilling";
+import AdminPayments from "./routes/AdminPayments";
 import OrgAudit from "./routes/OrgAudit";
 import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
@@ -37,6 +37,13 @@ import { LanguageSelect } from "./components/LanguageSelect";
 
 // Pages outside the app shell that still need a language switch (sign-in and invitation pages).
 const STANDALONE = /^\/(login|signup|forgot|reset|verify|auth\/|invite\/|superadmin-invite\/)/;
+
+// RenamedTo redirects an old path to its new name, keeping the query (e.g. /admin/billing?org=… →
+// /admin/payments?org=…).
+function RenamedTo({ path }: { path: string }) {
+  const { search, hash } = useLocation();
+  return <Navigate to={path + search + hash} replace />;
+}
 
 export default function App() {
   const { pathname } = useLocation();
@@ -78,7 +85,8 @@ export default function App() {
         <Route path="/admin/safety" element={<AdminSafety />} />
         <Route path="/admin/settings" element={<AdminSettings />} />
         <Route path="/admin/audit" element={<AdminAudit />} />
-        <Route path="/admin/billing" element={<AdminBilling />} />
+        <Route path="/admin/payments" element={<AdminPayments />} />
+        <Route path="/admin/billing" element={<RenamedTo path="/admin/payments" />} />
         <Route path="/audit" element={<OrgAudit />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
