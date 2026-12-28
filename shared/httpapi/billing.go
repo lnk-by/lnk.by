@@ -53,7 +53,7 @@ func registerBillingRoutes(router *gin.Engine) {
 	})
 	router.GET("/billing/payments", func(c *gin.Context) {
 		if org, ok := requireBillingAdmin(c); ok {
-			ps, err := billing.ListPayments(c.Request.Context(), org)
+			ps, err := billing.ListOrgPayments(c.Request.Context(), org)
 			respond(c, http.StatusOK, ps, err)
 		}
 	})
@@ -131,10 +131,21 @@ func registerBillingRoutes(router *gin.Engine) {
 			adminPaymentsCSV(c)
 		}
 	})
+	router.POST("/admin/payments/:id/refunds", func(c *gin.Context) {
+		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			adminRefund(c, id)
+		}
+	})
 	router.GET("/admin/organizations/:id/subscription", func(c *gin.Context) {
 		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
 			sub, err := billing.AdminGetSubscription(c.Request.Context(), orgID)
-			respond(c, http.StatusOK, gin.H{"subscription": sub, "provider": activeProviderInfo()}, err)
+			out := gin.H{"subscription": sub, "provider": activeProviderInfo()}
+			if p := activeProviderInfo(); p != nil && p.Test {
+				if on, derr := payment.FakeDeclines(c.Request.Context(), orgID); derr == nil {
+					out["fakeDeclines"] = on
+				}
+			}
+			respond(c, http.StatusOK, out, err)
 		}
 	})
 

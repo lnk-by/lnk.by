@@ -358,7 +358,8 @@ type Provider interface {
     StartCheckout(ctx context.Context, req CheckoutRequest) (Checkout, error)
     // Charge charges a saved payment method: renewals and proration. IdempotencyKey is required.
     Charge(ctx context.Context, req ChargeRequest) (Result, error)
-    Refund(ctx context.Context, providerPaymentRef string, amount Money) error
+    // Refund returns (part of) a succeeded payment; IdempotencyKey is required. Returns the refund's ref.
+    Refund(ctx context.Context, req RefundRequest) (string, error)
     // ParseWebhook verifies the provider's signature and translates the call into an Event.
     ParseWebhook(r *http.Request) (Event, error)
 }
@@ -377,6 +378,7 @@ remembers its provider, so switching providers later only affects new subscripti
   **Pay** and **Decline** buttons. Pay is what "always works" means; Decline tests the failure path.
 - `Charge` succeeds unless the organization has the fake "decline renewals" switch on (superadmin,
   development only), to test retries and the fall back to Free.
+- `Refund` succeeds (no money moves) unless the test switch `payment.FakeFailRefunds` is on (tests only).
 - Its "webhooks" are direct calls; no network.
 - The UI shows a "Test payments" badge at checkout.
 - **It refuses to start when `BILLING_LIVE=true`**, which production deployments set. A missing real
@@ -525,8 +527,8 @@ Where it differs from the design above, and why:
 
 Not built yet (beyond phases 3–5): `billing_audit`, `currency_setting.prices_include_tax` (checkout
 passes `false`), the renewal loop as a scheduled Lambda (the API lambda only checks the provider at
-startup), billing independent (org-less) users, emails about renewals and failed payments, refunds
-beyond the interface.
+startup), billing independent (org-less) users, emails about renewals, failed payments and refunds. (Refunds
+themselves are built: see "Refunds".)
 
 ## Implementation notes (phase 3)
 
@@ -579,18 +581,23 @@ Where it differs from the design above, and why:
 
 ## Billing manager (superadmin)
 
-One screen for every payment across organizations — for development and QA with the fake provider today,
+The screen is called **Payments** in the UI. One screen for every payment across organizations — for development and QA with the fake provider today,
 and for support and finance in production. Superadmin only: hidden from the navigation for everyone else,
 and the API answers 403.
 
-- **Where:** *Administration → Billing* (`/admin/billing`). On the Organizations screen each organization has
-  a **💳 Billing** button next to **⚡ Limits**; it opens the same screen as `/admin/billing?org=<id>`, which
-  also shows the organization's current subscription on top (plan, status, price and period, current period
-  and renewal date, a scheduled change, cancel-at-period-end, retry state, provider and provider reference).
+- **Where:** *Administration → Payments* (`/admin/payments`; the old `/admin/billing` redirects, keeping the
+  query). On the Organizations screen each organization has a **💳 Payments** button next to **⚡ Limits**;
+  it opens the same screen as `/admin/payments?org=<id>`, which also shows the organization's current
+  subscription on top (plan, status, price and period, current period and renewal date, a scheduled change,
+  cancel-at-period-end, retry state, provider and provider reference). While the fake provider is active
+  (a test provider — the same condition as on `/plan`), that card also has the superadmin test controls
+  **Renew now (test)** / **Retry the payment now (test)** and **Decline renewals (test)** (the shared
+  `FakeProviderControls` component, the same endpoints as on the org's plan page); after each action the
+  card and the payment list reload.
 - **Table:** date, organization, who paid (email), plan, type (first payment / renewal / upgrade / refund),
   amount, status, provider, period. Date and amount sort (header click); the row under the headers filters;
   50 rows a page. A row opens its details: the quote line by line, the failure message, the provider
-  reference, payment / subscription / organization / user ids. "Paid: …" sums the **succeeded** payments of
+  reference, payment / subscription / organization / user ids, refunds (below). "Paid: …" sums the **succeeded** payments of
   the whole filtered set per currency (refunds count negative). **Export CSV** downloads the filtered set.
 - **Who paid:** `payment.created_by` — the admin who checked out. Renewals are charged by the renewal loop
   and have no user ("automatic renewal"); a deleted account also shows none.
@@ -606,8 +613,10 @@ API (`shared/httpapi/billing_admin.go`, `shared/service/billing/admin.go`):
   summary}`; each payment carries `amountMinor` + `currency` and `amount` (major units, e.g. `"9.00"`).
 - `GET /admin/payments.csv` — the same filters, every row (UTF-8 with a BOM; text cells are protected
   against spreadsheet formulas). The export is recorded in the audit log (`billing.payments_exported`).
-- `GET /admin/organizations/:id/subscription` — `{subscription | null, provider}`, including
-  `providerRef` (the provider's customer / payment-method reference — lnk.by never stores card data).
+- `GET /admin/organizations/:id/subscription` — `{subscription | null, provider, fakeDeclines?}`, including
+  `providerRef` (the provider's customer / payment-method reference — lnk.by never stores card data);
+  `fakeDeclines` only while a test provider is active.
+- `POST /admin/payments/:id/refunds` — see "Refunds" below.
 
 No migration: the list joins `payment` → `organization` / `customer` and uses `idx_payment_org` for one
 organization; the platform-wide list scans `payment`, which is fine at today's volume. Add
@@ -615,4 +624,63 @@ organization; the platform-wide list scans `payment`, which is fine at today's v
 
 To see data with the fake provider: as an org admin buy a plan on `/plan` and pay (or decline) on the test
 checkout page; as a superadmin use "Renew now (test)" and "Decline renewals (test)" on that org's plan page
-(or `POST /billing/fake/renew/:orgId`) to add renewal and failed payments.
+or on *Organizations → 💳 Payments* (or `POST /billing/fake/renew/:orgId`) to add renewal and failed
+payments.
+
+## Refunds
+
+Superadmin only (the API answers 403 to everyone else). Migration `0054_payment_refunds.sql`.
+
+- **What can be refunded:** a **succeeded** first payment, renewal or upgrade (proration). Not a pending or
+  failed payment, and not a refund. Full, or partial: any amount > 0 up to what is left — the payment's
+  amount less its succeeded and pending refunds; several partial refunds may follow each other.
+- **A reason is required** (≤ 1000 characters). It is stored on the refund (`payment.reason`), written to
+  the audit log and shown in the payment details. It is not shown to the organization.
+- **The refund is a payment row**: `kind = 'refund'`, a **negative** `amount_minor` in the payment's
+  currency, the same quote, provider and subscription, `refund_of` = the refunded payment, `created_by` =
+  the superadmin. So the "Paid: …" summary (succeeded payments, refunds negative) is net of refunds, and
+  the CSV export carries `refund_of`, `refund_reason` and `refunded_minor`.
+- **Money only, or refund and cancel.** Without the option only money moves: the subscription and the plan
+  stay. With **"also cancel the subscription now"** the organization's subscription ends **now** — the
+  same path as a final failed renewal (`end`: status `canceled`, the organization on the Free plan,
+  entitlements follow at once, data kept). A cancel request for an organization without an active or
+  past-due subscription is refused (400) before any money moves.
+- **Order and locking.** In one transaction the refunded payment is locked (`FOR UPDATE`), the amount is
+  checked and a `pending` refund row is inserted — it holds the amount, so concurrent refunds can't exceed
+  the payment. The provider is then called outside the transaction (`Provider.Refund`, through the provider
+  the payment was made with, which must be the active one), and a second transaction marks the row
+  `succeeded` (and, with the option, ends the subscription) or `failed` with the provider's message (a
+  failed refund holds nothing). Both outcomes are audited as `billing.payment_refunded` (a failure with
+  result `failure`).
+- **Idempotent.** The request carries an idempotency key (`idempotencyKey` in the body or the
+  `Idempotency-Key` header, ≤ 64 characters); it is stored as `payment.idempotency_key` =
+  `refund:<payment id>:<key>`. The same key for the same payment returns the first refund with
+  `replayed: true` and moves no money. The web dialog makes one key per attempt (a new one after an error),
+  so a double click never refunds twice. Without a key there is no protection across requests.
+- **Notifications:** none yet. The notification service has no billing event types and billing sends no
+  emails (renewal failures don't either); a "payment refunded" email to the organization's admins belongs
+  with those (not built).
+
+API:
+
+- `POST /admin/payments/:id/refunds` `{amount?, reason, cancel?, idempotencyKey?}` — `amount` in minor units
+  (omitted = everything left). Answers `{refund, payment, subscription, canceled, replayed}`: the refund
+  row, the refunded payment with its new `refundedMinor` / `refundableMinor`, and the organization's
+  subscription afterwards. 400: no reason, amount ≤ 0 or over what is left, a payment that can't be
+  refunded, cancel without a live subscription; 402: the provider refused (the failed row is kept); 403:
+  not a superadmin; 404: no such payment.
+- `GET /admin/payments` rows carry `refundOf`, `reason`, `refundedMinor`, `refundableMinor` and
+  `minorDigits` (the currency's decimals, `payment.MinorDigits`); `?refundOf=<payment id>` lists a payment's
+  refunds.
+- `GET /billing/payments` (the organization's own history on `/plan`) carries `refundOf` and
+  `refundedMinor`, not the reason.
+
+UI: in a payment's details on the Payments screen, **Refund…** (only while something is refundable) opens a
+dialog: full (the rest, after earlier partial refunds) or partial amount in major units with the
+currency's decimals, the reason, and "Also cancel the subscription now" with a warning that the
+subscription ends immediately and the organization moves to Free. The table marks payments **Refunded** /
+**Partially refunded**; the details show the refunded amount and every linked refund (date, amount,
+status, who, reason), and a refund's details show the payment it refunds. The organization's `/plan`
+payment history lists refunds (negative amounts) and marks refunded payments.
+
+With the fake provider: buy a plan, open *Organizations → 💳 Payments*, open the payment and refund it.

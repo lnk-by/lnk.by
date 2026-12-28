@@ -4,11 +4,12 @@ import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
 import { useConfirm } from "../components/Confirm";
 import { BillingControls, QuoteDialog, TestBadge } from "../components/BillingQuote";
+import FakeProviderControls from "../components/FakeProviderControls";
 import { checkoutChoice, ensureOrg, perPeriod, periodName, statsLabel } from "../lib/plans";
 import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Payment, Subscription } from "../api/types";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
-import { paymentKindLabel, paymentStatusLabel } from "../lib/billing";
+import { paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel } from "../lib/billing";
 
 function statusText(s: Subscription): string {
   switch (s.status) {
@@ -110,23 +111,14 @@ function SubscriptionCard({
       </div>
 
       {superadmin && test && sub && (
-        <div className="sub-card-dev">
-          <TestBadge />
-          <label className="af-check">
-            <input
-              type="checkbox"
-              checked={state.fakeDeclines ?? false}
-              disabled={busy}
-              onChange={(e) => void act(() => api.setFakeDeclines(sub.orgId, e.target.checked))}
-            />{" "}
-            {t("Decline renewals (test)")}
-          </label>
-          {live && (
-            <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => void act(() => api.fakeRenewNow(sub.orgId))}>
-              {sub.status === "past_due" ? t("Retry the payment now (test)") : t("Renew now (test)")}
-            </button>
-          )}
-        </div>
+        <FakeProviderControls
+          orgId={sub.orgId}
+          live={!!live}
+          pastDue={sub.status === "past_due"}
+          declines={state.fakeDeclines ?? false}
+          onChanged={onChanged}
+          setError={setError}
+        />
       )}
 
       {payments.length > 0 && (
@@ -141,7 +133,10 @@ function SubscriptionCard({
                     {paymentKindLabel(p.kind)} · {p.quote.planName}
                   </td>
                   <td className="num">{formatMoney(p.amountMinor, p.currency, true)}</td>
-                  <td title={p.message ?? undefined}>{paymentStatusLabel(p.status)}</td>
+                  <td title={p.message ?? undefined}>
+                    {paymentStatusLabel(p.status)}
+                    {refundState(p) && <> · {refundStateLabel(refundState(p)!)}</>}
+                  </td>
                 </tr>
               ))}
             </tbody>

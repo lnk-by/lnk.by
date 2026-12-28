@@ -40,6 +40,40 @@ export function subscriptionStatusLabel(status: Subscription["status"]): string 
   }
 }
 
+// ---- refunds ----
+
+export type RefundState = "full" | "partial";
+
+// refundState: how much of a payment was refunded (null: nothing, or not a refundable payment).
+export function refundState(p: { kind: Payment["kind"]; amountMinor: number; refundedMinor?: number }): RefundState | null {
+  const done = p.refundedMinor ?? 0;
+  if (p.kind === "refund" || done <= 0) return null;
+  return done >= p.amountMinor ? "full" : "partial";
+}
+
+export function refundStateLabel(s: RefundState): string {
+  return s === "full" ? t("Refunded") : t("Partially refunded");
+}
+
+// parseMinorAmount("12.5", 2) → 1250: an amount typed in major units with at most `digits` decimals, as
+// minor units; null when it isn't one. Exact (no floating point). digits comes from the server
+// (payment.MinorDigits), so the UI and the API agree on every currency.
+export function parseMinorAmount(text: string, digits: number): number | null {
+  const s = text.trim().replace(",", ".");
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const [int, frac = ""] = s.split(".");
+  if (frac.length > digits) return null;
+  const n = Number(int) * 10 ** digits + Number((frac + "0".repeat(digits)).slice(0, digits) || "0");
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+// minorToInput(1250, 2) → "12.50": minor units as text for an amount field.
+export function minorToInput(minor: number, digits: number): string {
+  if (digits === 0) return String(minor);
+  const s = String(Math.abs(minor)).padStart(digits + 1, "0");
+  return (minor < 0 ? "-" : "") + s.slice(0, -digits) + "." + s.slice(-digits);
+}
+
 // ---- the billing manager's filters ----
 
 export interface BillingFilters {

@@ -557,6 +557,12 @@ CREATE TABLE IF NOT EXISTS payment (
 	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_payment_org ON payment (org_id, created_at DESC);
+-- 0054: refunds (kind 'refund', negative amount) link to the payment they refund; reason is required for them.
+ALTER TABLE payment ADD COLUMN IF NOT EXISTS refund_of UUID REFERENCES payment(id) ON DELETE CASCADE;
+ALTER TABLE payment ADD COLUMN IF NOT EXISTS reason TEXT;
+CREATE INDEX IF NOT EXISTS idx_payment_refund_of ON payment (refund_of) WHERE refund_of IS NOT NULL;
+ALTER TABLE payment DROP CONSTRAINT IF EXISTS payment_refund_of_kind;
+ALTER TABLE payment ADD CONSTRAINT payment_refund_of_kind CHECK (refund_of IS NULL OR kind = 'refund');
 
 -- Development only: organizations whose renewals the fake payment provider declines.
 CREATE TABLE IF NOT EXISTS billing_fake_decline (

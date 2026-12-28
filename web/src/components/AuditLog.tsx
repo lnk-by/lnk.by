@@ -36,6 +36,7 @@ export function actionLabel(code: string): string {
     "auth.signup": t("Signed up"),
     "auth.signup.failed": t("Sign-up failed"),
     "billing.feature_prices_changed": t("Feature prices changed"),
+    "billing.payment_refunded": t("Payment refunded"),
     "billing.settings_changed": t("Billing settings changed"),
     "campaign.created": t("Campaign created"),
     "campaign.deleted": t("Campaign deleted"),

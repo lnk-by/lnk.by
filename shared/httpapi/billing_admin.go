@@ -1,11 +1,13 @@
 package httpapi
 
 // The superadmin billing manager (docs/BILLING.md, "Billing manager (superadmin)"): GET /admin/payments
-// (JSON page + per-currency summary) and GET /admin/payments.csv (the same filter, every row).
+// (JSON page + per-currency summary), GET /admin/payments.csv (the same filter, every row) and
+// POST /admin/payments/:id/refunds (docs/BILLING.md, "Refunds").
 
 import (
 	"context"
 	"encoding/csv"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -35,7 +37,8 @@ func optInt64(c *gin.Context, name string) (*int64, error) {
 
 // paymentQuery reads the filter and sort: from/to (date or RFC 3339; "to" dates are inclusive), org (an
 // organization id, or a name to search), user (email or name), status, kind, provider, currency, plan,
-// minAmount/maxAmount (minor units), sort=date|amount and order=asc|desc.
+// minAmount/maxAmount (minor units), refundOf (a payment id: its refunds), sort=date|amount and
+// order=asc|desc.
 func paymentQuery(c *gin.Context) (billing.PaymentFilter, billing.PaymentSort, error) {
 	f := billing.PaymentFilter{
 		User: c.Query("user"), Status: c.Query("status"), Kind: c.Query("kind"),
@@ -63,6 +66,13 @@ func paymentQuery(c *gin.Context) (billing.PaymentFilter, billing.PaymentSort, e
 		}
 		f.Plan = &n
 	}
+	if v := strings.TrimSpace(c.Query("refundOf")); v != "" {
+		id, err := uuid.FromString(v)
+		if err != nil {
+			return f, s, fmt.Errorf("%w: refundOf must be a payment id", service.ErrValidation)
+		}
+		f.RefundOf = &id
+	}
 	if f.MinAmount, err = optInt64(c, "minAmount"); err != nil {
 		return f, s, err
 	}
@@ -85,7 +95,8 @@ func adminPayments(c *gin.Context) {
 }
 
 var paymentCSVColumns = []string{"date", "amount", "currency", "amount_minor", "kind", "status", "message", "plan", "plan_name",
-	"period", "provider", "provider_ref", "organization_id", "organization", "user_id", "user_email", "user_name", "subscription_id", "payment_id"}
+	"period", "provider", "provider_ref", "organization_id", "organization", "user_id", "user_email", "user_name", "subscription_id", "payment_id",
+	"refund_of", "refund_reason", "refunded_minor"}
 
 // adminPaymentsCSV streams the filtered payments as CSV (UTF-8 with a BOM, like the stats export), and
 // records the export in the audit log.
@@ -111,6 +122,10 @@ func adminPaymentsCSV(c *gin.Context) {
 			p.CreatedAt.UTC().Format(time.RFC3339), p.Amount, p.Currency, strconv.FormatInt(p.AmountMinor, 10), p.Kind, p.Status,
 			csvSafe(str(p.Message)), strconv.Itoa(p.Plan), csvSafe(p.PlanName), string(p.Period), p.Provider, csvSafe(str(p.ProviderRef)),
 			p.Org.ID.String(), csvSafe(p.Org.Name), "", "", "", "", p.ID.String(),
+			"", csvSafe(str(p.Reason)), strconv.FormatInt(p.RefundedMinor, 10),
+		}
+		if p.RefundOf != nil {
+			rec[19] = p.RefundOf.String()
 		}
 		if p.User != nil {
 			rec[14], rec[15], rec[16] = p.User.ID.String(), csvSafe(p.User.Email), csvSafe(p.User.Name)
@@ -141,4 +156,32 @@ func adminPaymentsCSV(c *gin.Context) {
 		Action: "billing.payments_exported", ObjectType: "payment", OrgID: f.OrgID,
 		Changes: audit.Fields(map[string]any{"rows": rows, "filter": c.Request.URL.RawQuery}),
 	})
+}
+
+// adminRefund refunds (part of) a payment: {amount (minor units; omitted = everything left), reason,
+// cancel, idempotencyKey (or the Idempotency-Key header)}. 400 for a bad amount or a payment that can't be
+// refunded; 402 when the provider refuses (the failed refund row is kept).
+func adminRefund(c *gin.Context, id uuid.UUID) {
+	var body struct {
+		Amount         *int64 `json:"amount"`
+		Reason         string `json:"reason"`
+		Cancel         bool   `json:"cancel"`
+		IdempotencyKey string `json:"idempotencyKey"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: a JSON body {amount, reason, cancel} is required", service.ErrValidation))
+		return
+	}
+	key := body.IdempotencyKey
+	if key == "" {
+		key = c.GetHeader("Idempotency-Key")
+	}
+	res, err := billing.Refund(c.Request.Context(), billing.RefundInput{
+		PaymentID: id, AmountMinor: body.Amount, Reason: body.Reason, Cancel: body.Cancel, Key: key, By: principalOf(c).ID,
+	})
+	if errors.Is(err, billing.ErrRefundFailed) {
+		abort(c, http.StatusPaymentRequired, err.Error())
+		return
+	}
+	respond(c, http.StatusOK, res, err)
 }

@@ -12,6 +12,7 @@ import type {
   AdminPaymentPage,
   AdminPaymentQuery,
   AdminSubscription,
+  RefundResult,
   AdminOrg,
   AuditArchiveFile,
   AuditPage,
@@ -698,9 +699,12 @@ export const api = {
     return { blob: await res.blob(), name: m?.[1] ?? "lnkby-payments.csv" };
   },
   adminOrgSubscription: (orgId: string) =>
-    request<{ subscription: AdminSubscription | null; provider: { name: string; test: boolean } | null }>(
+    request<{ subscription: AdminSubscription | null; provider: { name: string; test: boolean } | null; fakeDeclines?: boolean }>(
       `/admin/organizations/${encodeURIComponent(orgId)}/subscription`,
     ),
+  // amount in minor units (omitted = everything still refundable); the same key never refunds twice
+  adminRefund: (paymentId: string, body: { amount?: number; reason: string; cancel: boolean; idempotencyKey: string }) =>
+    request<RefundResult>(`/admin/payments/${encodeURIComponent(paymentId)}/refunds`, { method: "POST", body }),
   auditArchives: (orgId?: string) =>
     request<{ files: AuditArchiveFile[]; configured: boolean }>(`/audit/archives${orgId ? `?org=${encodeURIComponent(orgId)}` : ""}`),
   auditArchiveDownload: async (f: AuditArchiveFile): Promise<Blob> => {

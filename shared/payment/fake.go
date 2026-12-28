@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/gofrs/uuid"
 
@@ -20,6 +21,7 @@ func init() { Register(FakeName, func() (Provider, error) { return Fake{}, nil }
 //     Pay and Decline buttons; that page reports the result directly (no webhook).
 //   - Charge succeeds unless a superadmin switched "decline renewals" on for the organization
 //     (table billing_fake_decline), to test retries and the fall back to Free.
+//   - Refund succeeds (no money moves) unless the test switch FakeFailRefunds is on.
 //
 // It refuses to start when BILLING_LIVE=true (see FromEnv).
 type Fake struct{}
@@ -51,7 +53,22 @@ func (Fake) Charge(ctx context.Context, req ChargeRequest) (Result, error) {
 	return Result{Status: StatusSucceeded, ProviderRef: ref}, nil
 }
 
-func (Fake) Refund(context.Context, string, Money) error { return nil }
+// FakeFailRefunds is a test switch: while on, the fake provider's Refund fails.
+var FakeFailRefunds atomic.Bool
+
+// Refund succeeds (no money moves) unless FakeFailRefunds is on.
+func (Fake) Refund(_ context.Context, req RefundRequest) (string, error) {
+	if req.IdempotencyKey == "" {
+		return "", fmt.Errorf("refund: idempotency key is required")
+	}
+	if req.Amount.AmountMinor <= 0 {
+		return "", fmt.Errorf("refund: the amount must be positive")
+	}
+	if FakeFailRefunds.Load() {
+		return "", fmt.Errorf("refund declined (test: refunds fail)")
+	}
+	return "fake_re_" + req.RefundID.String(), nil
+}
 
 func (Fake) ParseWebhook(*http.Request) (Event, error) { return Event{}, ErrNoWebhooks }
 
