@@ -11,7 +11,7 @@ import (
 
 // SetExpectedCountry validates (and normalizes) before touching the DB, so these rejection cases are
 // a pure unit test: a malformed or unknown code never reaches a connection. "ZZ"/"XX" are well-formed
-// 2-letter codes but not real countries (no country_count column), so they must be rejected too.
+// 2-letter codes but not real countries, so they must be rejected too.
 func TestSetExpectedCountryRejectsInvalid(t *testing.T) {
 	ctx := context.Background()
 	id := uuid.Must(uuid.NewV4())

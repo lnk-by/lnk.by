@@ -53,6 +53,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	link_passwords        BOOLEAN,  -- may protect a short link with a password
 	max_notification_subscriptions INT, -- notification subscriptions (webhooks, Slack, …) per organization; -1 = unlimited
 	audit_days            INT,      -- days of audit log an org admin may view; 0 = no audit view, -1 = unlimited
+	max_visitor_period_days INT,    -- longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -60,17 +61,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -86,6 +87,9 @@ CREATE TABLE IF NOT EXISTS organization (
 	-- Automatic link-preview refresh (docs/LINK_PREVIEW.md): NULL = platform default, 0 = off, else days
 	-- (never faster than the plan's preview_refresh_min_days).
 	preview_refresh_days SMALLINT CONSTRAINT organization_preview_refresh_days_check CHECK (preview_refresh_days BETWEEN 0 AND 365),
+	-- Visitor counting period (docs/CLICK_EVENTS.md, "Visitors"): NULL = platform default (never longer
+	-- than the plan's max_visitor_period_days).
+	visitor_period VARCHAR(8) CHECK (visitor_period IN ('day', 'week', 'month', 'quarter', 'year')),
 	-- Numeric subscription plan: 0 = free, higher = more entitled. This is the BILLING
 	-- pointer (which `plan` tier the org pays for). Capabilities are resolved separately via
 	-- entitlement_id -> the org's own override bundle -> def:org:<plan> -> root.
@@ -338,6 +342,9 @@ CREATE TABLE IF NOT EXISTS landingpage (
 	config JSONB NOT NULL DEFAULT '{}',
 	-- Optional: a page sources its action buttons from this router. FK added after router below.
 	router_id UUID,
+	-- Where the baked HTML is stored: false = public landingpages/pages/, true = landingpages/private/
+	-- (a password-protected link points at it; served by the app). Kept by landingpage.SyncPlacement.
+	private BOOLEAN NOT NULL DEFAULT false,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -590,7 +597,9 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('preview_refresh_min_days', '30', 'Monthly', 0), ('preview_refresh_min_days', '7', 'Weekly', 1), ('preview_refresh_min_days', '1', 'Daily', 2),
 	('link_passwords', 'false', NULL, 0), ('link_passwords', 'true', NULL, 1),
 	('max_notification_subscriptions', '1', NULL, 0), ('max_notification_subscriptions', '5', NULL, 1), ('max_notification_subscriptions', '25', NULL, 2), ('max_notification_subscriptions', '-1', 'Unlimited', 3),
-	('audit_days', '0', NULL, 0), ('audit_days', '30', NULL, 1), ('audit_days', '365', NULL, 2), ('audit_days', '-1', 'Unlimited', 3)
+	('audit_days', '0', NULL, 0), ('audit_days', '30', NULL, 1), ('audit_days', '365', NULL, 2), ('audit_days', '-1', 'Unlimited', 3),
+	('max_visitor_period_days', '1', 'A day', 0), ('max_visitor_period_days', '7', 'A week', 1), ('max_visitor_period_days', '31', 'A month', 2),
+	('max_visitor_period_days', '92', '3 months', 3), ('max_visitor_period_days', '366', 'A year', 4)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -617,7 +626,9 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('preview_refresh_min_days', '30', 'USD', 0), ('preview_refresh_min_days', '7', 'USD', 100), ('preview_refresh_min_days', '1', 'USD', 300),
 	('link_passwords', 'false', 'USD', 0), ('link_passwords', 'true', 'USD', 200),
 	('max_notification_subscriptions', '1', 'USD', 0), ('max_notification_subscriptions', '5', 'USD', 200), ('max_notification_subscriptions', '25', 'USD', 500), ('max_notification_subscriptions', '-1', 'USD', 1200),
-	('audit_days', '0', 'USD', 0), ('audit_days', '30', 'USD', 200), ('audit_days', '365', 'USD', 600), ('audit_days', '-1', 'USD', 1200)
+	('audit_days', '0', 'USD', 0), ('audit_days', '30', 'USD', 200), ('audit_days', '365', 'USD', 600), ('audit_days', '-1', 'USD', 1200),
+	('max_visitor_period_days', '1', 'USD', 0), ('max_visitor_period_days', '7', 'USD', 100), ('max_visitor_period_days', '31', 'USD', 200),
+	('max_visitor_period_days', '92', 'USD', 300), ('max_visitor_period_days', '366', 'USD', 500)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -646,53 +657,118 @@ UPDATE plan SET sort = plan WHERE sort = 0 AND plan < 1000;
 -- New plans take ids from 1000 up (the seeded ones keep 0–3), so def:org:N / def:usr:N keeps working.
 CREATE SEQUENCE IF NOT EXISTS plan_id_seq START WITH 1000 MINVALUE 1000;
 
--- statistics
-CREATE TABLE IF NOT EXISTS total_count (
-	key VARCHAR(32) PRIMARY KEY,
-	total INT NOT NULL DEFAULT 0
+-- statistics: one raw row per click (migration 0045, docs/CLICK_EVENTS.md)
+CREATE TABLE IF NOT EXISTS click_event (
+	ts           TIMESTAMPTZ NOT NULL,
+	key          VARCHAR(32) NOT NULL,          -- the short link; no FK (a trigger on shorturl deletes and moves rows)
+	org_id       UUID,                          -- the link's organization (NULL = a guest link); kept in step by a trigger
+	bot          BOOLEAN     NOT NULL DEFAULT false,
+	country      VARCHAR(8)  NOT NULL,          -- ISO 3166 alpha-2, or UNKNOWN
+	referrer     VARCHAR(64) NOT NULL,          -- normalized host, (direct) or (other)
+	device       VARCHAR(8)  NOT NULL,          -- desktop | mobile | tablet | other
+	os           VARCHAR(10) NOT NULL,          -- windows | macos | linux | ios | android | chromeos | other
+	browser      VARCHAR(8)  NOT NULL,          -- chrome | safari | firefox | edge | opera | ie | other
+	qr           VARCHAR(64),                   -- a QR scan's ref ((unknown) when not registered on the link); NULL = not a QR scan
+	ref          VARCHAR(64),                   -- ?ref= / ?via=
+	utm_source   VARCHAR(64),
+	utm_medium   VARCHAR(64),
+	utm_campaign VARCHAR(64),
+	visitor      BIGINT                         -- anonymous visitor code (migration 0046); NULL = unknown
+) PARTITION BY RANGE (ts);
+
+-- Per link (charts of a link or a few, the limit checks) and per organization (org-wide charts).
+CREATE INDEX IF NOT EXISTS idx_click_event_key ON click_event (key, ts);
+CREATE INDEX IF NOT EXISTS idx_click_event_org ON click_event (org_id, ts);
+
+-- click_ensure_partition creates the partition holding the month of `month` (idempotent, race-safe). Fresh
+-- rows become visible to index-only scans sooner with a low insert-triggered autovacuum threshold.
+CREATE OR REPLACE FUNCTION click_ensure_partition(month DATE) RETURNS TEXT AS $$
+DECLARE
+	start_at DATE := date_trunc('month', month)::DATE;
+	name     TEXT := format('click_event_y%sm%s', to_char(start_at, 'YYYY'), to_char(start_at, 'MM'));
+BEGIN
+	IF to_regclass(name) IS NULL THEN
+		BEGIN
+			EXECUTE format('CREATE TABLE IF NOT EXISTS %I PARTITION OF click_event FOR VALUES FROM (%L) TO (%L)'
+				' WITH (autovacuum_vacuum_insert_scale_factor = 0.02)',
+				name, start_at::TIMESTAMP AT TIME ZONE 'UTC', (start_at + INTERVAL '1 month')::TIMESTAMP AT TIME ZONE 'UTC');
+		EXCEPTION WHEN duplicate_table OR unique_violation THEN
+			NULL; -- another session created it first
+		END;
+	END IF;
+	RETURN name;
+END;
+$$ LANGUAGE plpgsql;
+
+-- click_ensure_partitions makes sure the current month and the next `ahead` months have partitions.
+CREATE OR REPLACE FUNCTION click_ensure_partitions(ahead INT) RETURNS VOID AS $$
+DECLARE
+	i INT;
+BEGIN
+	FOR i IN 0..ahead LOOP
+		PERFORM click_ensure_partition((date_trunc('month', now() AT TIME ZONE 'UTC') + make_interval(months => i))::DATE);
+	END LOOP;
+END;
+$$ LANGUAGE plpgsql;
+
+SELECT click_ensure_partitions(2);
+
+-- Clicks of months that were dropped: lifetime totals and total limits count them on top of click_event.
+ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS archived_clicks BIGINT NOT NULL DEFAULT 0;
+
+-- A deleted link takes its clicks with it (a custom key created again starts from zero); a link that moves
+-- to another organization (or a guest link that is claimed) takes them along.
+CREATE OR REPLACE FUNCTION shorturl_click_events() RETURNS TRIGGER AS $$
+BEGIN
+	IF TG_OP = 'DELETE' THEN
+		DELETE FROM click_event WHERE key = OLD.key;
+		RETURN OLD;
+	END IF;
+	UPDATE click_event SET org_id = NEW.organization_id WHERE key = NEW.key;
+	RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS shorturl_click_events_delete ON shorturl;
+CREATE TRIGGER shorturl_click_events_delete AFTER DELETE ON shorturl
+	FOR EACH ROW EXECUTE FUNCTION shorturl_click_events();
+DROP TRIGGER IF EXISTS shorturl_click_events_move ON shorturl;
+CREATE TRIGGER shorturl_click_events_move AFTER UPDATE OF organization_id ON shorturl
+	FOR EACH ROW WHEN (OLD.organization_id IS DISTINCT FROM NEW.organization_id) EXECUTE FUNCTION shorturl_click_events();
+
+-- The secrets, one per organization and period (org_id NULL = links without an organization). The row is
+-- kept after the period ends, with the secret wiped: the statistics need the period boundaries.
+CREATE TABLE IF NOT EXISTS visitor_secret (
+	id         UUID         PRIMARY KEY,
+	org_id     UUID,                       -- no FK: the rows of a deleted organization are removed with it by the app
+	period     VARCHAR(8)   NOT NULL,
+	starts_at  TIMESTAMPTZ  NOT NULL,
+	ends_at    TIMESTAMPTZ  NOT NULL,
+	secret     BYTEA,                      -- encrypted with the application key (VISITOR_KEY); NULL once wiped
+	created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+-- at most one secret per organization starting at a moment (the race between two instances creating it)
+CREATE UNIQUE INDEX IF NOT EXISTS idx_visitor_secret_start ON visitor_secret (COALESCE(org_id, '00000000-0000-0000-0000-000000000000'::UUID), starts_at);
+CREATE INDEX IF NOT EXISTS idx_visitor_secret_live ON visitor_secret (ends_at) WHERE secret IS NOT NULL;
+
+-- Archive files of dropped months (organizations on plans that keep stats without limit).
+CREATE TABLE IF NOT EXISTS click_archive (
+	id         UUID         PRIMARY KEY,
+	month      DATE         NOT NULL,          -- first day of the month
+	org_id     UUID         NOT NULL,
+	location   TEXT         NOT NULL,          -- s3://bucket/prefix/key or file:///dir/key
+	clicks     BIGINT       NOT NULL,
+	sha256     VARCHAR(64)  NOT NULL,
+	bytes      BIGINT       NOT NULL,
+	created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	UNIQUE (month, org_id)
 );
 
-CREATE TABLE IF NOT EXISTS daily_count (
-	key VARCHAR(32) NOT NULL,
-	yr INT NOT NULL,
-	mon INT NOT NULL,
-	d01 INT NOT NULL DEFAULT 0,
-	d02 INT NOT NULL DEFAULT 0,
-	d03 INT NOT NULL DEFAULT 0,
-	d04 INT NOT NULL DEFAULT 0,
-	d05 INT NOT NULL DEFAULT 0,
-	d06 INT NOT NULL DEFAULT 0,
-	d07 INT NOT NULL DEFAULT 0,
-	d08 INT NOT NULL DEFAULT 0,
-	d09 INT NOT NULL DEFAULT 0,
-	d10 INT NOT NULL DEFAULT 0,
-	d11 INT NOT NULL DEFAULT 0,
-	d12 INT NOT NULL DEFAULT 0,
-	d13 INT NOT NULL DEFAULT 0,
-	d14 INT NOT NULL DEFAULT 0,
-	d15 INT NOT NULL DEFAULT 0,
-	d16 INT NOT NULL DEFAULT 0,
-	d17 INT NOT NULL DEFAULT 0,
-	d18 INT NOT NULL DEFAULT 0,
-	d19 INT NOT NULL DEFAULT 0,
-	d20 INT NOT NULL DEFAULT 0,
-	d21 INT NOT NULL DEFAULT 0,
-	d22 INT NOT NULL DEFAULT 0,
-	d23 INT NOT NULL DEFAULT 0,
-	d24 INT NOT NULL DEFAULT 0,
-	d25 INT NOT NULL DEFAULT 0,
-	d26 INT NOT NULL DEFAULT 0,
-	d27 INT NOT NULL DEFAULT 0,
-	d28 INT NOT NULL DEFAULT 0,
-	d29 INT NOT NULL DEFAULT 0,
-	d30 INT NOT NULL DEFAULT 0,
-	d31 INT NOT NULL DEFAULT 0,
-	PRIMARY KEY (key, yr, mon)
-);
+
 
 -- Platform-wide daily count of flagged (phishing/abuse) URL submissions — a global trend for the
--- superadmin (same shape as daily_count, but one row per year/month, counting every flagged attempt
--- including anonymous). See shared/service/blocked/trend.go.
+-- superadmin: one row per year/month with a column per day, counting every flagged attempt
+-- including anonymous. See shared/service/blocked/trend.go.
 CREATE TABLE IF NOT EXISTS fraud_daily (
 	yr  INT NOT NULL,
 	mon INT NOT NULL,
@@ -710,73 +786,9 @@ CREATE TABLE IF NOT EXISTS fraud_daily (
 	PRIMARY KEY (yr, mon)
 );
 
-CREATE TABLE IF NOT EXISTS hourly_count (
-	key VARCHAR(32) NOT NULL,
-	bucket_date DATE NOT NULL,
-	hour00 INT NOT NULL DEFAULT 0,
-	hour01 INT NOT NULL DEFAULT 0,
-	hour02 INT NOT NULL DEFAULT 0,
-	hour03 INT NOT NULL DEFAULT 0,
-	hour04 INT NOT NULL DEFAULT 0,
-	hour05 INT NOT NULL DEFAULT 0,
-	hour06 INT NOT NULL DEFAULT 0,
-	hour07 INT NOT NULL DEFAULT 0,
-	hour08 INT NOT NULL DEFAULT 0,
-	hour09 INT NOT NULL DEFAULT 0,
-	hour10 INT NOT NULL DEFAULT 0,
-	hour11 INT NOT NULL DEFAULT 0,
-	hour12 INT NOT NULL DEFAULT 0,
-	hour13 INT NOT NULL DEFAULT 0,
-	hour14 INT NOT NULL DEFAULT 0,
-	hour15 INT NOT NULL DEFAULT 0,
-	hour16 INT NOT NULL DEFAULT 0,
-	hour17 INT NOT NULL DEFAULT 0,
-	hour18 INT NOT NULL DEFAULT 0,
-	hour19 INT NOT NULL DEFAULT 0,
-	hour20 INT NOT NULL DEFAULT 0,
-	hour21 INT NOT NULL DEFAULT 0,
-	hour22 INT NOT NULL DEFAULT 0,
-	hour23 INT NOT NULL DEFAULT 0,
-	PRIMARY KEY (key, bucket_date)
-);
 
--- One narrow row per link, UTC day, dimension and value; written for human clicks only.
-CREATE TABLE IF NOT EXISTS click_dim_daily (
-	key    VARCHAR(32)  NOT NULL,
-	day    DATE         NOT NULL,
-	dim    VARCHAR(16)  NOT NULL,
-	value  VARCHAR(128) NOT NULL,
-	clicks INT          NOT NULL DEFAULT 0,
-	PRIMARY KEY (key, day, dim, value)
-);
-CREATE INDEX IF NOT EXISTS idx_click_dim_daily_day ON click_dim_daily (day);
 
--- The source (qr | link), qr (code ref) and campaign tag (ref, utm_*) breakdowns again, per UTC hour, so
--- they can be shown over time, by hour and in the viewer's time zone (stats.HourlyDims). Same values as click_dim_daily; written in the same statement.
-CREATE TABLE IF NOT EXISTS click_dim_hourly (
-	key    VARCHAR(32)  NOT NULL,
-	at     TIMESTAMP    NOT NULL,  -- start of the UTC hour
-	dim    VARCHAR(16)  NOT NULL,
-	value  VARCHAR(128) NOT NULL,
-	clicks INT          NOT NULL DEFAULT 0,
-	PRIMARY KEY (key, at, dim, value)
-);
-CREATE INDEX IF NOT EXISTS idx_click_dim_hourly_at ON click_dim_hourly (at);
 
--- Same shape as hourly_count, but only bot clicks: human = hourly_count - bot_hourly_count.
-CREATE TABLE IF NOT EXISTS bot_hourly_count (
-	key VARCHAR(32) NOT NULL,
-	bucket_date DATE NOT NULL,
-	hour00 INT NOT NULL DEFAULT 0, hour01 INT NOT NULL DEFAULT 0, hour02 INT NOT NULL DEFAULT 0,
-	hour03 INT NOT NULL DEFAULT 0, hour04 INT NOT NULL DEFAULT 0, hour05 INT NOT NULL DEFAULT 0,
-	hour06 INT NOT NULL DEFAULT 0, hour07 INT NOT NULL DEFAULT 0, hour08 INT NOT NULL DEFAULT 0,
-	hour09 INT NOT NULL DEFAULT 0, hour10 INT NOT NULL DEFAULT 0, hour11 INT NOT NULL DEFAULT 0,
-	hour12 INT NOT NULL DEFAULT 0, hour13 INT NOT NULL DEFAULT 0, hour14 INT NOT NULL DEFAULT 0,
-	hour15 INT NOT NULL DEFAULT 0, hour16 INT NOT NULL DEFAULT 0, hour17 INT NOT NULL DEFAULT 0,
-	hour18 INT NOT NULL DEFAULT 0, hour19 INT NOT NULL DEFAULT 0, hour20 INT NOT NULL DEFAULT 0,
-	hour21 INT NOT NULL DEFAULT 0, hour22 INT NOT NULL DEFAULT 0, hour23 INT NOT NULL DEFAULT 0,
-	PRIMARY KEY (key, bucket_date)
-);
 
 -- Several QR codes per short link. Each encodes <short url>?qr=<ref>, so scans are told apart.
 CREATE TABLE IF NOT EXISTS qr_code (
@@ -806,300 +818,7 @@ CREATE TABLE IF NOT EXISTS api_token (
 );
 CREATE INDEX IF NOT EXISTS idx_api_token_org ON api_token (organization_id);
 
-CREATE TABLE IF NOT EXISTS useragent_count (
-    key VARCHAR(32) PRIMARY KEY,
 
-    -- Device types
-    device_desktop INT NOT NULL DEFAULT 0,
-    device_tablet INT NOT NULL DEFAULT 0,
-    device_mobile INT NOT NULL DEFAULT 0,
-    device_bot INT NOT NULL DEFAULT 0,
-    device_other INT NOT NULL DEFAULT 0,
-
-    -- Operating systems
-    os_windows INT NOT NULL DEFAULT 0,
-    os_linux INT NOT NULL DEFAULT 0,
-    os_macos INT NOT NULL DEFAULT 0,
-    os_ios INT NOT NULL DEFAULT 0,
-    os_android INT NOT NULL DEFAULT 0,
-    os_other INT NOT NULL DEFAULT 0,
-
-    -- Browsers
-    browser_chrome INT NOT NULL DEFAULT 0,
-    browser_opera INT NOT NULL DEFAULT 0,
-    browser_internet_exporer INT NOT NULL DEFAULT 0,
-    browser_edge INT NOT NULL DEFAULT 0,
-    browser_firefox INT NOT NULL DEFAULT 0,
-    browser_other INT NOT NULL DEFAULT 0,
-
-    -- Device + OS combinations
-    desktop_windows INT NOT NULL DEFAULT 0,
-    desktop_linux INT NOT NULL DEFAULT 0,
-    desktop_macos INT NOT NULL DEFAULT 0,
-    tablet_windows INT NOT NULL DEFAULT 0,
-    tablet_linux INT NOT NULL DEFAULT 0,
-    tablet_ios INT NOT NULL DEFAULT 0,
-    mobile_android INT NOT NULL DEFAULT 0,
-    mobile_ios INT NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS country_count (
-    key VARCHAR(32) PRIMARY KEY,
-
-    -- Country code columns with "c_" prefix
-    c_AD INT NOT NULL DEFAULT 0,
-    c_AE INT NOT NULL DEFAULT 0,
-    c_AF INT NOT NULL DEFAULT 0,
-    c_AG INT NOT NULL DEFAULT 0,
-    c_AI INT NOT NULL DEFAULT 0,
-    c_AL INT NOT NULL DEFAULT 0,
-    c_AM INT NOT NULL DEFAULT 0,
-    c_AO INT NOT NULL DEFAULT 0,
-    c_AQ INT NOT NULL DEFAULT 0,
-    c_AR INT NOT NULL DEFAULT 0,
-    c_AS INT NOT NULL DEFAULT 0,
-    c_AT INT NOT NULL DEFAULT 0,
-    c_AU INT NOT NULL DEFAULT 0,
-    c_AW INT NOT NULL DEFAULT 0,
-    c_AX INT NOT NULL DEFAULT 0,
-    c_AZ INT NOT NULL DEFAULT 0,
-    c_BA INT NOT NULL DEFAULT 0,
-    c_BB INT NOT NULL DEFAULT 0,
-    c_BD INT NOT NULL DEFAULT 0,
-    c_BE INT NOT NULL DEFAULT 0,
-    c_BF INT NOT NULL DEFAULT 0,
-    c_BG INT NOT NULL DEFAULT 0,
-    c_BH INT NOT NULL DEFAULT 0,
-    c_BI INT NOT NULL DEFAULT 0,
-    c_BJ INT NOT NULL DEFAULT 0,
-    c_BL INT NOT NULL DEFAULT 0,
-    c_BM INT NOT NULL DEFAULT 0,
-    c_BN INT NOT NULL DEFAULT 0,
-    c_BO INT NOT NULL DEFAULT 0,
-    c_BQ INT NOT NULL DEFAULT 0,
-    c_BR INT NOT NULL DEFAULT 0,
-    c_BS INT NOT NULL DEFAULT 0,
-    c_BT INT NOT NULL DEFAULT 0,
-    c_BV INT NOT NULL DEFAULT 0,
-    c_BW INT NOT NULL DEFAULT 0,
-    c_BY INT NOT NULL DEFAULT 0,
-    c_BZ INT NOT NULL DEFAULT 0,
-    c_CA INT NOT NULL DEFAULT 0,
-    c_CC INT NOT NULL DEFAULT 0,
-    c_CD INT NOT NULL DEFAULT 0,
-    c_CF INT NOT NULL DEFAULT 0,
-    c_CG INT NOT NULL DEFAULT 0,
-    c_CH INT NOT NULL DEFAULT 0,
-    c_CI INT NOT NULL DEFAULT 0,
-    c_CK INT NOT NULL DEFAULT 0,
-    c_CL INT NOT NULL DEFAULT 0,
-    c_CM INT NOT NULL DEFAULT 0,
-    c_CN INT NOT NULL DEFAULT 0,
-    c_CO INT NOT NULL DEFAULT 0,
-    c_CR INT NOT NULL DEFAULT 0,
-    c_CU INT NOT NULL DEFAULT 0,
-    c_CV INT NOT NULL DEFAULT 0,
-    c_CW INT NOT NULL DEFAULT 0,
-    c_CX INT NOT NULL DEFAULT 0,
-    c_CY INT NOT NULL DEFAULT 0,
-    c_CZ INT NOT NULL DEFAULT 0,
-    c_DE INT NOT NULL DEFAULT 0,
-    c_DJ INT NOT NULL DEFAULT 0,
-    c_DK INT NOT NULL DEFAULT 0,
-    c_DM INT NOT NULL DEFAULT 0,
-    c_DO INT NOT NULL DEFAULT 0,
-    c_DZ INT NOT NULL DEFAULT 0,
-    c_EC INT NOT NULL DEFAULT 0,
-    c_EE INT NOT NULL DEFAULT 0,
-    c_EG INT NOT NULL DEFAULT 0,
-    c_EH INT NOT NULL DEFAULT 0,
-    c_ER INT NOT NULL DEFAULT 0,
-    c_ES INT NOT NULL DEFAULT 0,
-    c_ET INT NOT NULL DEFAULT 0,
-    c_FI INT NOT NULL DEFAULT 0,
-    c_FJ INT NOT NULL DEFAULT 0,
-    c_FK INT NOT NULL DEFAULT 0,
-    c_FM INT NOT NULL DEFAULT 0,
-    c_FO INT NOT NULL DEFAULT 0,
-    c_FR INT NOT NULL DEFAULT 0,
-    c_GA INT NOT NULL DEFAULT 0,
-    c_GB INT NOT NULL DEFAULT 0,
-    c_GD INT NOT NULL DEFAULT 0,
-    c_GE INT NOT NULL DEFAULT 0,
-    c_GF INT NOT NULL DEFAULT 0,
-    c_GG INT NOT NULL DEFAULT 0,
-    c_GH INT NOT NULL DEFAULT 0,
-    c_GI INT NOT NULL DEFAULT 0,
-    c_GL INT NOT NULL DEFAULT 0,
-    c_GM INT NOT NULL DEFAULT 0,
-    c_GN INT NOT NULL DEFAULT 0,
-    c_GP INT NOT NULL DEFAULT 0,
-    c_GQ INT NOT NULL DEFAULT 0,
-    c_GR INT NOT NULL DEFAULT 0,
-    c_GS INT NOT NULL DEFAULT 0,
-    c_GT INT NOT NULL DEFAULT 0,
-    c_GU INT NOT NULL DEFAULT 0,
-    c_GW INT NOT NULL DEFAULT 0,
-    c_GY INT NOT NULL DEFAULT 0,
-    c_HK INT NOT NULL DEFAULT 0,
-    c_HM INT NOT NULL DEFAULT 0,
-    c_HN INT NOT NULL DEFAULT 0,
-    c_HR INT NOT NULL DEFAULT 0,
-    c_HT INT NOT NULL DEFAULT 0,
-    c_HU INT NOT NULL DEFAULT 0,
-    c_ID INT NOT NULL DEFAULT 0,
-    c_IE INT NOT NULL DEFAULT 0,
-    c_IL INT NOT NULL DEFAULT 0,
-    c_IM INT NOT NULL DEFAULT 0,
-    c_IN INT NOT NULL DEFAULT 0,
-    c_IO INT NOT NULL DEFAULT 0,
-    c_IQ INT NOT NULL DEFAULT 0,
-    c_IR INT NOT NULL DEFAULT 0,
-    c_IS INT NOT NULL DEFAULT 0,
-    c_IT INT NOT NULL DEFAULT 0,
-    c_JE INT NOT NULL DEFAULT 0,
-    c_JM INT NOT NULL DEFAULT 0,
-    c_JO INT NOT NULL DEFAULT 0,
-    c_JP INT NOT NULL DEFAULT 0,
-    c_KE INT NOT NULL DEFAULT 0,
-    c_KG INT NOT NULL DEFAULT 0,
-    c_KH INT NOT NULL DEFAULT 0,
-    c_KI INT NOT NULL DEFAULT 0,
-    c_KM INT NOT NULL DEFAULT 0,
-    c_KN INT NOT NULL DEFAULT 0,
-    c_KP INT NOT NULL DEFAULT 0,
-    c_KR INT NOT NULL DEFAULT 0,
-    c_KW INT NOT NULL DEFAULT 0,
-    c_KY INT NOT NULL DEFAULT 0,
-    c_KZ INT NOT NULL DEFAULT 0,
-    c_LA INT NOT NULL DEFAULT 0,
-    c_LB INT NOT NULL DEFAULT 0,
-    c_LC INT NOT NULL DEFAULT 0,
-    c_LI INT NOT NULL DEFAULT 0,
-    c_LK INT NOT NULL DEFAULT 0,
-    c_LR INT NOT NULL DEFAULT 0,
-    c_LS INT NOT NULL DEFAULT 0,
-    c_LT INT NOT NULL DEFAULT 0,
-    c_LU INT NOT NULL DEFAULT 0,
-    c_LV INT NOT NULL DEFAULT 0,
-    c_LY INT NOT NULL DEFAULT 0,
-    c_MA INT NOT NULL DEFAULT 0,
-    c_MC INT NOT NULL DEFAULT 0,
-    c_MD INT NOT NULL DEFAULT 0,
-    c_ME INT NOT NULL DEFAULT 0,
-    c_MF INT NOT NULL DEFAULT 0,
-    c_MG INT NOT NULL DEFAULT 0,
-    c_MH INT NOT NULL DEFAULT 0,
-    c_MK INT NOT NULL DEFAULT 0,
-    c_ML INT NOT NULL DEFAULT 0,
-    c_MM INT NOT NULL DEFAULT 0,
-    c_MN INT NOT NULL DEFAULT 0,
-    c_MO INT NOT NULL DEFAULT 0,
-    c_MP INT NOT NULL DEFAULT 0,
-    c_MQ INT NOT NULL DEFAULT 0,
-    c_MR INT NOT NULL DEFAULT 0,
-    c_MS INT NOT NULL DEFAULT 0,
-    c_MT INT NOT NULL DEFAULT 0,
-    c_MU INT NOT NULL DEFAULT 0,
-    c_MV INT NOT NULL DEFAULT 0,
-    c_MW INT NOT NULL DEFAULT 0,
-    c_MX INT NOT NULL DEFAULT 0,
-    c_MY INT NOT NULL DEFAULT 0,
-    c_MZ INT NOT NULL DEFAULT 0,
-    c_NA INT NOT NULL DEFAULT 0,
-    c_NC INT NOT NULL DEFAULT 0,
-    c_NE INT NOT NULL DEFAULT 0,
-    c_NF INT NOT NULL DEFAULT 0,
-    c_NG INT NOT NULL DEFAULT 0,
-    c_NI INT NOT NULL DEFAULT 0,
-    c_NL INT NOT NULL DEFAULT 0,
-    c_NO INT NOT NULL DEFAULT 0,
-    c_NP INT NOT NULL DEFAULT 0,
-    c_NR INT NOT NULL DEFAULT 0,
-    c_NU INT NOT NULL DEFAULT 0,
-    c_NZ INT NOT NULL DEFAULT 0,
-    c_OM INT NOT NULL DEFAULT 0,
-    c_PA INT NOT NULL DEFAULT 0,
-    c_PE INT NOT NULL DEFAULT 0,
-    c_PF INT NOT NULL DEFAULT 0,
-    c_PG INT NOT NULL DEFAULT 0,
-    c_PH INT NOT NULL DEFAULT 0,
-    c_PK INT NOT NULL DEFAULT 0,
-    c_PL INT NOT NULL DEFAULT 0,
-    c_PM INT NOT NULL DEFAULT 0,
-    c_PN INT NOT NULL DEFAULT 0,
-    c_PR INT NOT NULL DEFAULT 0,
-    c_PS INT NOT NULL DEFAULT 0,
-    c_PT INT NOT NULL DEFAULT 0,
-    c_PW INT NOT NULL DEFAULT 0,
-    c_PY INT NOT NULL DEFAULT 0,
-    c_QA INT NOT NULL DEFAULT 0,
-    c_RE INT NOT NULL DEFAULT 0,
-    c_RO INT NOT NULL DEFAULT 0,
-    c_RS INT NOT NULL DEFAULT 0,
-    c_RU INT NOT NULL DEFAULT 0,
-    c_RW INT NOT NULL DEFAULT 0,
-    c_SA INT NOT NULL DEFAULT 0,
-    c_SB INT NOT NULL DEFAULT 0,
-    c_SC INT NOT NULL DEFAULT 0,
-    c_SD INT NOT NULL DEFAULT 0,
-    c_SE INT NOT NULL DEFAULT 0,
-    c_SG INT NOT NULL DEFAULT 0,
-    c_SH INT NOT NULL DEFAULT 0,
-    c_SI INT NOT NULL DEFAULT 0,
-    c_SJ INT NOT NULL DEFAULT 0,
-    c_SK INT NOT NULL DEFAULT 0,
-    c_SL INT NOT NULL DEFAULT 0,
-    c_SM INT NOT NULL DEFAULT 0,
-    c_SN INT NOT NULL DEFAULT 0,
-    c_SO INT NOT NULL DEFAULT 0,
-    c_SR INT NOT NULL DEFAULT 0,
-    c_SS INT NOT NULL DEFAULT 0,
-    c_ST INT NOT NULL DEFAULT 0,
-    c_SV INT NOT NULL DEFAULT 0,
-    c_SX INT NOT NULL DEFAULT 0,
-    c_SY INT NOT NULL DEFAULT 0,
-    c_SZ INT NOT NULL DEFAULT 0,
-    c_TC INT NOT NULL DEFAULT 0,
-    c_TD INT NOT NULL DEFAULT 0,
-    c_TF INT NOT NULL DEFAULT 0,
-    c_TG INT NOT NULL DEFAULT 0,
-    c_TH INT NOT NULL DEFAULT 0,
-    c_TJ INT NOT NULL DEFAULT 0,
-    c_TK INT NOT NULL DEFAULT 0,
-    c_TL INT NOT NULL DEFAULT 0,
-    c_TM INT NOT NULL DEFAULT 0,
-    c_TN INT NOT NULL DEFAULT 0,
-    c_TO INT NOT NULL DEFAULT 0,
-    c_TR INT NOT NULL DEFAULT 0,
-    c_TT INT NOT NULL DEFAULT 0,
-    c_TV INT NOT NULL DEFAULT 0,
-    c_TW INT NOT NULL DEFAULT 0,
-    c_TZ INT NOT NULL DEFAULT 0,
-    c_UA INT NOT NULL DEFAULT 0,
-    c_UG INT NOT NULL DEFAULT 0,
-    c_UM INT NOT NULL DEFAULT 0,
-    c_US INT NOT NULL DEFAULT 0,
-    c_UY INT NOT NULL DEFAULT 0,
-    c_UZ INT NOT NULL DEFAULT 0,
-    c_VA INT NOT NULL DEFAULT 0,
-    c_VC INT NOT NULL DEFAULT 0,
-    c_VE INT NOT NULL DEFAULT 0,
-    c_VG INT NOT NULL DEFAULT 0,
-    c_VI INT NOT NULL DEFAULT 0,
-    c_VN INT NOT NULL DEFAULT 0,
-    c_VU INT NOT NULL DEFAULT 0,
-    c_WF INT NOT NULL DEFAULT 0,
-    c_WS INT NOT NULL DEFAULT 0,
-    c_YE INT NOT NULL DEFAULT 0,
-    c_YT INT NOT NULL DEFAULT 0,
-    c_ZA INT NOT NULL DEFAULT 0,
-    c_ZM INT NOT NULL DEFAULT 0,
-    c_ZW INT NOT NULL DEFAULT 0,
-
-    -- Fallback for unknown country
-    c_UNKNOWN INT NOT NULL DEFAULT 0
-);
 
 -- Notification service (migration 0043, docs/NOTIFICATIONS.md): schema notify belongs to shared/service/notify
 -- only; form_submission belongs to landing pages.

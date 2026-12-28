@@ -86,7 +86,7 @@ func urlParseQueryMap(raw string) (map[string]string, error) {
 
 func TestUTMPassthroughRedirectLambda(t *testing.T) {
 	invokes := utmStubLambda(t)
-	testdb.WithTables(t, []string{"shorturl", "qr_code", "total_count", "daily_count", "hourly_count"}, func() {
+	testdb.WithTables(t, []string{"shorturl", "qr_code", "click_event"}, func() {
 		on := utmCreateLink(t, `{"target":"https://example.com/p?a=1","utmPassthrough":"on"}`)
 		off := utmCreateLink(t, `{"target":"https://example.com/off","utmPassthrough":"off"}`)
 		inherit := utmCreateLink(t, `{"target":"https://example.com/inh"}`) // no org → default off

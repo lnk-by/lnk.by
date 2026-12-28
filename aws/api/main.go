@@ -11,6 +11,7 @@ import (
 
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/lnk.by/aws/adapter"
+	"github.com/lnk.by/aws/s3client"
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
@@ -24,6 +25,9 @@ func main() {
 		slog.Error("Failed to connect to database", "error", err)
 		os.Exit(1)
 	}
+	// The page store (landing pages, link-preview images) defaults to S3 (S3_BUCKET); its client must be
+	// set up before the first request, as in the template lambdas.
+	s3client.InitializeFromEnvironment(ctx)
 	authenticator, err := auth.FromEnv(ctx)
 	if err != nil {
 		slog.Error("Failed to configure authenticator", "error", err)
@@ -36,5 +40,8 @@ func main() {
 		os.Exit(1)
 	}
 	billing.UseProvider(provider)
+	// Pages behind a password live in private storage (docs/LINK_PASSWORD.md): move any left behind (one
+	// query when none is). After each write the API moves the pages it affected itself.
+	httpapi.SyncPagePlacement(ctx)
 	lambda.Start(adapter.Proxy(httpapi.BuildRouter(authenticator)))
 }

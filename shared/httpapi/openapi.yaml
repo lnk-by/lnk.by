@@ -437,6 +437,38 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /organizations/{id}/visitor-settings:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: Read an organization's visitor counting period (any member).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisitorSettings" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [organizations]
+      summary: Set an organization's visitor counting period (org admin, or superadmin).
+      description: >-
+        period: null = the platform default, else day, week, month, quarter or year, not longer than the plan's
+        planMax (400 otherwise). When the period that applies changes, the open secret is destroyed now:
+        visitors before and after the change are counted apart.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                period: { $ref: "#/components/schemas/VisitorPeriodOrNull" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VisitorSettings" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /me/entitlements:
     get:
       tags: [auth]
@@ -1277,8 +1309,8 @@ paths:
       tags: [shorturls]
       summary: Click statistics of the active org, a campaign or links in it, or the whole platform
       description: |
-        Humans only (bot clicks are counted in `bots`). Day/hour series are in the viewer's time zone;
-        breakdowns (`dims`) are stored per UTC day. The org's plan sets the depth (statsLevel: 1 totals,
+        Humans only (bot clicks are counted in `bots`). Every series, breakdowns included, is in the viewer's
+        time zone. The org's plan sets the depth (statsLevel: 1 totals,
         2 +days, 3 +hours and breakdowns; the qrStats switch adds the QR breakdowns, source and qr, per day at
         any level) and how far back it may look (statsHistoryDays; `historyFrom` is set
         when the range was clamped). A superadmin must send X-Org-Id or platform=1.
@@ -1297,6 +1329,32 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /stats/totals:
+    get:
+      tags: [shorturls]
+      summary: Lifetime clicks of every link in the scope of /stats/summary, in one call (for link lists)
+      description: |
+        Each link's total as GET /shorturls/{id}/stats reports it: the months already dropped by retention
+        plus the kept clicks, bots included, all time (no range). Links without clicks are listed as 0. A plan
+        below statsLevel 1 gets an empty map. A superadmin must send X-Org-Id or platform=1.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+      responses:
+        "200":
+          description: Totals by link key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totals: { type: object, additionalProperties: { type: integer } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /stats/export:
     get:
       tags: [shorturls]
@@ -1304,7 +1362,9 @@ paths:
       description: |
         Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
         statsLevel 3 or with qrStats, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
-        (UTC day × link × dimension × value). The plan's statsLevel decides which tables are allowed (1 links,
+        (local date × link × dimension × value). Links, daily and hourly rows also have `visitors` and `returning`,
+        breakdowns `visitors`, counted per row as in the summary (rows don't add up: a visitor of two rows is in
+        both). The plan's statsLevel decides which tables are allowed (1 links,
         2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
         (`table` required; UTF-8 with a BOM); `json` returns `{from, to, tz, historyFrom?, <table>: [rows]}` with
         every allowed table or the one named; `zip` holds a CSV per allowed table. Rows are streamed.
@@ -2242,6 +2302,28 @@ paths:
         "405": { description: The link has no password }
         "429": { description: Click limit exceeded, or too many password attempts (the form with an error) }
 
+  /p/{key}/{file}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: "The short link's key; `-` with a view token (t)" }
+      - { name: file, in: path, required: true, schema: { type: string }, description: "The page's baked file: `<page id>.html` or `<page id>.<lang>.html`" }
+      - { name: u, in: query, schema: { type: string }, description: "The unlock token the redirect adds; opens the page for 15 minutes after the unlock" }
+      - { name: t, in: query, schema: { type: string }, description: "A page view token (LandingPage.url of a private page)" }
+    get:
+      tags: [redirect]
+      summary: A private landing page (behind a link's password)
+      description: >-
+        Serves the landing page of link `key` when it is private (a password-protected link points at it): to a
+        visitor who unlocked a protected link (its unlock cookie, or the fresh `u` token in the address), to any
+        visitor of a link without a password that shares the page, or with a view token (`t`) to the page's
+        owners. Otherwise a protected link's visitor is sent back to /go/{key} (its password form). Responses
+        are `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`. See docs/LINK_PASSWORD.md.
+      security: []
+      responses:
+        "200": { description: The page (text/html) }
+        "302": { description: "Not unlocked — redirect to /go/{key}" }
+        "403": { description: The view token is invalid or expired }
+        "404": { description: Not this link's page, not a page file, or the link doesn't resolve }
+
   /audit:
     get:
       tags: [audit]
@@ -2523,6 +2605,25 @@ components:
         platformDefaultDays: { type: integer, description: "The platform default (PREVIEW_REFRESH_DEFAULT_DAYS); 0 = off" }
         planMinDays: { type: integer, description: "The plan's fastest allowed interval (previewRefreshMinDays)" }
         effectiveDays: { type: integer, description: "What applies: max(choice or platform default, planMinDays); 0 = off" }
+    VisitorSettings:
+      type: object
+      description: An organization's visitor counting period (docs/CLICK_EVENTS.md, "Visitors").
+      properties:
+        period: { $ref: "#/components/schemas/VisitorPeriodOrNull" }
+        platformDefault: { $ref: "#/components/schemas/VisitorPeriod" }
+        planMax: { $ref: "#/components/schemas/VisitorPeriod" }
+        effective: { $ref: "#/components/schemas/VisitorPeriod" }
+        currentFrom: { type: string, format: date-time, description: Start of the open period (absent before its first click) }
+        currentTo: { type: string, format: date-time, description: End of the open period }
+    VisitorPeriod:
+      type: string
+      enum: [day, week, month, quarter, year]
+      description: A counting period, aligned to the calendar in UTC (weeks start on Monday).
+    VisitorPeriodOrNull:
+      type: string
+      nullable: true
+      enum: [day, week, month, quarter, year]
+      description: The organization's choice; null = the platform default.
     Error:
       type: object
       properties:
@@ -2837,6 +2938,7 @@ components:
         maxTtlSeconds: { type: integer, description: "Max link lifetime in seconds; 0 = unlimited. Not yet enforced (valid_until is not settable at create)." }
         statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
         previewRefreshMinDays: { type: integer, minimum: 1, description: "Fastest automatic link-preview refresh allowed, in days (lower = more)." }
+        maxVisitorPeriodDays: { type: integer, minimum: 1, maximum: 366, description: "Longest visitor counting period, in days: 1 a day, 7 a week, 31 a month, 92 3 months, 366 a year." }
     EntitlementBundle:
       type: object
       description: >-
@@ -2855,6 +2957,7 @@ components:
         statsLevel: { type: integer, nullable: true, description: "0..3; null = inherit." }
         smartRouting: { type: boolean, nullable: true }
         previewRefreshMinDays: { type: integer, nullable: true, minimum: 1, description: "Days, lower = more; null = inherit." }
+        maxVisitorPeriodDays: { type: integer, nullable: true, minimum: 1, maximum: 366, description: "Longest visitor counting period in days; null = inherit." }
     Member:
       type: object
       properties:
@@ -2964,6 +3067,18 @@ components:
         customerId: { type: string, format: uuid, nullable: true }
         routerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
+        url:
+          type: string
+          readOnly: true
+          description: >-
+            Where the page opens: the public path of its baked HTML, or for a private page the app's view path
+            with a view token valid 12 hours (`/p/-/<id>.html?t=…`), so its owners can open it in a new tab.
+        private:
+          type: boolean
+          readOnly: true
+          description: >-
+            A password-protected link points at the page: it is kept out of public storage and served at
+            /p/{key}/{file} only after that link's unlock (docs/LINK_PASSWORD.md, "Landing pages behind a password").
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     InvitationDisplay:
@@ -3109,29 +3224,33 @@ components:
         to: { type: string, format: date }
         tz: { type: string }
         historyFrom: { type: string, format: date, description: Set when `from` was clamped by the plan's history limit }
-        dimsSince: { type: string, format: date, description: First day breakdowns were recorded }
         total: { type: integer, description: Human clicks in range }
         bots: { type: integer }
+        visitors: { type: integer, description: "Unique visitors of the human clicks in range, counted per counting period (a person coming back in another period counts again)" }
+        returning: { type: integer, description: "Of visitors, those seen on an earlier day (within their counting period)" }
+        visitorPeriods:
+          type: array
+          description: The organization's counting periods overlapping the range (one organization's scope only)
+          items: { type: object, properties: { period: { $ref: "#/components/schemas/VisitorPeriod" }, from: { type: string, format: date-time }, to: { type: string, format: date-time } } }
         byDay: { type: object, additionalProperties: { type: integer }, description: Local date -> clicks }
         byHour: { type: object, additionalProperties: { type: integer }, description: Local hour of day "00".."23" -> clicks }
         byHourDate: { type: object, additionalProperties: { type: array, items: { type: integer } }, description: Local date -> 24 clicks per hour }
         dims:
           type: object
-          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other)"
+          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other). At level 3 also visitors -> {unique, returning} (visitor counts, not clicks), with the same series in dimsByDay, dimsByHourDate and dimsByHour."
           additionalProperties: { type: object, additionalProperties: { type: integer } }
         dimsByDay:
           type: object
-          description: "The source (qr, link), qr (code ref) and campaign tag (ref, utm_source, utm_medium, utm_campaign) breakdowns per day: dimension -> value -> date -> clicks. Local dates from dimsHourlySince on, UTC days before. Same values as dims."
+          description: "The source (qr, link), qr (code ref) and campaign tag (ref, utm_source, utm_medium, utm_campaign) breakdowns per day: dimension -> value -> date -> clicks. Local dates. Same values as dims."
           additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
         dimsByHourDate:
           type: object
-          description: "The same breakdowns by local date and hour: dimension -> value -> date -> 24 clicks per hour. From dimsHourlySince on."
+          description: "The same breakdowns by local date and hour: dimension -> value -> date -> 24 clicks per hour."
           additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } } }
         dimsByHour:
           type: object
-          description: "The same breakdowns by local hour of day: dimension -> value -> \"00\"..\"23\" -> clicks. From dimsHourlySince on."
+          description: "The same breakdowns by local hour of day: dimension -> value -> \"00\"..\"23\" -> clicks."
           additionalProperties: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
-        dimsHourlySince: { type: string, format: date, description: First local date the hourly breakdowns were recorded }
         links: { type: array, items: { type: object, properties: { key: { type: string }, clicks: { type: integer } } } }
         linkCount: { type: integer, description: Links with clicks in range }
         campaigns: { type: array, items: { type: object, properties: { id: { type: string, format: uuid, nullable: true, description: null for links without a campaign }, clicks: { type: integer } } } }

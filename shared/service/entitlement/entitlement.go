@@ -75,6 +75,9 @@ type Entitlements struct {
 	MaxNotificationSubscriptions int `json:"maxNotificationSubscriptions"`
 	// AuditDays: days of audit log an org admin may view; 0 = no audit view, -1 = unlimited
 	AuditDays int `json:"auditDays"`
+	// MaxVisitorPeriodDays: the longest visitor counting period, in days (1 day, 7 week, 31 month, 92 3 months,
+	// 366 year); an organization may choose this period or a shorter one (docs/CLICK_EVENTS.md, "Visitors")
+	MaxVisitorPeriodDays int `json:"maxVisitorPeriodDays"`
 }
 
 // DefaultPreviewRefreshMinDays is the root (Free) value of previewRefreshMinDays: automatic link-preview
@@ -88,12 +91,12 @@ const resolveCapsSQL = `
 WITH RECURSIVE chain AS (
     SELECT id, parent_id, 0 AS depth,
            max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days
+           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days
       FROM entitlement WHERE id = $1
   UNION ALL
     SELECT e.id, e.parent_id, c.depth + 1,
            e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing,
-           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords, e.max_notification_subscriptions, e.audit_days
+           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords, e.max_notification_subscriptions, e.audit_days, e.max_visitor_period_days
       FROM entitlement e JOIN chain c ON e.id = c.parent_id
      WHERE c.depth < 16
 )
@@ -123,7 +126,8 @@ SELECT
     COALESCE((SELECT preview_refresh_min_days FROM chain WHERE preview_refresh_min_days IS NOT NULL ORDER BY depth LIMIT 1), 30),
     COALESCE((SELECT link_passwords FROM chain WHERE link_passwords IS NOT NULL ORDER BY depth LIMIT 1), false),
     COALESCE((SELECT max_notification_subscriptions FROM chain WHERE max_notification_subscriptions IS NOT NULL ORDER BY depth LIMIT 1), 0),
-    COALESCE((SELECT audit_days FROM chain WHERE audit_days IS NOT NULL ORDER BY depth LIMIT 1), 0)
+    COALESCE((SELECT audit_days FROM chain WHERE audit_days IS NOT NULL ORDER BY depth LIMIT 1), 0),
+    COALESCE((SELECT max_visitor_period_days FROM chain WHERE max_visitor_period_days IS NOT NULL ORDER BY depth LIMIT 1), 1)
 `
 
 // capQuerier is satisfied by both *pgxpool.Conn and pgx.Tx, so resolution works inside a tx.
@@ -138,7 +142,7 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
 		&e.MaxSeats, &e.MaxOwnedOrganizations, &e.MaxLandingPages, &e.MaxRouters,
 		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection, &e.MaxBlockedAttempts,
-		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords, &e.MaxNotificationSubscriptions, &e.AuditDays)
+		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords, &e.MaxNotificationSubscriptions, &e.AuditDays, &e.MaxVisitorPeriodDays)
 }
 
 // clampSQL picks the plan $1 itself when it exists. A missing plan below 1000 (the hand-numbered

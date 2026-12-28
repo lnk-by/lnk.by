@@ -1,0 +1,14 @@
+-- 0047_private_pages: landing pages behind a password are served by the app, not from public storage
+-- (docs/LINK_PASSWORD.md, "Landing pages behind a password").
+--
+-- landingpage.private records where the page's baked HTML is stored now: false = landingpages/pages/
+-- (public, served statically), true = landingpages/private/ (served at /p/<key>/<file> after the
+-- link's unlock). The app moves pages whose recorded placement differs from what their links need
+-- (any active password-protected link pointing at the page = private) and updates this column:
+-- after each write through the API, at server start and in the daily job. Existing pages start as
+-- public, where they are, so the first sync moves the pages of already-protected links.
+--
+--   psql "$DB_URL" -v ON_ERROR_STOP=1 -f shared/db/migrations/0047_private_pages.sql
+--
+-- Safe to re-run.
+ALTER TABLE landingpage ADD COLUMN IF NOT EXISTS private BOOLEAN NOT NULL DEFAULT false;

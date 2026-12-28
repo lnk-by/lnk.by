@@ -97,7 +97,7 @@ func TestLinkPasswordPreviewPrivacy(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(dir))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"landingpage", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"landingpage", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		ctx := context.Background()
 		open := linkPasswordNewLink(t, false)

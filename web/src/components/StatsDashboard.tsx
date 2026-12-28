@@ -12,6 +12,7 @@ import {
   type CompareMode, type Range,
 } from "../lib/period";
 import { fmtDate, fmtNum, t } from "../lib/i18n";
+import { perVisitorPeriod } from "../lib/visitors";
 
 // The analytics dashboard for one scope (the org, a campaign, some links, or the whole platform): one
 // date range and time zone for the page, an optional comparison period, tiles with change, clicks over
@@ -90,9 +91,15 @@ function rowsOf(cur?: Record<string, number>, prev?: Record<string, number> | nu
 // The click breakdowns kept per day and hour: link vs QR, the QR code (?qr=) and the campaign tags. They
 // work alike: each value can be a line on the time charts, and the breakdown card ranks them. Only the
 // plan feature that unlocks them differs (dimLocked in the dashboard).
-type ClickDim = "source" | "qr" | "ref" | "utm_source" | "utm_medium" | "utm_campaign";
+// "visitors" is not a breakdown of clicks but the visitor counts (unique, returning), shaped like one by the
+// server so they can be lines too; it is offered only as lines (LINE_DIMS), not in the breakdown card.
+type ClickDim = "source" | "qr" | "ref" | "utm_source" | "utm_medium" | "utm_campaign" | "visitors";
 const CLICK_DIMS: ClickDim[] = ["source", "qr", "ref", "utm_source", "utm_medium", "utm_campaign"];
-const dimName = (d: ClickDim) => (d === "source" ? t("Link or QR") : d === "qr" ? t("QR code") : d);
+const LINE_DIMS: ClickDim[] = [...CLICK_DIMS, "visitors"];
+const dimName = (d: ClickDim) => (d === "source" ? t("Link or QR") : d === "qr" ? t("QR code") : d === "visitors" ? t("Visitors") : d);
+// "2026-12-27", or "2026-12-01 → 2026-12-27"
+const spanText = (r: { from: string; to: string }) => (r.from === r.to ? r.from : `${r.from} → ${r.to}`);
+const visitorLabel = (v: string) => (v === "returning" ? t("Returning visitors") : t("Unique visitors"));
 // the link parameter a breakdown comes from
 const dimParam = (d: ClickDim) => (d === "ref" ? "?ref= / ?via=" : `?${d}=`);
 const splitLine = (id: string): [ClickDim, string] => {
@@ -128,10 +135,10 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
 }
 
 /** The breakdown picker (of CLICK_DIMS): a compact list, as six names do not fit a segmented toggle. */
-function DimSelect({ value, onChange, label }: { value: ClickDim; onChange: (d: ClickDim) => void; label: string }) {
+function DimSelect({ value, onChange, label, dims = CLICK_DIMS }: { value: ClickDim; onChange: (d: ClickDim) => void; label: string; dims?: ClickDim[] }) {
   return (
     <select className="dim-select" aria-label={label} value={value} onChange={(e) => onChange(e.target.value as ClickDim)}>
-      {CLICK_DIMS.map((d) => <option key={d} value={d}>{dimName(d)}</option>)}
+      {dims.map((d) => <option key={d} value={d}>{dimName(d)}</option>)}
     </select>
   );
 }
@@ -240,19 +247,20 @@ export function StatsDashboard({
   const dimLocked = (d: ClickDim) => (d === "source" || d === "qr" ? !qrOk : level < 3);
   const lineLocked = (id: string) => id !== "all" && dimLocked(splitLine(id)[0]);
   const valueLabel = (d: ClickDim, v: string) =>
-    d === "source" ? sourceLabel(v) : d === "qr" ? (codeNames[v] ?? special(v)) : special(v);
+    d === "source" ? sourceLabel(v) : d === "qr" ? (codeNames[v] ?? special(v)) : d === "visitors" ? visitorLabel(v) : special(v);
   // a line's name: link/QR and QR codes read on their own, a tag goes with its parameter
   const lineLabel = (id: string) => {
     if (id === "all") return t("All clicks");
     const [d, v] = splitLine(id);
     if (v === "*") return t("Each {param} value", { param: dimName(d) });
-    return d === "source" || d === "qr" ? valueLabel(d, v) : `${d}=${special(v)}`;
+    return d === "source" || d === "qr" || d === "visitors" ? valueLabel(d, v) : `${d}=${special(v)}`;
   };
   const [pickDim, setPickDim] = useState<ClickDim>("source");
   // the picked breakdown's values offered as lines: the most clicked in the period, plus the link's QR
   // codes even without scans; a locked breakdown with no known values gets one locked stand-in
   const pickValues = useMemo(() => {
     if (pickDim === "source") return ["link", "qr"];
+    if (pickDim === "visitors") return ["unique", "returning"];
     const counts = cur?.dims?.[pickDim] ?? {};
     const vals = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, MAX_PICK_VALUES);
     if (pickDim === "qr") for (const r of Object.keys(codeNames)) if (!vals.includes(r)) vals.push(r);
@@ -304,7 +312,9 @@ export function StatsDashboard({
           series.push({ id: "cur", label, slot, values: p.values });
         } else {
           const values = points(range, gran, lineData(cur.dimsByDay, id), lineData(cur.dimsByHourDate, id)).values;
-          series.push({ id, label: lineLabel(id), slot, values });
+          // weeks add up days: a visitor who came on two days of the week counts twice, so say so
+          const label = gran === "week" && splitLine(id)[0] === "visitors" ? t("{line} (daily, summed per week)", { line: lineLabel(id) }) : lineLabel(id);
+          series.push({ id, label, slot, values });
         }
       }
       const all = drawn.find(([id]) => id === "all");
@@ -346,10 +356,23 @@ export function StatsDashboard({
   const dims = cur?.dims;
   const pdims = cmpRange && !multi ? (prev?.dims ?? {}) : null;
   const qrScans = dims?.source?.qr ?? 0;
-  const dimsLate = cur?.dimsSince && cur.dimsSince > (cur.from ?? range.from);
   // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
+  // nothing in the selected period but something in the compared one: only the faded comparison is visible
+  const emptyNote = cmpRange && prev && cur && !multi && cur.total === 0 && prev.total > 0 ? (
+    <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+      {t("No clicks in this period. The faded marks show the compared period, {period}.", { period: spanText(cmpRange) })}
+    </div>
+  ) : null;
+  // visitor codes live one counting period: say which, and that a range across periods counts a person per period
+  const periods = [...new Set((cur?.visitorPeriods ?? []).map((p) => p.period))];
+  const dailyOnly = periods.length > 0 && periods.every((p) => p === "day");
+  const visitorsPer = periods.length === 1
+    ? t("counted {per}", { per: perVisitorPeriod(periods[0]) })
+    : periods.length > 1 ? t("counting period changed in this range") : "";
+  const visitorsHelp = t("Distinct anonymous visitors (bots excluded). Each visitor code lives one counting period, so a person who comes back in another period counts again.");
+  const returningHelp = t("Visitors who had already clicked on an earlier day, within their counting period.");
 
   // one card for all the breakdowns of CLICK_DIMS, as a share of all clicks
   const breakdownCard = (
@@ -373,21 +396,14 @@ export function StatsDashboard({
     </Card>
   );
 
-  // breakdown lines have hours (and local days) only from dimsHourlySince on; before it, days are UTC days
-  const hourlySince = cur?.dimsHourlySince ?? today;
-  const splitOn = Object.keys(lines).some((id) => id !== "all");
   const teaser = !multi && Object.keys(lines).some(lineLocked);
-  const beforeHourly = splitOn && range.from < hourlySince;
-  const sinceText = fmtDate(hourlySince + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" });
-  const hourlyNote = beforeHourly ? t("Lines by source, QR code and tag have hours from {date} on.", { date: sinceText }) : null;
-  const timeNote = gran === "hour" ? hourlyNote : beforeHourly && !view.utc ? t("Before {date}, lines by source, QR code and tag are grouped by UTC day.", { date: sinceText }) : null;
 
   // checkboxes that pick the lines of the time charts (shared by both); they are the charts' legend too
-  const linePicks = (note: string | null, bars: boolean) => (
+  const linePicks = (bars: boolean) => (
     <div className="line-picks" role="group" aria-label={t("Lines on the chart")}>
       <label className="line-dim">
         <span className="muted">{t("Lines by")}</span>
-        <DimSelect label={t("Lines by")} value={pickDim} onChange={setPickDim} />
+        <DimSelect label={t("Lines by")} value={pickDim} onChange={setPickDim} dims={LINE_DIMS} />
       </label>
       {pickIds.map((id) => {
         const on = id in lines;
@@ -407,18 +423,29 @@ export function StatsDashboard({
         );
       })}
       {cmpRange && prev && "all" in lines && (
-        <span className="chart-legend-item line-cmp">
-          <svg width="18" height="10" aria-hidden="true">
-            {bars ? (
-              <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} opacity={0.35} />
-            ) : (
-              <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
-            )}
-          </svg>
-          {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")}
-        </span>
+        <>
+          <span className="chart-legend-item line-cmp">
+            <svg width="18" height="10" aria-hidden="true">
+              {bars ? (
+                <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} />
+              ) : (
+                <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" />
+              )}
+            </svg>
+            {t("This period")} <span dir="ltr">{spanText(range)}</span>
+          </span>
+          <span className="chart-legend-item line-cmp">
+            <svg width="18" height="10" aria-hidden="true">
+              {bars ? (
+                <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} opacity={0.35} />
+              ) : (
+                <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
+              )}
+            </svg>
+            {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")} <span dir="ltr">{spanText(cmpRange)}</span>
+          </span>
+        </>
       )}
-      {note && !teaser && <span className="muted line-note">{note}</span>}
     </div>
   );
 
@@ -511,6 +538,20 @@ export function StatsDashboard({
           <div className="t-num tnum">{fmtNum(cur?.linkCount ?? 0)}</div>
           <div className="t-sub">{cmpRange && prev ? <DeltaChip cur={cur?.linkCount ?? 0} prev={prev.linkCount} /> : null}</div>
         </div>}
+        <div className="card tile" title={visitorsHelp}>
+          <div className="t-label">{t("Unique visitors")}</div>
+          <div className="t-num tnum">{fmtNum(cur?.visitors ?? 0)}</div>
+          <div className="t-sub">{cmpRange && prev ? <><DeltaChip cur={cur?.visitors ?? 0} prev={prev.visitors} /> </> : null}{visitorsPer}</div>
+        </div>
+        <div className="card tile" title={returningHelp}>
+          <div className="t-label">{t("Returning visitors")}</div>
+          <div className="t-num tnum">{dailyOnly ? "—" : fmtNum(cur?.returning ?? 0)}</div>
+          <div className="t-sub">
+            {dailyOnly
+              ? t("not counted when visitors are counted per day")
+              : <>{cmpRange && prev ? <><DeltaChip cur={cur?.returning ?? 0} prev={prev.returning} /> </> : null}{t("came back on another day")}</>}
+          </div>
+        </div>
         <div className="card tile">
           <div className="t-label">{t("Bots filtered out")}</div>
           <div className="t-num tnum">{fmtNum(cur?.bots ?? 0)}</div>
@@ -528,7 +569,7 @@ export function StatsDashboard({
               {cmpTitle && !multi ? <> · {t("compared with {period}", { period: cmpTitle })}</> : ""}
             </span>
           </div>
-          {timeChart && teaser && <div className="chart-tools">{linePicks(null, gran === "hour")}</div>}
+          {timeChart && teaser && <div className="chart-tools">{linePicks(gran === "hour")}</div>}
           {timeChart && (
             <div className={teaser ? "locked-wrap" : undefined}>
               <div className={teaser ? "locked-content" : undefined} aria-hidden={teaser || undefined}>
@@ -538,12 +579,13 @@ export function StatsDashboard({
                   series={timeChart.series}
                   kind={gran === "hour" && !multi ? "bar" : "line"}
                   height={220}
-                  legend={teaser ? <span /> : showPicks ? linePicks(timeNote, gran === "hour") : undefined}
+                  legend={teaser ? <span /> : showPicks ? linePicks(gran === "hour") : undefined}
                 />
               </div>
               {teaser && <LockOverlay note={t("These lines are available on a higher plan")} />}
             </div>
           )}
+          {emptyNote}
         </div>
       </Gated>
 
@@ -556,21 +598,16 @@ export function StatsDashboard({
               ticks={hourChart.ticks}
               series={hourChart.series}
               kind="bar"
-              legend={showPicks ? linePicks(hourlyNote, true) : undefined}
+              legend={showPicks ? linePicks(true) : undefined}
             />
           )}
+          {emptyNote}
         </div>
       </Gated>
 
       {level < 3 && !multi && <div className="dash-grid">{breakdownCard}</div>}
       <Gated need={3} level={level}>
         <>
-          {dimsLate && (
-            <div className="dash-note">
-              {t("Referrers, sources, devices and countries are recorded from {date} on; clicks before that count in the totals only.", { date: fmtDate(cur!.dimsSince!.slice(0, 10) + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" }) })}
-              {!view.utc && <> {t("Breakdowns are grouped by UTC day, so the period's edges can differ from your time zone by a few hours.")}</>}
-            </div>
-          )}
           <div className="dash-grid">
             <Card title={t("Referrers")} sub={t("where clicks came from")}>
               <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} />

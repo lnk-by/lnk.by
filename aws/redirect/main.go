@@ -44,17 +44,7 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	key := req.PathParameters[service.IdParam]
 	slog.Info("Handling redirect", "RawPath", req.RawPath, "param[key]", key)
 
-	// UTC, to match stats.Process (which derives the day/hour counter columns from the
-	// UTC event timestamp). Lambdas run in UTC so this is a no-op there, but it keeps the
-	// limit-check column aligned with the increment column on any runtime.
-	now := time.Now().UTC()
-	dayCol := fmt.Sprintf("d%02d", now.Day())
-	hourCol := fmt.Sprintf("hour%02d", now.Hour())
-	year := strconv.Itoa(now.Year())
-	month := strconv.Itoa(int(now.Month()))
-	date := now.Format("2006-01-02")
-
-	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
+	url, err := service.RetrieveValue(ctx, shorturl.RetrieveValidSQL, key)
 	if err != nil {
 		// A preview crawler hitting an EXPIRED link: drop its cached preview + thumbnail. Synchronous
 		// (a lambda can't rely on a goroutine after it returns); only for crawlers, so it's rare.
@@ -124,8 +114,10 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
 		location = router.ResolveURL(ctx, url, rc)
 	case url.LandingPageID != nil:
-		// Carry the entry key so an interstitial page can resolve its CTA's onward target (and, for a
-		// protected link, the unlock token the target lookup asks for).
+		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
+		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
+		// link, the unlock token the target lookup and /p ask for).
+		location = url.PageDestination(ctx)
 		location += "?s=" + url.Key
 		if unlock.Token != "" {
 			location += "&u=" + neturl.QueryEscape(unlock.Token)

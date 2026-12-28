@@ -14,7 +14,7 @@ import (
 )
 
 var importTables = []string{"customer", "organization", "membership", "platform_role", "campaign", "shorturl", "link_preview",
-	"blocked_attempt", "api_token", "sealed_context", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	"blocked_attempt", "api_token", "sealed_context", "click_event"}
 
 // doRaw posts a raw body with a content type and returns status, content type and body.
 func doRaw(t *testing.T, path, token, orgID, contentType, body string) (int, string, []byte) {

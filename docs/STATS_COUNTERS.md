@@ -1,5 +1,9 @@
 # Click counters — time-bucketed redesign (design)
 
+> **Superseded** (December 2026) by [CLICK_EVENTS.md](CLICK_EVENTS.md): one raw, monthly-partitioned
+> row per click replaces these counter tables. This document still describes what runs today, until
+> that change is implemented.
+
 Status: **implemented** (migration 0005). Analytics v2 builds on these counters: per-day breakdowns,
 a bot-only hourly counter, the `/stats/summary` endpoint and the history purge are in
 `docs/ANALYTICS.md`.

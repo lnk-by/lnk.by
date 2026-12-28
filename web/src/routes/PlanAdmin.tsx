@@ -39,6 +39,7 @@ const EMPTY: Plan = {
   previewRefreshMinDays: 30,
   maxNotificationSubscriptions: 0,
   auditDays: 0,
+  maxVisitorPeriodDays: 1,
   audience: "everyone",
   editors: "superadmin",
   section: "main",
@@ -147,6 +148,7 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "previewRefreshMinDays", label: t("Fastest link-preview refresh, days  (≥ 1)") },
   { key: "maxNotificationSubscriptions", label: t("Max notification subscriptions  (-1 = unlimited)") },
   { key: "auditDays", label: t("Audit log, days  (0 = none, -1 = unlimited)") },
+  { key: "maxVisitorPeriodDays", label: t("Longest visitor counting period, days  (1, 7, 31, 92, 366)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [

@@ -57,19 +57,19 @@ func visit(t *testing.T, key string, password *string, ua string, cookies ...*ht
 
 func pw(s string) *string { return &s }
 
-// totalClicks reads a link's total click counter.
+// totalClicks counts a link's recorded clicks.
 func totalClicks(t *testing.T, key string) int {
 	t.Helper()
 	conn, err := db.Get(context.Background())
 	require.NoError(t, err)
 	defer conn.Release()
 	var n int
-	require.NoError(t, conn.QueryRow(context.Background(), "SELECT COALESCE((SELECT total FROM total_count WHERE key = $1), 0)", key).Scan(&n))
+	require.NoError(t, conn.QueryRow(context.Background(), "SELECT count(*) FROM click_event WHERE key = $1", key).Scan(&n))
 	return n
 }
 
 func TestLinkPasswordFlow(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pw.test")
 		org := createOrg(t, alice, "PwCorp")
@@ -178,7 +178,7 @@ func TestLinkPasswordFlow(t *testing.T) {
 
 // An expired or exhausted protected link answers like any other (404 / 429), never with a form.
 func TestLinkPasswordChecksValidityAndLimitsFirst(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pwv.test")
 		org := createOrg(t, alice, "PwvCorp")
@@ -205,7 +205,7 @@ func TestLinkPasswordChecksValidityAndLimitsFirst(t *testing.T) {
 }
 
 func TestLinkPasswordRateLimit(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pwrl.test")
 		org := createOrg(t, alice, "PwrlCorp")
@@ -230,7 +230,7 @@ func TestLinkPasswordLandingPageTarget(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pwlp.test")
 		org := createOrg(t, alice, "PwlpCorp")
@@ -251,7 +251,7 @@ func TestLinkPasswordLandingPageTarget(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, r.status)
 		loc, err := url.Parse(r.location)
 		require.NoError(t, err)
-		assert.Equal(t, "/landingpages/pages/"+pageID+".html", loc.Path)
+		assert.Equal(t, "/p/"+key+"/"+pageID+".html", loc.Path) // a page behind a password: served by the app
 		assert.Equal(t, key, loc.Query().Get("s"))
 		u := loc.Query().Get("u")
 		require.NotEmpty(t, u)
@@ -266,7 +266,7 @@ func TestLinkPasswordLandingPageTarget(t *testing.T) {
 // sends the visitor to that link itself, whose own password page then applies (an unprotected entry
 // link must not be a way around the password).
 func TestLinkPasswordNotBypassedByRouter(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "router", "router_branch", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "router", "router_branch", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pwr.test")
 		org := createOrg(t, alice, "RouteCorp")
@@ -298,7 +298,7 @@ func TestLinkPasswordNotBypassedByRouter(t *testing.T) {
 // Behind a TLS-terminating proxy (X-Forwarded-Proto: https) the unlock cookie is Secure and the
 // crawler card's og:url is the https URL.
 func TestLinkPasswordForwardedHTTPS(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pw-https.test")
 		org := createOrg(t, alice, "PwHTTPS")
@@ -338,7 +338,7 @@ func TestLinkPasswordForwardedHTTPS(t *testing.T) {
 // UTM passthrough and the password gate together: the form posts back to the clicked URL (no action
 // attribute), so the click's utm_* survive the unlock and are forwarded to the target.
 func TestLinkPasswordKeepsUTMThroughUnlock(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pwutm.test")
 		org := createOrg(t, alice, "PwUtmCorp")
@@ -371,7 +371,7 @@ func TestLinkPasswordCustomPage(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "landingpage", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@pwpage.test")
 		org := createOrg(t, alice, "PwPageCorp")
@@ -472,7 +472,7 @@ func TestLinkPasswordCustomPage(t *testing.T) {
 // passwordRememberSeconds: set on create, kept when omitted on update, reset by null, validated, and it
 // drives the unlock cookie (0 = ask every time, a shorter choice applies at once).
 func TestLinkPasswordRemember(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "link_preview", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@remember.test")
 		org := createOrg(t, alice, "RememberCorp")

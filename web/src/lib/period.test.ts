@@ -32,8 +32,11 @@ describe("period", () => {
     const h = points({ from: "2026-01-01", to: "2026-01-01" }, "hour", {}, { "2026-01-01": [1, 2] });
     expect(h.values).toHaveLength(24);
     expect(h.values.slice(0, 3)).toEqual([1, 2, 0]);
-    expect(h.ticks[0]).toBe("01-01");
+    expect(h.ticks[0]).toBe("00"); // one day: hours only
     expect(h.ticks[6]).toBe("06");
+    const h2 = points({ from: "2026-01-01", to: "2026-01-02" }, "hour");
+    expect(h2.ticks[0]).toBe("01-01");
+    expect(h2.ticks[24]).toBe("01-02");
 
     const d = points({ from: "2026-01-01", to: "2026-01-03" }, "day", { "2026-01-02": 5 });
     expect(d.values).toEqual([0, 5, 0]);

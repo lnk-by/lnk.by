@@ -62,10 +62,10 @@ func TestPlatformRefreshDays(t *testing.T) {
 
 func TestRecentClicksSQL(t *testing.T) {
 	got := recentClicksSQL(time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC), 3)
-	assert.Equal(t, "((dc.yr = 2026 AND dc.mon = 3 AND GREATEST(dc.d02, dc.d01) > 0) OR (dc.yr = 2026 AND dc.mon = 2 AND GREATEST(dc.d28) > 0))", got)
+	assert.Equal(t, "EXISTS (SELECT 1 FROM click_event c WHERE c.key = s.key AND c.ts >= '2026-02-28T00:00:00Z'::timestamptz)", got)
 }
 
-var refreshTables = []string{"customer", "organization", "landingpage", "router", "shorturl", "link_preview", "link_preview_override", "daily_count"}
+var refreshTables = []string{"customer", "organization", "landingpage", "router", "shorturl", "link_preview", "link_preview_override", "click_event"}
 
 type linkOpt struct {
 	org        *uuid.UUID
@@ -95,9 +95,9 @@ func insertLink(t *testing.T, key, target string, o linkOpt) {
 func clickOn(t *testing.T, key string, d time.Time) {
 	t.Helper()
 	d = d.UTC()
-	col := fmt.Sprintf("d%02d", d.Day())
-	execSQL(t, `INSERT INTO daily_count (key, yr, mon, `+col+`) VALUES ($1, $2, $3, 1)
-		ON CONFLICT (key, yr, mon) DO UPDATE SET `+col+` = daily_count.`+col+` + 1`, key, d.Year(), int(d.Month()))
+	execSQL(t, "SELECT click_ensure_partition($1::date)", d.Format(time.DateOnly))
+	execSQL(t, `INSERT INTO click_event (ts, key, country, referrer, device, os, browser)
+		VALUES ($1, $2, 'UNKNOWN', '(direct)', 'desktop', 'other', 'other')`, d, key)
 }
 
 func insertOrg(t *testing.T, plan int, days *int) uuid.UUID {

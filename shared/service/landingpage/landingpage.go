@@ -23,13 +23,17 @@ type LandingPage struct {
 	// RouterID attaches a router whose branches become the page's buttons. Read here but written
 	// only via SetRouter (a dedicated attach endpoint), so a normal page save never clobbers it.
 	RouterID *uuid.UUID `json:"routerId"`
-	// URL is the public path to the baked static page. Computed on publish, not stored.
+	// URL is where the page opens: the public path of the baked static page, or for a private page
+	// (Private) the owners' view path with a view token. Computed, not stored.
 	URL string `json:"url,omitempty"`
+	// Private: a password-protected link points at the page, so it is kept out of public storage and
+	// served by the app only after the link's unlock (placement.go). Read-only.
+	Private bool `json:"private"`
 	service.Timestamps
 }
 
 func (p *LandingPage) FieldsPtrs() []any {
-	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.Configuration, &p.RouterID, &p.CreatedAt, &p.UpdatedAt}
+	return []any{&p.ID, &p.Name, &p.Template, &p.Style, &p.OrganizationID, &p.CustomerID, &p.Status, &p.Configuration, &p.RouterID, &p.Private, &p.CreatedAt, &p.UpdatedAt}
 }
 
 func (p *LandingPage) FieldsVals() []any {
@@ -81,7 +85,7 @@ func (p *LandingPage) Generate() {
 // the editable page data (JSONB); the served page is a baked static HTML generated from it.
 var (
 	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status, config) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
-	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
+	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, private, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// The editor's PUT carries no status, so keep the existing one when $7 is empty (an empty
 	// status would violate the status CHECK constraint).
 	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = COALESCE(NULLIF($7, ''), status), config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)"
@@ -89,7 +93,7 @@ var (
 	// an admin can delete (matches short URLs).
 	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
 	ListSQL     service.ListSQL[*LandingPage]     = `
-		SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, created_at, updated_at
+		SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, private, created_at, updated_at
 		FROM landingpage
 		WHERE status = 'active'
 		AND ($1::uuid IS NULL OR organization_id = $1)

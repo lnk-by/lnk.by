@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/mileusna/useragent"
+
 	"github.com/lnk.by/shared/db"
-	"github.com/lnk.by/shared/service"
 )
 
 type Event struct {
@@ -21,8 +23,8 @@ type Event struct {
 	Language  string    `json:"language,omitempty"`
 	// Country is the visitor's resolved ISO-3166 alpha-2 code, decided at the transport boundary
 	// (see ResolveCountry): an upstream geo header, else MaxMind on IP, else the org's expectedCountry
-	// hint. Empty here becomes UNKNOWN in the counter. Carried on the event so the geo receiver stays
-	// a pure SQL builder and the (rare) org-hint DB read happens off the counter-write path.
+	// hint. Empty is stored as UNKNOWN. Resolved before Process, so the (rare) org-hint DB read stays off
+	// the insert.
 	Country string `json:"country,omitempty"`
 	// OrgID is the owning organization of the clicked link, carried so the org's expectedCountry hint
 	// can be consulted when Country can't be resolved. On AWS the mmdb + DB live in the stats-record
@@ -58,61 +60,90 @@ func (e *Event) SetQuery(q map[string]string) {
 	e.UTMSource, e.UTMMedium, e.UTMCampaign = q["utm_source"], q["utm_medium"], q["utm_campaign"]
 }
 
-// The daily/hourly tables carry the period in their key, so these receivers must create the
-// row for the current period on its first click and bump one column thereafter. They use an
-// UPDATE-first upsert (a data-modifying CTE): the common case is a cheap in-place UPDATE of an
-// unindexed counter column; only the period's first click falls through to the INSERT (which
-// keeps ON CONFLICT to cover the concurrent-first-click race). This avoids the speculative
-// index insertion that a plain INSERT ... ON CONFLICT does on every hit. Everything is UTC so
-// the increment and the redirect's limit check address the same bucket. total/useragent/country
-// are one row per key (seeded on create), so they stay plain UPDATEs.
-//
-// Postgres-specific (data-modifying CTE + ON CONFLICT) — the app is already Postgres-only (pgx,
-// JSONB, …), so this adds no new portability constraint.
-var receivers []func(context.Context, Event) string = []func(context.Context, Event) string{
-	func(ctx context.Context, e Event) string {
-		return "UPDATE total_count SET total = total + 1 WHERE key = $1"
-	},
-	func(ctx context.Context, e Event) string {
-		t := e.Timestamp.UTC()
-		col := fmt.Sprintf("d%02d", t.Day())
-		return fmt.Sprintf(
-			"WITH up AS (UPDATE daily_count SET %[1]s = %[1]s + 1 WHERE key = $1 AND yr = %[2]d AND mon = %[3]d RETURNING 1) "+
-				"INSERT INTO daily_count (key, yr, mon, %[1]s) SELECT $1, %[2]d, %[3]d, 1 WHERE NOT EXISTS (SELECT 1 FROM up) "+
-				"ON CONFLICT (key, yr, mon) DO UPDATE SET %[1]s = daily_count.%[1]s + 1",
-			col, t.Year(), int(t.Month()))
-	},
-	func(ctx context.Context, e Event) string {
-		t := e.Timestamp.UTC()
-		col := fmt.Sprintf("hour%02d", t.Hour())
-		return fmt.Sprintf(
-			"WITH up AS (UPDATE hourly_count SET %[1]s = %[1]s + 1 WHERE key = $1 AND bucket_date = '%[2]s' RETURNING 1) "+
-				"INSERT INTO hourly_count (key, bucket_date, %[1]s) SELECT $1, '%[2]s', 1 WHERE NOT EXISTS (SELECT 1 FROM up) "+
-				"ON CONFLICT (key, bucket_date) DO UPDATE SET %[1]s = hourly_count.%[1]s + 1",
-			col, t.Format("2006-01-02"))
-	},
-	updateUserAgentBasedStatistics,
-	geoReceiver,
+// insertSQL records one click in click_event (docs/CLICK_EVENTS.md). The organization is read from the link
+// itself (the source of truth, also for a guest link claimed later: a trigger moves its rows). A QR ref that
+// isn't registered on the link is stored as (unknown). Arguments: $1 ts, $2 key, $3 bot, $4 country,
+// $5 referrer, $6 device, $7 os, $8 browser, $9 qr (NULL = not a QR scan), $10 ref, $11–$13 utm_*,
+// $14 the visitor code (NULL = unknown).
+const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign, visitor)
+SELECT $1, $2::text, (SELECT organization_id FROM shorturl WHERE key = $2::text), $3, $4, $5, $6, $7, $8,
+	CASE WHEN $9::text IS NULL THEN NULL
+	     WHEN EXISTS (SELECT 1 FROM qr_code q WHERE q.key = $2::text AND q.ref = $9::text) THEN $9::text
+	     ELSE '` + ValueUnknown + `' END,
+	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14`
+
+// Click is one click as stored: the event reduced to the values the statistics group by.
+type Click struct {
+	TS                                     time.Time
+	Key                                    string
+	Bot                                    bool
+	Country, Referrer, Device, OS, Browser string
+	QR                                     *string
+	Ref, UTMSource, UTMMedium, UTMCampaign string
+	Visitor                                *int64 // the anonymous visitor code (visitor.go); set by Process
 }
 
-// Process records one click: the counters every click feeds (total/daily/hourly, which the redirect's
-// limits read, and the lifetime useragent/country rows), then either the per-day breakdowns (a human)
-// or the bot-only hourly counter (a bot), and the click's notification events. One atomic round trip.
+// ClickOf reduces an event to its stored values: the referrer normalized to a host, the user agent to
+// device / OS / browser, visitor-supplied tags sanitized and bounded, the country upper-cased (UNKNOWN
+// when unresolved). No IP address and no raw user agent are kept.
+func ClickOf(e Event) Click {
+	ua := useragent.Parse(e.UserAgent)
+	country := strings.ToUpper(strings.TrimSpace(e.Country))
+	if country == "" || len(country) > 8 {
+		country = CountryUnknown
+	}
+	c := Click{
+		TS: e.Timestamp.UTC(), Key: e.Key, Bot: ua.Bot, Country: country,
+		Referrer: NormalizeReferrer(e.Referer, e.Host), Device: deviceOf(ua), OS: osOf(ua), Browser: browserOf(ua),
+		Ref: Sanitize(e.Ref), UTMSource: Sanitize(e.UTMSource), UTMMedium: Sanitize(e.UTMMedium), UTMCampaign: Sanitize(e.UTMCampaign),
+	}
+	if e.QR != nil {
+		qr := Sanitize(*e.QR)
+		c.QR = &qr
+	}
+	return c
+}
+
+func insertStmt(c Click) db.Stmt {
+	return db.Stmt{SQL: insertSQL, Args: []any{c.TS, c.Key, c.Bot, c.Country, c.Referrer, c.Device, c.OS, c.Browser,
+		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor}}
+}
+
+// Process records one click: one row in click_event, and the click's notification events, in one atomic
+// round trip. If the click's month has no partition yet (the click job keeps two months ahead; a server
+// that runs no job, like the AWS lambdas, relies on this), the partition is created and the click retried.
 func Process(ctx context.Context, event Event) error {
-	slog.Info("Processing stats", "key", event.Key, "ts", event.Timestamp)
-	stmts := make([]db.Stmt, 0, len(receivers)+1)
-	for _, r := range receivers {
-		stmts = append(stmts, db.Stmt{SQL: r(ctx, event), Args: []any{event.Key}})
+	if event.Timestamp.IsZero() {
+		event.Timestamp = time.Now()
 	}
-	if IsBot(event.UserAgent) {
-		stmts = append(stmts, botHourlyStmt(event))
-	} else {
-		stmts = append(stmts, dimStmt(event))
+	c := ClickOf(event)
+	c.Visitor = visitorOf(ctx, event, c)
+	stmts := append([]db.Stmt{insertStmt(c)}, notifyStmts(event)...)
+	err := db.BulkExec(ctx, stmts)
+	if isNoPartition(err) {
+		if perr := EnsurePartition(ctx, event.Timestamp); perr != nil {
+			return fmt.Errorf("%w (and creating the partition failed: %v)", err, perr)
+		}
+		err = db.BulkExec(ctx, stmts)
 	}
-	// Notifications ride in the same batch: no extra round trip, and nothing is written unless the
-	// organization subscribed (docs/NOTIFICATIONS.md, "Clicks").
-	stmts = append(stmts, notifyStmts(event)...)
-	return db.BulkExec(ctx, stmts)
+	return err
+}
+
+// isNoPartition reports Postgres' "no partition of relation ... found for row".
+func isNoPartition(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23514" && strings.Contains(pg.Message, "no partition")
+}
+
+// EnsurePartition creates the click_event partition of t's (UTC) month if it doesn't exist.
+func EnsurePartition(ctx context.Context, t time.Time) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	_, err = conn.Exec(ctx, "SELECT click_ensure_partition($1::date)", t.UTC().Format(time.DateOnly))
+	return err
 }
 
 func (e *Event) FieldsPtrs() []any {
@@ -133,11 +164,3 @@ func (e *Event) Validate() error {
 
 func (u *Event) Generate() {
 }
-
-// Seed SQLs for the one-row-per-key counter tables. daily_count/hourly_count are NOT seeded —
-// their rows are created lazily per period by the UPSERT receivers above.
-var (
-	CreateTotalSQL     service.CreateSQL[*Event] = "INSERT INTO total_count (key) VALUES ($1)"
-	CreateUserAgentSQL service.CreateSQL[*Event] = "INSERT INTO useragent_count (key) VALUES ($1)"
-	CreateCountrySQL   service.CreateSQL[*Event] = "INSERT INTO country_count (key) VALUES ($1)"
-)

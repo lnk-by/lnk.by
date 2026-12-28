@@ -19,8 +19,8 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/linkpassword"
-	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/utm"
 	"github.com/lnk.by/shared/utils"
 )
@@ -98,6 +98,27 @@ func (u *ShortURL) Destination() string {
 		return fmt.Sprintf("/landingpages/pages/%s.html", *u.LandingPageID)
 	}
 	return u.Target
+}
+
+// PageDestination is where a click on a landing-page link goes: the page's public baked path, or —
+// when the page is private (a password-protected link points at it, this one or another) — the app
+// path that serves it after checking the link's unlock (docs/LINK_PASSWORD.md, "Landing pages behind a
+// password"). A protected link always goes through the app, even before its page has moved.
+func (u *ShortURL) PageDestination(ctx context.Context) string {
+	if u.LandingPageID == nil {
+		return u.Destination()
+	}
+	if u.HasPassword {
+		return landingpage.ViewPath(u.Key, *u.LandingPageID)
+	}
+	private, err := landingpage.IsPrivate(ctx, *u.LandingPageID)
+	if err != nil {
+		slog.Warn("Failed to read a landing page's placement", "page", *u.LandingPageID, "error", err)
+	}
+	if private {
+		return landingpage.ViewPath(u.Key, *u.LandingPageID)
+	}
+	return u.Destination()
 }
 
 // SetsPassword reports whether this create/update sets or changes the link's password (valid after
@@ -267,6 +288,8 @@ const utmColumns = `CASE WHEN %[1]s.utm_passthrough IS NULL THEN 'inherit' WHEN 
 const (
 	utmCreate = "CASE $14::text WHEN 'on' THEN true WHEN 'off' THEN false ELSE NULL END"
 	utmUpdate = "CASE $14::text WHEN 'on' THEN true WHEN 'off' THEN false WHEN 'inherit' THEN NULL ELSE utm_passthrough END"
+	// noLimit is a click limit that isn't set (math.MaxInt32, the column default).
+	noLimit = "2147483647"
 )
 
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope;
@@ -277,16 +300,20 @@ var (
 	// the default).
 	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int)")
 	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
-	// Counter rows are created lazily per period, so LEFT JOIN + COALESCE (a period with no
-	// clicks yet simply has no row → 0 used). The joins are scoped to the current period:
-	// %[1]s = d{DD} (day-of-month col), %[2]s = hour{HH} col, %[3]s = year, %[4]s = month,
-	// %[5]s = 'YYYY-MM-DD' — all computed in UTC by the redirect and injected by RetrieveValue.
+	// The limits come back as what is left: the limit minus the clicks counted in click_event (the
+	// lifetime total adds the clicks of dropped months, archived_clicks). Days and hours are UTC. A limit
+	// that isn't set (noLimit) is not counted, so the common redirect reads no click rows at all.
 	RetrieveValidSQL = service.RetrieveSQL[*ShortURL](`
 		SELECT
 			u.key, is_custom, target, u.valid_from, u.valid_until, campaign_id, organization_id, customer_id, status,
-			u.total_limit - COALESCE(t.total, 0) as total_limit,
-			u.daily_limit - COALESCE(d.%[1]s, 0) as daily_limit,
-			u.hourly_limit - COALESCE(h.%[2]s, 0) as hourly_limit,
+			u.total_limit - CASE WHEN u.total_limit = ` + noLimit + ` THEN 0
+				ELSE u.archived_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key) END AS total_limit,
+			u.daily_limit - CASE WHEN u.daily_limit = ` + noLimit + ` THEN 0
+				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key
+				      AND c.ts >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS daily_limit,
+			u.hourly_limit - CASE WHEN u.hourly_limit = ` + noLimit + ` THEN 0
+				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key
+				      AND c.ts >= date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS hourly_limit,
 			u.landing_page_id,
 			u.router_id,
 			` + fmt.Sprintf(utmColumns, "u") + `,
@@ -295,9 +322,6 @@ var (
 			u.password_remember_seconds,
 			u.created_at, u.updated_at
 		FROM shorturl u
-		LEFT JOIN total_count t on t.key=u.key
-		LEFT JOIN daily_count d on d.key=u.key AND d.yr=%[3]s AND d.mon=%[4]s
-		LEFT JOIN hourly_count h on h.key=u.key AND h.bucket_date='%[5]s'
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`)
 	// $14 = utm_passthrough (utmUpdate); $15 = the password change (see passwordHash): NULL keeps the
 	// password, '' removes it, otherwise the new hash. Any change bumps password_version, which
@@ -314,7 +338,7 @@ var (
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
+	ListSQL                                = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -680,24 +704,9 @@ func prepareCreate(ctx context.Context, url *ShortURL, orgID, userID *uuid.UUID,
 	return enforceEntitlements(ctx, url, orgID, env.use)
 }
 
-// insert writes a prepared short URL and seeds its stats counters. A custom key that already exists
-// fails with service.ErrConflict.
+// insert writes a prepared short URL. A custom key that already exists fails with service.ErrConflict.
 func insert(ctx context.Context, url *ShortURL) (*ShortURL, error) {
-	created, err := service.CreateRecord(ctx, CreateSQL, url, 0)
-	if err != nil {
-		return nil, err
-	}
-
-	e := stats.Event{Key: created.Key}
-	// Seed only the one-row-per-key counters; daily/hourly rows are created lazily per period.
-	createSQLs := []service.CreateSQL[*stats.Event]{stats.CreateTotalSQL, stats.CreateUserAgentSQL, stats.CreateCountrySQL}
-	for _, sql := range createSQLs {
-		if _, err := service.CreateRecord(ctx, sql, &e, 0); err != nil {
-			return nil, fmt.Errorf("failed to initialize stats counters for %q: %w", created.Key, err)
-		}
-	}
-
-	return created, nil
+	return service.CreateRecord(ctx, CreateSQL, url, 0)
 }
 
 func GetLimitExceededMessage(url *ShortURL) (string, int) {

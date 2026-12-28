@@ -43,8 +43,7 @@ func parseCSV(t *testing.T, b []byte) [][]string {
 }
 
 func TestStatsExport(t *testing.T) {
-	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "total_count",
-		"daily_count", "hourly_count", "useragent_count", "country_count", "click_dim_daily", "click_dim_hourly", "bot_hourly_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@export.test")
 		org := createOrg(t, alice, "ExportCorp")
@@ -68,10 +67,12 @@ func TestStatsExport(t *testing.T) {
 		assert.Equal(t, "text/csv; charset=utf-8", ctype)
 		recs := parseCSV(t, body)
 		require.Len(t, recs, 2)
-		assert.Equal(t, []string{"key", "target", "campaign", "status", "created_at", "clicks", "bots"}, recs[0])
+		assert.Equal(t, []string{"key", "target", "campaign", "status", "created_at", "clicks", "bots", "visitors", "returning"}, recs[0])
 		assert.Equal(t, key, recs[1][0])
 		assert.Equal(t, "https://example.com/שלום", recs[1][1])
 		assert.Equal(t, []string{"2", "1"}, recs[1][5:7], "humans and bots apart")
+		// the two people share an IP but not a device; the bot isn't a visitor
+		assert.Equal(t, []string{"2", "0"}, recs[1][7:9], "visitors, returning")
 		status, _, _ = raw(t, "/stats/export?format=csv&table=daily", alice, org)
 		assert.Equal(t, http.StatusForbidden, status)
 		status, _, _ = raw(t, "/stats/export?format=csv", alice, org)
@@ -112,13 +113,17 @@ func TestStatsExport(t *testing.T) {
 		require.Len(t, daily, 1)
 		assert.Equal(t, float64(2), daily[0].(map[string]any)["clicks"])
 		assert.NotContains(t, daily[0].(map[string]any), "qr_scans")
+		assert.Equal(t, float64(2), daily[0].(map[string]any)["visitors"])
+		assert.Equal(t, float64(0), daily[0].(map[string]any)["returning"])
 		hourly := js["hourly"].([]any)
 		require.Len(t, hourly, 1)
 		assert.Equal(t, float64(2), hourly[0].(map[string]any)["qr_scans"], "QR scans per hour")
+		assert.Equal(t, float64(2), hourly[0].(map[string]any)["visitors"])
 		var devices []string
 		for _, r := range js["breakdowns"].([]any) {
 			if m := r.(map[string]any); m["dimension"] == "device" {
 				devices = append(devices, m["value"].(string))
+				assert.Equal(t, float64(1), m["visitors"], "one visitor per device")
 			}
 		}
 		assert.ElementsMatch(t, []string{"mobile", "desktop"}, devices)
@@ -150,8 +155,8 @@ func TestStatsExport(t *testing.T) {
 		status, _, body = raw(t, "/stats/export?format=csv&table=links", alice, org)
 		require.Equal(t, http.StatusOK, status)
 		recs = parseCSV(t, body)
-		assert.Equal(t, "qr_scans", recs[0][len(recs[0])-1])
-		assert.Equal(t, "2", recs[1][len(recs[1])-1])
+		assert.Equal(t, []string{"qr_scans", "visitors", "returning"}, recs[0][len(recs[0])-3:])
+		assert.Equal(t, "2", recs[1][len(recs[1])-3])
 		status, _, body = raw(t, "/stats/summary", alice, org)
 		require.Equal(t, http.StatusOK, status)
 		var sum struct {

@@ -297,6 +297,7 @@ var composableColumns = map[string]string{
 	"link_passwords": "boolean",
 	"max_notification_subscriptions": "int",
 	"audit_days": "int",
+	"max_visitor_period_days": "int",
 }
 
 // writeValues writes a composed plan's values into its def:org:N and def:usr:N bundles: every

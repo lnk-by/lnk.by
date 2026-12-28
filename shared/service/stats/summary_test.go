@@ -22,6 +22,15 @@ func exec(t *testing.T, sql string, args ...any) {
 	require.NoError(t, err, sql)
 }
 
+// clicks inserts n clicks of key at ts (bots or humans) with the given referrer and QR ref ("" = none).
+func clicks(t *testing.T, n int, key string, org uuid.UUID, ts time.Time, bot bool, referrer, qr string) {
+	t.Helper()
+	for i := 0; i < n; i++ {
+		exec(t, `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr)
+			VALUES ($1, $2, $3, $4, 'DE', $5, 'desktop', 'windows', 'chrome', NULLIF($6, ''))`, ts, key, org, bot, referrer, qr)
+	}
+}
+
 func TestParseRange(t *testing.T) {
 	f, to, loc, err := ParseRange("2026-01-01", "2026-01-31", "Asia/Jerusalem")
 	require.NoError(t, err)
@@ -45,8 +54,7 @@ func TestParseRange(t *testing.T) {
 }
 
 func TestSummarize(t *testing.T) {
-	tables := append([]string{"shorturl", "campaign", "organization"}, countTables...)
-	testdb.WithTables(t, tables, func() {
+	testdb.WithTables(t, []string{"shorturl", "campaign", "organization", "click_event"}, func() {
 		ctx := context.Background()
 		orgA, orgB := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
 		camp := uuid.Must(uuid.NewV4())
@@ -55,20 +63,21 @@ func TestSummarize(t *testing.T) {
 		exec(t, `INSERT INTO shorturl (key, target, organization_id, campaign_id) VALUES
 			('a1', 'https://e.x', $1, $3), ('a2', 'https://e.x', $1, NULL), ('b1', 'https://e.x', $2, NULL)`, orgA, orgB, camp)
 
-		// Clicks at known UTC hours (a recent day, inside every plan's history window):
-		//   a1: day D 22:00 UTC x5, of which 2 bots;  a2: day D 10:00 UTC x3;  b1: day D 10:00 UTC x7
+		// Clicks at known UTC hours (a recent day D, inside every plan's history window):
+		//   a1: D 22:00 x5 — 2 bots, 2 QR scans of "flyer", 1 link click, the humans from x.com;
+		//       D+1 03:00 x1 — a QR scan of "poster"
+		//   a2: D 10:00 x3 — 1 from x.com, 2 direct;  b1 (org B): D 10:00 x7
 		d := time.Now().UTC().AddDate(0, 0, -3)
-		day := d.Format(time.DateOnly)
-		exec(t, "INSERT INTO hourly_count (key, bucket_date, hour22) VALUES ('a1', $1, 5)", day)
-		exec(t, "INSERT INTO bot_hourly_count (key, bucket_date, hour22) VALUES ('a1', $1, 2)", day)
-		exec(t, "INSERT INTO hourly_count (key, bucket_date, hour10) VALUES ('a2', $1, 3), ('b1', $1, 7)", day)
-		exec(t, `INSERT INTO click_dim_daily (key, day, dim, value, clicks) VALUES
-			('a1', $1, 'referrer', 'x.com', 3), ('a2', $1, 'referrer', 'x.com', 1), ('a2', $1, 'referrer', '(direct)', 2),
-			('b1', $1, 'referrer', 'secret.example', 7),
-			('a1', $1, 'source', 'qr', 2), ('a1', $1, 'source', 'link', 1), ('a1', $1, 'qr', 'flyer', 2),
-			('a1', $2, 'source', 'qr', 1), ('a1', $2, 'qr', 'poster', 1)`, day, d.AddDate(0, 0, 1).Format(time.DateOnly))
-
+		day, next1 := d.Format(time.DateOnly), d.AddDate(0, 0, 1).Format(time.DateOnly)
 		utcDay := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+		clicks(t, 2, "a1", orgA, utcDay.Add(22*time.Hour), true, "bots.example", "")
+		clicks(t, 2, "a1", orgA, utcDay.Add(22*time.Hour), false, "x.com", "flyer")
+		clicks(t, 1, "a1", orgA, utcDay.Add(22*time.Hour), false, "x.com", "")
+		clicks(t, 1, "a1", orgA, utcDay.Add(27*time.Hour), false, "(direct)", "poster")
+		clicks(t, 1, "a2", orgA, utcDay.Add(10*time.Hour), false, "x.com", "")
+		clicks(t, 2, "a2", orgA, utcDay.Add(10*time.Hour), false, "(direct)", "")
+		clicks(t, 7, "b1", orgB, utcDay.Add(10*time.Hour), false, "secret.example", "")
+
 		q := func(s Scope, loc *time.Location, from, to time.Time) SummaryQuery {
 			return SummaryQuery{Scope: s, From: from, To: to, Loc: loc, HistoryDays: -1}
 		}
@@ -83,39 +92,30 @@ func TestSummarize(t *testing.T) {
 		assert.Equal(t, []LinkClicks{{"a1", 3}, {"a2", 3}}, s.Links)
 		assert.Equal(t, map[string]int{"x.com": 4, "(direct)": 2}, s.Dims[DimReferrer])
 		assert.Len(t, s.Campaigns, 2)
-		// QR vs link and per-code scans per UTC day, for the clicks-over-time chart; other dims are not split
-		assert.Equal(t, map[string]map[string]int{"qr": {day: 2}, "link": {day: 1}}, s.DimsByDay[DimSource])
+		// QR vs link and per-code scans per day, for the clicks-over-time chart; other dims are not split
+		assert.Equal(t, map[string]map[string]int{"qr": {day: 2}, "link": {day: 4}}, s.DimsByDay[DimSource])
 		assert.Equal(t, map[string]map[string]int{"flyer": {day: 2}}, s.DimsByDay[DimQR])
 		assert.NotContains(t, s.DimsByDay, DimReferrer)
 
-		// in Tokyo (UTC+9) a1's 22:00 UTC is 07:00 the next local day
+		// in Tokyo (UTC+9) a1's D 22:00 UTC is 07:00 the next local day, and D+1 03:00 UTC is 12:00
 		tokyo, _ := time.LoadLocation("Asia/Tokyo")
 		next := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, tokyo).AddDate(0, 0, 1)
+		nextT := next.Format(time.DateOnly)
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, tokyo, next, next), 3)
 		require.NoError(t, err)
-		assert.Equal(t, 3, s.Total)
-		assert.Equal(t, map[string]int{"07": 3}, s.ByHour)
-		assert.Equal(t, map[string]int{next.Format(time.DateOnly): 3}, s.ByDay)
+		assert.Equal(t, 4, s.Total)
+		assert.Equal(t, map[string]int{"07": 3, "12": 1}, s.ByHour)
+		assert.Equal(t, map[string]int{nextT: 4}, s.ByDay)
+		assert.Equal(t, map[string]int{"07": 2, "12": 1}, s.DimsByHour[DimSource]["qr"], "hours in Tokyo")
+		assert.Equal(t, map[string]int{nextT: 3}, s.DimsByDay[DimSource]["qr"])
+		assert.Equal(t, 2, s.DimsByHourDate[DimQR]["flyer"][nextT][7])
 
-		// hourly QR breakdowns (from migration 0035): they start at D 22:00 UTC, so day D still comes from
-		// the daily rows and D+1 on from the hours, in the viewer's zone; hours come only from them
-		next1 := d.AddDate(0, 0, 1).Format(time.DateOnly)
-		exec(t, `INSERT INTO click_dim_hourly (key, at, dim, value, clicks) VALUES
-			('a1', $1::date + interval '22 hours', 'source', 'qr', 2), ('a1', $1::date + interval '22 hours', 'qr', 'flyer', 2),
-			('a1', $2::date + interval '3 hours', 'source', 'qr', 1), ('a1', $2::date + interval '3 hours', 'qr', 'poster', 1),
-			('b1', $2::date + interval '3 hours', 'source', 'qr', 9)`, day, next1)
+		// the breakdowns by day and hour, two UTC days
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay.AddDate(0, 0, 1)), 3)
 		require.NoError(t, err)
-		assert.Equal(t, day, s.DimsHourlySince)
-		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"], "day D from daily rows, D+1 from hours")
+		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"])
 		assert.Equal(t, map[string]int{"22": 2, "03": 1}, s.DimsByHour[DimSource]["qr"])
 		assert.Equal(t, 1, s.DimsByHourDate[DimQR]["poster"][next1][3])
-		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, tokyo, next, next), 3)
-		require.NoError(t, err)
-		nextT := next.Format(time.DateOnly)
-		assert.Equal(t, map[string]int{"07": 2, "12": 1}, s.DimsByHour[DimSource]["qr"], "hours in Tokyo")
-		assert.Equal(t, map[string]int{nextT: 1}, s.DimsByDay[DimSource]["qr"])
-		assert.Equal(t, 2, s.DimsByHourDate[DimQR]["flyer"][nextT][7])
 		// below level 3 there are no breakdowns at all...
 		s, err = Summarize(ctx, q(Scope{OrgID: &orgA}, time.UTC, utcDay, utcDay), 2)
 		require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestSummarize(t *testing.T) {
 		qq.QRStats = true
 		s, err = Summarize(ctx, qq, 2)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]int{"qr": 3, "link": 1}, s.Dims[DimSource])
+		assert.Equal(t, map[string]int{"qr": 3, "link": 4}, s.Dims[DimSource])
 		assert.Equal(t, map[string]int{"flyer": 2, "poster": 1}, s.Dims[DimQR])
 		assert.NotContains(t, s.Dims, DimReferrer)
 		assert.Equal(t, map[string]int{day: 2, next1: 1}, s.DimsByDay[DimSource]["qr"])

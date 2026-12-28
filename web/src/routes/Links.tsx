@@ -375,14 +375,9 @@ export default function Links() {
         });
       }
 
-      // fill click totals from the stats endpoint, matched by key
-      const results = await Promise.allSettled(list.map((s) => api.stats(s.key)));
-      const totals: Record<string, number> = {};
-      list.forEach((s, i) => {
-        const r = results[i];
-        totals[s.key] = r.status === "fulfilled" ? r.value.total : 0;
-      });
-      setRows((prev) => prev.map((r) => (r.key in totals ? { ...r, clicks: totals[r.key] } : r)));
+      // fill click totals: every link's lifetime clicks in one call (a link missing from the answer shows 0)
+      const totals = await api.statsTotals().catch(() => ({}) as Record<string, number>);
+      setRows((prev) => prev.map((r) => ({ ...r, clicks: totals[r.key] ?? 0 })));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Failed to load links."));
       setLoading(false);
@@ -590,6 +585,8 @@ export default function Links() {
       const hasPassword = saved?.hasPassword ?? (pw ? true : editing.pw.clear ? false : !!editing.full.hasPassword);
       setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime(), hasPassword } : r)));
       setEditing(null);
+      // A password set or removed can move the link's page between public and private storage (its URL).
+      if (editing.full.landingPageId) void api.listPages().then(setPages).catch(() => {});
     } catch (e) {
       setEditing({ ...editing, saving: false, error: e instanceof Error ? e.message : t("Couldn't save.") });
     }
@@ -1190,7 +1187,7 @@ export default function Links() {
                   onClick={() => navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`)}
                   onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") navigate(`/pages/${editing.full.landingPageId}?from=${encodeURIComponent(editing.key)}`); }}
                 >
-                  <iframe className="edit-iframe" src={`/landingpages/pages/${editing.full.landingPageId}.html`} sandbox="" scrolling="no" title={t("Landing page preview")} />
+                  <iframe className="edit-iframe" src={pageUrl(pages, editing.full.landingPageId)} sandbox="" scrolling="no" title={t("Landing page preview")} />
                   <span className="edit-iframe-hint">{t("Edit page →")}</span>
                 </div>
               ) : !isLoggedIn && previews[editing.key]?.image ? (
@@ -1535,4 +1532,10 @@ function PasswordOptions({
       {!active && <div className="pw-hint">{t("Set a password to choose these.")}</div>}
     </>
   );
+}
+
+// pageUrl is where a page opens for its owners: the URL the API gave (a private page, behind a link's
+// password, opens through the app with a view token), else its public baked path.
+function pageUrl(pages: LandingPage[], id: string): string {
+  return pages.find((p) => p.id === id)?.url ?? `/landingpages/pages/${id}.html`;
 }

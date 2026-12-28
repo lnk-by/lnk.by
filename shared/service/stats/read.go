@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
@@ -25,172 +24,70 @@ type Stats struct {
 	ByDay      map[string]int   `json:"byDay"`      // calendar date ("2026-10-15") -> clicks
 	ByHour     map[string]int   `json:"byHour"`     // hour-of-day ("21"), summed over all days -> clicks
 	ByHourDate map[string][]int `json:"byHourDate"` // calendar date -> [24] clicks per hour (UTC); powers range-scoped hourly charts
-	ByAgent    map[string]int   `json:"byAgent"`    // user-agent bucket ("device_desktop") -> clicks
+	ByAgent    map[string]int   `json:"byAgent"`    // device_*, os_*, browser_* ("device_desktop"; device_bot for bots) -> clicks
 	ByCountry  map[string]int   `json:"byCountry"`  // ISO country / "UNKNOWN" -> clicks
 }
 
-// Retrieve returns the click statistics for a short-URL key. total/useragent/country are one
-// row per key; daily/hourly are per-period rows (keyed by month / date), so byDay is a
-// calendar-date series and byHour is the hour-of-day histogram summed across days. A key with
-// no counters is ErrNotFound.
-func Retrieve(ctx context.Context, key string) (*Stats, error) {
+// Retrieve returns the lifetime click statistics of a short-URL key, every click counted (bots too, as
+// the click limits count them), from click_event. Days and hours are UTC; byHour is the hour-of-day
+// histogram summed across days. Total is lifetime: it adds the clicks of months already dropped
+// (archived_clicks). The series and breakdowns count clicks from since on (the plan's history; zero = all
+// that are kept); Total counts the earlier ones too. A key that isn't a link is ErrNotFound.
+func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 
-	s := &Stats{Key: key}
-	switch err := conn.QueryRow(ctx, "SELECT total FROM total_count WHERE key = $1", key).Scan(&s.Total); {
+	s := &Stats{Key: key, ByDay: map[string]int{}, ByHour: map[string]int{}, ByHourDate: map[string][]int{},
+		ByAgent: map[string]int{}, ByCountry: map[string]int{}}
+	var archived int64
+	switch err := conn.QueryRow(ctx, "SELECT archived_clicks FROM shorturl WHERE key = $1", key).Scan(&archived); {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, fmt.Errorf("%w: no statistics for %q", service.ErrNotFound, key)
 	case err != nil:
-		return nil, fmt.Errorf("failed to read total count: %w", err)
+		return nil, fmt.Errorf("failed to read the link: %w", err)
 	}
+	s.Total = int(archived)
 
-	if s.ByDay, err = dayStats(ctx, conn, key); err != nil {
-		return nil, err
+	// one pass over the link's clicks: the (UTC hour, country, device, OS, browser) cells, summed in Go;
+	// clicks before since only count in Total (one row, hour NULL)
+	rows, err := conn.Query(ctx, `SELECT CASE WHEN ts >= $2 THEN date_trunc('hour', ts AT TIME ZONE 'UTC') END AS h,
+		CASE WHEN ts >= $2 THEN country END, CASE WHEN ts >= $2 THEN CASE WHEN bot THEN 'bot' ELSE device END END,
+		CASE WHEN ts >= $2 THEN os END, CASE WHEN ts >= $2 THEN browser END, count(*)::int
+		FROM click_event WHERE key = $1 GROUP BY 1, 2, 3, 4, 5`, key, since)
+	if err != nil {
+		return nil, fmt.Errorf("failed to query clicks: %w", err)
 	}
-	if s.ByHourDate, s.ByHour, err = hourStats(ctx, conn, key); err != nil {
-		return nil, err
+	defer rows.Close()
+	for rows.Next() {
+		var at *time.Time
+		var country, device, os, browser *string
+		var n int
+		if err := rows.Scan(&at, &country, &device, &os, &browser, &n); err != nil {
+			return nil, fmt.Errorf("failed to read clicks: %w", err)
+		}
+		s.Total += n
+		if at == nil {
+			continue // before since
+		}
+		date, hour := at.Format(time.DateOnly), at.Hour()
+		s.ByDay[date] += n
+		s.ByHour[fmt.Sprintf("%02d", hour)] += n
+		if s.ByHourDate[date] == nil {
+			s.ByHourDate[date] = make([]int, 24)
+		}
+		s.ByHourDate[date][hour] += n
+		s.ByAgent["device_"+*device] += n
+		s.ByAgent["os_"+*os] += n
+		s.ByAgent["browser_"+*browser] += n
+		s.ByCountry[*country] += n
 	}
-	if s.ByAgent, err = wideRow(ctx, conn, "useragent_count", key, ""); err != nil {
-		return nil, err
-	}
-	if s.ByCountry, err = wideRow(ctx, conn, "country_count", key, "c_"); err != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 	return s, nil
-}
-
-// hourStats reads the per-day hourly rows and returns both a date-keyed map (date -> [24]
-// clicks-per-hour, UTC) and the all-time hour-of-day histogram ("00".."23" -> clicks) derived
-// from it by summing across dates. The date-keyed map powers range-scoped hourly charts; the
-// histogram is the lifetime "what time of day" view.
-func hourStats(ctx context.Context, conn *pgxpool.Conn, key string) (byDate map[string][]int, byHour map[string]int, err error) {
-	rows, err := conn.Query(ctx, "SELECT * FROM hourly_count WHERE key = $1", key)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to query hourly_count: %w", err)
-	}
-	defer rows.Close()
-
-	byDate = map[string][]int{}
-	byHour = map[string]int{}
-	for rows.Next() {
-		vals, err := rows.Values()
-		if err != nil {
-			return nil, nil, fmt.Errorf("failed to read hourly_count row: %w", err)
-		}
-		var date string
-		hours := make([]int, 24)
-		nonZero := false
-		for i, fd := range rows.FieldDescriptions() {
-			switch name := string(fd.Name); {
-			case name == "bucket_date":
-				date = asDate(vals[i])
-			case strings.HasPrefix(name, "hour"):
-				if h, convErr := strconv.Atoi(strings.TrimPrefix(name, "hour")); convErr == nil && h >= 0 && h < 24 {
-					if n := asInt(vals[i]); n != 0 {
-						hours[h] = n
-						byHour[fmt.Sprintf("%02d", h)] += n
-						nonZero = true
-					}
-				}
-			}
-		}
-		if date != "" && nonZero {
-			byDate[date] = hours
-		}
-	}
-	return byDate, byHour, rows.Err()
-}
-
-// dayStats expands the per-month daily rows into a calendar-date series ("YYYY-MM-DD" -> clicks).
-func dayStats(ctx context.Context, conn *pgxpool.Conn, key string) (map[string]int, error) {
-	rows, err := conn.Query(ctx, "SELECT * FROM daily_count WHERE key = $1", key)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query daily_count: %w", err)
-	}
-	defer rows.Close()
-
-	out := map[string]int{}
-	for rows.Next() {
-		vals, err := rows.Values()
-		if err != nil {
-			return nil, fmt.Errorf("failed to read daily_count row: %w", err)
-		}
-		var yr, mon int
-		days := map[int]int{} // day-of-month -> clicks, for this row
-		for i, fd := range rows.FieldDescriptions() {
-			switch name := string(fd.Name); {
-			case name == "yr":
-				yr = asInt(vals[i])
-			case name == "mon":
-				mon = asInt(vals[i])
-			case strings.HasPrefix(name, "d"):
-				if dom, convErr := strconv.Atoi(strings.TrimPrefix(name, "d")); convErr == nil {
-					if n := asInt(vals[i]); n != 0 {
-						days[dom] = n
-					}
-				}
-			}
-		}
-		for dom, n := range days {
-			out[fmt.Sprintf("%04d-%02d-%02d", yr, mon, dom)] = n
-		}
-	}
-	return out, rows.Err()
-}
-
-// wideRow reads the single counter row for key from one of the wide stats tables and
-// returns the non-zero columns as a map, stripping the given column-name prefix. table is
-// an internal constant, never user input.
-func wideRow(ctx context.Context, conn *pgxpool.Conn, table, key, prefix string) (map[string]int, error) {
-	rows, err := conn.Query(ctx, "SELECT * FROM "+table+" WHERE key = $1", key)
-	if err != nil {
-		return nil, fmt.Errorf("failed to query %s: %w", table, err)
-	}
-	defer rows.Close()
-
-	out := map[string]int{}
-	if !rows.Next() {
-		return out, rows.Err()
-	}
-	vals, err := rows.Values()
-	if err != nil {
-		return nil, fmt.Errorf("failed to read %s row: %w", table, err)
-	}
-	for i, fd := range rows.FieldDescriptions() {
-		name := string(fd.Name)
-		if name == "key" {
-			continue
-		}
-		if n := asInt(vals[i]); n != 0 {
-			out[strings.TrimPrefix(name, prefix)] = n
-		}
-	}
-	return out, rows.Err()
-}
-
-func asInt(v any) int {
-	switch n := v.(type) {
-	case int:
-		return n
-	case int32:
-		return int(n)
-	case int64:
-		return int(n)
-	default:
-		return 0
-	}
-}
-
-// asDate formats a DATE column value (pgx decodes it to time.Time) as "YYYY-MM-DD".
-func asDate(v any) string {
-	if t, ok := v.(time.Time); ok {
-		return t.Format("2006-01-02")
-	}
-	return ""
 }
 
 // CSV renders the stats as a tidy long-format table (dimension,bucket,count), suitable

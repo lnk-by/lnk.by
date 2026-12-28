@@ -2,15 +2,12 @@ package stats
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"sort"
-	"strings"
 	"time"
 	_ "time/tzdata" // IANA zones even where the OS has none (slim containers, Lambda)
 
 	"github.com/gofrs/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lnk.by/shared/db"
@@ -46,24 +43,29 @@ type Summary struct {
 	To          string `json:"to"`
 	TZ          string `json:"tz"`
 	HistoryFrom string `json:"historyFrom,omitempty"` // set when From was clamped by the plan's history limit
-	DimsSince   string `json:"dimsSince,omitempty"`   // first day breakdowns exist (they start with analytics v2)
 
 	Total int `json:"total"` // human clicks
 	Bots  int `json:"bots"`
+
+	// Visitors are the distinct anonymous visitor codes of the human clicks in range, and Returning those
+	// of them seen on an earlier day. A code lives one counting period, so a range spanning periods counts
+	// a person once per period (VisitorPeriods). Clicks without a code are not counted.
+	Visitors       int                 `json:"visitors"`
+	Returning      int                 `json:"returning"`
+	VisitorPeriods []VisitorPeriodSpan `json:"visitorPeriods,omitempty"` // the periods overlapping the range (one organization's)
 
 	ByDay      map[string]int            `json:"byDay,omitempty"`      // local date -> clicks
 	ByHour     map[string]int            `json:"byHour,omitempty"`     // local hour of day "00".."23" -> clicks
 	ByHourDate map[string][]int          `json:"byHourDate,omitempty"` // local date -> [24] clicks
 	Dims       map[string]map[string]int `json:"dims,omitempty"`       // dim -> value -> clicks
-	// DimsByDay splits the source (QR vs link), qr (code ref) and campaign tag breakdowns by day: dim -> value -> date
-	// -> clicks. Dates are local from DimsHourlySince on and UTC days before it. Only values in Dims appear,
-	// so a value folded into (other) there is folded here too.
+	// DimsByDay splits the source (QR vs link), qr (code ref) and campaign tag breakdowns (HourlyDims) by
+	// local date: dim -> value -> date -> clicks. Only values in Dims appear, so a value folded into (other)
+	// there is folded here too.
 	DimsByDay map[string]map[string]map[string]int `json:"dimsByDay,omitempty"`
 	// DimsByHourDate and DimsByHour are the same breakdowns by local date and hour ([24] clicks) and by
-	// local hour of day ("00".."23"), counted from DimsHourlySince on.
-	DimsByHourDate  map[string]map[string]map[string][]int `json:"dimsByHourDate,omitempty"`
-	DimsByHour      map[string]map[string]map[string]int   `json:"dimsByHour,omitempty"`
-	DimsHourlySince string                                 `json:"dimsHourlySince,omitempty"` // local date the hourly breakdowns start
+	// local hour of day ("00".."23").
+	DimsByHourDate map[string]map[string]map[string][]int `json:"dimsByHourDate,omitempty"`
+	DimsByHour     map[string]map[string]map[string]int   `json:"dimsByHour,omitempty"`
 
 	Links     []LinkClicks     `json:"links"`
 	LinkCount int              `json:"linkCount"` // links with clicks in range (Links may be cut to TopLinks)
@@ -81,7 +83,7 @@ type CampaignClicks struct {
 }
 
 // dailyDims are the breakdowns also returned per day and hour (DimsByDay, DimsByHourDate, DimsByHour), for
-// the time charts: the HourlyDims, which click_dim_hourly holds.
+// the time charts: the HourlyDims.
 var dailyDims = func() map[string]bool {
 	m := map[string]bool{}
 	for _, d := range HourlyDims {
@@ -135,34 +137,11 @@ func ParseRange(from, to, tz string) (time.Time, time.Time, *time.Location, erro
 	return f, t, loc, nil
 }
 
-// scopeCTE selects the scope's links: k(key, campaign_id). Arguments $1 org, $2 campaign, $3 no-campaign,
-// $4 keys (NULL = all).
-const scopeCTE = `k AS (
-	SELECT s.key, s.campaign_id FROM shorturl s
-	WHERE ($1::uuid IS NULL OR s.organization_id = $1)
-	  AND ($2::uuid IS NULL OR s.campaign_id = $2)
-	  AND (NOT $3::bool OR s.campaign_id IS NULL)
-	  AND ($4::text[] IS NULL OR s.key = ANY($4))
-)`
-
-// hoursCTE turns the scope's hourly rows (and bot rows) into one row per link and UTC hour, with the
-// hour as a timestamp in the viewer's zone: hrs(key, lt, n, bots). $5 zone, $6/$7 the UTC dates that can
-// hold the range, $8/$9 the local range [from, to+1day).
-func hoursCTE() string {
-	vals := make([]string, 24)
-	for h := 0; h < 24; h++ {
-		vals[h] = fmt.Sprintf("(%d, h.hour%02d, COALESCE(b.hour%02d, 0))", h, h, h)
-	}
-	return `hrs AS (
-	SELECT h.key, ((h.bucket_date + x.hr * interval '1 hour') AT TIME ZONE 'UTC') AT TIME ZONE $5 AS lt, x.n, x.bots
-	FROM hourly_count h
-	JOIN k ON k.key = h.key
-	LEFT JOIN bot_hourly_count b ON b.key = h.key AND b.bucket_date = h.bucket_date
-	CROSS JOIN LATERAL (VALUES ` + strings.Join(vals, ", ") + `) AS x(hr, n, bots)
-	WHERE h.bucket_date BETWEEN $6::date AND $7::date AND x.n > 0
-), r AS (
-	SELECT * FROM hrs WHERE lt >= $8::timestamp AND lt < $9::timestamp
-)`
+// VisitorPeriodSpan is one counting period of an organization.
+type VisitorPeriodSpan struct {
+	Period Period    `json:"period"`
+	From   time.Time `json:"from"`
+	To     time.Time `json:"to"`
 }
 
 // Summarize computes a Summary. levels: 1 totals, 2 +days, 3 +hours and breakdowns (the plan's statsLevel).
@@ -183,17 +162,7 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 	}
 	defer conn.Release()
 
-	var keys any // NULL = no key filter
-	if q.Keys != nil {
-		keys = q.Keys
-	}
-	end := q.To.AddDate(0, 0, 1)
-	// UTC dates whose hours can fall in the local range (zones are within ±14h of UTC).
-	args := []any{q.OrgID, q.CampaignID, q.NoCampaign, keys, q.Loc.String(),
-		q.From.UTC().AddDate(0, 0, -1).Format(time.DateOnly), end.UTC().Format(time.DateOnly),
-		q.From.Format("2006-01-02 15:04:05"), end.Format("2006-01-02 15:04:05")}
-	with := "WITH " + scopeCTE + ", " + hoursCTE()
-
+	with, args := clicksCTE(q.Scope), clickArgs(q)
 	if err := series(ctx, conn, with, args, out, level); err != nil {
 		return nil, err
 	}
@@ -202,14 +171,18 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 	}
 	switch {
 	case level >= 3:
-		if err := dims(ctx, conn, args, q, out, nil, true); err != nil {
+		if err := dims(ctx, conn, with, args, out, nil, true); err != nil {
 			return nil, err
 		}
-	case level >= 1 && q.QRStats:
+	case q.QRStats:
 		// QR statistics on their own: only the QR breakdowns, per day (hours need level 3)
-		if err := dims(ctx, conn, args, q, out, []string{DimSource, DimQR}, false); err != nil {
+		if err := dims(ctx, conn, with, args, out, []string{DimSource, DimQR}, false); err != nil {
 			return nil, err
 		}
+	}
+	// after the breakdowns: their maps are made there
+	if err := visitors(ctx, conn, q, out, level >= 3); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -217,24 +190,25 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 // series fills Total, Bots and (by level) the day and hour series.
 func series(ctx context.Context, conn *pgxpool.Conn, with string, args []any, out *Summary, level int) error {
 	rows, err := conn.Query(ctx, with+`
-SELECT to_char(lt, 'YYYY-MM-DD'), extract(hour FROM lt)::int, sum(n)::int, sum(bots)::int FROM r GROUP BY 1, 2`, args...)
+SELECT lt::date, extract(hour FROM lt)::int, count(*) FILTER (WHERE NOT bot), count(*) FILTER (WHERE bot)
+FROM c GROUP BY 1, 2`, args...)
 	if err != nil {
 		return fmt.Errorf("failed to query click series: %w", err)
 	}
 	defer rows.Close()
 	byHourDate := map[string][]int{}
 	for rows.Next() {
-		var date string
-		var hour, n, bots int
-		if err := rows.Scan(&date, &hour, &n, &bots); err != nil {
+		var day time.Time
+		var hour, humans, bots int
+		if err := rows.Scan(&day, &hour, &humans, &bots); err != nil {
 			return fmt.Errorf("failed to read click series: %w", err)
 		}
-		humans := max(n-bots, 0)
 		out.Total += humans
-		out.Bots += min(bots, n)
+		out.Bots += bots
 		if humans == 0 {
 			continue
 		}
+		date := day.Format(time.DateOnly)
 		if byHourDate[date] == nil {
 			byHourDate[date] = make([]int, 24)
 		}
@@ -268,8 +242,8 @@ SELECT to_char(lt, 'YYYY-MM-DD'), extract(hour FROM lt)::int, sum(n)::int, sum(b
 // perLink fills Links (busiest first, cut to top) and Campaigns.
 func perLink(ctx context.Context, conn *pgxpool.Conn, with string, args []any, out *Summary, top int) error {
 	rows, err := conn.Query(ctx, with+`
-SELECT r.key, k.campaign_id, sum(r.n - r.bots)::int AS c FROM r JOIN k ON k.key = r.key
-GROUP BY r.key, k.campaign_id HAVING sum(r.n - r.bots) > 0 ORDER BY c DESC, r.key`, args...)
+SELECT c.key, s.campaign_id, count(*)::int AS n FROM c JOIN shorturl s ON s.key = c.key
+WHERE NOT c.bot GROUP BY c.key, s.campaign_id ORDER BY n DESC, c.key`, args...)
 	if err != nil {
 		return fmt.Errorf("failed to query per-link clicks: %w", err)
 	}
@@ -308,40 +282,49 @@ GROUP BY r.key, k.campaign_id HAVING sum(r.n - r.bots) > 0 ORDER BY c DESC, r.ke
 	return nil
 }
 
-// dims fills the breakdowns. They are stored per UTC day, so the local range is read as UTC days; with a
-// non-UTC zone the edges can be off by the zone's offset. The source, qr and tag breakdowns are also stored per
-// UTC hour (click_dim_hourly, from migration 0035 on): from the first full day of those, their per-day
-// series is built from the hours in the viewer's zone, and their hour series come only from there.
+// dims fills the breakdowns (humans only): Dims for every dimension, and for the HourlyDims also the
+// series by local date (DimsByDay) and, with hours, by local date and hour and by hour of day.
 //
-// only limits the dims (nil = all); hours=false leaves the hour series out (DimsByHourDate, DimsByHour),
-// though the per-day series still come from the hours where they exist.
-func dims(ctx context.Context, conn *pgxpool.Conn, args []any, q SummaryQuery, out *Summary, only []string, hours bool) error {
-	dayArgs := append(append([]any{}, args[:4]...), q.From.Format(time.DateOnly), q.To.Format(time.DateOnly), only)
-	rows, err := conn.Query(ctx, "WITH "+scopeCTE+`
-SELECT d.dim, d.value, d.day, sum(d.clicks)::int FROM click_dim_daily d JOIN k ON k.key = d.key
-WHERE d.day BETWEEN $5::date AND $6::date AND ($7::text[] IS NULL OR d.dim = ANY($7)) GROUP BY 1, 2, 3`, dayArgs...)
+// only limits the dims (nil = all).
+func dims(ctx context.Context, conn *pgxpool.Conn, with string, args []any, out *Summary, only []string, hours bool) error {
+	var onlyArg any
+	if only != nil {
+		onlyArg = only
+	}
+	rows, err := conn.Query(ctx, with+`
+SELECT d.dim, d.value,
+       CASE WHEN d.dim = ANY($8) THEN c.lt::date END,
+       CASE WHEN d.dim = ANY($8) THEN extract(hour FROM c.lt)::int END,
+       count(*)::int
+FROM c `+dimsLateral+`
+WHERE NOT c.bot AND d.value IS NOT NULL AND ($9::text[] IS NULL OR d.dim = ANY($9))
+GROUP BY 1, 2, 3, 4`, append(append([]any{}, args...), HourlyDims, onlyArg)...)
 	if err != nil {
 		return fmt.Errorf("failed to query breakdowns: %w", err)
 	}
 	defer rows.Close()
-	type dayRow struct {
+	type cell struct {
 		dim, value string
-		day        time.Time
+		date       string
+		hour       int
 		n          int
 	}
 	all := map[string]map[string]int{}
-	var daily []dayRow // only the dims in dailyDims
+	var timed []cell
 	for rows.Next() {
-		var r dayRow
-		if err := rows.Scan(&r.dim, &r.value, &r.day, &r.n); err != nil {
+		var c cell
+		var day *time.Time
+		var hour *int
+		if err := rows.Scan(&c.dim, &c.value, &day, &hour, &c.n); err != nil {
 			return fmt.Errorf("failed to read breakdowns: %w", err)
 		}
-		if all[r.dim] == nil {
-			all[r.dim] = map[string]int{}
+		if all[c.dim] == nil {
+			all[c.dim] = map[string]int{}
 		}
-		all[r.dim][r.value] += r.n
-		if dailyDims[r.dim] {
-			daily = append(daily, r)
+		all[c.dim][c.value] += c.n
+		if day != nil && hour != nil {
+			c.date, c.hour = day.Format(time.DateOnly), *hour
+			timed = append(timed, c)
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -351,29 +334,13 @@ WHERE d.day BETWEEN $5::date AND $6::date AND ($7::text[] IS NULL OR d.dim = ANY
 	for dim, m := range all {
 		out.Dims[dim] = topN(m, maxDimValues)
 	}
-	// a value folded into (other) in Dims is folded in the series too (only a cut dim folds: a value can
-	// have hours in range while its UTC days are not)
+	// a value folded into (other) in Dims is folded in the series too
 	kept := func(dim, value string) string {
-		if _, ok := out.Dims[dim][value]; !ok && len(all[dim]) > maxDimValues {
+		if _, ok := out.Dims[dim][value]; !ok {
 			return ValueOther
 		}
 		return value
 	}
-
-	// the hourly breakdowns start with migration 0035; days before the first full one come from daily rows
-	var hoursSince *time.Time
-	if err := conn.QueryRow(ctx, "SELECT min(at) FROM click_dim_hourly").Scan(&hoursSince); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("failed to read hourly breakdown start: %w", err)
-	}
-	cutoff := time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) // no hourly rows: daily rows only
-	if hoursSince != nil {
-		cutoff = hoursSince.Truncate(24 * time.Hour)
-		if !cutoff.Equal(*hoursSince) {
-			cutoff = cutoff.AddDate(0, 0, 1)
-		}
-		out.DimsHourlySince = hoursSince.In(q.Loc).Format(time.DateOnly)
-	}
-
 	add3 := func(m map[string]map[string]map[string]int, dim, value, k string, n int) {
 		if m[dim] == nil {
 			m[dim] = map[string]map[string]int{}
@@ -384,70 +351,33 @@ WHERE d.day BETWEEN $5::date AND $6::date AND ($7::text[] IS NULL OR d.dim = ANY
 		m[dim][value][k] += n
 	}
 	byDay := map[string]map[string]map[string]int{}
-	for _, r := range daily {
-		if r.day.Before(cutoff) {
-			add3(byDay, r.dim, kept(r.dim, r.value), r.day.Format(time.DateOnly), r.n)
-		}
+	if hours {
+		out.DimsByHourDate = map[string]map[string]map[string][]int{}
+		out.DimsByHour = map[string]map[string]map[string]int{}
 	}
-
-	if hoursSince != nil {
-		hrs, err := conn.Query(ctx, "WITH "+scopeCTE+`, h AS (
-	SELECT h.dim, h.value, h.at, ((h.at AT TIME ZONE 'UTC') AT TIME ZONE $5) AS lt, h.clicks
-	FROM click_dim_hourly h JOIN k ON k.key = h.key
-	WHERE h.at >= $6::date AND h.at < $7::date + 1
-)
-SELECT dim, value, to_char(lt, 'YYYY-MM-DD'), extract(hour FROM lt)::int, at >= $10::timestamp, sum(clicks)::int
-FROM h WHERE lt >= $8::timestamp AND lt < $9::timestamp GROUP BY 1, 2, 3, 4, 5`,
-			append(append([]any{}, args...), cutoff.Format("2006-01-02 15:04:05"))...)
-		if err != nil {
-			return fmt.Errorf("failed to query hourly breakdowns: %w", err)
+	for _, c := range timed {
+		if !dailyDims[c.dim] {
+			continue
 		}
-		defer hrs.Close()
-		if hours {
-			out.DimsByHourDate = map[string]map[string]map[string][]int{}
-			out.DimsByHour = map[string]map[string]map[string]int{}
+		value := kept(c.dim, c.value)
+		add3(byDay, c.dim, value, c.date, c.n)
+		if !hours {
+			continue
 		}
-		for hrs.Next() {
-			var dim, value, date string
-			var hour, n int
-			var full bool
-			if err := hrs.Scan(&dim, &value, &date, &hour, &full, &n); err != nil {
-				return fmt.Errorf("failed to read hourly breakdowns: %w", err)
-			}
-			value = kept(dim, value)
-			if full {
-				add3(byDay, dim, value, date, n)
-			}
-			if !hours {
-				continue
-			}
-			if out.DimsByHourDate[dim] == nil {
-				out.DimsByHourDate[dim] = map[string]map[string][]int{}
-			}
-			if out.DimsByHourDate[dim][value] == nil {
-				out.DimsByHourDate[dim][value] = map[string][]int{}
-			}
-			if out.DimsByHourDate[dim][value][date] == nil {
-				out.DimsByHourDate[dim][value][date] = make([]int, 24)
-			}
-			out.DimsByHourDate[dim][value][date][hour] += n
-			add3(out.DimsByHour, dim, value, fmt.Sprintf("%02d", hour), n)
+		if out.DimsByHourDate[c.dim] == nil {
+			out.DimsByHourDate[c.dim] = map[string]map[string][]int{}
 		}
-		if err := hrs.Err(); err != nil {
-			return err
+		if out.DimsByHourDate[c.dim][value] == nil {
+			out.DimsByHourDate[c.dim][value] = map[string][]int{}
 		}
+		if out.DimsByHourDate[c.dim][value][c.date] == nil {
+			out.DimsByHourDate[c.dim][value][c.date] = make([]int, 24)
+		}
+		out.DimsByHourDate[c.dim][value][c.date][c.hour] += c.n
+		add3(out.DimsByHour, c.dim, value, fmt.Sprintf("%02d", c.hour), c.n)
 	}
 	if len(byDay) > 0 {
 		out.DimsByDay = byDay
-	}
-
-	var since *time.Time
-	switch err := conn.QueryRow(ctx, "SELECT min(day) FROM click_dim_daily").Scan(&since); {
-	case errors.Is(err, pgx.ErrNoRows):
-	case err != nil:
-		return fmt.Errorf("failed to read breakdown start: %w", err)
-	case since != nil:
-		out.DimsSince = since.Format(time.DateOnly)
 	}
 	return nil
 }
@@ -475,4 +405,152 @@ func topN(m map[string]int, n int) map[string]int {
 		}
 	}
 	return out
+}
+
+// visitors fills Visitors, Returning and VisitorPeriods and, with series, the DimVisitors "breakdown" by
+// local date, date and hour, and hour of day. A visitor is returning in a bucket when its code was first
+// seen on an earlier local day; the first sighting is looked for from the start of the earliest counting
+// period overlapping the range, as a code never outlives its period.
+func visitors(ctx context.Context, conn *pgxpool.Conn, q SummaryQuery, out *Summary, series bool) error {
+	args := clickArgs(q)
+	from, to := args[5].(time.Time), args[6].(time.Time)
+	spans, lookback, err := visitorSpans(ctx, conn, q.OrgID, from, to)
+	if err != nil {
+		return err
+	}
+	if q.OrgID != nil {
+		out.VisitorPeriods = spans
+	}
+	keyFilter := ""
+	if q.CampaignID != nil || q.NoCampaign || q.Keys != nil {
+		keyFilter = " AND e.key IN (SELECT key FROM k)"
+	}
+	rows, err := conn.Query(ctx, clicksCTE(q.Scope)+`, fs AS (
+	SELECT e.visitor, min((e.ts AT TIME ZONE $5)::date) AS first_day
+	FROM click_event e
+	WHERE e.ts >= $8 AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1) AND NOT e.bot AND e.visitor IS NOT NULL`+keyFilter+`
+	GROUP BY e.visitor
+), v AS (
+	SELECT c.lt::date AS d, extract(hour FROM c.lt)::int AS h, c.visitor, fs.first_day < c.lt::date AS ret
+	FROM c JOIN fs ON fs.visitor = c.visitor
+	WHERE NOT c.bot
+)
+SELECT GROUPING(d, h), d, h, count(DISTINCT visitor)::int, (count(DISTINCT visitor) FILTER (WHERE ret))::int
+FROM v GROUP BY GROUPING SETS ((d, h), (d), (h), ())`, append(args, lookback)...)
+	if err != nil {
+		return fmt.Errorf("failed to query visitors: %w", err)
+	}
+	defer rows.Close()
+	type cell struct{ unique, returning int }
+	byDay, byHour := map[string]cell{}, map[int]cell{}
+	byHourDate := map[string]map[int]cell{}
+	for rows.Next() {
+		var grouping int
+		var d *time.Time
+		var h *int
+		var c cell
+		if err := rows.Scan(&grouping, &d, &h, &c.unique, &c.returning); err != nil {
+			return fmt.Errorf("failed to read visitors: %w", err)
+		}
+		switch grouping { // a bit per column left out of the grouping: d = 2, h = 1
+		case 0:
+			date := d.Format(time.DateOnly)
+			if byHourDate[date] == nil {
+				byHourDate[date] = map[int]cell{}
+			}
+			byHourDate[date][*h] = c
+		case 1:
+			byDay[d.Format(time.DateOnly)] = c
+		case 2:
+			byHour[*h] = c
+		case 3:
+			out.Visitors, out.Returning = c.unique, c.returning
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !series || out.Visitors == 0 {
+		return nil
+	}
+	if out.Dims == nil {
+		out.Dims = map[string]map[string]int{}
+	}
+	out.Dims[DimVisitors] = map[string]int{ValueUnique: out.Visitors, ValueReturning: out.Returning}
+	if out.DimsByDay == nil {
+		out.DimsByDay = map[string]map[string]map[string]int{}
+	}
+	if out.DimsByHourDate == nil {
+		out.DimsByHourDate = map[string]map[string]map[string][]int{}
+	}
+	if out.DimsByHour == nil {
+		out.DimsByHour = map[string]map[string]map[string]int{}
+	}
+	days := map[string]map[string]int{ValueUnique: {}, ValueReturning: {}}
+	for date, c := range byDay {
+		days[ValueUnique][date] = c.unique
+		if c.returning > 0 {
+			days[ValueReturning][date] = c.returning
+		}
+	}
+	out.DimsByDay[DimVisitors] = days
+	hourDates := map[string]map[string][]int{ValueUnique: {}, ValueReturning: {}}
+	for date, hours := range byHourDate {
+		u, r := make([]int, 24), make([]int, 24)
+		for h, c := range hours {
+			u[h], r[h] = c.unique, c.returning
+		}
+		hourDates[ValueUnique][date], hourDates[ValueReturning][date] = u, r
+	}
+	out.DimsByHourDate[DimVisitors] = hourDates
+	hours := map[string]map[string]int{ValueUnique: {}, ValueReturning: {}}
+	for h, c := range byHour {
+		hours[ValueUnique][fmt.Sprintf("%02d", h)] = c.unique
+		if c.returning > 0 {
+			hours[ValueReturning][fmt.Sprintf("%02d", h)] = c.returning
+		}
+	}
+	out.DimsByHour[DimVisitors] = hours
+	return nil
+}
+
+// visitorSpans lists an organization's counting periods overlapping [from, to) and the start of the earliest
+// (for the platform, nil, only that start), never more than a year before from.
+func visitorSpans(ctx context.Context, conn *pgxpool.Conn, org *uuid.UUID, from, to time.Time) ([]VisitorPeriodSpan, time.Time, error) {
+	lookback := from
+	if org == nil { // the platform: only the earliest start matters
+		var earliest *time.Time
+		if err := conn.QueryRow(ctx, "SELECT min(starts_at) FROM visitor_secret WHERE starts_at < $2 AND ends_at > $1", from, to).Scan(&earliest); err != nil {
+			return nil, lookback, fmt.Errorf("failed to read visitor periods: %w", err)
+		}
+		if earliest != nil && earliest.Before(lookback) {
+			lookback = *earliest
+		}
+		if limit := from.AddDate(-1, 0, 0); lookback.Before(limit) {
+			lookback = limit
+		}
+		return nil, lookback, nil
+	}
+	rows, err := conn.Query(ctx, `SELECT period, starts_at, ends_at FROM visitor_secret
+		WHERE org_id = $1 AND starts_at < $3 AND ends_at > $2
+		ORDER BY starts_at`, org, from, to)
+	if err != nil {
+		return nil, lookback, fmt.Errorf("failed to read visitor periods: %w", err)
+	}
+	defer rows.Close()
+	var out []VisitorPeriodSpan
+	for rows.Next() {
+		var sp VisitorPeriodSpan
+		if err := rows.Scan(&sp.Period, &sp.From, &sp.To); err != nil {
+			return nil, lookback, err
+		}
+		if sp.From.Before(lookback) {
+			lookback = sp.From
+		}
+		out = append(out, sp)
+	}
+	if earliest := from.AddDate(-1, 0, 0); lookback.Before(earliest) {
+		lookback = earliest
+	}
+	return out, lookback, rows.Err()
 }

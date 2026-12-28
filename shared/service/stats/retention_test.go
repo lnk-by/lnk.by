@@ -1,0 +1,93 @@
+package stats
+
+import (
+	"bufio"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/gofrs/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/lnk.by/shared/service/audit"
+	testdb "github.com/lnk.by/shared/test/db"
+)
+
+// TestRetention: a month past the longest finite plan history (+ grace) is folded into archived_clicks and
+// dropped; an unlimited plan's clicks are archived first, and without an archive the month is kept.
+func TestRetention(t *testing.T) {
+	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "click_archive"}, func() {
+		ctx := context.Background()
+		free, unlimited := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
+		exec(t, `INSERT INTO organization (id, name, plan, status) VALUES ($1, 'Free', 0, 'active'), ($2, 'Enterprise', 3, 'active')`, free, unlimited)
+		exec(t, `INSERT INTO shorturl (key, target, organization_id, archived_clicks) VALUES
+			('f', 'https://e.x', $1, 4), ('u', 'https://e.x', $2, 0)`, free, unlimited)
+
+		// with 30 days of history + 30 of grace, a month that ended 3 months ago has expired; partitions are
+		// created relative to the real clock, so "now" is today
+		now := time.Now().UTC()
+		month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+		old := month.AddDate(0, -4, 9).Add(8 * time.Hour)
+		recent := now.AddDate(0, 0, -5)
+		oldName := "click_event_y" + old.Format("2006m01")
+		require.NoError(t, EnsurePartition(ctx, old))
+		defer exec(t, "DROP TABLE IF EXISTS "+oldName)
+		clicks(t, 2, "f", free, old, false, "x.com", "")
+		clicks(t, 3, "u", unlimited, old, false, "x.com", "flyer")
+		clicks(t, 1, "f", free, recent, false, "x.com", "")
+
+		// no archive: the June month holds an unlimited plan's clicks, so it is kept
+		rep, err := RunRetention(ctx, RetentionConfig{AheadMonths: 2}, now)
+		require.NoError(t, err)
+		assert.Equal(t, []string{old.Format("2006-01")}, rep.Kept)
+		assert.Equal(t, 5, testdb.ScanInt(t, "SELECT count(*) FROM "+oldName))
+
+		dir := t.TempDir()
+		store := audit.NewFileStore(dir)
+		rep, err = RunRetention(ctx, RetentionConfig{Store: store, AheadMonths: 2}, now)
+		require.NoError(t, err)
+		assert.Equal(t, []string{old.Format("2006-01")}, rep.Dropped)
+		assert.Empty(t, rep.Kept)
+		assert.Equal(t, 1, rep.Files)
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1", oldName))
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM click_event"), "the recent click is kept")
+		// lifetime totals keep counting the dropped clicks
+		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT archived_clicks FROM shorturl WHERE key = 'f'"))
+		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT archived_clicks FROM shorturl WHERE key = 'u'"))
+		s, err := Retrieve(ctx, "f", time.Time{})
+		require.NoError(t, err)
+		assert.Equal(t, 7, s.Total)
+		// the unlimited plan's clicks are in the archive, recorded and verified
+		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT clicks FROM click_archive WHERE org_id = $1 AND month = $2::date", unlimited, month.AddDate(0, -4, 0).Format(time.DateOnly)))
+		f, err := os.Open(filepath.Join(dir, ArchiveKey(old, unlimited)))
+		require.NoError(t, err)
+		defer func() { _ = f.Close() }()
+		gz, err := gzip.NewReader(f)
+		require.NoError(t, err)
+		sc := bufio.NewScanner(gz)
+		var lines []ArchivedClick
+		for sc.Scan() {
+			var c ArchivedClick
+			require.NoError(t, json.Unmarshal(sc.Bytes(), &c))
+			lines = append(lines, c)
+		}
+		require.Len(t, lines, 3)
+		assert.Equal(t, "u", lines[0].Key)
+		assert.True(t, old.Equal(lines[0].TS))
+		require.NotNil(t, lines[0].QR)
+		assert.Equal(t, "flyer", *lines[0].QR)
+		// partitions are kept two months ahead
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1",
+			"click_event_y"+time.Now().UTC().AddDate(0, 2, 0).Format("2006m01")))
+
+		// a second run has nothing left to do
+		rep, err = RunRetention(ctx, RetentionConfig{Store: store, AheadMonths: 2}, now)
+		require.NoError(t, err)
+		assert.Empty(t, rep.Dropped)
+	})
+}

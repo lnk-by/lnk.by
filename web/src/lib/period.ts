@@ -129,11 +129,13 @@ export function points(r: Range, g: Granularity, byDay: Record<string, number> =
   const values: number[] = [];
   const ticks: (string | undefined)[] = [];
   if (g === "hour") {
+    // one day: hours only (the date is in the range, and a comparison line drawn here isn't that date)
+    const oneDay = dates.length === 1;
     for (const d of dates) {
       for (let h = 0; h < 24; h++) {
         labels.push(`${d} ${pad2(h)}:00`);
         values.push(byHourDate[d]?.[h] ?? 0);
-        ticks.push(h === 0 ? d.slice(5) : h % 6 === 0 ? pad2(h) : undefined);
+        ticks.push(h === 0 && !oneDay ? d.slice(5) : h % 6 === 0 ? pad2(h) : undefined);
       }
     }
     return { labels, ticks, values };

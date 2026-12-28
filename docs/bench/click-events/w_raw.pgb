@@ -1,0 +1,4 @@
+\set r random_zipfian(1, 5000, 1.01)
+\set c random(1, 20)
+\set v random(0, 2000000)
+INSERT INTO click_event VALUES (now(), md5('l' || :r)::uuid, md5('o' || CASE WHEN :r::int IN (2,3) OR :r::int % 4 = 0 THEN 1 ELSE 2 + (:r::int * 7919) % 199 END)::uuid, NULL, (ARRAY['US','DE','GB','FR','IN','BR','IL','CA','JP','NL','ES','IT','PL','UA','AU','MX','SE','TR','KR','AR'])[:c::int], (ARRAY[NULL,'google.com','t.co','facebook.com','linkedin.com'])[1 + :c::int % 5], (:c::int % 4)::smallint, decode(lpad(to_hex(:v::bigint + 7), 16, '0'), 'hex'), decode(lpad(to_hex(:v::bigint), 16, '0'), 'hex'));

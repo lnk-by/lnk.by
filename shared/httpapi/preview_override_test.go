@@ -27,8 +27,7 @@ import (
 func TestEditableLinkPreview(t *testing.T) {
 	dir := t.TempDir()
 	defer landingpage.SetStore(landingpage.SetStore(landingpage.NewFileStore(dir)))
-	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "link_preview", "link_preview_override",
-		"total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	tables := []string{"customer", "organization", "membership", "platform_role", "sealed_context", "shorturl", "link_preview", "link_preview_override", "click_event"}
 	testdb.WithTables(t, tables, func() {
 		alice := login(t, "alice@prev.test")
 		org := createOrg(t, alice, "PrevCorp")
@@ -128,7 +127,7 @@ func TestEditableLinkPreview(t *testing.T) {
 }
 
 var previewOverrideTables = []string{"customer", "organization", "membership", "platform_role", "sealed_context", "landingpage", "shorturl",
-	"link_preview", "link_preview_override", "total_count", "daily_count", "hourly_count", "useragent_count", "country_count"}
+	"link_preview", "link_preview_override", "click_event"}
 
 // previewOverrideLink creates a plain link (unresolvable target → a generated card) and waits for its
 // background capture, returning the key.

@@ -149,7 +149,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router := gin.New()
 	configureTrustedProxies(router)
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: isInternal}), gin.Recovery(), auditRequestMiddleware,
-		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router))
+		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router), pagePlacementMiddleware)
 	router.RemoveExtraSlash = true
 
 	if os.Getenv("AUTH_MODE") == "dev" {
@@ -683,6 +683,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// Click statistics of the active org (or a campaign / set of links in it), or of the whole platform
 	// (?platform=1, superadmin), over a date range in the viewer's time zone. See docs/ANALYTICS.md.
 	statsScopeRoute(router, "/stats/summary", statsSummary)
+	statsScopeRoute(router, "/stats/totals", statsTotals)
 	// The same scope as granular rows (links, daily, hourly, breakdowns) as CSV, JSON or a ZIP of CSVs.
 	statsScopeRoute(router, "/stats/export", statsExport)
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
@@ -693,6 +694,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	})
 	// The owner's custom preview (title/description/image) over the captured one.
 	registerPreviewOverrideRoutes(router)
+	registerVisitorRoutes(router)
 	// Batch-read cached previews for the links on the Links page: GET /link-previews?keys=a,b,c
 	router.GET("/link-previews", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -761,6 +763,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			if err := landingpage.Publish(c.Request.Context(), p); err != nil {
 				return err
 			}
+			p.URL = ownerPageURL(p)
 			go refreshLandingPagePreviews(p, orgScope)
 			return nil
 		})
@@ -1008,6 +1011,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	registerNotificationRoutes(router)
 
 	router.GET("/go/:id", redirect)
+	// A landing page behind a password, after the link's unlock (private_pages.go).
+	registerPrivatePageRoutes(router)
 	// The password form of a protected link posts back to the link itself (docs/LINK_PASSWORD.md).
 	router.POST("/go/:id", redirect)
 
@@ -1408,7 +1413,7 @@ func createLandingPage(c *gin.Context) {
 // withPageURL annotates a retrieved page with the public path to its baked static HTML (no
 // I/O — the config now travels with the row, so reads need no store round-trip).
 func withPageURL(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
-	p.URL = landingpage.BakedURL(p.ID)
+	p.URL = ownerPageURL(p) // a private page: the owners' view path with a view token
 	return p, nil
 }
 
@@ -1596,18 +1601,24 @@ func shortURLStats(c *gin.Context) {
 		respond(c, http.StatusOK, nil, err) // 404 if not owned by the active org / not found
 		return
 	}
-	st, err := stats.Retrieve(ctx, key)
+	// Enforce the plan SERVER-SIDE (the UI gate alone is bypassable via the API): the series start at the
+	// org's history limit (statsHistoryDays) and detail above its statsLevel is stripped. Superadmin and
+	// personal links are ungated.
+	level, since := 3, time.Time{}
+	if !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
+		if ent, e := entitlement.ForOrg(ctx, *su.OrganizationID); e == nil {
+			level = ent.StatsLevel
+			if !entitlement.Unlimited(ent.StatsHistoryDays) {
+				since = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -ent.StatsHistoryDays)
+			}
+		}
+	}
+	st, err := stats.Retrieve(ctx, key, since)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	// Enforce the plan's stats depth SERVER-SIDE (the UI gate alone is bypassable via the API):
-	// strip detail above the org's entitled statsLevel. Superadmin and personal links are ungated.
-	if !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
-		if ent, e := entitlement.ForOrg(ctx, *su.OrganizationID); e == nil {
-			gateStats(st, ent.StatsLevel)
-		}
-	}
+	gateStats(st, level)
 	if c.Query("format") == "csv" {
 		data, err := stats.CSV(st)
 		if err != nil {
@@ -1636,26 +1647,11 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 		respond(c, http.StatusOK, nil, err)
 		return q, 0, false
 	}
-	q = stats.SummaryQuery{Scope: stats.Scope{OrgID: org}, From: from, To: to, Loc: loc, HistoryDays: -1}
-	switch camp := c.Query("campaign"); camp {
-	case "":
-	case "none":
-		q.NoCampaign = true
-	default:
-		id, err := uuid.FromString(camp)
-		if err != nil {
-			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
-			return q, 0, false
-		}
-		q.CampaignID = &id
+	scope, ok := statsScope(c, org)
+	if !ok {
+		return q, 0, false
 	}
-	if keys := strings.TrimSpace(c.Query("keys")); keys != "" {
-		q.Keys = strings.Split(keys, ",")
-		if len(q.Keys) > maxSummaryKeys {
-			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
-			return q, 0, false
-		}
-	}
+	q = stats.SummaryQuery{Scope: scope, From: from, To: to, Loc: loc, HistoryDays: -1}
 	level, q.QRStats = 3, true
 	if org != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
@@ -1666,6 +1662,55 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 		level, q.HistoryDays, q.QRStats = ent.StatsLevel, ent.StatsHistoryDays, ent.QRStats
 	}
 	return q, level, true
+}
+
+// statsScope reads the narrowing of a stats scope: ?campaign=<uuid>|none and ?keys=a,b (at most
+// maxSummaryKeys), within org (nil = the platform).
+func statsScope(c *gin.Context, org *uuid.UUID) (stats.Scope, bool) {
+	s := stats.Scope{OrgID: org}
+	switch camp := c.Query("campaign"); camp {
+	case "":
+	case "none":
+		s.NoCampaign = true
+	default:
+		id, err := uuid.FromString(camp)
+		if err != nil {
+			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
+			return s, false
+		}
+		s.CampaignID = &id
+	}
+	if keys := strings.TrimSpace(c.Query("keys")); keys != "" {
+		s.Keys = strings.Split(keys, ",")
+		if len(s.Keys) > maxSummaryKeys {
+			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
+			return s, false
+		}
+	}
+	return s, true
+}
+
+// statsTotals returns {"totals": {key: lifetime clicks}} for every link of the scope (as /stats/summary's),
+// what GET /shorturls/:id/stats reports as total, in one call: for link lists. A plan below statsLevel 1
+// sees no totals (an empty map), as the per-link endpoint reports 0.
+func statsTotals(c *gin.Context, org *uuid.UUID) {
+	scope, ok := statsScope(c, org)
+	if !ok {
+		return
+	}
+	if org != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if ent.StatsLevel < 1 {
+			respond(c, http.StatusOK, gin.H{"totals": map[string]int{}}, nil)
+			return
+		}
+	}
+	totals, err := stats.Totals(c.Request.Context(), scope)
+	respond(c, http.StatusOK, gin.H{"totals": totals}, err)
 }
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {
@@ -2599,6 +2644,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxApiTokens", b.MaxAPITokens, org.MaxAPITokens),
 		over("maxNotificationSubscriptions", b.MaxNotificationSubscriptions, org.MaxNotificationSubscriptions),
 		over("auditDays", b.AuditDays, org.AuditDays),
+		over("maxVisitorPeriodDays", b.MaxVisitorPeriodDays, org.MaxVisitorPeriodDays),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
@@ -3213,16 +3259,7 @@ func jsonErrorHandler(c *gin.Context) {
 
 func redirect(c *gin.Context) {
 	key := c.Param("id")
-	// UTC, to match stats.Process (which derives the day/hour counter columns from the
-	// UTC event timestamp). Using local time here would check a different column than
-	// the one the increment writes, breaking per-day/per-hour limits on non-UTC servers.
-	now := time.Now().UTC()
-	dayCol := fmt.Sprintf("d%02d", now.Day())
-	hourCol := fmt.Sprintf("hour%02d", now.Hour())
-	year := strconv.Itoa(now.Year())
-	month := strconv.Itoa(int(now.Month()))
-	date := now.Format("2006-01-02")
-	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key, dayCol, hourCol, year, month, date)
+	url, err := service.RetrieveValue(c.Request.Context(), shorturl.RetrieveValidSQL, key)
 	if err != nil {
 		// The link didn't resolve. If a preview crawler hit an EXPIRED link, drop its cached preview +
 		// thumbnail (lazy storage hygiene for links still being shared). Crawler-gated so bogus-key /
@@ -3280,8 +3317,10 @@ func redirect(c *gin.Context) {
 		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
 		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
 	case url.LandingPageID != nil:
-		// Carry the entry key so an interstitial page can resolve its CTA's onward target (and, for a
-		// protected link, the unlock token the target lookup asks for).
+		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
+		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
+		// link, the unlock token the target lookup and /p ask for).
+		dest = url.PageDestination(c.Request.Context())
 		dest += "?s=" + url.Key
 		if unlockToken != "" {
 			dest += "&u=" + neturl.QueryEscape(unlockToken)

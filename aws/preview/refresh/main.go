@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/lnk.by/aws/adapter"
+	"github.com/lnk.by/aws/s3client"
 	"github.com/lnk.by/shared/service/preview"
 )
 
@@ -30,5 +31,7 @@ func refresh(ctx context.Context) (preview.RefreshSummary, error) {
 }
 
 func main() {
+	// re-hosted preview images go to the page store, S3 (S3_BUCKET) by default
+	s3client.InitializeFromEnvironment(context.Background())
 	adapter.LambdaMain(refresh)
 }

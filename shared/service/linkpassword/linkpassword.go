@@ -23,6 +23,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/ratelimit"
 	"github.com/lnk.by/shared/service/landingpage"
@@ -330,6 +331,64 @@ func Gate(v Visit, lock Lock, now time.Time) Result {
 	exp := now.Add(remember)
 	token := Sign(v.Key, lock.Version, exp)
 	return Result{Unlocked: true, Token: token, SetCookie: Cookie(v.Key, token, exp, remember, v.Secure)}
+}
+
+// URLTokenTTL bounds how long after the unlock the token in a page's address (?u=) still opens the
+// page (Unlocked): long enough to load it and switch its language, short enough that a forwarded
+// address stops working soon. The unlock cookie is what keeps a visitor in for longer.
+const URLTokenTTL = 15 * time.Minute
+
+// Unlocked reports whether a visitor of a protected link may see what is behind it (its private landing
+// page, served at /p) without the form: a valid unlock cookie, checked as Gate checks it, or a valid
+// unlock token from the page's address minted at most URLTokenTTL ago (a link that asks every time sets
+// no cookie, and a browser may refuse it).
+func Unlocked(key string, lock Lock, cookie, urlToken string, now time.Time) bool {
+	remember := lock.remember()
+	if cookie != "" && Verify(cookie, key, lock.Version, now) && !tokenExp(cookie).After(now.Add(remember)) {
+		return true
+	}
+	if urlToken == "" || !Verify(urlToken, key, lock.Version, now) {
+		return false
+	}
+	life := remember
+	if life == 0 {
+		life = tokenOnlyTTL
+	}
+	exp := tokenExp(urlToken)
+	issued := exp.Add(-life)
+	return !exp.After(now.Add(life)) && !issued.Before(now.Add(-URLTokenTTL))
+}
+
+// PageViewTTL is how long a page view token (SignPageView) lasts.
+const PageViewTTL = 12 * time.Hour
+
+const pageViewVersion = "pv1"
+
+func pageViewMAC(id uuid.UUID, exp int64) string {
+	h := hmac.New(sha256.New, secret())
+	_, _ = fmt.Fprintf(h, "page-view\x00%s\x00%d", id, exp)
+	return base64.RawURLEncoding.EncodeToString(h.Sum(nil))
+}
+
+// SignPageView returns a token that opens the private landing page id at /p without a link's password,
+// valid until exp: the page's owners get it in the page's URL from the API (they are signed in there;
+// a plain link opened in a new tab carries no credentials).
+func SignPageView(id uuid.UUID, exp time.Time) string {
+	e := exp.Unix()
+	return pageViewVersion + "." + strconv.FormatInt(e, 10) + "." + pageViewMAC(id, e)
+}
+
+// VerifyPageView reports whether token is a valid, unexpired page view token for page id.
+func VerifyPageView(token string, id uuid.UUID, now time.Time) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[0] != pageViewVersion {
+		return false
+	}
+	exp, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || now.Unix() >= exp {
+		return false
+	}
+	return hmac.Equal([]byte(parts[2]), []byte(pageViewMAC(id, exp)))
 }
 
 // formRenderer returns the password form for this visit: the link's custom password page when it has

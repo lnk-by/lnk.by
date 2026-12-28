@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lnk.by/shared/db"
 	testdb "github.com/lnk.by/shared/test/db"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -62,51 +61,43 @@ const (
 	botUA    = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
 )
 
-// dimCounts returns value -> clicks for one dim of a key on a day.
-func dimCounts(t *testing.T, key, day, dim string) map[string]int {
-	conn, err := db.Get(context.Background())
-	require.NoError(t, err)
-	defer conn.Release()
-	rows, err := conn.Query(context.Background(),
-		"SELECT value, clicks FROM click_dim_daily WHERE key = $1 AND day = $2::date AND dim = $3", key, day, dim)
-	require.NoError(t, err)
-	defer rows.Close()
-	out := map[string]int{}
-	for rows.Next() {
-		var v string
-		var n int
-		require.NoError(t, rows.Scan(&v, &n))
-		out[v] = n
-	}
-	return out
+func TestClickOf(t *testing.T) {
+	qr := " Flyer "
+	c := ClickOf(Event{Key: "k", UserAgent: chromeUA, Referer: "https://t.co/x", Country: " de ", QR: &qr,
+		Ref: "News Letter", UTMSource: "Mail", Timestamp: time.Date(2026, 3, 15, 14, 30, 0, 0, time.FixedZone("x", 3600))})
+	assert.Equal(t, time.Date(2026, 3, 15, 13, 30, 0, 0, time.UTC), c.TS)
+	assert.False(t, c.Bot)
+	assert.Equal(t, "DE", c.Country)
+	assert.Equal(t, "x.com", c.Referrer)
+	assert.Equal(t, []string{"desktop", "windows", "chrome"}, []string{c.Device, c.OS, c.Browser})
+	require.NotNil(t, c.QR)
+	assert.Equal(t, "flyer", *c.QR)
+	assert.Equal(t, "news-letter", c.Ref)
+	assert.Equal(t, "mail", c.UTMSource)
+
+	c = ClickOf(Event{Key: "k", UserAgent: botUA})
+	assert.True(t, c.Bot)
+	assert.Equal(t, CountryUnknown, c.Country)
+	assert.Equal(t, ValueDirect, c.Referrer)
+	assert.Nil(t, c.QR)
 }
 
-func seedCounters(t *testing.T, key string) {
-	conn, err := db.Get(context.Background())
+// dimCounts returns value -> human clicks for one dimension of a key, from the summary.
+func dimCounts(t *testing.T, key, dim string) map[string]int {
+	s, err := Summarize(context.Background(), SummaryQuery{Scope: Scope{Keys: []string{key}},
+		From: time.Now().UTC().AddDate(0, 0, -1), To: time.Now().UTC(), Loc: time.UTC, HistoryDays: -1}, 3)
 	require.NoError(t, err)
-	defer conn.Release()
-	for _, tbl := range []string{"total_count", "useragent_count", "country_count"} {
-		_, err := conn.Exec(context.Background(), "INSERT INTO "+tbl+" (key) VALUES ($1)", key)
-		require.NoError(t, err)
-	}
+	return s.Dims[dim]
 }
 
 func TestProcessRecordsDims(t *testing.T) {
-	tables := append([]string{"qr_code", "shorturl"}, countTables...)
-	testdb.WithTables(t, tables, func() {
+	testdb.WithTables(t, []string{"qr_code", "shorturl", "click_event"}, func() {
 		ctx := context.Background()
 		const key = "dims1"
-		seedCounters(t, key)
-		conn, err := db.Get(ctx)
-		require.NoError(t, err)
-		_, err = conn.Exec(ctx, "INSERT INTO shorturl (key, target) VALUES ($1, 'https://example.com')", key)
-		require.NoError(t, err)
-		_, err = conn.Exec(ctx, "INSERT INTO qr_code (id, key, ref) VALUES (gen_random_uuid(), $1, 'flyer')", key)
-		require.NoError(t, err)
-		conn.Release()
+		exec(t, "INSERT INTO shorturl (key, target) VALUES ($1, 'https://example.com')", key)
+		exec(t, "INSERT INTO qr_code (id, key, ref) VALUES (gen_random_uuid(), $1, 'flyer')", key)
 
 		now := time.Now().UTC()
-		day := now.Format(time.DateOnly)
 		flyer, stranger := "flyer", "poster"
 		clicks := []Event{
 			{Referer: "https://t.co/x", Ref: "Newsletter", UTMSource: "mail"},
@@ -123,47 +114,38 @@ func TestProcessRecordsDims(t *testing.T) {
 			require.NoError(t, Process(ctx, e))
 		}
 
-		// every click still counts for limits
-		assert.Equal(t, 5, testdb.ScanInt(t, "SELECT total FROM total_count WHERE key = $1", key))
-		// the bot went to bot_hourly_count only
-		assert.Equal(t, 1, testdb.ScanInt(t, fmt.Sprintf("SELECT hour%02d FROM bot_hourly_count WHERE key = $1", now.Hour()), key))
-		assert.Equal(t, map[string]int{"x.com": 2, ValueDirect: 2}, dimCounts(t, key, day, DimReferrer))
-		assert.Equal(t, map[string]int{"link": 2, "qr": 2}, dimCounts(t, key, day, DimSource))
-		assert.Equal(t, map[string]int{"flyer": 1, ValueUnknown: 1}, dimCounts(t, key, day, DimQR))
-		assert.Equal(t, map[string]int{"newsletter": 1}, dimCounts(t, key, day, DimRef))
-		// QR vs link, the code ref and the tags are also kept per UTC hour; other dims are not
-		hour := now.Truncate(time.Hour).Format("2006-01-02 15:04:05")
-		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'source' AND value = 'qr'", key, hour))
-		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'source' AND value = 'link'", key, hour))
-		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'qr' AND value = $3", key, hour, ValueUnknown))
-		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'ref' AND value = 'newsletter'", key, hour))
-		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT clicks FROM click_dim_hourly WHERE key = $1 AND at = $2::timestamp AND dim = 'utm_source' AND value = 'mail'", key, hour))
-		assert.Equal(t, 8, testdb.ScanInt(t, "SELECT sum(clicks)::int FROM click_dim_hourly WHERE key = $1", key)) // 4 source + 2 qr + ref + utm_source
-		assert.Equal(t, map[string]int{"mail": 1}, dimCounts(t, key, day, DimUTMSource))
-		assert.Equal(t, map[string]int{"UNKNOWN": 3, "DE": 1}, dimCounts(t, key, day, DimCountry))
-		assert.Equal(t, map[string]int{"desktop": 4}, dimCounts(t, key, day, DimDevice))
-		assert.Equal(t, map[string]int{"windows": 4}, dimCounts(t, key, day, DimOS))
-		assert.Equal(t, map[string]int{"chrome": 4}, dimCounts(t, key, day, DimBrowser))
+		// one row per click, bots included (they count for limits), no IP kept
+		assert.Equal(t, 5, testdb.ScanInt(t, "SELECT count(*) FROM click_event WHERE key = $1", key))
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM click_event WHERE key = $1 AND bot", key))
+		// an unregistered QR ref is stored as (unknown)
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM click_event WHERE key = $1 AND qr = $2", key, ValueUnknown))
+
+		// the breakdowns count humans only
+		assert.Equal(t, map[string]int{"x.com": 2, ValueDirect: 2}, dimCounts(t, key, DimReferrer))
+		assert.Equal(t, map[string]int{"link": 2, "qr": 2}, dimCounts(t, key, DimSource))
+		assert.Equal(t, map[string]int{"flyer": 1, ValueUnknown: 1}, dimCounts(t, key, DimQR))
+		assert.Equal(t, map[string]int{"newsletter": 1}, dimCounts(t, key, DimRef))
+		assert.Equal(t, map[string]int{"mail": 1}, dimCounts(t, key, DimUTMSource))
+		assert.Equal(t, map[string]int{"UNKNOWN": 3, "DE": 1}, dimCounts(t, key, DimCountry))
+		assert.Equal(t, map[string]int{"desktop": 4}, dimCounts(t, key, DimDevice))
+		assert.Equal(t, map[string]int{"windows": 4}, dimCounts(t, key, DimOS))
+		assert.Equal(t, map[string]int{"chrome": 4}, dimCounts(t, key, DimBrowser))
 	})
 }
 
-func TestProcessCapsDistinctValues(t *testing.T) {
-	testdb.WithTables(t, countTables, func() {
+func TestBreakdownFoldsLongTail(t *testing.T) {
+	testdb.WithTables(t, []string{"shorturl", "click_event"}, func() {
 		ctx := context.Background()
 		const key = "cap1"
-		seedCounters(t, key)
+		exec(t, "INSERT INTO shorturl (key, target) VALUES ($1, 'https://example.com')", key)
 		now := time.Now().UTC()
-		for i := 0; i < maxDistinctPerDay+5; i++ {
-			require.NoError(t, Process(ctx, Event{Key: key, Timestamp: now, UserAgent: chromeUA, Ref: fmt.Sprintf("r%d", i)}))
+		for i := 0; i < maxDimValues+5; i++ {
+			require.NoError(t, Process(ctx, Event{Key: key, Timestamp: now, UserAgent: chromeUA, Ref: fmt.Sprintf("r%03d", i)}))
 		}
-		refs := dimCounts(t, key, now.Format(time.DateOnly), DimRef)
-		assert.Len(t, refs, maxDistinctPerDay+1) // the cap, plus (other)
-		assert.Equal(t, 5, refs[ValueOther])
-		// the hourly rows fold the same way, so visitor-made tags cannot grow them without bound
-		assert.Equal(t, maxDistinctPerDay+1, testdb.ScanInt(t, "SELECT count(*)::int FROM click_dim_hourly WHERE key = $1 AND dim = 'ref'", key))
-		assert.Equal(t, 5, testdb.ScanInt(t, "SELECT sum(clicks)::int FROM click_dim_hourly WHERE key = $1 AND dim = 'ref' AND value = $2", key, ValueOther))
-		// an existing value keeps counting past the cap
-		require.NoError(t, Process(ctx, Event{Key: key, Timestamp: now, UserAgent: chromeUA, Ref: "r0"}))
-		assert.Equal(t, 2, dimCounts(t, key, now.Format(time.DateOnly), DimRef)["r0"])
+		require.NoError(t, Process(ctx, Event{Key: key, Timestamp: now, UserAgent: chromeUA, Ref: "r000"}))
+		refs := dimCounts(t, key, DimRef)
+		assert.Len(t, refs, maxDimValues+1) // the top values, plus (other)
+		assert.Equal(t, 2, refs["r000"])
+		assert.Equal(t, 5, refs[ValueOther]) // r100..r104
 	})
 }

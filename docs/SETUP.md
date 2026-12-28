@@ -41,8 +41,13 @@ An interactive wizard (`lnkby setup` / `./setup.sh`) that writes `server/.env`:
   / facebook / linkedin; Apple needs `OAUTH_APPLE_CLIENT_ID` + `_TEAM_ID` + `_KEY_ID` + `_PRIVATE_KEY`.
   Register each provider's redirect URI as `${APP_BASE_URL}/auth/oauth/<provider>/callback`.
 - **Deployment/proxy (optional):** `TRUSTED_PROXIES`, `TRUSTED_PLATFORM`, `GEO_COUNTRY_HEADER`.
-- **Stats retention (optional):** `STATS_PURGE_INTERVAL` (default `24h`, `off` to disable): deletes click stats
-  older than each org's plan allows.
+- **Stats retention (optional):** `STATS_PURGE_INTERVAL` (default `24h`, `off` to disable) runs the click job:
+  it creates monthly `click_event` partitions ahead and drops months past the longest plan history, after adding
+  their clicks to the links' lifetime totals. `CLICK_ARCHIVE` (`s3://bucket/prefix/` or `file:///dir/`) receives
+  the clicks of plans that keep stats without limit before their month is dropped. Unset: such months are kept
+  (docs/CLICK_EVENTS.md).
+- **Visitor codes (optional):** `VISITOR_KEY` encrypts the per-period secrets behind the anonymous visitor
+  codes (unique / returning visitors). Unset: a key derived from `SESSION_SECRET` is used.
 
 ## Two tiers (same script, different hardening)
 

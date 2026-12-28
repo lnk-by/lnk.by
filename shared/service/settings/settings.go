@@ -35,6 +35,8 @@ const (
 	KindPercent Kind = "percent"
 	// KindCurrencies is a comma-separated list of ISO-4217 codes, e.g. "USD,ILS".
 	KindCurrencies Kind = "currencies"
+	// KindChoice is one of the setting's Options.
+	KindChoice Kind = "choice"
 )
 
 // Setting keys (also the DB primary keys).
@@ -49,6 +51,9 @@ const (
 	KeyAnnualDiscount      = "billing.annual_discount_percent"
 	KeyMaxCombinedDiscount = "billing.max_combined_discount"
 	KeyBillingCurrencies   = "billing.currencies"
+
+	// Visitor counting period default (docs/CLICK_EVENTS.md, "Visitors").
+	KeyVisitorPeriod = "visitors.period"
 )
 
 // Def describes a known setting.
@@ -62,6 +67,8 @@ type Def struct {
 	Help    string `json:"help,omitempty"`
 	// Optional: the value may be empty (not set).
 	Optional bool `json:"optional,omitempty"`
+	// Options are the allowed values of a KindChoice setting, in display order.
+	Options []string `json:"options,omitempty"`
 }
 
 // Catalog is the fixed set of editable settings.
@@ -73,6 +80,7 @@ var Catalog = []Def{
 	{Key: KeyShortURLBase, Label: "Short-URL base domain", Kind: KindString, EnvKey: "SHORT_URL_BASE", Default: "", Help: "The domain shown in short links, e.g. lnk.by."},
 	{Key: KeyAnnualDiscount, Label: "Annual billing discount, %", Kind: KindPercent, Default: "17", Help: "How much less a year costs than 12 months; 17% is shown as \"2 months free\"."},
 	{Key: KeyMaxCombinedDiscount, Label: "Max combined discount, %", Kind: KindPercent, Optional: true, Default: "", Help: "Cap on the total discount when a personal price and a promo code both apply. Empty = no cap."},
+	{Key: KeyVisitorPeriod, Label: "Visitor counting period (default)", Kind: KindChoice, Options: []string{"day", "week", "month", "quarter", "year"}, Default: "month", Help: "How long an anonymous visitor code stays the same, for organizations that keep the default. Longer counts unique visitors over longer ranges; shorter links less together. Never longer than an organization's plan allows."},
 	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
 }
 
@@ -171,6 +179,14 @@ func validate(d Def, value string) error {
 			if c != "" && !currencyRe.MatchString(c) {
 				return fmt.Errorf("%w: %q is not a currency code (e.g. USD)", service.ErrValidation, c)
 			}
+		}
+	case KindChoice:
+		ok := false
+		for _, o := range d.Options {
+			ok = ok || value == o
+		}
+		if !ok {
+			return fmt.Errorf("%w: expected one of %s", service.ErrValidation, strings.Join(d.Options, ", "))
 		}
 	case KindEmail:
 		if _, err := mail.ParseAddress(value); err != nil {

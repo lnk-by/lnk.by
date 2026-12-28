@@ -1,3 +1,4 @@
+import type { VisitorPeriod } from "../lib/visitors";
 // Hand-written API types for the endpoints the app uses today.
 //
 // These mirror shared/httpapi/openapi.yaml. Once the toolchain is installed, run
@@ -116,6 +117,17 @@ export interface PreviewSettings {
   effectiveDays: number;
 }
 
+// An organization's visitor counting period (docs/CLICK_EVENTS.md, "Visitors"). period: null = the
+// platform default; effective = the choice (or default) cut to the plan's planMax.
+export interface VisitorSettings {
+  period: VisitorPeriod | null;
+  platformDefault: VisitorPeriod;
+  planMax: VisitorPeriod;
+  effective: VisitorPeriod;
+  currentFrom?: string; // the open period (absent before its first click)
+  currentTo?: string;
+}
+
 export interface Customer {
   id: string;
   email: string;
@@ -228,8 +240,9 @@ export interface PendingInvitation {
 export interface Setting {
   key: string;
   label: string;
-  kind: "string" | "duration" | "bool" | "email" | "percent" | "currencies";
+  kind: "string" | "duration" | "bool" | "email" | "percent" | "currencies" | "choice";
   optional?: boolean;
+  options?: string[]; // the allowed values of a "choice" setting
   secret: boolean;
   default: string;
   help?: string;
@@ -303,6 +316,7 @@ export interface Entitlements {
   linkPasswords: boolean; // may protect a short link with a password
   maxNotificationSubscriptions: number; // notification subscriptions (webhooks, chat) per org; 0 = none, -1 = unlimited
   auditDays: number; // days of the organization's audit log its admins see; 0 = no audit view, -1 = unlimited
+  maxVisitorPeriodDays: number; // longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -358,6 +372,7 @@ export interface EntitlementBundle {
   linkPasswords: boolean | null;
   maxNotificationSubscriptions: number | null;
   auditDays: number | null;
+  maxVisitorPeriodDays: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -393,19 +408,21 @@ export interface StatsSummary {
   to: string;
   tz: string;
   historyFrom?: string; // set when `from` was clamped by the plan's history limit
-  dimsSince?: string; // first day breakdowns were recorded
   total: number;
   bots: number;
+  // distinct anonymous visitors of the human clicks (counted per counting period) and those seen on an earlier day
+  visitors: number;
+  returning: number;
+  visitorPeriods?: { period: VisitorPeriod; from: string; to: string }[]; // one organization's scope only
   byDay?: Record<string, number>;
   byHour?: Record<string, number>;
   byHourDate?: Record<string, number[]>;
   dims?: Record<string, Record<string, number>>;
-  // source and qr only, dim -> value -> ...: per date (local from dimsHourlySince on, UTC days before),
-  // per local date and hour, per local hour of day
+  // source, qr and the campaign tags, dim -> value -> ...: per local date, per local date and hour,
+  // per local hour of day
   dimsByDay?: Record<string, Record<string, Record<string, number>>>;
   dimsByHourDate?: Record<string, Record<string, Record<string, number[]>>>;
   dimsByHour?: Record<string, Record<string, Record<string, number>>>;
-  dimsHourlySince?: string;
   links: { key: string; clicks: number }[];
   linkCount: number;
   campaigns: { id: string | null; clicks: number }[];
@@ -466,7 +483,8 @@ export interface LandingPage {
   customerId: string | null;
   routerId: string | null; // a router whose branches become the page's buttons
   status: Status;
-  url?: string; // public path to the baked static HTML
+  url?: string; // where the page opens: its public baked HTML, or for a private page the app's view path with a view token
+  private?: boolean; // a password-protected link points at it: served by the app after the link's unlock, not publicly
   createdAt: string;
   updatedAt: string;
 }

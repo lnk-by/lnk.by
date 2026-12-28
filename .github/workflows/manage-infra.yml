@@ -281,39 +281,31 @@ jobs:
           echo "Waiting for bucket $BUCKET_NAME to be ready..."
           aws s3api wait bucket-exists --bucket "$BUCKET_NAME"
 
-          # Disable block public access
+          # Public access comes from the bucket policy only (docs/AWS_S3.md): ACL-based public access stays
+          # blocked (nothing uses ACLs), the policy may grant public reads.
           aws s3api put-public-access-block \
             --bucket "$BUCKET_NAME" \
-            --public-access-block-configuration BlockPublicAcls=false,IgnorePublicAcls=false,BlockPublicPolicy=false,RestrictPublicBuckets=false
+            --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=false,RestrictPublicBuckets=false
 
-          # Add bucket policy for public read
+          # Public READ of what visitors and crawlers fetch directly, nothing else: no public listing (it would
+          # reveal every page id and short-link key) and no public write. Anything else put in the bucket
+          # stays private; the lambdas reach it through their own roles (docs/AWS_IAM.md).
           aws s3api put-bucket-policy \
             --bucket "$BUCKET_NAME" \
             --policy '{
               "Version": "2012-10-17",
               "Statement": [
                 {
-                  "Sid": "AllowPublicReadAndList",
+                  "Sid": "PublicReadSiteContent",
                   "Effect": "Allow",
                   "Principal": "*",
-                  "Action": [
-                    "s3:ListBucket",
-                    "s3:GetObject"
-                  ],
+                  "Action": "s3:GetObject",
                   "Resource": [
-                    "arn:aws:s3:::'"$BUCKET_NAME"'",
-                    "arn:aws:s3:::'"$BUCKET_NAME"'/*"
+                    "arn:aws:s3:::'"$BUCKET_NAME"'/ui/*",
+                    "arn:aws:s3:::'"$BUCKET_NAME"'/landingpages/pages/*",
+                    "arn:aws:s3:::'"$BUCKET_NAME"'/landingpages/images/*",
+                    "arn:aws:s3:::'"$BUCKET_NAME"'/landingpages/templates/*"
                   ]
-                },
-                {
-                  "Sid": "AllowPublicWriteToLandingPagesConf",
-                  "Effect": "Allow",
-                  "Principal": "*",
-                  "Action": [
-                    "s3:GetObject",
-                    "s3:PutObject"
-                  ],
-                  "Resource": "arn:aws:s3:::'"$BUCKET_NAME"'/landingpages/conf/*"
                 }
               ]
             }'

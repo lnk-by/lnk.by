@@ -31,8 +31,8 @@ func AnonymousFlagged(ctx context.Context) (int, error) {
 	return n, err
 }
 
-// RecordDaily bumps the platform-wide flagged-attempt counter for the UTC day of t. Same UPDATE-first
-// upsert as the click daily_count, but global (one row per year/month). Best-effort.
+// RecordDaily bumps the platform-wide flagged-attempt counter for the UTC day of t: an UPDATE-first upsert
+// of one row per year/month with a column per day. Best-effort.
 func RecordDaily(ctx context.Context, t time.Time) error {
 	u := t.UTC()
 	col := fmt.Sprintf("d%02d", u.Day())
