@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { claimSettled, clearReferral, pendingClaim } from "../lib/referral";
@@ -136,6 +136,21 @@ export default function AppShell() {
     window.setTimeout(() => setToast((cur) => (cur === message ? null : cur)), 3000);
   }
 
+  // Publish the topbar's real height as --topbar-h so the sticky sidebar sits right under it and fills
+  // the rest of the viewport, even when the bar wraps to two lines (long email, narrow window, etc.).
+  const appRef = useRef<HTMLDivElement>(null);
+  const topbarRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const app = appRef.current;
+    const bar = topbarRef.current;
+    if (!app || !bar || typeof ResizeObserver === "undefined") return;
+    const apply = () => app.style.setProperty("--topbar-h", `${bar.offsetHeight}px`);
+    apply();
+    const ro = new ResizeObserver(apply);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
+
   useEffect(() => {
     if (!isLoggedIn) {
       setMe(null);
@@ -150,8 +165,8 @@ export default function AppShell() {
   }, [isLoggedIn, email]);
 
   return (
-    <div className={"app" + (wide ? " app-wide" : "")}>
-      <header className="topbar">
+    <div ref={appRef} className={"app" + (wide ? " app-wide" : "")}>
+      <header ref={topbarRef} className="topbar">
         <span className="brand">
           lnk<span className="dot">.</span>by
         </span>
