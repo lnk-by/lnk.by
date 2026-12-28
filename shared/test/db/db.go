@@ -14,6 +14,7 @@ import (
 
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lnk.by/shared/db"
 	"github.com/stretchr/testify/assert"
 )
@@ -162,9 +163,28 @@ func runSQLFile(ctx context.Context, conn *pgx.Conn, path string) error {
 	return err
 }
 
+// truncateTable empties a table. The server under test does some work in the
+// background after a request returns (a new link's preview is fetched and
+// stored asynchronously), and that write can still be in flight when a test
+// cleans up. Its insert and this TRUNCATE ... CASCADE lock the same tables in
+// opposite order, so Postgres may abort one of them as a deadlock (40P01) or a
+// lock timeout (55P03). Retry those: the background write finishes (or fails
+// on the missing row) within moments.
 func truncateTable(t *testing.T, table string) {
-	_, err := conn.Exec(t.Context(), fmt.Sprintf("TRUNCATE TABLE %s RESTART IDENTITY CASCADE", table))
+	stmt := fmt.Sprintf("TRUNCATE TABLE %s RESTART IDENTITY CASCADE", table)
+	var err error
+	for attempt := 0; attempt < 5; attempt++ {
+		if _, err = conn.Exec(t.Context(), stmt); err == nil || !retryableLockError(err) {
+			break
+		}
+		time.Sleep(time.Duration(50*(attempt+1)) * time.Millisecond)
+	}
 	assert.NoError(t, err)
+}
+
+func retryableLockError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "55P03")
 }
 
 // ScanInt runs a single-row, single-column query and returns the int result.
