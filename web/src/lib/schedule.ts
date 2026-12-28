@@ -42,6 +42,8 @@ export interface BranchUI {
   v: 1;
   attrCel: string; // the visitor-attribute condition (os/device/…), "" = any visitor
   schedule: Schedule | null;
+  // the branch's share of a random traffic split, in percent (auto routers; see splitConditions)
+  split?: number | null;
 }
 
 export function isBranchUI(ui: unknown): ui is BranchUI {

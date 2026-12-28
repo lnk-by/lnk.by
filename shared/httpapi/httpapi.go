@@ -3314,8 +3314,15 @@ func redirect(c *gin.Context) {
 	switch {
 	case url.RouterID != nil:
 		// Transparent station: evaluate the router against this request and follow the chain.
+		visitor, fresh := visitorID(c)
 		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
-		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
+		rc.Visitor = visitor
+		res := routersvc.ResolveURL(c.Request.Context(), url, rc)
+		dest = res.URL
+		if res.UsedRnd && fresh {
+			// a split router (docs/FLOWS.md): keep the visitor in the same branch on their next visit
+			http.SetCookie(c.Writer, routing.VisitorCookieFor(visitor, isHTTPS(c)))
+		}
 	case url.LandingPageID != nil:
 		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
 		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
@@ -3337,6 +3344,19 @@ func redirect(c *gin.Context) {
 	c.Redirect(status, dest)
 }
 
+// visitorID returns the visitor id from the lnk_v cookie, or a fresh one (fresh=true) when there is none.
+func visitorID(c *gin.Context) (id string, fresh bool) {
+	if v, err := c.Cookie(routing.VisitorCookie); err == nil && routing.ValidVisitorID(v) {
+		return v, false
+	}
+	return routing.NewVisitorID(), true
+}
+
+// isHTTPS reports whether the client reached us over HTTPS (directly or through a TLS-terminating proxy).
+func isHTTPS(c *gin.Context) bool {
+	return c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+}
+
 // gatePassword runs the password gate (linkpassword.Gate) for a protected link. ok=false means the
 // response (form, crawler card or error) has been written; ok=true means the visitor is unlocked and
 // the redirect continues — with the unlock cookie already set after a successful form POST.
@@ -3352,7 +3372,7 @@ func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, 
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		password = c.PostForm(linkpassword.FormField)
 	}
-	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	secure := isHTTPS(c)
 	scheme := "http"
 	if secure {
 		scheme = "https"

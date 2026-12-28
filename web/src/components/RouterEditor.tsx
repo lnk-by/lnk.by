@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { ConditionEditor } from "./ConditionEditor";
 import { ScheduleEditor } from "./ScheduleEditor";
 import { emptySchedule, isBranchUI, isSchedule, scheduleSummary, scheduleToCEL, type Schedule } from "../lib/schedule";
+import { splitConditions, splitTotals } from "../lib/split";
 import { useEscape } from "../lib/useEscape";
 import type { ShortURL } from "../api/types";
 import { t } from "../lib/i18n";
@@ -12,7 +13,11 @@ interface Row {
   targetKey: string;
   conditionCel: string;
   schedule: Schedule | null; // when set, this branch's condition is authored via the ScheduleEditor
+  split: number | null; // auto mode: this rule's share of a random traffic split, in percent
 }
+
+// splitGroup keys the rules that split together: those with the same other conditions.
+const splitGroup = (r: Row) => `${r.conditionCel.trim()}|${r.schedule ? JSON.stringify(r.schedule) : ""}`;
 
 // RouterEditor edits a router's branches. In "pick" mode (a link-hub page) each branch is a button;
 // a condition shows it only to matching visitors. In "auto" mode (a transparent smart link) the
@@ -62,12 +67,12 @@ export function RouterEditor({
             // stores the bare Schedule; anything else is attribute/raw CEL with no schedule.
             const ui = b.conditionUi;
             if (isBranchUI(ui)) {
-              return { label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: ui.attrCel ?? "", schedule: ui.schedule ?? null };
+              return { label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: ui.attrCel ?? "", schedule: ui.schedule ?? null, split: ui.split ?? null };
             }
             if (isSchedule(ui)) {
-              return { label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: "", schedule: ui };
+              return { label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: "", schedule: ui, split: null };
             }
-            return { label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: b.conditionCel ?? "", schedule: null };
+            return { label: b.label ?? "", targetKey: b.targetKey ?? "", conditionCel: b.conditionCel ?? "", schedule: null, split: null };
           }));
         }
       } catch (e) {
@@ -82,7 +87,15 @@ export function RouterEditor({
   }, [routerId]);
 
   const setRow = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-  const addRow = () => setRows((rs) => [...rs, { label: "", targetKey: "", conditionCel: "", schedule: null }]);
+  const splitting = mode === "auto" && rows.some((r) => r.split != null);
+  const addRow = () => setRows((rs) => [...rs, { label: "", targetKey: "", conditionCel: "", schedule: null, split: splitting ? 0 : null }]);
+  // Turning the split on gives every rule an even share (editable); turning it off drops the shares.
+  const toggleSplit = () =>
+    setRows((rs) => {
+      if (rs.some((r) => r.split != null)) return rs.map((r) => ({ ...r, split: null }));
+      const share = Math.floor(100 / Math.max(rs.length + 1, 2)); // leave a share for the fallback
+      return rs.map((r) => ({ ...r, split: share }));
+    });
   const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
   const move = (i: number, d: number) =>
     setRows((rs) => {
@@ -99,6 +112,12 @@ export function RouterEditor({
       setError(t("Give every button a label."));
       return;
     }
+    const splitRows = clean.map((r) => ({ split: mode === "auto" ? r.split : null, group: splitGroup(r) }));
+    if (splitTotals(splitRows).some((g) => g.total > 100)) {
+      setError(t("The traffic shares add up to more than 100%."));
+      return;
+    }
+    const splitCels = splitConditions(splitRows);
     setSaving(true);
     setError(null);
     try {
@@ -107,15 +126,19 @@ export function RouterEditor({
         mode,
         // No separate "otherwise": an auto route falls back to the entry link's own target.
         defaultTargetKey: null,
-        branches: clean.map((r) => {
-          // A branch ANDs its attribute condition with its schedule (either may be empty). Each half is
-          // parenthesised before the AND so a top-level `||` in one can't bind across the other.
+        branches: clean.map((r, i) => {
+          // A branch ANDs its attribute condition, its schedule and its traffic share (any may be empty).
+          // Each part is parenthesised before the AND so a top-level `||` in one can't bind across another.
           const attrCel = r.conditionCel.trim();
           const schedCel = r.schedule ? scheduleToCEL(r.schedule) : "";
-          const cel = attrCel && schedCel ? `(${attrCel}) && (${schedCel})` : attrCel || schedCel;
-          // condition_ui carries the structured schedule only when present (an attribute-only branch
-          // round-trips from its CEL); it keeps attrCel so the two halves separate again on reopen.
-          const conditionUi = r.schedule ? { kind: "branch" as const, v: 1 as const, attrCel, schedule: r.schedule } : undefined;
+          const parts = [attrCel, schedCel, splitCels[i] ?? ""].filter(Boolean);
+          const cel = parts.length > 1 ? parts.map((p) => `(${p})`).join(" && ") : parts[0] ?? "";
+          // condition_ui carries the structured schedule / share only when present (an attribute-only
+          // branch round-trips from its CEL); it keeps attrCel so the parts separate again on reopen.
+          const split = splitCels[i] ? r.split : null;
+          const conditionUi = r.schedule || split != null
+            ? { kind: "branch" as const, v: 1 as const, attrCel, schedule: r.schedule, split }
+            : undefined;
           return { label: r.label.trim(), targetKey: r.targetKey, conditionCel: cel || null, conditionUi };
         }),
       };
@@ -171,6 +194,23 @@ export function RouterEditor({
                       <option value="">{t("Choose a short link…")}</option>
                       {linkOptions}
                     </select>
+                    {splitting && (
+                      <label className="split-share" title={t("Share of this link's visitors sent here at random")}>
+                        <input
+                          className="fld-input"
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          dir="ltr"
+                          value={row.split ?? ""}
+                          placeholder="—"
+                          onChange={(e) => setRow(i, { split: e.target.value === "" ? null : Math.max(0, Math.min(100, Math.round(Number(e.target.value)))) })}
+                          aria-label={t("Traffic share, %")}
+                        />
+                        <span>%</span>
+                      </label>
+                    )}
                     {mode === "pick" && row.schedule && scheduleToCEL(row.schedule) && (
                       <span className="sched-chip" title={t("This button shows only during these times")}>{scheduleSummary(row.schedule)}</span>
                     )}
@@ -190,7 +230,15 @@ export function RouterEditor({
                   )}
                 </div>
               ))}
-              <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? t("+ Add rule") : t("+ Add link")}</button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? t("+ Add rule") : t("+ Add link")}</button>
+                {mode === "auto" && (
+                  <button className="btn btn-ghost btn-sm" onClick={toggleSplit} aria-pressed={splitting}>
+                    {splitting ? t("Stop splitting traffic") : t("⚖ Split traffic (A/B)")}
+                  </button>
+                )}
+              </div>
+              {splitting && <SplitSummary rows={rows} />}
               {mode === "auto" && (
                 <div className="default-row">
                   <div className="default-head">{t("Otherwise →")} {entryTarget ? <span className="default-fallback" dir="ltr">{entryTarget}</span> : <span className="default-fallback">{t("this link's own target")}</span>}</div>
@@ -209,6 +257,24 @@ export function RouterEditor({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// SplitSummary explains the split: each group's shares, and where the rest of the traffic goes.
+function SplitSummary({ rows }: { rows: Row[] }) {
+  const groups = splitTotals(rows.filter((r) => r.targetKey).map((r) => ({ split: r.split, group: splitGroup(r) })));
+  return (
+    <div className="cond-any split-summary">
+      <div>{t("Each visitor gets one random number per route, kept between visits, so the shares are exact: a rule with a share takes that part of the matching visitors, in order.")}</div>
+      {groups.map((g, i) => (
+        <div key={i} className={g.total > 100 ? "err" : undefined}>
+          {(groups.length > 1 ? `${g.group.split("|")[0] || t("Any visitor")}: ` : "") +
+            (g.total > 100
+              ? t("the shares add up to {total}% — more than 100%.", { total: g.total })
+              : t("{total}% split; the remaining {rest}% go to the next rules or the fallback.", { total: g.total, rest: 100 - g.total }))}
+        </div>
+      ))}
     </div>
   );
 }

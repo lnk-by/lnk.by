@@ -108,11 +108,24 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 	}
 
 	location := url.Destination()
+	var cookies []string
 	switch {
 	case url.RouterID != nil:
 		// Transparent station: evaluate the router against this request and follow the chain.
+		visitor := routing.VisitorFromCookieHeader(strings.Join(req.Cookies, "; ") + "; " + req.Headers["cookie"])
+		fresh := visitor == ""
+		if fresh {
+			visitor = routing.NewVisitorID()
+		}
 		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
-		location = router.ResolveURL(ctx, url, rc)
+		rc.Visitor = visitor
+		res := router.ResolveURL(ctx, url, rc)
+		location = res.URL
+		if res.UsedRnd && fresh {
+			// a split router (docs/FLOWS.md): keep the visitor in the same branch on their next visit
+			// (API Gateway is HTTPS-only)
+			cookies = append(cookies, routing.VisitorCookieFor(visitor, true).String())
+		}
 	case url.LandingPageID != nil:
 		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
 		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
@@ -144,8 +157,9 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		},
 	}
 	if unlock.SetCookie != nil {
-		resp.Cookies = []string{unlock.SetCookie.String()}
+		cookies = append(cookies, unlock.SetCookie.String())
 	}
+	resp.Cookies = cookies
 	return resp, nil
 }
 

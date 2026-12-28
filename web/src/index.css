@@ -1231,3 +1231,8 @@ fieldset.plain legend { font-weight: 600; margin-bottom: 8px; }
 @media (max-width: 760px) { .wizard-split { grid-template-columns: 1fr; } }
 .preview-box { margin-top: 8px; }
 tr.clickable { cursor: pointer; }
+
+/* router editor: a rule's share of a random traffic split */
+.split-share { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.split-share input { width: 72px; }
+.split-summary { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }

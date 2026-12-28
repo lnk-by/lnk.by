@@ -19,6 +19,7 @@ const celVars = (): { name: string; hint: string }[] => [
   { name: "hour", hint: t("0–23, UTC (number)") },
   { name: "now", hint: t("request time — now.getHours(), now.getDayOfWeek() …") },
   { name: "tz", hint: t("visitor's zone, approx. from country ('' → UTC)") },
+  { name: "rnd", hint: t("random 0–1, the same for every rule of this route and sticky per visitor (rnd < 0.3 → 30%)") },
 ];
 
 // The operator authors conditions in their own browser, so an explicit zone defaults to their local
