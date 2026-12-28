@@ -94,15 +94,17 @@ func RenewDue(ctx context.Context, now time.Time) (int, error) {
 
 func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) error {
 	q := sub.Quote
-	// 0. a fixed term whose last payment is behind it ends (a customer's cancellation wins: to Free)
-	if sub.TermReached() && !(sub.Status == StatusActive && sub.CancelAtEnd) {
+	// 0. the customer's cancellation: active at the renewal date, or past due at the next retry (a
+	// cancelled subscription is not charged again); it wins over a fixed term: to Free
+	if sub.CancelAtEnd {
+		return endWith(ctx, tx, sub, FreePlan, "subscription canceled")
+	}
+	// 1. a fixed term whose last payment is behind it ends
+	if sub.TermReached() {
 		return endTerm(ctx, tx, sub, now)
 	}
 	if sub.Status == StatusActive {
-		// 1. a cancellation or a scheduled change takes effect
-		if sub.CancelAtEnd {
-			return end(ctx, tx, sub, FreePlan)
-		}
+		// 2. a scheduled change takes effect
 		if sub.PendingPlan != nil || sub.PendingPeriod != nil {
 			if sub.PendingPlan != nil {
 				sub.Plan = *sub.PendingPlan
@@ -118,7 +120,7 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 				return err
 			}
 		}
-		// 2. the new price: catalog, personal price and promo as of now
+		// 3. the new price: catalog, personal price and promo as of now
 		var err error
 		if q, err = quoteIn(ctx, tx, &sub.OrgID, sub.Plan, sub.Currency, sub.Period, now); err != nil {
 			slog.Warn("billing: can't price a renewal", "subscription", sub.ID, "error", err)
@@ -140,12 +142,12 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 		return renewed(ctx, tx, sub, q, nil, now)
 	}
 
-	// 3. charge it
+	// 4. charge it
 	prov, err := providerFor(sub.Provider)
 	if err != nil {
 		return err
 	}
-	key := fmt.Sprintf("%s:%d:%d", sub.ID, sub.PeriodEnd.Unix(), sub.RetryCount)
+	key := renewalKey(sub)
 	pid, err := insertPayment(ctx, tx, sub.OrgID, &sub.ID, KindRenewal, q, q.AmountMinor, prov.Name(), &key, nil)
 	if err != nil {
 		return err
@@ -160,7 +162,7 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 	if err != nil {
 		r = payment.Result{Status: payment.StatusFailed, Message: err.Error()}
 	}
-	// 4. move the period forward, or schedule a retry
+	// 5. move the period forward, or schedule a retry
 	switch r.Status {
 	case payment.StatusSucceeded:
 		if err := finishPayment(ctx, tx, pid, "succeeded", r.ProviderRef, ""); err != nil {

@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -645,21 +648,27 @@ func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 		if p.Status != "pending" {
 			return nil
 		}
+		// a renewal or upgrade whose subscription has ended (fixed term, cancellation, refund-and-cancel,
+		// last failed retry) or has moved on to another period since the charge started: the payment is
+		// finalized as reported, but the subscription is left alone
+		sub, stale, err := subscriptionFor(ctx, tx, p)
+		if err != nil {
+			return err
+		}
 		switch ev.Type {
 		case payment.CheckoutSucceeded, payment.PaymentSucceeded:
+			if stale {
+				return paidAfterEnd(ctx, tx, p, sub, ev.ProviderRef)
+			}
 			if err := finishPayment(ctx, tx, p.ID, "succeeded", ev.ProviderRef, ""); err != nil {
 				return err
 			}
-			return paid(ctx, tx, p, ev, now)
+			return paid(ctx, tx, p, sub, ev, now)
 		case payment.CheckoutFailed, payment.PaymentFailed:
 			if err := finishPayment(ctx, tx, p.ID, "failed", ev.ProviderRef, ev.Message); err != nil {
 				return err
 			}
-			if p.Kind == KindRenewal && p.Subscription != nil {
-				sub, err := loadSubscriptionByID(ctx, tx, *p.Subscription)
-				if err != nil || sub == nil {
-					return err
-				}
+			if p.Kind == KindRenewal && sub != nil && !stale {
 				return renewalFailed(ctx, tx, sub, now)
 			}
 			return nil
@@ -670,8 +679,82 @@ func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 	})
 }
 
-// paid applies a succeeded payment.
-func paid(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time.Time) error {
+// PaidAfterEndMessage is the note on a payment that succeeded after its subscription had ended (or had
+// moved on to another period): the money was taken but nothing was applied, so it should be refunded.
+const PaidAfterEndMessage = "Paid after the subscription ended; nothing was applied. Refund this payment."
+
+// subscriptionFor loads and locks the subscription a renewal or upgrade payment belongs to (nil for other
+// kinds). stale reports one the payment can no longer apply to: the subscription is gone or no longer
+// active/past due, or (a renewal) its renewal date is no longer the one the payment was charged for — the
+// subscription was renewed by another payment, or ended and was started again by a new checkout.
+func subscriptionFor(ctx context.Context, tx pgx.Tx, p *Payment) (*Subscription, bool, error) {
+	if p.Kind != KindRenewal && p.Kind != KindProration {
+		return nil, false, nil
+	}
+	if p.Subscription == nil {
+		return nil, false, fmt.Errorf("%s payment %v has no subscription", p.Kind, p.ID)
+	}
+	sub, err := loadSubscriptionByID(ctx, tx, *p.Subscription)
+	if err != nil {
+		return nil, false, err
+	}
+	if !sub.Live() {
+		return sub, true, nil
+	}
+	if p.Kind == KindRenewal {
+		var key *string
+		if err := tx.QueryRow(ctx, "SELECT idempotency_key FROM payment WHERE id = $1", p.ID).Scan(&key); err != nil {
+			return nil, false, fmt.Errorf("failed to read the payment key: %w", err)
+		}
+		if key != nil {
+			if end, ok := renewalKeyPeriodEnd(*key); ok && end != sub.PeriodEnd.Unix() {
+				return sub, true, nil
+			}
+		}
+	}
+	return sub, false, nil
+}
+
+// renewalKey is a renewal charge's idempotency key: the subscription, the renewal date it pays for and
+// the attempt.
+func renewalKey(sub *Subscription) string {
+	return fmt.Sprintf("%s:%d:%d", sub.ID, sub.PeriodEnd.Unix(), sub.RetryCount)
+}
+
+// renewalKeyPeriodEnd reads the renewal date (Unix seconds) back from a renewalKey.
+func renewalKeyPeriodEnd(key string) (int64, bool) {
+	parts := strings.Split(key, ":")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(parts[1], 10, 64)
+	return n, err == nil
+}
+
+// paidAfterEnd records a payment that succeeded when its subscription could no longer use it: the payment
+// is succeeded (the money was taken), carries PaidAfterEndMessage for the Payments screen, and is audited
+// as billing.payment_after_end. The subscription and the organization's plan are not touched. It is not
+// refunded automatically: a superadmin refunds it with the Payments screen's Refund… action (see
+// docs/BILLING.md, "Late payment results").
+func paidAfterEnd(ctx context.Context, tx pgx.Tx, p *Payment, sub *Subscription, providerRef string) error {
+	if err := finishPayment(ctx, tx, p.ID, "succeeded", providerRef, PaidAfterEndMessage); err != nil {
+		return err
+	}
+	f := map[string]any{"kind": p.Kind, "amountMinor": p.AmountMinor, "currency": p.Currency, "subscriptionStatus": nil}
+	if sub != nil {
+		f["subscription"] = sub.ID.String()
+		f["subscriptionStatus"] = sub.Status
+	}
+	slog.Warn("billing: a payment succeeded after its subscription ended; refund it", "payment", p.ID, "org", p.OrgID)
+	return audit.Record(ctx, tx, audit.Entry{
+		Action: "billing.payment_after_end", OrgID: &p.OrgID, ObjectType: "payment", ObjectID: p.ID.String(),
+		Actor: &audit.Actor{Kind: audit.ActorSystem, System: "billing"}, Result: audit.ResultFailure,
+		Changes: audit.Fields(f),
+	})
+}
+
+// paid applies a succeeded payment. sub is the payment's live subscription (renewal and upgrade).
+func paid(ctx context.Context, tx pgx.Tx, p *Payment, sub *Subscription, ev payment.Event, now time.Time) error {
 	switch p.Kind {
 	case KindInitial:
 		// the first payment: a new subscription (replacing an ended one) whose period starts now
@@ -703,18 +786,8 @@ func paid(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time
 		}
 		return referralPaid(ctx, tx, p.OrgID, &p.ID, p.Quote, now)
 	case KindProration:
-		if p.Subscription == nil {
-			return fmt.Errorf("proration payment %v has no subscription", p.ID)
-		}
-		return applyUpgrade(ctx, tx, *p.Subscription, p.Quote, &p.ID, now)
+		return applyUpgrade(ctx, tx, sub.ID, p.Quote, &p.ID, now)
 	case KindRenewal:
-		if p.Subscription == nil {
-			return fmt.Errorf("renewal payment %v has no subscription", p.ID)
-		}
-		sub, err := loadSubscriptionByID(ctx, tx, *p.Subscription)
-		if err != nil || sub == nil {
-			return err
-		}
 		return renewed(ctx, tx, sub, p.Quote, &p.ID, now)
 	}
 	return nil
