@@ -49,9 +49,9 @@ Infrastructure note: production's RDS volume is 20 GB gp2 (`manage-infra.yml`); 
 Decisions (December 2026):
 
 * **A. Raw rows only, no rollup yet.** Every statistic is a query on `click_event`. All summary and export
-  reads go through one internal layer (`shared/service/stats/query.go`: `clicksCTE`), so a rollup can be
-  put behind it later without changing the API or the UI. *(Since then: an hourly rollup of the counts,
-  see "Hourly rollup".)*
+  reads go through one internal layer (`shared/service/stats/query.go`: `clicksCTE`), so a nightly
+  rollup can be put behind it later without changing the API or the UI (designed, deferred: see "Hourly
+  rollup (deferred)").
 * **B. Lifetime totals survive retention.** Before a month's partition is dropped, its clicks are added to
   `shorturl.archived_clicks`. Lifetime totals and total limits are `archived_clicks + count(*)`. The
   redirect still writes one `INSERT`.
@@ -110,29 +110,39 @@ Operations:
   bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda's own role
   GetObject/PutObject on that prefix (docs/AWS_IAM.md). Unset, the months of unlimited-history plans are kept.
 
-## Hourly rollup
+## Hourly rollup (deferred)
 
-`click_hourly` (migration 0047) holds one row per link and UTC hour: its human clicks and bots. Decided
-December 2026, against the benchmark's daily proposal: charts are drawn in the viewer's zone and there is no
-organization zone, so a UTC day can't be split into local days; a UTC hour maps onto one local hour in every
-whole-hour zone. Counts only; breakdowns, visitors, QR scans and exports keep reading raw rows.
+Designed and built in December 2026, then reverted on purpose: at today's volume it is pure optimization
+with real cost. Build it again when kept clicks approach about 10M (about 1M a month on db.t3.micro), or a
+dashboard gets slow. Until then every count reads raw rows. The reverted implementation is commit 92bbe60
+(revert follows it on feature/click-events).
 
-* **Built by the click job** (`stats.RollUp`, run first by `RunRetention`: the server's daily loop or the
-  `aws/stats/retention` lambda). It rolls up the hours closed an hour ago (`RollupLag`) and recomputes the
-  last 24 hours before the previous mark (`RollupRecheck`), so clicks recorded late (an AWS retry) still
-  count. The first run rolls up every kept click. An advisory lock serializes concurrent runs.
-* **The mark**, `click_rollup_state.through`: `click_hourly` holds every hour before it. Without it
-  (before the first run) everything reads raw rows.
-* **Read by** the summary's totals, bots, day/hour series and per-link/per-campaign counts (`countsCTE`:
-  the rollup before the mark, raw rows after it) and by `/stats/totals` (`archived_clicks` + rollup + raw).
-  A viewer zone with a non-whole-hour offset in the range (India, Iran, Nepal, parts of Australia) reads raw
-  rows only. The per-link `/shorturls/:id/stats`, breakdowns, visitors, exports and the redirect's limit
-  checks are unchanged (raw).
-* **Kept in step**: a deleted link's rollup rows go with it and a moved link's follow it (the
-  `shorturl_click_events` trigger); a dropped month's rollup rows are deleted in the same transaction that
-  folds it into `archived_clicks`.
-* **Limit:** a click recorded more than 24 hours late, for an hour already rolled up, is only in the raw
-  rows: it shows in breakdowns and exports, not in the counts.
+**Why hourly, not the benchmark's daily.** Charts are drawn in the viewer's zone and there is no organization
+zone, so a UTC-day bucket can't be split into local days (for UTC+2, clicks between 00:00 and 02:00 local
+land on the previous day). A UTC hour maps onto one local hour in every whole-hour zone. Viewers in zones with
+a non-whole-hour offset (India, Iran, Nepal, parts of Australia) read raw rows. Benchmark at 50M clicks:
+org-365d by day 7.2 s raw, about 0.2 s from an hourly per-link rollup with a covering index; about 3 GB.
+
+**Shape.**
+
+* `click_hourly (key, hour TIMESTAMPTZ, org_id, clicks INT, bots INT, PRIMARY KEY (key, hour))` plus
+  `(org_id, hour) INCLUDE (key, clicks, bots)`; `click_rollup_state (through)`: the table holds every hour
+  before the mark. Counts only: breakdowns, visitors, QR scans and exports keep reading raw rows (a daily
+  breakdown table can follow if they become the slow part).
+* **Built by the click job** (first step of `RunRetention`): hours closed an hour ago, recomputing the last
+  24 hours before the previous mark (delete + insert from raw), so clicks recorded late (an AWS retry)
+  count; the first run rolls up every kept click; an advisory lock serializes runs.
+* **Read by** the summary's totals, bots, day/hour series and per-link/per-campaign counts, and by
+  `/stats/totals`: the rollup before the mark, raw rows after it (the split is passed as a parameter so
+  partition pruning still works). The per-link `/shorturls/:id/stats` and the redirect's limits stay raw.
+* **Kept in step:** the `shorturl_click_events` trigger deletes/moves a link's rollup rows with its clicks;
+  dropping a month deletes its rollup rows in the transaction that folds it into `archived_clicks`.
+* **Tests that mattered:** identical counts and series raw vs rolled up in UTC, Asia/Jerusalem,
+  America/New_York and Asia/Kolkata; counts survive deleting raw rows older than the recheck window
+  (proves the rollup is read) while breakdowns don't; a late click counts after the next run, a rerun
+  doesn't double count. Every test that runs the click job must also truncate the two new tables.
+* **Limit:** a click recorded more than 24 hours late, for an hour already rolled up, is only in the raw rows
+  (breakdowns and exports show it, counts don't).
 
 ## Visitors (unique and returning)
 

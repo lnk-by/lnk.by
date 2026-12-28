@@ -715,33 +715,13 @@ ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS archived_clicks BIGINT NOT NULL DE
 
 -- A deleted link takes its clicks with it (a custom key created again starts from zero); a link that moves
 -- to another organization (or a guest link that is claimed) takes them along.
--- Hourly click rollup (docs/CLICK_EVENTS.md, "Hourly rollup"): one row per link and UTC hour (human
--- clicks, bots), built by the click job from closed hours; read for hours before click_rollup_state.through.
-CREATE TABLE IF NOT EXISTS click_hourly (
-	key    VARCHAR(32) NOT NULL,
-	hour   TIMESTAMPTZ NOT NULL,
-	org_id UUID,
-	clicks INT NOT NULL,
-	bots   INT NOT NULL,
-	PRIMARY KEY (key, hour)
-);
-CREATE INDEX IF NOT EXISTS click_hourly_org ON click_hourly (org_id, hour) INCLUDE (key, clicks, bots);
-
--- How far the rollup goes: click_hourly holds every hour before `through`. No row: nothing rolled up yet.
-CREATE TABLE IF NOT EXISTS click_rollup_state (
-	id      BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
-	through TIMESTAMPTZ NOT NULL
-);
-
 CREATE OR REPLACE FUNCTION shorturl_click_events() RETURNS TRIGGER AS $$
 BEGIN
 	IF TG_OP = 'DELETE' THEN
 		DELETE FROM click_event WHERE key = OLD.key;
-		DELETE FROM click_hourly WHERE key = OLD.key;
 		RETURN OLD;
 	END IF;
 	UPDATE click_event SET org_id = NEW.organization_id WHERE key = NEW.key;
-	UPDATE click_hourly SET org_id = NEW.organization_id WHERE key = NEW.key;
 	RETURN NEW;
 END;
 $$ LANGUAGE plpgsql;

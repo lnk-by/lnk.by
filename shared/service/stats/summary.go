@@ -163,16 +163,10 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 	defer conn.Release()
 
 	with, args := clicksCTE(q.Scope), clickArgs(q)
-	// counts (totals, series, per link) from the hourly rollup where it reaches, raw rows after it
-	split, err := rollupSplit(ctx, conn, q.Loc, args[5].(time.Time), args[6].(time.Time))
-	if err != nil {
+	if err := series(ctx, conn, with, args, out, level); err != nil {
 		return nil, err
 	}
-	hwith, hargs := countsCTE(q.Scope), append(append([]any{}, args...), split)
-	if err := series(ctx, conn, hwith, hargs, out, level); err != nil {
-		return nil, err
-	}
-	if err := perLink(ctx, conn, hwith, hargs, out, q.TopLinks); err != nil {
+	if err := perLink(ctx, conn, with, args, out, q.TopLinks); err != nil {
 		return nil, err
 	}
 	switch {
@@ -196,8 +190,8 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 // series fills Total, Bots and (by level) the day and hour series.
 func series(ctx context.Context, conn *pgxpool.Conn, with string, args []any, out *Summary, level int) error {
 	rows, err := conn.Query(ctx, with+`
-SELECT lt::date, extract(hour FROM lt)::int, sum(clicks)::int, sum(bots)::int
-FROM h GROUP BY 1, 2`, args...)
+SELECT lt::date, extract(hour FROM lt)::int, count(*) FILTER (WHERE NOT bot), count(*) FILTER (WHERE bot)
+FROM c GROUP BY 1, 2`, args...)
 	if err != nil {
 		return fmt.Errorf("failed to query click series: %w", err)
 	}
@@ -248,8 +242,8 @@ FROM h GROUP BY 1, 2`, args...)
 // perLink fills Links (busiest first, cut to top) and Campaigns.
 func perLink(ctx context.Context, conn *pgxpool.Conn, with string, args []any, out *Summary, top int) error {
 	rows, err := conn.Query(ctx, with+`
-SELECT h.key, s.campaign_id, sum(h.clicks)::int AS n FROM h JOIN shorturl s ON s.key = h.key
-GROUP BY h.key, s.campaign_id HAVING sum(h.clicks) > 0 ORDER BY n DESC, h.key`, args...)
+SELECT c.key, s.campaign_id, count(*)::int AS n FROM c JOIN shorturl s ON s.key = c.key
+WHERE NOT c.bot GROUP BY c.key, s.campaign_id ORDER BY n DESC, c.key`, args...)
 	if err != nil {
 		return fmt.Errorf("failed to query per-link clicks: %w", err)
 	}

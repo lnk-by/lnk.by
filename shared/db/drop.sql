@@ -1,5 +1,3 @@
-DROP TABLE IF EXISTS click_hourly;
-DROP TABLE IF EXISTS click_rollup_state;
 DROP TABLE IF EXISTS visitor_secret;
 DROP TABLE IF EXISTS click_archive;
 DROP TABLE IF EXISTS click_event CASCADE;
