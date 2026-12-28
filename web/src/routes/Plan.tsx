@@ -8,6 +8,7 @@ import { checkoutChoice, ensureOrg, perPeriod, periodName, statsLabel } from "..
 import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Payment, Subscription } from "../api/types";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
+import { paymentKindLabel, paymentStatusLabel } from "../lib/billing";
 
 function statusText(s: Subscription): string {
   switch (s.status) {
@@ -21,30 +22,6 @@ function statusText(s: Subscription): string {
       return t("Trial");
     default:
       return s.cancelAtEnd ? t("Ends on {date}", { date: fmtDate(s.periodEnd) }) : t("Renews on {date}", { date: fmtDate(s.periodEnd) });
-  }
-}
-
-function paymentKind(p: Payment): string {
-  switch (p.kind) {
-    case "initial":
-      return t("First payment");
-    case "renewal":
-      return t("Renewal");
-    case "proration":
-      return t("Upgrade");
-    default:
-      return t("Refund");
-  }
-}
-
-function paymentStatus(p: Payment): string {
-  switch (p.status) {
-    case "succeeded":
-      return t("Paid");
-    case "failed":
-      return t("Failed");
-    default:
-      return t("Pending");
   }
 }
 
@@ -161,10 +138,10 @@ function SubscriptionCard({
                 <tr key={p.id}>
                   <td>{fmtDate(p.createdAt)}</td>
                   <td>
-                    {paymentKind(p)} · {p.quote.planName}
+                    {paymentKindLabel(p.kind)} · {p.quote.planName}
                   </td>
                   <td className="num">{formatMoney(p.amountMinor, p.currency, true)}</td>
-                  <td title={p.message ?? undefined}>{paymentStatus(p)}</td>
+                  <td title={p.message ?? undefined}>{paymentStatusLabel(p.status)}</td>
                 </tr>
               ))}
             </tbody>

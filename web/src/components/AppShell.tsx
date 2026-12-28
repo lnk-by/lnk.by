@@ -191,6 +191,7 @@ export default function AppShell() {
               <>
                 <span className="navlabel">{t("Administration")}</span>
                 <SideLink to="/admin/plans" icon="🛠️" label={t("Plan catalog")} />
+                <SideLink to="/admin/billing" icon="💳" label={t("Billing")} />
                 <SideLink to="/admin/users" icon="⚖️" label={t("Moderation")} />
                 <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
                 <SideLink to="/admin/settings" icon="⚙️" label={t("System settings")} />

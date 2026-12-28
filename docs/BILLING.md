@@ -576,3 +576,43 @@ Where it differs from the design above, and why:
   the largest is chosen and the feature is named in the composer.
 - **Superadmins in the composer** change only their active organization's plans; published plans are edited
   in place in the Plan catalog (limits at once, price at renewal), as before.
+
+## Billing manager (superadmin)
+
+One screen for every payment across organizations — for development and QA with the fake provider today,
+and for support and finance in production. Superadmin only: hidden from the navigation for everyone else,
+and the API answers 403.
+
+- **Where:** *Administration → Billing* (`/admin/billing`). On the Organizations screen each organization has
+  a **💳 Billing** button next to **⚡ Limits**; it opens the same screen as `/admin/billing?org=<id>`, which
+  also shows the organization's current subscription on top (plan, status, price and period, current period
+  and renewal date, a scheduled change, cancel-at-period-end, retry state, provider and provider reference).
+- **Table:** date, organization, who paid (email), plan, type (first payment / renewal / upgrade / refund),
+  amount, status, provider, period. Date and amount sort (header click); the row under the headers filters;
+  50 rows a page. A row opens its details: the quote line by line, the failure message, the provider
+  reference, payment / subscription / organization / user ids. "Paid: …" sums the **succeeded** payments of
+  the whole filtered set per currency (refunds count negative). **Export CSV** downloads the filtered set.
+- **Who paid:** `payment.created_by` — the admin who checked out. Renewals are charged by the renewal loop
+  and have no user ("automatic renewal"); a deleted account also shows none.
+- **Plan and period** come from the payment's own quote (what it bought, under the name it had then), so
+  later renames or plan versions don't rewrite history.
+
+API (`shared/httpapi/billing_admin.go`, `shared/service/billing/admin.go`):
+
+- `GET /admin/payments` — filters `from`, `to` (date or RFC 3339; a `to` date is inclusive), `org` (an
+  organization id, or a name substring), `user` (payer's email or name substring), `status`, `kind`,
+  `provider`, `currency`, `plan`, `minAmount` / `maxAmount` (minor units, inclusive); `sort=date|amount`,
+  `order=asc|desc`; `limit` (≤ 200, default 50) and `offset`. Answers `{payments, total, limit, offset,
+  summary}`; each payment carries `amountMinor` + `currency` and `amount` (major units, e.g. `"9.00"`).
+- `GET /admin/payments.csv` — the same filters, every row (UTF-8 with a BOM; text cells are protected
+  against spreadsheet formulas). The export is recorded in the audit log (`billing.payments_exported`).
+- `GET /admin/organizations/:id/subscription` — `{subscription | null, provider}`, including
+  `providerRef` (the provider's customer / payment-method reference — lnk.by never stores card data).
+
+No migration: the list joins `payment` → `organization` / `customer` and uses `idx_payment_org` for one
+organization; the platform-wide list scans `payment`, which is fine at today's volume. Add
+`payment (created_at DESC)` when it grows past ~10⁵ rows.
+
+To see data with the fake provider: as an org admin buy a plan on `/plan` and pay (or decline) on the test
+checkout page; as a superadmin use "Renew now (test)" and "Decline renewals (test)" on that org's plan page
+(or `POST /billing/fake/renew/:orgId`) to add renewal and failed payments.

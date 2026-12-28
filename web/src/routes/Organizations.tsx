@@ -353,6 +353,7 @@ export default function Organizations() {
                             />
                           )}
                           {superadmin && <button className="iconbtn" title={t("Override this organization's limits")} onClick={() => void openOrgLimits(o.id)}>⚡ {t("Limits")}</button>}
+                          {superadmin && <button className="iconbtn" title={t("This organization's subscription and payments")} onClick={() => navigate(`/admin/billing?org=${o.id}`)}>💳 {t("Billing")}</button>}
                           {superadmin && (o.status === "active"
                             ? <button className="iconbtn danger" title={t("Block this organization")} onClick={() => void setOrgBlocked(o, true)}>{t("Block")}</button>
                             : <button className="iconbtn" title={t("Unblock this organization")} onClick={() => void setOrgBlocked(o, false)}>{t("Unblock")}</button>)}

@@ -947,3 +947,62 @@ export interface AuditArchiveFile {
   bytes: number;
   createdAt: string;
 }
+
+// ---- superadmin billing manager (GET /admin/payments) ----
+export interface AdminPayment {
+  id: string;
+  createdAt: string;
+  amountMinor: number;
+  currency: string;
+  amount: string; // major units, e.g. "9.00"
+  kind: Payment["kind"];
+  status: Payment["status"];
+  message: string | null;
+  plan: number;
+  planName: string;
+  period: BillingPeriod;
+  quote: Quote;
+  provider: string;
+  providerRef: string | null;
+  subscription: string | null;
+  org: { id: string; name: string };
+  user: { id: string; email: string; name: string } | null;
+}
+
+export interface CurrencyTotal {
+  currency: string;
+  count: number;
+  sumMinor: number;
+  sum: string;
+}
+
+export interface AdminPaymentPage {
+  payments: AdminPayment[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: CurrencyTotal[];
+}
+
+export interface AdminPaymentQuery {
+  from?: string;
+  to?: string;
+  org?: string; // organization id or name substring
+  user?: string;
+  status?: string;
+  kind?: string;
+  provider?: string;
+  currency?: string;
+  plan?: string;
+  minAmount?: string; // minor units
+  maxAmount?: string;
+  sort?: "date" | "amount";
+  order?: "asc" | "desc";
+  limit?: number;
+  offset?: number;
+}
+
+export interface AdminSubscription extends Subscription {
+  providerRef: string | null;
+  amount: string;
+}
