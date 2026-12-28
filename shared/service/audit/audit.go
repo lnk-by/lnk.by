@@ -105,7 +105,10 @@ type Request struct {
 	IP        string
 	UserAgent string
 	RequestID string
-	explicit  int
+	// Route is the request's method and route template ("POST /shorturls"): explicit entries recorded during
+	// the request carry it too, so API usage can be counted per route (docs/AUDIT.md, "API usage analytics").
+	Route    string
+	explicit int
 }
 
 // SetActor records who is acting in this request.
@@ -262,6 +265,9 @@ func prepare(ctx context.Context, q Execer, e *Entry) error {
 		}
 		if e.RequestID == "" {
 			e.RequestID = r.RequestID
+		}
+		if e.Route == "" {
+			e.Route = r.Route
 		}
 	}
 	if net.ParseIP(e.ClientIP) == nil {
