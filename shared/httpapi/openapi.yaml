@@ -1329,6 +1329,32 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /stats/totals:
+    get:
+      tags: [shorturls]
+      summary: Lifetime clicks of every link in the scope of /stats/summary, in one call (for link lists)
+      description: |
+        Each link's total as GET /shorturls/{id}/stats reports it: the months already dropped by retention
+        plus the kept clicks, bots included, all time (no range). Links without clicks are listed as 0. A plan
+        below statsLevel 1 gets an empty map. A superadmin must send X-Org-Id or platform=1.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+      responses:
+        "200":
+          description: Totals by link key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totals: { type: object, additionalProperties: { type: integer } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /stats/export:
     get:
       tags: [shorturls]

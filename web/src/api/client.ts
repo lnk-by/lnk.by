@@ -539,6 +539,8 @@ export const api = {
     request<ShortURL>(`/shorturls/${encodeURIComponent(key)}`, { method: "PUT", body, orgScoped: true }),
 
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
+  // lifetime clicks of every link of the active org (what stats(key).total reports), in one call
+  statsTotals: () => request<{ totals: Record<string, number> }>(`/stats/totals`, { orgScoped: true }).then((r) => r.totals),
 
   // aggregate stats of the active org / a campaign / some links, or the whole platform (superadmin)
   statsSummary: (p: SummaryParams) => {

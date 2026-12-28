@@ -683,6 +683,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// Click statistics of the active org (or a campaign / set of links in it), or of the whole platform
 	// (?platform=1, superadmin), over a date range in the viewer's time zone. See docs/ANALYTICS.md.
 	statsScopeRoute(router, "/stats/summary", statsSummary)
+	statsScopeRoute(router, "/stats/totals", statsTotals)
 	// The same scope as granular rows (links, daily, hourly, breakdowns) as CSV, JSON or a ZIP of CSVs.
 	statsScopeRoute(router, "/stats/export", statsExport)
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
@@ -1643,26 +1644,11 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 		respond(c, http.StatusOK, nil, err)
 		return q, 0, false
 	}
-	q = stats.SummaryQuery{Scope: stats.Scope{OrgID: org}, From: from, To: to, Loc: loc, HistoryDays: -1}
-	switch camp := c.Query("campaign"); camp {
-	case "":
-	case "none":
-		q.NoCampaign = true
-	default:
-		id, err := uuid.FromString(camp)
-		if err != nil {
-			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
-			return q, 0, false
-		}
-		q.CampaignID = &id
+	scope, ok := statsScope(c, org)
+	if !ok {
+		return q, 0, false
 	}
-	if keys := strings.TrimSpace(c.Query("keys")); keys != "" {
-		q.Keys = strings.Split(keys, ",")
-		if len(q.Keys) > maxSummaryKeys {
-			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
-			return q, 0, false
-		}
-	}
+	q = stats.SummaryQuery{Scope: scope, From: from, To: to, Loc: loc, HistoryDays: -1}
 	level, q.QRStats = 3, true
 	if org != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
@@ -1673,6 +1659,55 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 		level, q.HistoryDays, q.QRStats = ent.StatsLevel, ent.StatsHistoryDays, ent.QRStats
 	}
 	return q, level, true
+}
+
+// statsScope reads the narrowing of a stats scope: ?campaign=<uuid>|none and ?keys=a,b (at most
+// maxSummaryKeys), within org (nil = the platform).
+func statsScope(c *gin.Context, org *uuid.UUID) (stats.Scope, bool) {
+	s := stats.Scope{OrgID: org}
+	switch camp := c.Query("campaign"); camp {
+	case "":
+	case "none":
+		s.NoCampaign = true
+	default:
+		id, err := uuid.FromString(camp)
+		if err != nil {
+			abort(c, http.StatusBadRequest, "campaign must be a UUID or 'none'")
+			return s, false
+		}
+		s.CampaignID = &id
+	}
+	if keys := strings.TrimSpace(c.Query("keys")); keys != "" {
+		s.Keys = strings.Split(keys, ",")
+		if len(s.Keys) > maxSummaryKeys {
+			abort(c, http.StatusBadRequest, fmt.Sprintf("at most %d keys", maxSummaryKeys))
+			return s, false
+		}
+	}
+	return s, true
+}
+
+// statsTotals returns {"totals": {key: lifetime clicks}} for every link of the scope (as /stats/summary's),
+// what GET /shorturls/:id/stats reports as total, in one call: for link lists. A plan below statsLevel 1
+// sees no totals (an empty map), as the per-link endpoint reports 0.
+func statsTotals(c *gin.Context, org *uuid.UUID) {
+	scope, ok := statsScope(c, org)
+	if !ok {
+		return
+	}
+	if org != nil && !authzOf(c).IsSuperadmin() {
+		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
+		if err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+		if ent.StatsLevel < 1 {
+			respond(c, http.StatusOK, gin.H{"totals": map[string]int{}}, nil)
+			return
+		}
+	}
+	totals, err := stats.Totals(c.Request.Context(), scope)
+	respond(c, http.StatusOK, gin.H{"totals": totals}, err)
 }
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {

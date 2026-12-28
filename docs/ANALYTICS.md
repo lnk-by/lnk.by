@@ -178,6 +178,11 @@ to 5 links/campaigns).
 
 `GET /shorturls/:id/stats` stays (CSV export, compatibility).
 
+`GET /stats/totals` (same scope and narrowing, no range) returns `{"totals": {key: clicks}}`: every link's
+lifetime clicks as `/shorturls/:id/stats` reports `total` (dropped months in `archived_clicks` plus the kept
+clicks, bots included), links without clicks as 0. The Links list uses it instead of one stats call per link.
+A plan below statsLevel 1 gets an empty map.
+
 QR endpoints: `GET /shorturls/:id/qrcodes`, `POST` (create, enforces `max_qr_codes_per_link` and the existing
 branded-QR gate), `PUT /shorturls/:id/qrcodes/:ref` (rename/design), `DELETE`. The old single-QR endpoints keep
 working against the link's first QR code.

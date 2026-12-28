@@ -375,14 +375,9 @@ export default function Links() {
         });
       }
 
-      // fill click totals from the stats endpoint, matched by key
-      const results = await Promise.allSettled(list.map((s) => api.stats(s.key)));
-      const totals: Record<string, number> = {};
-      list.forEach((s, i) => {
-        const r = results[i];
-        totals[s.key] = r.status === "fulfilled" ? r.value.total : 0;
-      });
-      setRows((prev) => prev.map((r) => (r.key in totals ? { ...r, clicks: totals[r.key] } : r)));
+      // fill click totals: every link's lifetime clicks in one call (a link missing from the answer shows 0)
+      const totals = await api.statsTotals().catch(() => ({}) as Record<string, number>);
+      setRows((prev) => prev.map((r) => ({ ...r, clicks: totals[r.key] ?? 0 })));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Failed to load links."));
       setLoading(false);
