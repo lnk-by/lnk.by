@@ -1401,6 +1401,13 @@ paths:
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
         - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone, e.g. Europe/Berlin }
         - { name: top, in: query, required: false, schema: { type: integer, default: 100 }, description: How many of the busiest links to list (max 1000) }
+        - { $ref: "#/components/parameters/StatsFilter" }
+        - name: series
+          in: query
+          required: false
+          description: "One breakdown over time in `series` (statsLevel 3): referrer, country, device, os, browser, source, qr, ref, utm_source, utm_medium or utm_campaign. Unknown: 400."
+          schema: { type: string }
+        - { name: seriesTop, in: query, required: false, schema: { type: integer, default: 5, maximum: 10 }, description: How many of the series dimension's values to chart; the rest is summed into (other) }
       responses:
         "200": { description: Statistics, content: { application/json: { schema: { $ref: "#/components/schemas/StatsSummary" } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
@@ -1433,6 +1440,75 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /stats/live:
+    get:
+      tags: [shorturls]
+      summary: Clicks of the last 60 minutes, per minute (live view), in the scope of /stats/summary
+      description: |
+        Humans per minute (bots counted in `bots`), oldest first; the last entry is the current minute. Reads the
+        last hour only, so it is cheap to poll (the dashboard polls every 20 s while visible). Needs statsLevel 2;
+        filters need 3. A superadmin must send X-Org-Id or platform=1.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+        - { $ref: "#/components/parameters/StatsFilter" }
+      responses:
+        "200":
+          description: The last hour
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date-time, description: "Start of the first minute (UTC); minutes[i] is from + i minutes" }
+                  minutes: { type: array, items: { type: integer }, minItems: 60, maxItems: 60 }
+                  total: { type: integer }
+                  bots: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /stats/decay:
+    get:
+      tags: [shorturls]
+      summary: Clicks by the age of their link (link decay), in the scope and range of /stats/summary
+      description: |
+        Human clicks in the range (clamped to statsHistoryDays) by whole days (24 h) between the link's creation and
+        the click, summed over the scope's links: `byAge[a]`, a = 0..maxAge; clicks of older links are in `older`.
+        For one link (`keys=<key>`) it is that link's own curve. Needs statsLevel 2; filters need 3.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: First local date (default 29 days before `to`) }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
+        - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone (of the range) }
+        - { name: maxAge, in: query, required: false, schema: { type: integer, default: 90, minimum: 1, maximum: 365 }, description: Last age in days with its own bucket }
+        - { $ref: "#/components/parameters/StatsFilter" }
+      responses:
+        "200":
+          description: The decay curve
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  from: { type: string, format: date }
+                  to: { type: string, format: date }
+                  tz: { type: string }
+                  historyFrom: { type: string, format: date }
+                  maxAge: { type: integer }
+                  byAge: { type: array, items: { type: integer }, description: maxAge+1 entries }
+                  older: { type: integer }
+                  total: { type: integer }
+                  links: { type: integer, description: Links with clicks in the range }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /stats/export:
     get:
       tags: [shorturls]
@@ -1456,6 +1532,7 @@ paths:
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: First local date (default 29 days before `to`) }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
         - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone }
+        - { $ref: "#/components/parameters/StatsFilter" }
       responses:
         "200":
           description: The export, as an attachment
@@ -2698,6 +2775,18 @@ components:
     Id: { name: id, in: path, required: true, schema: { type: string } }
     Cid: { name: cid, in: path, required: true, schema: { type: string, format: uuid } }
     Token: { name: token, in: path, required: true, schema: { type: string } }
+    StatsFilter:
+      name: filter
+      in: query
+      required: false
+      style: form
+      explode: true
+      description: |
+        Drill-down filter `dimension:value`, repeatable: dimensions are ANDed, values of one dimension ORed
+        (`filter=country:DE&filter=country:FR&filter=device:mobile`). Dimensions: referrer, country, device, os,
+        browser, source (link|qr), qr, ref, utm_source, utm_medium, utm_campaign. Unknown dimension or malformed: 400;
+        at most 20; needs statsLevel 3 (403 below).
+      schema: { type: array, items: { type: string } }
     Offset: { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
     Limit: { name: limit, in: query, required: false, schema: { type: integer } }
     OrgId:
@@ -3583,6 +3672,18 @@ components:
         links: { type: array, items: { type: object, properties: { key: { type: string }, clicks: { type: integer } } } }
         linkCount: { type: integer, description: Links with clicks in range }
         campaigns: { type: array, items: { type: object, properties: { id: { type: string, format: uuid, nullable: true, description: null for links without a campaign }, clicks: { type: integer } } } }
+        series:
+          type: object
+          description: The breakdown asked for with `series`, over time (statsLevel 3)
+          properties:
+            dim: { type: string }
+            values: { type: array, items: { type: string }, description: "Top values, busiest first; (other) last when the rest has clicks" }
+            totals: { type: object, additionalProperties: { type: integer } }
+            byDay: { type: object, description: value -> local date -> clicks, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+            byHourDate:
+              type: object
+              description: value -> local date -> [24] clicks; ranges up to 7 days
+              additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } }
     Stats:
       type: object
       description: Click statistics for a short URL; each "by*" map is bucket -> clicks.
