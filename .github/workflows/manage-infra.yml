@@ -89,6 +89,7 @@ jobs:
     env:
       AWS_REGION: ${{ github.event.inputs.region }}
       BUCKET_NAME: ${{ github.event.inputs.s3_bucket }}
+      APP_BASE_URL: ${{ vars.APP_BASE_URL }}
       USER_POOL_NAME: ${{ github.event.inputs.user_pool }}
       HTTP_API_NAME: ${{ github.event.inputs.api_gateway }}
       DB_SQL_CREATE: ./shared/db/create.sql
@@ -310,6 +311,35 @@ jobs:
               ]
             }'
           gh variable set S3_BUCKET --env "${{ github.event.inputs.environment }}" --body "$BUCKET_NAME"
+
+      # Direct uploads (docs/UPLOADS.md, "Direct uploads (S3)"): the browser PUTs files to uploads/staging/ with
+      # presigned URLs, so the web app's origin(s) may PUT (CORS), and staged files never completed expire
+      # after a day (lifecycle). Both calls replace the bucket's whole CORS / lifecycle configuration.
+      - name: Configure S3 bucket for direct uploads
+        if: ${{ inputs.s3_bucket != '' && contains(inputs.operation, 'Deploy') }}
+        run: |
+          set -e
+          aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET_NAME" --lifecycle-configuration '{
+            "Rules": [
+              {
+                "ID": "expire-upload-staging",
+                "Filter": { "Prefix": "uploads/staging/" },
+                "Status": "Enabled",
+                "Expiration": { "Days": 1 },
+                "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+              }
+            ]
+          }'
+          if [[ -z "$APP_BASE_URL" ]]; then
+            echo "::warning::APP_BASE_URL is not set: no CORS rule, so direct uploads from the browser will fail. Set the variable (the web app's origin, comma-separated for several) and re-run, or see docs/AWS_S3.md."
+            exit 0
+          fi
+          # APP_BASE_URL: the web app's origin(s), comma-separated; no trailing slash or path
+          origins=$(echo "$APP_BASE_URL" | jq -R 'split(",") | map(gsub("^\\s+|\\s+$"; "") | sub("/+$"; "")) | map(select(length > 0))')
+          aws s3api put-bucket-cors --bucket "$BUCKET_NAME" --cors-configuration "$(jq -n --argjson o "$origins" '{
+            CORSRules: [{AllowedOrigins: $o, AllowedMethods: ["PUT"], AllowedHeaders: ["content-type"], ExposeHeaders: ["ETag"], MaxAgeSeconds: 3000}]
+          }')"
+          echo "🪣 direct uploads: lifecycle on uploads/staging/ (1 day), CORS PUT from $(echo "$origins" | jq -r 'join(", ")')"
 
 
       # RDS PostgreSQL

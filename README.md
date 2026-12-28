@@ -8,7 +8,7 @@ the same logic). Build and test commands operate across all of them.
 
 ## Prerequisites
 
-- **Go 1.25 or newer** (the module `go` directive pins `1.25.12`; the toolchain
+- **Go 1.27 or newer** (the module `go` directive pins `1.27.5`; the toolchain
   fetches it automatically).
 - Nothing else is required to build or test. The integration tests start their own
   throwaway PostgreSQL via [`embedded-postgres`](https://github.com/fergusstrange/embedded-postgres),

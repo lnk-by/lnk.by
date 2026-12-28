@@ -11,7 +11,8 @@ import { useTheme } from "../lib/useTheme";
 import { setTheme, themes, type ThemeChoice } from "../lib/theme";
 import { fmtDate, t } from "../lib/i18n";
 import { avatarColor, initials } from "../lib/avatar";
-import type { Me, Organization, PreviewSettings, VisitorSettings } from "../api/types";
+import type { Me, Organization, PreviewSettings, StorageUsage, VisitorSettings } from "../api/types";
+import { formatBytes, formatQuotaMb } from "../lib/storage";
 import { VISITOR_PERIODS, VISITOR_PERIOD_DAYS, visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
 import { rich } from "../lib/rich";
 
@@ -25,6 +26,7 @@ export default function Settings() {
   const [me, setMe] = useState<Me | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [planName, setPlanName] = useState<string | null>(null);
+  const [storage, setStorage] = useState<StorageUsage | null>(null);
   // The active org's geo hint, shown only when the signed-in user may edit it (org admin or
   // superadmin). null = not loaded / not manageable, so the card stays hidden.
   const [orgGeo, setOrgGeo] = useState<{ orgId: string; name: string; code: string } | null>(null);
@@ -56,6 +58,7 @@ export default function Settings() {
       const oid = session.orgId;
       if (!oid) return;
       api.entitlements(oid).then((e) => active && setPlanName(e.name)).catch(() => {});
+      api.storageUsage(oid).then((s) => active && setStorage(s)).catch(() => {});
       // Gate the geo-hint card on edit rights: a superadmin, or an 'admin' member of the active org.
       Promise.all([
         api.listMembers(oid),
@@ -184,6 +187,15 @@ export default function Settings() {
         <div className="card pad">
           <div className="chart-head"><h2>{t("Plan")}</h2></div>
           <div className="muted" style={{ marginBottom: 12 }}>{rich(t("Current: {plan}"), { plan: <strong style={{ color: "var(--ink)" }}>{planName ?? t("Free")}</strong> })}</div>
+          {storage && (
+            <div className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
+              {storage.storageMb < 0
+                ? t("Storage: {used} used", { used: formatBytes(storage.usedBytes) })
+                : t("Storage: {used} of {total}", { used: formatBytes(storage.usedBytes), total: formatQuotaMb(storage.storageMb) })}
+              {" · "}
+              {t("up to {size} per file", { size: formatQuotaMb(storage.maxUploadMb) })}
+            </div>
+          )}
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/plan")}>{t("Manage plan →")}</button>
         </div>
 

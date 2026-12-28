@@ -1,3 +1,5 @@
+DROP TABLE IF EXISTS upload_pending;
+DROP TABLE IF EXISTS upload;
 DROP TABLE IF EXISTS visitor_secret;
 DROP TABLE IF EXISTS click_archive;
 DROP TABLE IF EXISTS click_event CASCADE;

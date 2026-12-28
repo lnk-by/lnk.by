@@ -334,6 +334,15 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /organizations/{id}/storage:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: The organization's storage use and its plan's upload limits (any member). See docs/UPLOADS.md.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StorageUsage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /organizations/{id}/plan:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     put:
@@ -1477,7 +1486,7 @@ paths:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     post:
       tags: [shorturls]
-      summary: Upload a custom preview image (JPEG/PNG/GIF/WebP, ≤5 MiB; resized to a messenger-safe JPEG ≤1200px, <300 KB)
+      summary: Upload a custom preview image (JPEG/PNG/GIF/WebP, within the plan's per-file limit; resized to a messenger-safe JPEG ≤1200px, <300 KB)
       requestBody:
         required: true
         content:
@@ -1493,6 +1502,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
 
   /link-previews:
     get:
@@ -2102,10 +2112,43 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /documents:
+    post:
+      tags: [landingpages]
+      summary: Upload a PDF for a brochure page; renders its pages to images
+      description: >-
+        The PDF's pages are rendered to JPEG images at a few widths, with their text and web links, and stored
+        with the PDF (the download); the response's document is the JSON string the page's "document" field
+        keeps. Waits for the rendering (about half a second a page; at most 60 pages). Not a PDF, a
+        password-protected PDF or too many pages → 400; over the plan's per-file limit (maxUploadMb) or the
+        organization's storage (storageMb) → 413 (docs/BROCHURE.md, docs/UPLOADS.md).
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201":
+          description: Rendered and stored
+          content: { application/json: { schema: { type: object, properties: { document: { type: string }, pages: { type: integer } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /images:
     post:
       tags: [landingpages]
       summary: Upload an image for a page; returns its stored path (filesystem or S3 per config)
+      description: >-
+        A raster image is shrunk before it is stored: turned upright, at most 2048 px on the longest side,
+        re-encoded without metadata (SVG and animated GIF are kept as they are; above 50 megapixels → 400).
+        The file must fit the plan's per-file limit (maxUploadMb) and the stored image the organization's
+        storage (storageMb), else 413 (docs/UPLOADS.md).
       parameters: [ { $ref: "#/components/parameters/OrgId" } ]
       requestBody:
         required: true
@@ -2123,6 +2166,100 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+
+  /uploads:
+    post:
+      tags: [landingpages]
+      summary: Start an upload (direct to S3 when the page store is S3)
+      description: >-
+        Declares a file before it is sent (docs/UPLOADS.md, "Direct uploads (S3)"). The size is checked against
+        the plan's per-file limit (and, for a purpose stored as is, the storage quota) → 413. With an S3 page
+        store the answer (201) is a presigned PUT of exactly `size` bytes of `contentType` to a private staging
+        key: PUT the file to `url` with `headers` before `expiresAt`, then call POST /uploads/{id}/complete.
+        With a filesystem store (the standalone server) the answer is 200 {direct:false}: post the file to
+        POST /uploads/file instead. Purposes: `image` (a page image), `preview` (a link's custom preview
+        image; `ref` = the link's key or id).
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, size]
+              properties:
+                purpose: { type: string, example: image }
+                ref: { type: string, description: "what the purpose needs besides the file (preview: the link)" }
+                filename: { type: string }
+                size: { type: integer, format: int64, description: bytes }
+                contentType: { type: string, example: image/png }
+      responses:
+        "200":
+          description: No direct upload with this store; use POST /uploads/file
+          content: { application/json: { schema: { type: object, properties: { direct: { type: boolean, example: false } } } } }
+        "201":
+          description: Presigned direct upload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direct: { type: boolean, example: true }
+                  id: { type: string, format: uuid }
+                  url: { type: string }
+                  method: { type: string, example: PUT }
+                  headers: { type: object, additionalProperties: { type: string } }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+  /uploads/{id}/complete:
+    post:
+      tags: [landingpages]
+      summary: Finish a direct upload; answers as the purpose's own upload does (image → 201 {path})
+      description: >-
+        Reads the staged file (it must be there, of the declared size, within the per-file limit), processes it
+        exactly as a posted file and deletes the staged copy. Once per upload, by the organization that started
+        it, within 2 hours: another organization's, an unknown or an already completed upload → 404; a file not
+        PUT yet → 409 (the upload stays pending); an expired upload or a size other than declared → 400.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "The purpose's response (preview: the link's preview state)" }
+        "201": { description: "The purpose's response (image: {path})" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown or already completed upload }
+        "409": { description: The file has not been uploaded yet }
+        "413": { $ref: "#/components/responses/TooLarge" }
+  /uploads/file:
+    post:
+      tags: [landingpages]
+      summary: Upload a file of any purpose through the API (multipart); answers as the purpose does
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: purpose, in: query, required: true, schema: { type: string, example: image } }
+        - { name: ref, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: "The purpose's response (preview: the link's preview state)" }
+        "201": { description: "The purpose's response (image: {path})" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
 
   /page-templates:
     get:
@@ -2511,6 +2648,7 @@ components:
     BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     Unauthorized: { description: Authentication required or invalid, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     Forbidden: { description: Not permitted (e.g. not a member/admin of the active org), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    TooLarge: { description: "The file is larger than the plan's per-file limit, or would exceed the organization's storage", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     NotFound: { description: Not found (or out of the caller's scope), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     Conflict: { description: Conflict (e.g. last admin/superadmin, or a used invitation), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
@@ -3031,6 +3169,8 @@ components:
         statsLevel: { type: integer, description: "How much of the always-collected stats the UI reveals: 0 none, 1 total, 2 +daily, 3 +hourly/geo. Presentation only." }
         previewRefreshMinDays: { type: integer, minimum: 1, description: "Fastest automatic link-preview refresh allowed, in days (lower = more)." }
         maxVisitorPeriodDays: { type: integer, minimum: 1, maximum: 366, description: "Longest visitor counting period, in days: 1 a day, 7 a week, 31 a month, 92 3 months, 366 a year." }
+        maxUploadMb: { type: integer, minimum: 1, maximum: 100, description: "The largest file a member may upload, in MB." }
+        storageMb: { type: integer, description: "Total size of the organization's stored uploads, in MB; -1 = unlimited." }
     EntitlementBundle:
       type: object
       description: >-
@@ -3050,6 +3190,14 @@ components:
         smartRouting: { type: boolean, nullable: true }
         previewRefreshMinDays: { type: integer, nullable: true, minimum: 1, description: "Days, lower = more; null = inherit." }
         maxVisitorPeriodDays: { type: integer, nullable: true, minimum: 1, maximum: 366, description: "Longest visitor counting period in days; null = inherit." }
+        maxUploadMb: { type: integer, nullable: true, minimum: 1, maximum: 100, description: "Largest file, MB; null = inherit." }
+        storageMb: { type: integer, nullable: true, description: "Total stored uploads, MB; -1 = unlimited; null = inherit." }
+    StorageUsage:
+      type: object
+      properties:
+        usedBytes: { type: integer, format: int64, description: "Stored size of the organization's uploads (files stored before migration 0049 are not counted)." }
+        storageMb: { type: integer, description: "The plan's storage, MB; -1 = unlimited." }
+        maxUploadMb: { type: integer, description: "The plan's largest file, MB." }
     Member:
       type: object
       properties:

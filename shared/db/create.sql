@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	max_notification_subscriptions INT, -- notification subscriptions (webhooks, Slack, …) per organization; -1 = unlimited
 	audit_days            INT,      -- days of audit log an org admin may view; 0 = no audit view, -1 = unlimited
 	max_visitor_period_days INT,    -- longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
+	max_upload_mb         INT,      -- largest file a member may upload, MB (1..100)
+	storage_mb            INT,      -- total size of an organization's stored uploads, MB; -1 = unlimited
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -61,17 +63,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -599,7 +601,10 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('max_notification_subscriptions', '1', NULL, 0), ('max_notification_subscriptions', '5', NULL, 1), ('max_notification_subscriptions', '25', NULL, 2), ('max_notification_subscriptions', '-1', 'Unlimited', 3),
 	('audit_days', '0', NULL, 0), ('audit_days', '30', NULL, 1), ('audit_days', '365', NULL, 2), ('audit_days', '-1', 'Unlimited', 3),
 	('max_visitor_period_days', '1', 'A day', 0), ('max_visitor_period_days', '7', 'A week', 1), ('max_visitor_period_days', '31', 'A month', 2),
-	('max_visitor_period_days', '92', '3 months', 3), ('max_visitor_period_days', '366', 'A year', 4)
+	('max_visitor_period_days', '92', '3 months', 3), ('max_visitor_period_days', '366', 'A year', 4),
+	('max_upload_mb', '10', '10 MB', 0), ('max_upload_mb', '25', '25 MB', 1), ('max_upload_mb', '50', '50 MB', 2), ('max_upload_mb', '100', '100 MB', 3),
+	('storage_mb', '100', '100 MB', 0), ('storage_mb', '1024', '1 GB', 1), ('storage_mb', '10240', '10 GB', 2), ('storage_mb', '102400', '100 GB', 3),
+	('storage_mb', '-1', 'Unlimited', 4)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -628,7 +633,10 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('max_notification_subscriptions', '1', 'USD', 0), ('max_notification_subscriptions', '5', 'USD', 200), ('max_notification_subscriptions', '25', 'USD', 500), ('max_notification_subscriptions', '-1', 'USD', 1200),
 	('audit_days', '0', 'USD', 0), ('audit_days', '30', 'USD', 200), ('audit_days', '365', 'USD', 600), ('audit_days', '-1', 'USD', 1200),
 	('max_visitor_period_days', '1', 'USD', 0), ('max_visitor_period_days', '7', 'USD', 100), ('max_visitor_period_days', '31', 'USD', 200),
-	('max_visitor_period_days', '92', 'USD', 300), ('max_visitor_period_days', '366', 'USD', 500)
+	('max_visitor_period_days', '92', 'USD', 300), ('max_visitor_period_days', '366', 'USD', 500),
+	('max_upload_mb', '10', 'USD', 0), ('max_upload_mb', '25', 'USD', 100), ('max_upload_mb', '50', 'USD', 200), ('max_upload_mb', '100', 'USD', 400),
+	('storage_mb', '100', 'USD', 0), ('storage_mb', '1024', 'USD', 200), ('storage_mb', '10240', 'USD', 600), ('storage_mb', '102400', 'USD', 2000),
+	('storage_mb', '-1', 'USD', 4000)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -1082,3 +1090,33 @@ CREATE TABLE IF NOT EXISTS audit_archive (
 	created_at TIMESTAMPTZ  NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_audit_archive_file ON audit_archive (month, COALESCE(org_id, '00000000-0000-0000-0000-000000000000'::UUID));
+
+-- Stored uploads (docs/UPLOADS.md): one row per file an organization stored — page images and custom
+-- link-preview images; the organization's storage usage is SUM(bytes), capped by entitlement.storage_mb.
+CREATE TABLE IF NOT EXISTS upload (
+	store_key       VARCHAR(512) PRIMARY KEY,   -- the object's key in the store, e.g. landingpages/images/<org>/<id>.jpg
+	organization_id UUID         NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	bytes           BIGINT       NOT NULL,      -- the stored size (after an image was shrunk)
+	kind            VARCHAR(16)  NOT NULL,      -- image (a page image) | preview (a link's custom preview image)
+	created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_upload_org ON upload (organization_id);
+
+-- Direct-to-S3 uploads not completed yet (docs/UPLOADS.md, "Direct uploads (S3)"): the browser PUTs the file
+-- to uploads/staging/ with a presigned URL, then POST /uploads/:id/complete consumes the row (once, same
+-- organization, before expires_at).
+CREATE TABLE IF NOT EXISTS upload_pending (
+	id              UUID         PRIMARY KEY,
+	organization_id UUID         NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	customer_id     UUID,                       -- who started it (informational)
+	purpose         VARCHAR(32)  NOT NULL,      -- image | preview | … (httpapi upload purposes)
+	ref             VARCHAR(255) NOT NULL DEFAULT '', -- what the purpose needs besides the file, e.g. the link of a preview image
+	store_key       VARCHAR(512) NOT NULL,      -- uploads/staging/<org>/<id>
+	filename        VARCHAR(255) NOT NULL,
+	content_type    VARCHAR(255) NOT NULL,
+	bytes           BIGINT       NOT NULL,      -- the declared size (signed into the presigned PUT)
+	expires_at      TIMESTAMPTZ  NOT NULL,
+	created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_upload_pending_expires ON upload_pending (expires_at);
+CREATE INDEX IF NOT EXISTS idx_upload_pending_org ON upload_pending (organization_id);

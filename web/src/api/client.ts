@@ -73,6 +73,7 @@ import type {
   LinkPreviewState,
   PreviewSettings,
   VisitorSettings,
+  StorageUsage,
   Stats,
   StatsSummary,
   SummaryParams,
@@ -290,6 +291,7 @@ export const api = {
     request<{ sent: boolean; to: string }>(`/superadmin-invites/${token}/send`, { method: "POST" }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+  storageUsage: (orgId: string) => request<StorageUsage>(`/organizations/${orgId}/storage`, { orgScoped: true }),
 
   // --- effective entitlements + capability overrides (the entitlement tree) ---
   myEntitlements: () => request<Entitlements>("/me/entitlements"),
@@ -599,17 +601,8 @@ export const api = {
     request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "PUT", body: { autoRefresh }, orgScoped: true }),
   resetPreview: (key: string) =>
     request<LinkPreviewState>(`/shorturls/${encodeURIComponent(key)}/preview`, { method: "DELETE", orgScoped: true }),
-  uploadPreviewImage: async (key: string, file: File): Promise<LinkPreviewState> => {
-    const fd = new FormData();
-    fd.append("file", file);
-    const headers: Record<string, string> = {};
-    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
-    if (session.orgId) headers["X-Org-Id"] = session.orgId;
-    const res = await fetch(BASE + `/shorturls/${encodeURIComponent(key)}/preview/image`, { method: "POST", headers, body: fd });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.error || t("Upload failed."));
-    return data as LinkPreviewState;
-  },
+  uploadPreviewImage: (key: string, file: File, onProgress?: (fraction: number) => void): Promise<LinkPreviewState> =>
+    uploadFile<LinkPreviewState>(file, "preview", { ref: key, onProgress }),
 
   // per-link QR design (arbitrary JSON); GET for any member, PUT for owner/admin
   getQR: (key: string) => request<Record<string, unknown>>(`/shorturls/${encodeURIComponent(key)}/qr`, { orgScoped: true }),
@@ -718,19 +711,88 @@ export const api = {
     return res.text();
   },
 
-  // image upload is multipart, returns { path }
-  uploadImage: async (file: File): Promise<{ path: string }> => {
-    const fd = new FormData();
-    fd.append("file", file);
-    const headers: Record<string, string> = {};
-    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
-    if (session.orgId) headers["X-Org-Id"] = session.orgId;
-    const res = await fetch(BASE + "/images", { method: "POST", headers, body: fd });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.error || t("Upload failed."));
-    return data as { path: string };
-  },
+  // page image upload (direct to S3 when the server's store is S3), returns { path }
+  uploadImage: (file: File, onProgress?: (fraction: number) => void): Promise<{ path: string }> =>
+    uploadFile<{ path: string }>(file, "image", { onProgress }),
+
+  // a brochure's PDF (direct to S3 when the server's store is S3); the server renders its pages (seconds)
+  // and returns the document as the JSON string the page's "document" field keeps (docs/BROCHURE.md)
+  uploadDocument: (file: File, onProgress?: (fraction: number) => void): Promise<{ document: string; pages: number }> =>
+    uploadFile<{ document: string; pages: number }>(file, "document", { onProgress }),
 };
+
+// ---- uploads (docs/UPLOADS.md) ----
+
+/** What an uploaded file is for; the server registers each purpose (image, preview, …). */
+export type UploadPurpose = "image" | "preview" | (string & {});
+
+export interface UploadOptions {
+  /** what the purpose needs besides the file, e.g. the link of a preview image */
+  ref?: string;
+  /** called with 0..1 as the file is sent */
+  onProgress?: (fraction: number) => void;
+}
+
+interface UploadStart {
+  direct: boolean;
+  id?: string;
+  url?: string;
+  method?: string;
+  headers?: Record<string, string>;
+}
+
+/**
+ * Uploads a file for a purpose and returns the purpose's answer (image: { path }). The server is asked first
+ * (POST /uploads, which also checks the plan's limits): with an S3 store the file is PUT straight to the
+ * bucket with a presigned URL — so it isn't capped by API Gateway's ~6 MB body limit — and then completed;
+ * otherwise it is posted to the API (POST /uploads/file).
+ */
+export async function uploadFile<T = unknown>(file: File, purpose: UploadPurpose, opts: UploadOptions = {}): Promise<T> {
+  const start = await request<UploadStart>("/uploads", {
+    method: "POST",
+    orgScoped: true,
+    body: { purpose, ref: opts.ref, filename: file.name, size: file.size, contentType: file.type || "application/octet-stream" },
+  });
+  if (start.direct && start.id && start.url) {
+    const put = await send(start.method || "PUT", start.url, start.headers ?? {}, file, opts.onProgress);
+    if (put.status < 200 || put.status >= 300) throw new ApiError(put.status, t("Upload failed."));
+    return request<T>(`/uploads/${encodeURIComponent(start.id)}/complete`, { method: "POST", orgScoped: true });
+  }
+  const fd = new FormData();
+  fd.append("file", file);
+  const q = new URLSearchParams({ purpose });
+  if (opts.ref) q.set("ref", opts.ref);
+  const headers: Record<string, string> = {};
+  if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
+  if (session.orgId) headers["X-Org-Id"] = session.orgId;
+  const res = await send("POST", `${BASE}/uploads/file?${q}`, headers, fd, opts.onProgress);
+  let data: { error?: string } = {};
+  try {
+    data = JSON.parse(res.text);
+  } catch {
+    /* not JSON */
+  }
+  if (res.status < 200 || res.status >= 300) throw new ApiError(res.status, data.error || t("Upload failed."));
+  return data as T;
+}
+
+// send makes a request whose upload progress can be followed (XMLHttpRequest; fetch can't report it).
+function send(method: string, url: string, headers: Record<string, string>, body: Blob | FormData, onProgress?: (fraction: number) => void): Promise<{ status: number; text: string }> {
+  if (!onProgress) {
+    return fetch(url, { method, headers, body }).then(async (r) => ({ status: r.status, text: await r.text() }));
+  }
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
+    xhr.onerror = () => reject(new ApiError(0, t("Upload failed.")));
+    xhr.send(body);
+  });
+}
 
 function authHeaders(): Record<string, string> {
   return session.token ? { Authorization: `Bearer ${session.token}` } : {};

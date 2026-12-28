@@ -317,6 +317,15 @@ export interface Entitlements {
   maxNotificationSubscriptions: number; // notification subscriptions (webhooks, chat) per org; 0 = none, -1 = unlimited
   auditDays: number; // days of the organization's audit log its admins see; 0 = no audit view, -1 = unlimited
   maxVisitorPeriodDays: number; // longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
+  maxUploadMb: number; // the largest file a member may upload, MB (1..100)
+  storageMb: number; // total size of the organization's stored uploads, MB; -1 = unlimited
+}
+
+// An organization's storage use and its plan's upload limits (GET /organizations/:id/storage).
+export interface StorageUsage {
+  usedBytes: number;
+  storageMb: number; // -1 = unlimited
+  maxUploadMb: number;
 }
 
 // Who owns, sees and edits a plan, where it is shown and how it is priced (docs/BILLING.md).
@@ -373,6 +382,8 @@ export interface EntitlementBundle {
   maxNotificationSubscriptions: number | null;
   auditDays: number | null;
   maxVisitorPeriodDays: number | null;
+  maxUploadMb: number | null;
+  storageMb: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -545,7 +556,7 @@ export interface PageInput {
   configuration: PageConfig;
 }
 
-export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "number" | "select" | "language" | "channels" | "list" | "categoryGroups" | "categories";
+export type FieldType = "text" | "textarea" | "color" | "url" | "tel" | "email" | "image" | "document" | "number" | "select" | "language" | "channels" | "list" | "categoryGroups" | "categories";
 
 export interface TemplateField {
   key: string;

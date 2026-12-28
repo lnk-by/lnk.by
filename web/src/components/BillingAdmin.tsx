@@ -199,6 +199,8 @@ export function featureName(f: string): string {
     max_notification_subscriptions: t("Notification subscriptions"),
     audit_days: t("Audit log, days"),
     max_visitor_period_days: t("Longest visitor counting period, days"),
+    max_upload_mb: t("Largest upload, MB"),
+    storage_mb: t("Storage, MB"),
   };
   return names[f] ?? f;
 }

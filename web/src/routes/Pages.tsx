@@ -24,6 +24,7 @@ const TEMPLATE_ICON: Record<string, string> = {
   menu: "🍽️",
   form: "📝",
   languages: "🗣️",
+  brochure: "📖",
   [PASSWORD_TEMPLATE]: "🔒",
 };
 
@@ -39,6 +40,7 @@ function templateDesc(name: string): string | undefined {
     case "menu": return t("A menu or list — any number of items, each with a picture, name and text.");
     case "form": return t("A form or survey — text, single- and multi-choice questions; answers are logged.");
     case "languages": return t("A first screen where visitors pick their language — each language opens its own page or link.");
+    case "brochure": return t("A PDF brochure or guide, one per language, shown page by page and sized for phones.");
     case PASSWORD_TEMPLATE: return t("Your own page for password-protected links — logo, texts and colors around the password field.");
     default: return undefined;
   }

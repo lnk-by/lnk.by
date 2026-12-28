@@ -20,6 +20,12 @@ func PreviewContent(p *LandingPage) (title, description, image string) {
 		return firstOf(get("message"), p.Name), "", get("logo")
 	case "event":
 		return firstOf(get("title"), p.Name), joinDot(get("date"), get("location"), get("description")), ""
+	case "brochure":
+		img := ""
+		if d := ParseDocument(p.Configuration["document"]); d != nil {
+			img = d.FirstPageImage()
+		}
+		return firstOf(get("title"), p.Name), "", img
 	case "landing":
 		return firstOf(get("headline"), p.Name), get("subtitle"), ""
 	default:

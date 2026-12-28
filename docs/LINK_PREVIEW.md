@@ -25,7 +25,7 @@ The link's creator or an org admin can override the **title**, **description** a
   `override || captured`, per field (`preview.Apply`).
 - Overrides live in their own table, so every automatic re-capture rewrites only `link_preview`;
   the overrides keep winning.
-- **Custom image:** uploaded (JPEG/PNG/GIF/WebP, ≤5 MiB), resized by the same pipeline as a captured
+- **Custom image:** uploaded (JPEG/PNG/GIF/WebP, within the plan's per-file limit; it counts against the organization's storage, docs/UPLOADS.md), resized by the same pipeline as a captured
   `og:image`, stored at `/landingpages/images/previews/<key>-custom.jpg` (apart from the captured one).
 - **Custom text on a generated card:** when the automatic image is our rendered card and there is no
   custom image, the card is drawn with the custom title/description. A text change (or reset) redraws

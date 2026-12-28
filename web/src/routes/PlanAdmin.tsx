@@ -40,6 +40,8 @@ const EMPTY: Plan = {
   maxNotificationSubscriptions: 0,
   auditDays: 0,
   maxVisitorPeriodDays: 1,
+  maxUploadMb: 10,
+  storageMb: 100,
   audience: "everyone",
   editors: "superadmin",
   section: "main",
@@ -149,6 +151,8 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "maxNotificationSubscriptions", label: t("Max notification subscriptions  (-1 = unlimited)") },
   { key: "auditDays", label: t("Audit log, days  (0 = none, -1 = unlimited)") },
   { key: "maxVisitorPeriodDays", label: t("Longest visitor counting period, days  (1, 7, 31, 92, 366)") },
+  { key: "maxUploadMb", label: t("Largest upload, MB  (1–100)") },
+  { key: "storageMb", label: t("Storage, MB  (-1 = unlimited)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [

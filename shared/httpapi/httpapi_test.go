@@ -777,7 +777,7 @@ func TestImageUpload(t *testing.T) {
 	prev := landingpage.SetStore(landingpage.NewFileStore(t.TempDir()))
 	defer landingpage.SetStore(prev)
 
-	png := []byte("\x89PNG\r\n\x1a\n")
+	png := noisePNG(t, 16, 16) // a real image: uploads are decoded (and shrunk when large)
 	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role"}, func() {
 		alice := login(t, "alice@img.test")
 		org := createOrg(t, alice, "ImgCorp")

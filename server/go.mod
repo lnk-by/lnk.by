@@ -1,6 +1,6 @@
 module github.com/lnk.by/server
 
-go 1.25.12
+go 1.27.5
 
 replace github.com/lnk.by/shared => ../shared
 

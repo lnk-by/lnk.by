@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -105,7 +104,12 @@ func shortURLPreviewState(c *gin.Context, su *shorturl.ShortURL) (preview.State,
 
 // editableShortURLPreview loads a link of the active org whose preview the caller may change.
 func editableShortURLPreview(c *gin.Context) (*shorturl.ShortURL, bool) {
-	su, ok := retrieveShortURLInOrg(c)
+	return editableShortURLPreviewOf(c, c.Param("id"))
+}
+
+// editableShortURLPreviewOf is editableShortURLPreview of the link id (key or id).
+func editableShortURLPreviewOf(c *gin.Context, id string) (*shorturl.ShortURL, bool) {
+	su, ok := retrieveShortURLInOrgByID(c, id)
 	if !ok {
 		return nil, false
 	}
@@ -176,23 +180,17 @@ func uploadShortURLPreviewImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	fileHeader, err := c.FormFile("file")
-	if err != nil {
-		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: a multipart 'file' field is required", service.ErrValidation))
+	_, content, ok := readUploadedFile(c, su.OrganizationID)
+	if !ok {
 		return
 	}
-	f, err := fileHeader.Open()
-	if err != nil {
-		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to open uploaded file: %w", err))
-		return
-	}
-	defer func() { _ = f.Close() }()
-	content, err := io.ReadAll(io.LimitReader(f, landingpage.MaxImageBytes+1))
-	if err != nil {
-		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read uploaded file: %w", err))
-		return
-	}
-	if err := preview.SetCustomImage(c.Request.Context(), su.Key, content); err != nil {
+	setCustomPreviewImage(c, su, content)
+}
+
+// setCustomPreviewImage stores a link's custom preview image and answers the link's preview state; the
+// "preview" upload purpose (uploads.go) and the multipart endpoint above share it.
+func setCustomPreviewImage(c *gin.Context, su *shorturl.ShortURL, content []byte) {
+	if err := preview.SetCustomImage(c.Request.Context(), su.OrganizationID, su.Key, content); err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
@@ -254,4 +252,5 @@ func recaptureShortURLPreview(c *gin.Context, su *shorturl.ShortURL) error {
 func deleteShortURLPreviewImages(ctx context.Context, key string) {
 	_ = landingpage.DeletePreviewImage(ctx, key)
 	_ = landingpage.DeleteCustomPreviewImage(ctx, key)
+	landingpage.ForgetUpload(ctx, landingpage.CustomPreviewImageKey(key))
 }

@@ -34,7 +34,8 @@ export function pageLanguages(config: PageConfig): string[] {
 }
 
 // Text a visitor reads: translated per language. Request headers are technical, not shown.
-export const translatable = (f: TemplateField) => (f.type === "text" || f.type === "textarea") && f.key !== "headers";
+// A brochure's PDF ("document") is per language too: one PDF for each.
+export const translatable = (f: TemplateField) => (f.type === "text" || f.type === "textarea" || f.type === "document") && f.key !== "headers";
 
 export const langKey = (key: string, lang: string, def: string) => (lang === def ? key : `${key}@${lang}`);
 

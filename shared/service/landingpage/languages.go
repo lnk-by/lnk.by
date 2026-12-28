@@ -137,6 +137,8 @@ var builtin = map[string]map[string]string{
 		"Hold to show the password":              "Удерживайте, чтобы показать пароль",
 		"Wrong password. Please try again.":      "Неверный пароль. Попробуйте ещё раз.",
 		"Too many attempts. Try again in {n} min.": "Слишком много попыток. Повторите через {n} мин.",
+		"Page":                          "Страница",
+		"Upload a PDF to show it here.": "Загрузите PDF, чтобы показать его здесь.",
 	},
 	"he": {
 		"You're invited":           "הוזמנת",
@@ -160,6 +162,8 @@ var builtin = map[string]map[string]string{
 		"Hold to show the password":              "יש להחזיק כדי להציג את הסיסמה",
 		"Wrong password. Please try again.":      "סיסמה שגויה. נסו שוב.",
 		"Too many attempts. Try again in {n} min.": "יותר מדי ניסיונות. נסו שוב בעוד {n} דק׳.",
+		"Page":                          "עמוד",
+		"Upload a PDF to show it here.": "יש להעלות PDF כדי להציג אותו כאן.",
 	},
 }
 

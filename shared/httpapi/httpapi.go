@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"mime/multipart"
 	"net/http"
 	neturl "net/url"
 	"os"
@@ -281,6 +282,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		orgID, ok := parseUUIDParam(c, "id")
 		if ok && requireOrgMember(c, orgID) {
 			orgEntitlements(c, orgID)
+		}
+	})
+	// The organization's storage use and its plan's upload limits (docs/UPLOADS.md) — any member.
+	router.GET("/organizations/:id/storage", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			u, err := landingpage.Usage(c.Request.Context(), orgID)
+			respond(c, http.StatusOK, u, err)
 		}
 	})
 	// Set the org's plan directly, without payment: a superadmin override (comps, moving an org by
@@ -767,6 +776,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			}
 			p.URL = ownerPageURL(p)
 			go refreshLandingPagePreviews(p, orgScope)
+			if p.OrganizationID != nil { // images this page no longer shows stop counting (docs/UPLOADS.md)
+				landingpage.ReleaseUnusedImages(c.Request.Context(), *p.OrganizationID)
+			}
 			return nil
 		})
 	})
@@ -786,7 +798,15 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		deleteEntityScopedAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(id uuid.UUID) error { return landingpage.DeleteBaked(c.Request.Context(), id) })
+		deleteEntityScopedAndFinalize(c, landingpage.DeleteSQL, authzOf(c).OrgScope(), authzOf(c).AdminOrOwnerScope(), func(id uuid.UUID) error {
+			if err := landingpage.DeleteBaked(c.Request.Context(), id); err != nil {
+				return err
+			}
+			if org := authzOf(c).OwnerOrg(); org != nil { // the page's images, unless another page shows them
+				landingpage.ReleaseUnusedImages(c.Request.Context(), *org)
+			}
+			return nil
+		})
 	})
 	// Attach/detach the router a page sources its buttons from (owner-or-admin).
 	router.PUT("/landingpages/:id/router", func(c *gin.Context) {
@@ -851,6 +871,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router.POST("/images", func(c *gin.Context) {
 		if requireActiveOrg(c) {
 			uploadImage(c)
+		}
+	})
+	// Uploads of any purpose, direct to S3 when the page store is S3 (uploads.go, docs/UPLOADS.md).
+	registerUploadRoutes(router)
+	// A brochure's PDF: rendered to page images (docs/BROCHURE.md). Org-scoped.
+	router.POST("/documents", func(c *gin.Context) {
+		if requireActiveOrg(c) {
+			uploadDocument(c)
 		}
 	})
 
@@ -1455,25 +1483,57 @@ func uploadImage(c *gin.Context) {
 		abort(c, http.StatusForbidden, "an active organization is required to upload images")
 		return
 	}
+	fileHeader, content, ok := readUploadedFile(c, org)
+	if !ok {
+		return
+	}
+	processImageUpload(c, uploadedFile{Org: *org, Filename: fileHeader.Filename, Content: content})
+}
+
+// uploadOverhead is the room a multipart request needs around the file itself (boundaries, headers).
+const uploadOverhead = 64 << 10
+
+// readUploadedFile reads the multipart "file" field of an upload within the per-file limit of org's plan
+// (nil: the platform ceiling): a request that is larger is refused (413) before its body is read
+// (docs/UPLOADS.md). On failure it has responded and returns ok = false.
+func readUploadedFile(c *gin.Context, org *uuid.UUID) (*multipart.FileHeader, []byte, bool) {
+	maxMB, _, err := landingpage.UploadLimits(c.Request.Context(), org)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return nil, nil, false
+	}
+	limit := int64(maxMB) * landingpage.MB
+	if c.Request.ContentLength > limit+uploadOverhead {
+		respond(c, http.StatusOK, nil, landingpage.CheckFileSize(c.Request.ContentLength-uploadOverhead, maxMB))
+		return nil, nil, false
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit+uploadOverhead)
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) || strings.Contains(err.Error(), "request body too large") {
+			respond(c, http.StatusOK, nil, fmt.Errorf("%w: this file is larger than your plan's %d MB per file", service.ErrTooLarge, maxMB))
+			return nil, nil, false
+		}
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: a multipart 'file' field is required", service.ErrValidation))
-		return
+		return nil, nil, false
+	}
+	if err := landingpage.CheckFileSize(fileHeader.Size, maxMB); err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return nil, nil, false
 	}
 	f, err := fileHeader.Open()
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to open uploaded file: %w", err))
-		return
+		return nil, nil, false
 	}
 	defer func() { _ = f.Close() }()
-
-	content, err := io.ReadAll(io.LimitReader(f, landingpage.MaxImageBytes+1))
+	content, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read uploaded file: %w", err))
-		return
+		return nil, nil, false
 	}
-	path, err := landingpage.SaveImage(c.Request.Context(), *org, fileHeader.Filename, content)
-	respond(c, http.StatusCreated, gin.H{"path": path}, err)
+	return fileHeader, content, true
 }
 
 // captureLandingPagePreview renders a preview card for a short link that points to a landing page,
@@ -1798,7 +1858,12 @@ func shortURLPreviews(c *gin.Context) {
 // retrieveShortURLInOrg returns the short URL if the caller can access it in the active org
 // (404 via respond otherwise). Used by the QR endpoints to gate access to a link.
 func retrieveShortURLInOrg(c *gin.Context) (*shorturl.ShortURL, bool) {
-	su, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(),
+	return retrieveShortURLInOrgByID(c, c.Param("id"))
+}
+
+// retrieveShortURLInOrgByID is retrieveShortURLInOrg of the link id (key or id).
+func retrieveShortURLInOrgByID(c *gin.Context, id string) (*shorturl.ShortURL, bool) {
+	su, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, id, authzOf(c).OrgScope(),
 		func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil })
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
@@ -2366,11 +2431,17 @@ func deleteOrganization(c *gin.Context, orgID uuid.UUID) {
 			return
 		}
 	}
+	uploads, err := landingpage.UploadKeys(ctx, orgID) // their rows go with the organization; the files after it
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
 	healed, err := tenant.DeleteCascade(ctx, orgID)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
+	landingpage.DeleteStored(ctx, uploads)
 	// the notification module keeps its own data (no FK to the organization): drop it too
 	if err := notify.DeleteOrg(ctx, orgID); err != nil {
 		slog.Warn("failed to delete the organization's notification data", "org", orgID, "error", err)
@@ -2650,6 +2721,8 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxNotificationSubscriptions", b.MaxNotificationSubscriptions, org.MaxNotificationSubscriptions),
 		over("auditDays", b.AuditDays, org.AuditDays),
 		over("maxVisitorPeriodDays", b.MaxVisitorPeriodDays, org.MaxVisitorPeriodDays),
+		over("maxUploadMb", b.MaxUploadMB, org.MaxUploadMB),
+		over("storageMb", b.StorageMB, org.StorageMB),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),

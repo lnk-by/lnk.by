@@ -279,6 +279,8 @@ the set was frozen (migration 0021):
 | `link_passwords` | bool | org | setting or changing a short link's password on create/update (removing one never is; links protected before a downgrade stay protected). Off on Free, on from Starter (migration 0041, docs/LINK_PASSWORD.md) |
 | `stats_history_days` | int | org | `GET /stats/summary` clamps `from`; the daily purge deletes older stats (+30 days grace; migration 0032) |
 | `audit_days` | int | org | `GET /organizations/:id/audit`: how many days back the org's admins see (0 = no audit view, -1 = unlimited; Free 0, Starter 30, Pro 365, Enterprise -1; superadmins always see everything; migration 0044, docs/AUDIT.md) |
+| `max_upload_mb` | int | org | every upload (`POST /images`, `POST /shorturls/:id/preview/image`, `POST /uploads`): the largest file, MB, checked before the body is read (413); 1..100, the platform ceiling. Free 10, Starter 25, Pro 50, Enterprise 100 (migration 0049, docs/UPLOADS.md) |
+| `storage_mb` | int | org | every upload: the total stored size of the organization's uploads, MB (413 when full; -1 = unlimited). Free 100, Starter 1024, Pro 10240, Enterprise -1 (migration 0049, docs/UPLOADS.md) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,
 Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pricing is settled.

@@ -9,8 +9,8 @@ This replaces the former shared, hand-made `LAMBDA_MANAGER` role, which had coll
 | Role | Beyond logs + VPC networking (`AWSLambdaVPCAccessExecutionRole`) |
 |---|---|
 | `aws_redirect_role` | `lambda:InvokeFunction` on `aws_stats_record` (records each click) |
-| `aws_api_role` | the page store on `S3_BUCKET`: `ListBucket`, `Get/Put/DeleteObject`; `GetObject` on the `AUDIT_ARCHIVE` prefix (archived audit downloads) |
-| `aws_preview_refresh_role` | the page store on `S3_BUCKET`: `ListBucket`, `Get/Put/DeleteObject` |
+| `aws_api_role` | the page store on `S3_BUCKET`: `ListBucket`, `Get/Put/DeleteObject` — which also covers direct uploads (presigning a PUT to `uploads/staging/` needs `PutObject`; reading the staged file `GetObject`, its size via `HeadObject` likewise; deleting it `DeleteObject`, docs/UPLOADS.md); `GetObject` on the `AUDIT_ARCHIVE` prefix (archived audit downloads) |
+| `aws_preview_refresh_role` | the page store on `S3_BUCKET`: `ListBucket`, `Get/Put/DeleteObject` (also deletes expired staged uploads) |
 | `aws_template_list_role`, `aws_template_retrieve_role` | `ListBucket`, `GetObject` on `S3_BUCKET` |
 | `aws_stats_retention_role` | `Get/PutObject` on the `CLICK_ARCHIVE` prefix |
 | `aws_audit_job_role` | `Get/PutObject` on the `AUDIT_ARCHIVE` prefix |
