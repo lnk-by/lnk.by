@@ -27,7 +27,11 @@
     var left = delay;
     (function tick() {
       if (note) note.textContent = "{{t "Redirecting in {n}s…"}}".replace("{n}", left);
-      if (left <= 0) { location.href = href; return; }
+      if (left <= 0) {
+        // counted as an exit of the page, like a click (see the flow script)
+        location.href = window.lnkFlow ? window.lnkFlow.exit(href, cta && cta.textContent) : href;
+        return;
+      }
       left--; setTimeout(tick, 1000);
     })();
   }

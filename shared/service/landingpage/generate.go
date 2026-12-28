@@ -6,6 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -203,7 +204,36 @@ func render(p *LandingPage, lang string, editing bool, gate *GateState) (string,
 	if err := set.ExecuteTemplate(&b, p.Template+".gohtml", data); err != nil {
 		return "", fmt.Errorf("rendering page %v with template %q: %w", p.ID, p.Template, err)
 	}
-	return b.String(), nil
+	if editing {
+		return b.String(), nil
+	}
+	// Every published page tracks its exits (docs/FLOWS.md): one script, added before </body>.
+	data["shortBases"] = shortBases()
+	var flow bytes.Buffer
+	if err := set.ExecuteTemplate(&flow, "flow", data); err != nil {
+		return "", fmt.Errorf("rendering the exit tracking of page %v: %w", p.ID, err)
+	}
+	return insertBeforeBodyEnd(b.String(), flow.String()), nil
+}
+
+// shortBases are the address prefixes of our short links besides the same-origin /go/ (which the page
+// script always knows): SHORT_URL_BASE when the redirect has its own domain. A page links a short link
+// by its public address, so this is how its script recognises one.
+func shortBases() []string {
+	out := []string{}
+	if b := strings.TrimRight(strings.TrimSpace(os.Getenv("SHORT_URL_BASE")), "/"); b != "" {
+		out = append(out, b)
+	}
+	return out
+}
+
+// insertBeforeBodyEnd puts snippet just before the last </body> (or at the end when there is none).
+func insertBeforeBodyEnd(html, snippet string) string {
+	i := strings.LastIndex(html, "</body>")
+	if i < 0 {
+		return html + snippet
+	}
+	return html[:i] + snippet + "\n" + html[i:]
 }
 
 // variantFile is the file name of one language of a page: the default language keeps "<id>.html",

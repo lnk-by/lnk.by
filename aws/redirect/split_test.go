@@ -24,9 +24,11 @@ import (
 	testdb "github.com/lnk.by/shared/test/db"
 )
 
-// The rnd traffic split through the redirect lambda (docs/FLOWS.md): the lambda reads the lnk_v visitor
-// cookie from API Gateway's split cookie list (or a raw Cookie header), and sets it only when a split
-// router was evaluated for a visitor that had none. The stats invoke goes to a local sink, never AWS.
+// The rnd traffic split and flow recording through the redirect lambda (docs/FLOWS.md): the lambda reads
+// the lnk_v visitor cookie from API Gateway's split cookie list (or a raw Cookie header), sets it only when
+// a split router was evaluated for a visitor that had none, and sends the router hops and page tag in the
+// stats event, exactly as the standalone redirect records them. The stats invoke goes to a local sink,
+// never AWS.
 
 const splitBrowserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
@@ -100,7 +102,13 @@ func splitLink(t *testing.T, org uuid.UUID, key, target string, router *uuid.UUI
 
 func splitVisit(t *testing.T, key string, cookies []string, cookieHeader string) events.APIGatewayV2HTTPResponse {
 	t.Helper()
+	return splitVisitQuery(t, key, nil, cookies, cookieHeader)
+}
+
+func splitVisitQuery(t *testing.T, key string, query map[string]string, cookies []string, cookieHeader string) events.APIGatewayV2HTTPResponse {
+	t.Helper()
 	req := events.APIGatewayV2HTTPRequest{
+		QueryStringParameters: query,
 		RawPath:        "/" + key,
 		PathParameters: map[string]string{service.IdParam: key},
 		Headers:        map[string]string{"user-agent": splitBrowserUA, "host": "lnk.test"},
@@ -135,7 +143,7 @@ func splitSetVisitor(t *testing.T, resp events.APIGatewayV2HTTPResponse) string 
 
 // splitFixture is the routers and links the split tests visit.
 type splitFixture struct {
-	org, split, fixed, chain, toPage, page uuid.UUID
+	org, split, fixed, chain, toPage, page, toSecret uuid.UUID
 }
 
 func newSplitFixture(t *testing.T) splitFixture {
@@ -164,6 +172,11 @@ func newSplitFixture(t *testing.T) splitFixture {
 	splitExec(t, `INSERT INTO shorturl (key, target, organization_id, status, landing_page_id) VALUES ('sppage', 'https://unused.example/', $1, 'active', $2)`, f.org, f.page)
 	f.toPage = splitRouter(t, f.org, [3]string{"Page", "", "sppage"})
 	splitLink(t, f.org, "sptopage", "https://unused.example/", &f.toPage)
+
+	// a router whose branch is password-protected: the visitor goes to /go/<key>
+	splitExec(t, `INSERT INTO shorturl (key, target, organization_id, status, password_hash) VALUES ('spsecret', 'https://secret.example/', $1, 'active', 'x')`, f.org)
+	f.toSecret = splitRouter(t, f.org, [3]string{"Secret", "", "spsecret"})
+	splitLink(t, f.org, "sptosecret", "https://unused.example/", &f.toSecret)
 	return f
 }
 
@@ -188,9 +201,15 @@ func TestSplitRedirect(t *testing.T) {
 				resp := splitVisit(t, "spsplit", nil, "")
 				visitor := splitSetVisitor(t, resp)
 				require.True(t, routing.ValidVisitorID(visitor), "a split router must set a valid lnk_v cookie, got %q", visitor)
-				wantLoc, wantLabel, _ := f.branchOf(visitor)
+				wantLoc, wantLabel, wantKey := f.branchOf(visitor)
 				require.Equal(t, wantLoc, resp.Headers["Location"], "visitor %s", visitor)
 				seen[wantLabel]++
+
+				ev := sink.last(t)
+				assert.Equal(t, "spsplit", ev.Key)
+				require.NotNil(t, ev.ToRouter)
+				assert.Equal(t, f.split, *ev.ToRouter)
+				assert.Equal(t, []stats.Hop{{Router: f.split, Key: wantKey, Label: wantLabel}}, ev.Hops)
 			}
 			assert.Positive(t, seen["A"], "40 fresh visitors should land on both branches")
 			assert.Positive(t, seen["B"], "40 fresh visitors should land on both branches")
@@ -223,18 +242,28 @@ func TestSplitRedirect(t *testing.T) {
 			resp := splitVisit(t, "spfixed", nil, "")
 			assert.Equal(t, "https://b.example/", resp.Headers["Location"])
 			assert.Empty(t, resp.Cookies, "no split, no cookie")
+			assert.Equal(t, []stats.Hop{{Router: f.fixed, Key: "spb", Label: "Only"}}, sink.last(t).Hops)
 		})
 
 		t.Run("a link without a router sets no cookie", func(t *testing.T) {
 			resp := splitVisit(t, "spplain", nil, "")
 			assert.Equal(t, "https://plain.example/", resp.Headers["Location"])
 			assert.Empty(t, resp.Cookies)
-			assert.Equal(t, "spplain", sink.last(t).Key)
+			ev := sink.last(t)
+			assert.Equal(t, "spplain", ev.Key)
+			assert.Nil(t, ev.ToRouter)
+			assert.Empty(t, ev.Hops)
 		})
 
 		t.Run("a branch to a landing-page link carries the picked key", func(t *testing.T) {
 			resp := splitVisit(t, "sptopage", nil, "")
 			assert.Equal(t, "/landingpages/pages/"+f.page.String()+".html?s=sppage", resp.Headers["Location"])
+			ev := sink.last(t)
+			require.Len(t, ev.Hops, 1)
+			assert.Equal(t, "sppage", ev.Hops[0].Key)
+			require.NotNil(t, ev.Hops[0].ToPage, "the hop's row opened the page")
+			assert.Equal(t, f.page, *ev.Hops[0].ToPage)
+			assert.Nil(t, ev.ToPage)
 		})
 
 		t.Run("a chain of routers reaches the split, sticky per visitor", func(t *testing.T) {
@@ -243,6 +272,29 @@ func TestSplitRedirect(t *testing.T) {
 			resp := splitVisit(t, "spchain", []string{routing.VisitorCookie + "=" + visitor}, "")
 			assert.Equal(t, wantLoc, resp.Headers["Location"])
 			assert.Empty(t, resp.Cookies)
+			_, wantLabel, wantKey := f.branchOf(visitor)
+			split := f.split
+			assert.Equal(t, []stats.Hop{{Router: f.chain, Key: "spchain2", Label: "Hop", ToRouter: &split}, {Router: f.split, Key: wantKey, Label: wantLabel}},
+				sink.last(t).Hops, "every hop in order; the middle link went through the split router")
+		})
+
+		t.Run("a protected branch is a protected hop", func(t *testing.T) {
+			resp := splitVisit(t, "sptosecret", nil, "")
+			assert.Equal(t, "/go/spsecret", resp.Headers["Location"])
+			assert.Equal(t, []stats.Hop{{Router: f.toSecret, Key: "spsecret", Label: "Secret", Protected: true}}, sink.last(t).Hops)
+		})
+
+		t.Run("a page's tag and a page link travel in the event", func(t *testing.T) {
+			resp := splitVisitQuery(t, "spplain", map[string]string{"from": "p." + f.page.String()}, nil, "")
+			assert.Equal(t, "https://plain.example/", resp.Headers["Location"], "the tag is not forwarded")
+			ev := sink.last(t)
+			require.NotNil(t, ev.FromPage)
+			assert.Equal(t, f.page, *ev.FromPage)
+
+			splitVisit(t, "sppage", nil, "")
+			ev = sink.last(t)
+			require.NotNil(t, ev.ToPage)
+			assert.Equal(t, f.page, *ev.ToPage)
 		})
 	})
 }

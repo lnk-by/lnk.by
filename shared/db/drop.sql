@@ -1,6 +1,8 @@
 DROP TABLE IF EXISTS visitor_secret;
 DROP TABLE IF EXISTS click_archive;
 DROP TABLE IF EXISTS click_event CASCADE;
+DROP TABLE IF EXISTS exit_event CASCADE;
+DROP FUNCTION IF EXISTS flow_source_exit_events() CASCADE;
 DROP FUNCTION IF EXISTS click_ensure_partitions(INT);
 DROP FUNCTION IF EXISTS click_ensure_partition(DATE);
 DROP FUNCTION IF EXISTS shorturl_click_events() CASCADE;

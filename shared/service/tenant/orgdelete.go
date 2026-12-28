@@ -196,6 +196,7 @@ func DeleteCascade(ctx context.Context, orgID uuid.UUID) ([]HealedMember, error)
 		"DELETE FROM router WHERE organization_id = $1",
 		"DELETE FROM sealed_context WHERE organization_id = $1",
 		"DELETE FROM visitor_secret WHERE org_id = $1",
+		"DELETE FROM exit_event WHERE org_id = $1", // flows (docs/FLOWS.md); the triggers on landingpage/router cover them too
 		"DELETE FROM organization WHERE id = $1",
 	} {
 		if _, err := tx.Exec(ctx, sql, orgID); err != nil {

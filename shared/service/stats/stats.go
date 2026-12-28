@@ -45,6 +45,15 @@ type Event struct {
 	// LimitsReached are the click limits this click used up (LimitTotal, LimitDay, LimitHour): the
 	// redirect saw exactly one click left. Each becomes one link.limit_reached notification.
 	LimitsReached []string `json:"limitsReached,omitempty"`
+
+	// Flows (docs/FLOWS.md). FromPage is a ?from=p.<page> tag: the click is an exit of that landing page
+	// (kept only when the page is active and in the link's organization). ToRouter is the router the link
+	// went through, ToPage the landing page it opened. Hops are the router steps the redirect took after
+	// this link: each is recorded as a click of the link the router picked.
+	FromPage *uuid.UUID `json:"fromPage,omitempty"`
+	ToRouter *uuid.UUID `json:"toRouter,omitempty"`
+	ToPage   *uuid.UUID `json:"toPage,omitempty"`
+	Hops     []Hop      `json:"hops,omitempty"`
 }
 
 // SetQuery fills the tracking fields (QR, Ref, UTM*) from the short link's query string. The
@@ -58,19 +67,26 @@ func (e *Event) SetQuery(q map[string]string) {
 		e.Ref = q["via"]
 	}
 	e.UTMSource, e.UTMMedium, e.UTMCampaign = q["utm_source"], q["utm_medium"], q["utm_campaign"]
+	e.FromPage = ParseFrom(q[FromParam])
 }
 
 // insertSQL records one click in click_event (docs/CLICK_EVENTS.md). The organization is read from the link
 // itself (the source of truth, also for a guest link claimed later: a trigger moves its rows). A QR ref that
 // isn't registered on the link is stored as (unknown). Arguments: $1 ts, $2 key, $3 bot, $4 country,
 // $5 referrer, $6 device, $7 os, $8 browser, $9 qr (NULL = not a QR scan), $10 ref, $11–$13 utm_*,
-// $14 the visitor code (NULL = unknown).
-const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign, visitor)
-SELECT $1, $2::text, (SELECT organization_id FROM shorturl WHERE key = $2::text), $3, $4, $5, $6, $7, $8,
+// $14 the visitor code (NULL = unknown), and the flow columns (docs/FLOWS.md): $15 to_router, $16 to_page,
+// $17 from_router, $18 from_page. from_page comes from the visitor (?from=p.<id>), so it is kept only when the
+// page is active and belongs to the link's organization (NULL never matches).
+const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign, visitor,
+	to_router, to_page, from_router, from_page)
+SELECT $1, $2::text, s.organization_id, $3, $4, $5, $6, $7, $8,
 	CASE WHEN $9::text IS NULL THEN NULL
 	     WHEN EXISTS (SELECT 1 FROM qr_code q WHERE q.key = $2::text AND q.ref = $9::text) THEN $9::text
 	     ELSE '` + ValueUnknown + `' END,
-	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14`
+	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14,
+	$15::uuid, $16::uuid, $17::uuid,
+	(SELECT p.id FROM landingpage p WHERE p.id = $18::uuid AND p.status = 'active' AND p.organization_id = s.organization_id)
+FROM (SELECT (SELECT organization_id FROM shorturl WHERE key = $2::text) AS organization_id) s`
 
 // Click is one click as stored: the event reduced to the values the statistics group by.
 type Click struct {
@@ -81,6 +97,8 @@ type Click struct {
 	QR                                     *string
 	Ref, UTMSource, UTMMedium, UTMCampaign string
 	Visitor                                *int64 // the anonymous visitor code (visitor.go); set by Process
+	// flows (docs/FLOWS.md): where the link took the visitor, and how the visitor got to it
+	ToRouter, ToPage, FromRouter, FromPage *uuid.UUID
 }
 
 // ClickOf reduces an event to its stored values: the referrer normalized to a host, the user agent to
@@ -96,6 +114,7 @@ func ClickOf(e Event) Click {
 		TS: e.Timestamp.UTC(), Key: e.Key, Bot: ua.Bot, Country: country,
 		Referrer: NormalizeReferrer(e.Referer, e.Host), Device: deviceOf(ua), OS: osOf(ua), Browser: browserOf(ua),
 		Ref: Sanitize(e.Ref), UTMSource: Sanitize(e.UTMSource), UTMMedium: Sanitize(e.UTMMedium), UTMCampaign: Sanitize(e.UTMCampaign),
+		ToRouter: e.ToRouter, ToPage: e.ToPage, FromPage: e.FromPage,
 	}
 	if e.QR != nil {
 		qr := Sanitize(*e.QR)
@@ -106,22 +125,28 @@ func ClickOf(e Event) Click {
 
 func insertStmt(c Click) db.Stmt {
 	return db.Stmt{SQL: insertSQL, Args: []any{c.TS, c.Key, c.Bot, c.Country, c.Referrer, c.Device, c.OS, c.Browser,
-		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor}}
+		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor, c.ToRouter, c.ToPage, c.FromRouter, c.FromPage}}
 }
 
-// Process records one click: one row in click_event, and the click's notification events, in one atomic
-// round trip. If the click's month has no partition yet (the click job keeps two months ahead; a server
-// that runs no job, like the AWS lambdas, relies on this), the partition is created and the click retried.
+// Process records one click: one row in click_event, one more for each router hop the redirect took after
+// it (docs/FLOWS.md), and the click's notification events, in one atomic round trip.
 func Process(ctx context.Context, event Event) error {
 	if event.Timestamp.IsZero() {
 		event.Timestamp = time.Now()
 	}
 	c := ClickOf(event)
 	c.Visitor = visitorOf(ctx, event, c)
-	stmts := append([]db.Stmt{insertStmt(c)}, notifyStmts(event)...)
+	stmts := append([]db.Stmt{insertStmt(c)}, hopStmts(c, event.Hops)...)
+	return execPartitioned(ctx, event.Timestamp, append(stmts, notifyStmts(event)...))
+}
+
+// execPartitioned runs stmts in one round trip. If the month of ts has no partition yet (the click job keeps
+// two months ahead; a server that runs no job, like the AWS lambdas, relies on this), the partitions are
+// created and the statements retried.
+func execPartitioned(ctx context.Context, ts time.Time, stmts []db.Stmt) error {
 	err := db.BulkExec(ctx, stmts)
 	if isNoPartition(err) {
-		if perr := EnsurePartition(ctx, event.Timestamp); perr != nil {
+		if perr := EnsurePartition(ctx, ts); perr != nil {
 			return fmt.Errorf("%w (and creating the partition failed: %v)", err, perr)
 		}
 		err = db.BulkExec(ctx, stmts)
@@ -135,7 +160,7 @@ func isNoPartition(err error) bool {
 	return errors.As(err, &pg) && pg.Code == "23514" && strings.Contains(pg.Message, "no partition")
 }
 
-// EnsurePartition creates the click_event partition of t's (UTC) month if it doesn't exist.
+// EnsurePartition creates the click_event and exit_event partitions of t's (UTC) month if they don't exist.
 func EnsurePartition(ctx context.Context, t time.Time) error {
 	conn, err := db.Get(ctx)
 	if err != nil {

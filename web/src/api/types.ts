@@ -442,6 +442,35 @@ export interface SummaryParams {
   top?: number;
 }
 
+// GET /stats/flows/{kind}/{id}: where the visits of a router or a landing page went (docs/FLOWS.md).
+export type FlowKind = "router" | "page";
+
+export interface FlowExit {
+  kind: "link" | "url"; // a short link, or another exit (tel:, mailto:, a messenger, a plain URL)
+  id: string; // the short link key, or the exit's id / link
+  label: string;
+  target?: string; // a link exit's destination
+  clicks: number;
+  byDay?: Record<string, number>; // local date -> clicks (statsLevel 2+)
+}
+
+export interface FlowReport {
+  kind: FlowKind;
+  id: string;
+  name: string;
+  mode?: "auto" | "pick";
+  from: string;
+  to: string;
+  tz: string;
+  historyFrom?: string;
+  entryLinks: string[]; // the short links that open the source
+  entries: number;
+  entriesByDay?: Record<string, number>;
+  exits: FlowExit[];
+  exited: number;
+  noExit: number; // entries - exited: left without choosing (page) / no rule matched (router)
+}
+
 // One of a short link's QR codes; it encodes <short url>?qr=<ref>.
 export interface QRCode {
   id: string;

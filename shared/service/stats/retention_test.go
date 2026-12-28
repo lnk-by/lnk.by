@@ -21,7 +21,7 @@ import (
 // TestRetention: a month past the longest finite plan history (+ grace) is folded into archived_clicks and
 // dropped; an unlimited plan's clicks are archived first, and without an archive the month is kept.
 func TestRetention(t *testing.T) {
-	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "click_archive"}, func() {
+	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "exit_event", "click_archive"}, func() {
 		ctx := context.Background()
 		free, unlimited := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
 		exec(t, `INSERT INTO organization (id, name, plan, status) VALUES ($1, 'Free', 0, 'active'), ($2, 'Enterprise', 3, 'active')`, free, unlimited)
@@ -36,10 +36,16 @@ func TestRetention(t *testing.T) {
 		recent := now.AddDate(0, 0, -5)
 		oldName := "click_event_y" + old.Format("2006m01")
 		require.NoError(t, EnsurePartition(ctx, old))
-		defer exec(t, "DROP TABLE IF EXISTS "+oldName)
+		oldExits := "exit_event_y" + old.Format("2006m01")
+		defer exec(t, "DROP TABLE IF EXISTS "+oldName+", "+oldExits)
 		clicks(t, 2, "f", free, old, false, "x.com", "")
 		clicks(t, 3, "u", unlimited, old, false, "x.com", "flyer")
 		clicks(t, 1, "f", free, recent, false, "x.com", "")
+		// flows (docs/FLOWS.md): the month's exit rows go with it, archived in the same file
+		page := uuid.Must(uuid.NewV4())
+		exitRow(t, 2, old.Add(time.Hour), unlimited, SourcePage, page, ExitURL, "tel:+1", "Call")
+		exitRow(t, 1, old.Add(time.Hour), free, SourcePage, uuid.Must(uuid.NewV4()), ExitURL, "tel:+2", "")
+		exitRow(t, 1, recent, unlimited, SourcePage, page, ExitURL, "tel:+1", "Call")
 
 		// no archive: the June month holds an unlimited plan's clicks, so it is kept
 		rep, err := RunRetention(ctx, RetentionConfig{AheadMonths: 2}, now)
@@ -55,6 +61,8 @@ func TestRetention(t *testing.T) {
 		assert.Empty(t, rep.Kept)
 		assert.Equal(t, 1, rep.Files)
 		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1", oldName))
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1", oldExits))
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM exit_event"), "the recent exit is kept")
 		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM click_event"), "the recent click is kept")
 		// lifetime totals keep counting the dropped clicks
 		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT archived_clicks FROM shorturl WHERE key = 'f'"))
@@ -64,6 +72,7 @@ func TestRetention(t *testing.T) {
 		assert.Equal(t, 7, s.Total)
 		// the unlimited plan's clicks are in the archive, recorded and verified
 		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT clicks FROM click_archive WHERE org_id = $1 AND month = $2::date", unlimited, month.AddDate(0, -4, 0).Format(time.DateOnly)))
+		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT exits FROM click_archive WHERE org_id = $1", unlimited))
 		f, err := os.Open(filepath.Join(dir, ArchiveKey(old, unlimited)))
 		require.NoError(t, err)
 		defer func() { _ = f.Close() }()
@@ -76,8 +85,14 @@ func TestRetention(t *testing.T) {
 			require.NoError(t, json.Unmarshal(sc.Bytes(), &c))
 			lines = append(lines, c)
 		}
-		require.Len(t, lines, 3)
+		require.Len(t, lines, 5)
+		for _, l := range lines[3:] {
+			require.NotNil(t, l.Exit, "the exit rows follow the clicks")
+			assert.Empty(t, l.Key)
+			assert.Equal(t, ArchivedExit{SrcKind: SourcePage, SrcID: page, ExitKind: ExitURL, ExitID: "tel:+1", Label: ptr("Call")}, *l.Exit)
+		}
 		assert.Equal(t, "u", lines[0].Key)
+		assert.Nil(t, lines[0].Exit)
 		assert.True(t, old.Equal(lines[0].TS))
 		require.NotNil(t, lines[0].QR)
 		assert.Equal(t, "flyer", *lines[0].QR)

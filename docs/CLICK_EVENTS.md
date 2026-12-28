@@ -110,6 +110,16 @@ Operations:
   bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda's own role
   GetObject/PutObject on that prefix (docs/AWS_IAM.md). Unset, the months of unlimited-history plans are kept.
 
+## Flows (migration 0048)
+
+Where visitors went next from a router or a landing page is recorded on the click log too
+([FLOWS.md](FLOWS.md)): four nullable columns on `click_event` (`to_router`, `to_page`, `from_router`,
+`from_page`), a click row of the picked link for each router hop, and a sibling table `exit_event` for exits that
+are not clicks (a page's tel:/mailto:/URL exits, a router's password-protected branch). `exit_event` has a
+partition per month next to `click_event`'s, created by the same `click_ensure_partition`, dropped in the same
+transaction and archived in the same file (exit lines after the click lines; `click_archive.exits`). The flow report
+is a query on both, like every other statistic.
+
 ## Hourly rollup (deferred)
 
 Designed and built in December 2026, then reverted on purpose: at today's volume it is pure optimization

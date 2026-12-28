@@ -178,6 +178,9 @@ to 5 links/campaigns).
 
 `GET /shorturls/:id/stats` stays (CSV export, compatibility).
 
+`GET /stats/flows/{router|page}/{id}` (same org/platform scope, range, zone, history clamp and level gating; no
+campaign/keys narrowing) reports where the visits of a router or a landing page went: see [FLOWS.md](FLOWS.md).
+
 `GET /stats/totals` (same scope and narrowing, no range) returns `{"totals": {key: clicks}}`: every link's
 lifetime clicks as `/shorturls/:id/stats` reports `total` (dropped months in `archived_clicks` plus the kept
 clicks, bots included), links without clicks as 0. The Links list uses it instead of one stats call per link.

@@ -19,6 +19,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/audit"
@@ -33,6 +34,10 @@ import (
 //     JSON Lines, one file per organization), read back and verified, and recorded in click_archive.
 //
 // Without CLICK_ARCHIVE a month that holds such clicks is kept: data is never discarded silently.
+//
+// Each month of click_event has a sibling partition of exit_event (docs/FLOWS.md), created by the same
+// function. It goes with its month: its rows are archived in the same file and it is dropped in the same
+// transaction.
 
 // PurgeGraceDays is kept beyond a plan's history limit, so an org that upgrades soon after hitting the
 // limit still gets its recent history back.
@@ -207,8 +212,28 @@ type archived struct {
 	org      uuid.UUID
 	location string
 	clicks   int64
+	exits    int64
 	sha256   string
 	bytes    int64
+}
+
+// exitPartition is the exit_event partition of a click_event partition's month, sanitized, or "" when the
+// month has none (it was created before migration 0048).
+func exitPartition(ctx context.Context, clickName string) (string, error) {
+	name := "exit_event" + strings.TrimPrefix(clickName, "click_event")
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Release()
+	var exists bool
+	if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", name).Scan(&exists); err != nil {
+		return "", fmt.Errorf("failed to look up %s: %w", name, err)
+	}
+	if !exists {
+		return "", nil
+	}
+	return pgx.Identifier{name}.Sanitize(), nil
 }
 
 // dropMonth archives the month's clicks of the unlimited organizations, then, in one transaction, re-checks
@@ -219,8 +244,12 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 		return 0, fmt.Errorf("not a click partition: %q", p.Name)
 	}
 	ident := pgx.Identifier{p.Name}.Sanitize()
+	exitIdent, err := exitPartition(ctx, p.Name)
+	if err != nil {
+		return 0, err
+	}
 
-	orgs, err := monthOrgs(ctx, ident)
+	orgs, err := monthOrgs(ctx, ident, exitIdent)
 	if err != nil {
 		return 0, err
 	}
@@ -235,7 +264,7 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 	}
 	var files []archived
 	for _, org := range toArchive {
-		f, err := archiveOrgMonth(ctx, store, ident, p.Month, org)
+		f, err := archiveOrgMonth(ctx, store, ident, exitIdent, p.Month, org)
 		if err != nil {
 			return 0, err
 		}
@@ -252,7 +281,11 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 		return 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
-	if _, err := tx.Exec(ctx, "LOCK TABLE "+ident+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+	locked := ident
+	if exitIdent != "" {
+		locked += ", " + exitIdent
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE "+locked+" IN ACCESS EXCLUSIVE MODE"); err != nil {
 		return 0, err
 	}
 	month := p.Month.Format(time.DateOnly)
@@ -264,11 +297,19 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 		if n != f.clicks {
 			return 0, fmt.Errorf("organization %s's clicks changed while they were archived (%d rows, %d written); retrying next run", f.org, n, f.clicks)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO click_archive (id, month, org_id, location, clicks, sha256, bytes)
-			VALUES ($1, $2::date, $3, $4, $5, $6, $7)
+		if exitIdent != "" {
+			if err := tx.QueryRow(ctx, "SELECT count(*) FROM "+exitIdent+" WHERE org_id = $1", f.org).Scan(&n); err != nil {
+				return 0, err
+			}
+			if n != f.exits {
+				return 0, fmt.Errorf("organization %s's exits changed while they were archived (%d rows, %d written); retrying next run", f.org, n, f.exits)
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO click_archive (id, month, org_id, location, clicks, exits, sha256, bytes)
+			VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (month, org_id) DO UPDATE SET location = EXCLUDED.location, clicks = EXCLUDED.clicks,
-				sha256 = EXCLUDED.sha256, bytes = EXCLUDED.bytes, created_at = now()`,
-			f.id, month, f.org, f.location, f.clicks, f.sha256, f.bytes); err != nil {
+				exits = EXCLUDED.exits, sha256 = EXCLUDED.sha256, bytes = EXCLUDED.bytes, created_at = now()`,
+			f.id, month, f.org, f.location, f.clicks, f.exits, f.sha256, f.bytes); err != nil {
 			return 0, fmt.Errorf("failed to record archive file: %w", err)
 		}
 	}
@@ -276,7 +317,7 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 		FROM (SELECT key, count(*) AS n FROM `+ident+` GROUP BY key) m WHERE s.key = m.key`); err != nil {
 		return 0, fmt.Errorf("failed to fold the month's clicks: %w", err)
 	}
-	if _, err := tx.Exec(ctx, "DROP TABLE "+ident); err != nil {
+	if _, err := tx.Exec(ctx, "DROP TABLE "+locked); err != nil {
 		return 0, fmt.Errorf("failed to drop partition %s: %w", p.Name, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -286,20 +327,24 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 	return len(files), nil
 }
 
-func monthOrgs(ctx context.Context, ident string) ([]uuid.UUID, error) {
+func monthOrgs(ctx context.Context, ident, exitIdent string) ([]uuid.UUID, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Release()
-	rows, err := conn.Query(ctx, "SELECT DISTINCT org_id FROM "+ident+" WHERE org_id IS NOT NULL")
+	sql := "SELECT DISTINCT org_id FROM " + ident + " WHERE org_id IS NOT NULL"
+	if exitIdent != "" {
+		sql += " UNION SELECT org_id FROM " + exitIdent + " WHERE org_id IS NOT NULL"
+	}
+	rows, err := conn.Query(ctx, sql)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list the month's organizations: %w", err)
 	}
 	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 }
 
-// ArchivedClick is one line of an archive file.
+// ArchivedClick is one line of an archive file: a click (Key set), or an exit row (Exit set, Key empty).
 type ArchivedClick struct {
 	TS          time.Time `json:"ts"`
 	Key         string    `json:"key"`
@@ -314,6 +359,22 @@ type ArchivedClick struct {
 	UTMSource   *string   `json:"utmSource,omitempty"`
 	UTMMedium   *string   `json:"utmMedium,omitempty"`
 	UTMCampaign *string   `json:"utmCampaign,omitempty"`
+	// flows (docs/FLOWS.md)
+	ToRouter   *uuid.UUID `json:"toRouter,omitempty"`
+	ToPage     *uuid.UUID `json:"toPage,omitempty"`
+	FromRouter *uuid.UUID `json:"fromRouter,omitempty"`
+	FromPage   *uuid.UUID `json:"fromPage,omitempty"`
+	// Exit is an exit_event row (the line's TS is its time).
+	Exit *ArchivedExit `json:"exit,omitempty"`
+}
+
+// ArchivedExit is an exit_event row in an archive file.
+type ArchivedExit struct {
+	SrcKind  string    `json:"srcKind"`
+	SrcID    uuid.UUID `json:"srcId"`
+	ExitKind string    `json:"exitKind"`
+	ExitID   string    `json:"exitId"`
+	Label    *string   `json:"label,omitempty"`
 }
 
 // ArchiveKey is the file of one organization's month inside the store.
@@ -334,9 +395,9 @@ func (c *countingHash) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// archiveOrgMonth writes one organization's clicks of a month to a gzip JSON Lines temp file, stores it,
-// reads it back and verifies the line count and SHA-256.
-func archiveOrgMonth(ctx context.Context, store audit.Store, ident string, month time.Time, org uuid.UUID) (archived, error) {
+// archiveOrgMonth writes one organization's clicks and exits of a month to a gzip JSON Lines temp file,
+// stores it, reads it back and verifies the line counts and SHA-256.
+func archiveOrgMonth(ctx context.Context, store audit.Store, ident, exitIdent string, month time.Time, org uuid.UUID) (archived, error) {
 	key := ArchiveKey(month, org)
 	f := archived{org: org, location: store.Location(key)}
 	id, err := uuid.NewV7()
@@ -361,7 +422,8 @@ func archiveOrgMonth(ctx context.Context, store audit.Store, ident string, month
 	if err != nil {
 		return f, err
 	}
-	rows, err := conn.Query(ctx, `SELECT ts, key, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign
+	rows, err := conn.Query(ctx, `SELECT ts, key, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign,
+		to_router, to_page, from_router, from_page
 		FROM `+ident+` WHERE org_id = $1 ORDER BY ts, key`, org)
 	if err != nil {
 		conn.Release()
@@ -370,7 +432,7 @@ func archiveOrgMonth(ctx context.Context, store audit.Store, ident string, month
 	for rows.Next() {
 		var c ArchivedClick
 		if err := rows.Scan(&c.TS, &c.Key, &c.Bot, &c.Country, &c.Referrer, &c.Device, &c.OS, &c.Browser,
-			&c.QR, &c.Ref, &c.UTMSource, &c.UTMMedium, &c.UTMCampaign); err != nil {
+			&c.QR, &c.Ref, &c.UTMSource, &c.UTMMedium, &c.UTMCampaign, &c.ToRouter, &c.ToPage, &c.FromRouter, &c.FromPage); err != nil {
 			rows.Close()
 			conn.Release()
 			return f, err
@@ -384,10 +446,17 @@ func archiveOrgMonth(ctx context.Context, store audit.Store, ident string, month
 		f.clicks++
 	}
 	rows.Close()
-	conn.Release()
 	if err := rows.Err(); err != nil {
+		conn.Release()
 		return f, err
 	}
+	if exitIdent != "" {
+		if err := archiveExits(ctx, conn, exitIdent, org, enc, &f); err != nil {
+			conn.Release()
+			return f, fmt.Errorf("failed to archive the exits of %s: %w", key, err)
+		}
+	}
+	conn.Release()
 	if err := gz.Close(); err != nil {
 		return f, err
 	}
@@ -399,14 +468,37 @@ func archiveOrgMonth(ctx context.Context, store audit.Store, ident string, month
 	if err := store.Put(ctx, key, tmp, f.bytes); err != nil {
 		return f, fmt.Errorf("failed to store %s: %w", key, err)
 	}
-	if err := VerifyArchive(ctx, store, key, f.clicks, f.sha256); err != nil {
+	if err := VerifyArchive(ctx, store, key, f.clicks, f.exits, f.sha256); err != nil {
 		return f, err
 	}
 	return f, nil
 }
 
-// VerifyArchive reads a stored archive file back and checks its SHA-256 and that it holds `clicks` clicks.
-func VerifyArchive(ctx context.Context, store audit.Store, key string, clicks int64, sum string) error {
+// archiveExits appends one organization's exit rows of a month to an archive file being written.
+func archiveExits(ctx context.Context, conn *pgxpool.Conn, exitIdent string, org uuid.UUID, enc *json.Encoder, f *archived) error {
+	rows, err := conn.Query(ctx, `SELECT ts, src_kind, src_id, exit_kind, exit_id, label FROM `+exitIdent+` WHERE org_id = $1 ORDER BY ts, src_id`, org)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var c ArchivedClick
+		e := &ArchivedExit{}
+		if err := rows.Scan(&c.TS, &e.SrcKind, &e.SrcID, &e.ExitKind, &e.ExitID, &e.Label); err != nil {
+			return err
+		}
+		c.TS, c.Exit = c.TS.UTC(), e
+		if err := enc.Encode(c); err != nil {
+			return err
+		}
+		f.exits++
+	}
+	return rows.Err()
+}
+
+// VerifyArchive reads a stored archive file back and checks its SHA-256 and that it holds `clicks` clicks
+// and `exits` exit rows.
+func VerifyArchive(ctx context.Context, store audit.Store, key string, clicks, exits int64, sum string) error {
 	r, err := store.Open(ctx, key)
 	if err != nil {
 		return fmt.Errorf("can't read %s back: %w", key, err)
@@ -418,13 +510,17 @@ func VerifyArchive(ctx context.Context, store audit.Store, key string, clicks in
 		return fmt.Errorf("%s is not gzip: %w", key, err)
 	}
 	sc := bufio.NewScanner(gz)
-	var n int64
+	var n, x int64
 	for sc.Scan() {
 		var c ArchivedClick
-		if err := json.Unmarshal(sc.Bytes(), &c); err != nil || c.Key == "" || c.TS.IsZero() {
-			return fmt.Errorf("%s line %d is not a click", key, n+1)
+		if err := json.Unmarshal(sc.Bytes(), &c); err != nil || c.TS.IsZero() || (c.Key == "") == (c.Exit == nil) {
+			return fmt.Errorf("%s line %d is not a click or an exit", key, n+x+1)
 		}
-		n++
+		if c.Exit != nil {
+			x++
+		} else {
+			n++
+		}
 	}
 	if err := sc.Err(); err != nil {
 		return fmt.Errorf("%s: %w", key, err)
@@ -433,8 +529,8 @@ func VerifyArchive(ctx context.Context, store audit.Store, key string, clicks in
 		return fmt.Errorf("%s: %w", key, err)
 	}
 	_, _ = io.Copy(h, r)
-	if n != clicks {
-		return fmt.Errorf("%s holds %d clicks, %d were written", key, n, clicks)
+	if n != clicks || x != exits {
+		return fmt.Errorf("%s holds %d clicks and %d exits, %d and %d were written", key, n, x, clicks, exits)
 	}
 	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
 		return fmt.Errorf("%s SHA-256 %s, expected %s", key, got, sum)

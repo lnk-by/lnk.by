@@ -103,12 +103,9 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		}
 	}
 
-	if err := sendStatistics(ctx, key, req, url); err != nil {
-		slog.Warn("Failed to send stats", "error", err)
-	}
-
 	location := url.Destination()
 	var cookies []string
+	var flow router.Resolution // the flow columns of the click (docs/FLOWS.md)
 	switch {
 	case url.RouterID != nil:
 		// Transparent station: evaluate the router against this request and follow the chain.
@@ -119,9 +116,9 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		}
 		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
 		rc.Visitor = visitor
-		res := router.ResolveURL(ctx, url, rc)
-		location = res.URL
-		if res.UsedRnd && fresh {
+		flow = router.ResolveURL(ctx, url, rc)
+		location = flow.URL
+		if flow.UsedRnd && fresh {
 			// a split router (docs/FLOWS.md): keep the visitor in the same branch on their next visit
 			// (API Gateway is HTTPS-only)
 			cookies = append(cookies, routing.VisitorCookieFor(visitor, true).String())
@@ -135,6 +132,11 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		if unlock.Token != "" {
 			location += "&u=" + neturl.QueryEscape(unlock.Token)
 		}
+		flow.ToPage = url.LandingPageID
+	}
+	// After routing, so the router hops travel in the same stats event as the click.
+	if err := sendStatistics(ctx, key, req, url, flow); err != nil {
+		slog.Warn("Failed to send stats", "error", err)
 	}
 	// UTM passthrough (docs/UTM.md), exactly as the standalone server's redirect does.
 	if query, err := neturl.ParseQuery(req.RawQueryString); err == nil || len(query) > 0 {
@@ -235,7 +237,7 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL) error {
+func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL, flow router.Resolution) error {
 	// MaxMind + the DB live in the stats-record lambda, not here, so we only pass through an edge
 	// geo header (if the deployment sets GEO_COUNTRY_HEADER) and the org id; the stats lambda
 	// finishes the country resolution (IP geo, org hint) when Country is still empty.
@@ -259,6 +261,7 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 		LimitsReached: shorturl.LimitsUsedUp(url),
 	}
 	event.SetQuery(req.QueryStringParameters)
+	event.ToRouter, event.ToPage, event.Hops = flow.ToRouter, flow.ToPage, flow.Hops
 
 	payload, err := json.Marshal(event)
 	if err != nil {

@@ -9,6 +9,7 @@ import AuthCallback from "./routes/AuthCallback";
 import Links from "./routes/Links";
 import Analytics from "./routes/Analytics";
 import AnalyticsDetail from "./routes/AnalyticsDetail";
+import Flows from "./routes/Flows";
 import Pages from "./routes/Pages";
 import PageEditor from "./routes/PageEditor";
 import Plan from "./routes/Plan";
@@ -59,6 +60,8 @@ export default function App() {
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />
         <Route path="/api-tokens" element={<ApiTokens />} />
+        <Route path="/analytics/flows" element={<Flows />} />
+        <Route path="/analytics/flows/:kind/:id" element={<Flows />} />
         <Route path="/analytics/:key" element={<AnalyticsDetail />} />
         <Route path="/pages" element={<Pages />} />
         <Route path="/campaigns" element={<Campaigns />} />

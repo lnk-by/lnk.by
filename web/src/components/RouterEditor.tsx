@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { ConditionEditor } from "./ConditionEditor";
 import { ScheduleEditor } from "./ScheduleEditor";
@@ -251,6 +252,11 @@ export function RouterEditor({
         </div>
 
         <div className="links-foot">
+          {routerId && mode === "auto" && (
+            <Link className="btn btn-ghost" to={`/analytics/flows/router/${routerId}`} style={{ marginInlineEnd: "auto" }}>
+              {t("Flow statistics →")}
+            </Link>
+          )}
           <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn btn-primary" onClick={() => void save()} disabled={saving || loading}>
             {saving ? <span className="spinner" /> : t("Save")}

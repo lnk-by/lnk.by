@@ -1389,6 +1389,40 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /stats/flows/{kind}/{id}:
+    get:
+      tags: [shorturls]
+      summary: Where the visits of a router or a landing page went (flow report)
+      description: |
+        Computed on request from the raw click log (docs/FLOWS.md). Entries are the human clicks that went
+        through the router (`to_router`) or opened the page (`to_page`). Exits: for a router, the link each
+        visit was sent to (a click of that link recorded with the entry, or a password-protected branch);
+        for a page, its short-link exits (tagged `?from=p.<page id>`) and its other exits (tel:, mailto:,
+        messengers, plain URLs, reported by the page's beacon). `noExit` = entries − exited (on a page: left
+        without choosing; on an auto router: no branch matched, so the link's own target). A router's exits
+        keep its branch order (every current branch is listed); a page's are busiest first, at most 100 URL
+        exits with the rest summed as `(other)`. Range and zone as /stats/summary; statsHistoryDays clamps
+        `from`; per-day series need statsLevel 2. A flow is not narrowed by `campaign` or `keys` (400).
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [router, page] } }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: format, in: query, required: false, schema: { type: string, enum: [json, csv], default: json } }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Any organization's source (superadmin only) }
+        - { name: from, in: query, required: false, schema: { type: string, format: date }, description: First local date (default 29 days before `to`) }
+        - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
+        - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone }
+      responses:
+        "200":
+          description: The flow report (or CSV rows date,exit_kind,exit,label,clicks with format=csv)
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/FlowReport" } }
+            text/csv: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /shorturls/{id}/preview:
     parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
     get:
@@ -1732,6 +1766,30 @@ paths:
           description: OK
           content: { application/json: { schema: { type: object, properties: { buttons: { type: array, items: { type: object, properties: { label: { type: string }, href: { type: string } } } } } } } }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /landingpages/{id}/exit:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [landingpages]
+      summary: A published page reports a click on an exit that is not a short link (public beacon)
+      description: |
+        Sent by the page's script with navigator.sendBeacon (text/plain, so no CORS preflight); the body is
+        JSON whatever the content type, at most 4 KB. The exit is `id:<id>` when the item has a stable id, else
+        the link (scheme and host lower-cased). javascript:, data: and other non-exit schemes are ignored, as
+        are bots, unknown or inactive pages and more than 30 beacons a minute from one address. Each accepted
+        beacon is one raw `exit_event` row. Always 204. See docs/FLOWS.md.
+      security: []
+      requestBody:
+        content:
+          text/plain:
+            schema:
+              type: object
+              properties:
+                id: { type: string, description: A stable id of the exit (optional) }
+                href: { type: string, example: "tel:+15551234567" }
+                label: { type: string, description: Short display label (at most 64 characters kept) }
+      responses:
+        "204": { description: Accepted (or silently ignored) }
 
   /landingpages/{id}/submit:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
@@ -2279,7 +2337,14 @@ paths:
       security: []
       responses:
         "200": { description: "Password-protected link: the password form (text/html), or the crawler card" }
-        "302": { description: Redirect to the target URL (Location header) }
+        "302":
+          description: |
+            Redirect to the target URL (Location header). A link with a router is resolved through it; when the
+            router's conditions use `rnd` (a random split) and the request has no `lnk_v` cookie, the response
+            sets one (a random visitor id, 1 year, HttpOnly, SameSite=Lax) so the visitor keeps their branch.
+            Query `from=p.<page id>` marks the click as an exit of that landing page (kept only when the page
+            is active and in the link's organization); like `qr` and `ref` it is consumed, never forwarded to
+            the target. See docs/FLOWS.md.
         "404": { $ref: "#/components/responses/NotFound" }
         "429": { description: Rate/usage limit exceeded }
     post:
@@ -2572,6 +2637,33 @@ components:
     OrgRole:
       type: string
       enum: [admin, member]
+    FlowReport:
+      type: object
+      properties:
+        kind: { type: string, enum: [router, page] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        mode: { type: string, enum: [auto, pick], description: A router's mode }
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        tz: { type: string }
+        historyFrom: { type: string, format: date, description: Set when `from` was clamped by the plan's history limit }
+        entryLinks: { type: array, items: { type: string }, description: The short links that open the source now }
+        entries: { type: integer }
+        entriesByDay: { type: object, additionalProperties: { type: integer }, description: local date → entries (statsLevel 2+) }
+        exits:
+          type: array
+          items:
+            type: object
+            properties:
+              kind: { type: string, enum: [link, url] }
+              id: { type: string, description: "The short link key, or the exit's id:<id> / link; (other) for the long tail" }
+              label: { type: string }
+              target: { type: string, description: A link exit's destination }
+              clicks: { type: integer }
+              byDay: { type: object, additionalProperties: { type: integer }, description: local date → clicks (statsLevel 2+) }
+        exited: { type: integer }
+        noExit: { type: integer, description: entries − exited, never below 0 }
     LinkPreview:
       type: object
       properties:
@@ -3040,7 +3132,7 @@ components:
         position: { type: integer }
         label: { type: string }
         targetKey: { type: string, nullable: true, description: A short-URL key (null if its link was deleted) }
-        conditionCel: { type: string, nullable: true, description: CEL condition (P3; null = always eligible) }
+        conditionCel: { type: string, nullable: true, description: "CEL condition (null = always eligible). Variables: os, device, browser, country, lang, langs, hour, now, tz, and rnd — a number in [0, 1) drawn once per visit and router, sticky per visitor (a split: A `rnd < 0.3`, B `rnd < 0.6`, rest the default)" }
         conditionUi: { type: object, nullable: true, description: Structured simple-editor form (P3) }
     Router:
       type: object
