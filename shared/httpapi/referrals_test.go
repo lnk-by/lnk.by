@@ -93,10 +93,17 @@ func TestReferralLifecycle(t *testing.T) {
 		alice := login(t, "alice@ref.test")
 		orgA := createOrg(t, alice, "Alice Co")
 
-		// off by default: no customer actions
-		status, _ := do(t, http.MethodGet, "/me/referral-link", alice, orgA, nil)
-		assert.Equal(t, http.StatusForbidden, status)
+		// on by default
 		status, terms := do(t, http.MethodGet, "/referral-bonus", alice, orgA, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, true, terms["enabled"])
+
+		// switched off: no customer actions
+		status, _ = do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(nil), "settings": map[string]any{"enabled": false}})
+		require.Equal(t, http.StatusOK, status)
+		status, _ = do(t, http.MethodGet, "/me/referral-link", alice, orgA, nil)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, terms = do(t, http.MethodGet, "/referral-bonus", alice, orgA, nil)
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, false, terms["enabled"])
 

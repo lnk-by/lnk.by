@@ -1,7 +1,8 @@
 # Referrals ("friend brings friend")
 
 Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`) behind the
-`referral.enabled` setting, default **off**. *Implementation notes* at the end list what was built and where
+`referral.enabled` setting, default **on** (a superadmin can switch it off in System settings or the
+bonus editor). *Implementation notes* at the end list what was built and where
 it differs from the first design; *Open questions* what remains.
 
 A user invites someone to lnk.by. When the invited person starts **paying**, the inviter's organization
@@ -260,7 +261,7 @@ bonus editor):
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `referral.enabled`* | `off` | global switch; **stays off in production until a real payment provider is live**. Off = no new invitations, claims or qualifications; existing bonuses keep counting and still pause / end |
+| `referral.enabled`* | `on` | global switch. Off = no new invitations, claims or qualifications; existing bonuses keep counting and still pause / end. On by default: production takes payments through a real provider, where a fake account costs more than it earns (principle 4); the fake provider is development-only (it refuses to start with `BILLING_LIVE=true`), so bonuses "earned" with it don't matter |
 | `referral.min_payment`* | `USD:900` | minimum qualifying payment, monthly equivalent, per currency (minor units); a currency not listed never qualifies |
 | `referral.max_value_percent`* | `25` | the editor refuses a formula whose bonus is worth more than this share of the payment, in any currency |
 | `referral.resume_window` | `2160h` (90 d) | suspended → ended |
@@ -587,7 +588,8 @@ caching is needed at today's scale.
 
 ## Trying it with the fake payment provider
 
-1. As a superadmin: System settings → `referral.enabled` = on (or the Referral bonus editor's switch).
+1. The program is on by default (if a superadmin switched it off: System settings → `referral.enabled` =
+   on, or the Referral bonus editor's switch).
 2. As Alice (admin of org A): Referral bonus page → copy the referral link (or invite by email; with the log
    mailer the invitation link is in the server log).
 3. In another browser, open the link, sign up as Bob (a different email domain, not a `+alias` of Alice),
