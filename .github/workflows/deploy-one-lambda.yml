@@ -355,7 +355,9 @@ jobs:
             allow '["lambda:InvokeFunction"]' "arn:aws:lambda:$AWS_REGION:$AWS_ACCOUNT_ID:function:aws_stats_record"
             ;;
           aws_api|aws_preview_refresh)
-            # the page store (PAGE_STORE=s3): landing pages and link-preview images
+            # the page store (PAGE_STORE=s3): landing pages and link-preview images. For direct uploads
+            # (docs/UPLOADS.md) the API also presigns PUTs to uploads/staging/ (a presigned URL carries the
+            # signer's rights: PutObject), reads the staged file (HeadObject = GetObject) and deletes it.
             allow '["s3:ListBucket"]' "arn:aws:s3:::$S3_BUCKET"
             allow '["s3:GetObject","s3:PutObject","s3:DeleteObject"]' "arn:aws:s3:::$S3_BUCKET/*"
             # the API serves the archived audit months to the superadmin (docs/AUDIT.md)

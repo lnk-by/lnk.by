@@ -104,7 +104,12 @@ func shortURLPreviewState(c *gin.Context, su *shorturl.ShortURL) (preview.State,
 
 // editableShortURLPreview loads a link of the active org whose preview the caller may change.
 func editableShortURLPreview(c *gin.Context) (*shorturl.ShortURL, bool) {
-	su, ok := retrieveShortURLInOrg(c)
+	return editableShortURLPreviewOf(c, c.Param("id"))
+}
+
+// editableShortURLPreviewOf is editableShortURLPreview of the link id (key or id).
+func editableShortURLPreviewOf(c *gin.Context, id string) (*shorturl.ShortURL, bool) {
+	su, ok := retrieveShortURLInOrgByID(c, id)
 	if !ok {
 		return nil, false
 	}
@@ -179,6 +184,12 @@ func uploadShortURLPreviewImage(c *gin.Context) {
 	if !ok {
 		return
 	}
+	setCustomPreviewImage(c, su, content)
+}
+
+// setCustomPreviewImage stores a link's custom preview image and answers the link's preview state; the
+// "preview" upload purpose (uploads.go) and the multipart endpoint above share it.
+func setCustomPreviewImage(c *gin.Context, su *shorturl.ShortURL, content []byte) {
 	if err := preview.SetCustomImage(c.Request.Context(), su.OrganizationID, su.Key, content); err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return

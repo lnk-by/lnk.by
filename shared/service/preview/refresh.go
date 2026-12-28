@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -33,6 +34,7 @@ type RefreshSummary struct {
 	Failed    int  `json:"failed"`    // fetch failed or got nothing usable: the stored preview kept
 	Deferred  int  `json:"deferred"`  // due, but over the per-host cap: left for the next run
 	Expired   int  `json:"expired"`   // previews of long-expired links deleted
+	Staged    int  `json:"staged"`    // expired direct uploads swept (landingpage.SweepStagedUploads)
 	Skipped   bool `json:"skipped"`   // another instance is running
 }
 
@@ -182,7 +184,10 @@ func RefreshDue(ctx context.Context, batch int) (RefreshSummary, error) {
 	}
 	n, err := deleteExpiredPreviews(ctx, batch)
 	sum.Expired = n
-	return sum, err
+	// The same job, which holds the page store, ends the direct uploads that were never completed.
+	staged, serr := landingpage.SweepStagedUploads(ctx, 10*batch)
+	sum.Staged = staged
+	return sum, errors.Join(err, serr)
 }
 
 func entitlementMinCached(ctx context.Context, orgID *uuid.UUID, cache map[uuid.UUID]int) int {
@@ -297,7 +302,7 @@ func RunRefreshLoop(ctx context.Context, every time.Duration, batch int) {
 		switch {
 		case err != nil:
 			slog.Warn("preview refresh failed", "error", err, "summary", sum)
-		case sum.Changed+sum.Unchanged+sum.Failed+sum.Expired > 0:
+		case sum.Changed+sum.Unchanged+sum.Failed+sum.Expired+sum.Staged > 0:
 			slog.Info("preview refresh", "summary", sum)
 		}
 		select {

@@ -2140,6 +2140,99 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "413": { $ref: "#/components/responses/TooLarge" }
 
+  /uploads:
+    post:
+      tags: [landingpages]
+      summary: Start an upload (direct to S3 when the page store is S3)
+      description: >-
+        Declares a file before it is sent (docs/UPLOADS.md, "Direct uploads (S3)"). The size is checked against
+        the plan's per-file limit (and, for a purpose stored as is, the storage quota) → 413. With an S3 page
+        store the answer (201) is a presigned PUT of exactly `size` bytes of `contentType` to a private staging
+        key: PUT the file to `url` with `headers` before `expiresAt`, then call POST /uploads/{id}/complete.
+        With a filesystem store (the standalone server) the answer is 200 {direct:false}: post the file to
+        POST /uploads/file instead. Purposes: `image` (a page image), `preview` (a link's custom preview
+        image; `ref` = the link's key or id).
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, size]
+              properties:
+                purpose: { type: string, example: image }
+                ref: { type: string, description: "what the purpose needs besides the file (preview: the link)" }
+                filename: { type: string }
+                size: { type: integer, format: int64, description: bytes }
+                contentType: { type: string, example: image/png }
+      responses:
+        "200":
+          description: No direct upload with this store; use POST /uploads/file
+          content: { application/json: { schema: { type: object, properties: { direct: { type: boolean, example: false } } } } }
+        "201":
+          description: Presigned direct upload
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direct: { type: boolean, example: true }
+                  id: { type: string, format: uuid }
+                  url: { type: string }
+                  method: { type: string, example: PUT }
+                  headers: { type: object, additionalProperties: { type: string } }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+  /uploads/{id}/complete:
+    post:
+      tags: [landingpages]
+      summary: Finish a direct upload; answers as the purpose's own upload does (image → 201 {path})
+      description: >-
+        Reads the staged file (it must be there, of the declared size, within the per-file limit), processes it
+        exactly as a posted file and deletes the staged copy. Once per upload, by the organization that started
+        it, within 2 hours: another organization's, an unknown or an already completed upload → 404; a file not
+        PUT yet → 409 (the upload stays pending); an expired upload or a size other than declared → 400.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: "The purpose's response (preview: the link's preview state)" }
+        "201": { description: "The purpose's response (image: {path})" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Unknown or already completed upload }
+        "409": { description: The file has not been uploaded yet }
+        "413": { $ref: "#/components/responses/TooLarge" }
+  /uploads/file:
+    post:
+      tags: [landingpages]
+      summary: Upload a file of any purpose through the API (multipart); answers as the purpose does
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: purpose, in: query, required: true, schema: { type: string, example: image } }
+        - { name: ref, in: query, required: false, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "200": { description: "The purpose's response (preview: the link's preview state)" }
+        "201": { description: "The purpose's response (image: {path})" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+
   /page-templates:
     get:
       tags: [landingpages]

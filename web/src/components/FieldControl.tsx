@@ -92,20 +92,23 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix, 
 
 function ImageField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     setBusy(true);
+    setProgress(null);
     setErr(null);
     try {
-      const { path } = await api.uploadImage(file);
+      const { path } = await api.uploadImage(file, setProgress);
       onChange(path);
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : t("Upload failed."));
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -113,7 +116,7 @@ function ImageField({ id, value, onChange }: { id: string; value: string; onChan
     <div className="image-field">
       {value && <img className="image-preview" src={value} alt="" />}
       <label className="btn btn-ghost btn-sm" htmlFor={id} style={{ cursor: "pointer" }}>
-        {busy ? <span className="spinner" /> : value ? t("Replace image") : t("Upload image")}
+        {busy ? (progress !== null && progress < 1 ? <span dir="ltr">{Math.round(progress * 100)}%</span> : <span className="spinner" />) : value ? t("Replace image") : t("Upload image")}
       </label>
       <input id={id} type="file" accept="image/*" hidden onChange={(e) => void pick(e)} />
       {err && <div className="err" style={{ fontSize: 12 }}>{err}</div>}

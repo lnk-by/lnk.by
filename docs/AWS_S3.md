@@ -10,6 +10,7 @@ only**:
 | `landingpages/images/` | page images (`<org>/…`) and link-preview thumbnails (`previews/<key>.jpg`) | yes |
 | `landingpages/templates/` | page templates (the server reads them through its role) | yes (harmless) |
 | `landingpages/private/` | pages behind a link's password, served by the app (docs/LINK_PASSWORD.md) | **no** |
+| `uploads/staging/` | direct uploads before the API processes them (docs/UPLOADS.md); expired after a day by a lifecycle rule | **no** |
 | anything else | e.g. legacy `landingpages/conf/` (configs now live in the database) | no |
 
 No public listing (it would reveal every page id, organization id and short-link key, the last through the
@@ -75,6 +76,39 @@ Rollback: `aws s3api put-bucket-policy --bucket "$BUCKET" --policy file://bucket
 
 Side effect: the legacy `ui/landingpage.html` builds a preview link that reads `landingpages/conf/<id>.json`
 from the bucket; that preview stops working (the React app doesn't use it).
+
+## Direct uploads: CORS and lifecycle
+
+The browser PUTs uploads straight to the bucket with presigned URLs (docs/UPLOADS.md, "Direct uploads (S3)"),
+so the bucket needs a CORS rule for the web app's origin and a lifecycle rule that expires staged files never
+completed. `manage-infra.yml` sets both when it creates the bucket (the origin from the `APP_BASE_URL`
+environment variable). For an existing bucket, once (credentials that may change the bucket):
+
+```sh
+BUCKET=<the S3_BUCKET value>
+APP_ORIGIN=<the web app's origin, e.g. https://app.example.com — no trailing slash>
+
+# Look first: both calls REPLACE the whole configuration; merge any rules printed here into the JSON below.
+aws s3api get-bucket-cors --bucket "$BUCKET"                    # "NoSuchCORSConfiguration" = none
+aws s3api get-bucket-lifecycle-configuration --bucket "$BUCKET" # "NoSuchLifecycleConfiguration" = none
+
+aws s3api put-bucket-cors --bucket "$BUCKET" --cors-configuration '{
+  "CORSRules": [{"AllowedOrigins": ["'"$APP_ORIGIN"'"], "AllowedMethods": ["PUT"],
+                 "AllowedHeaders": ["content-type"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3000}]
+}'
+aws s3api put-bucket-lifecycle-configuration --bucket "$BUCKET" --lifecycle-configuration '{
+  "Rules": [{"ID": "expire-upload-staging", "Filter": {"Prefix": "uploads/staging/"}, "Status": "Enabled",
+             "Expiration": {"Days": 1}, "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}}]
+}'
+
+# Check the preflight a browser sends (want 200 with Access-Control-Allow-Origin: $APP_ORIGIN):
+curl -s -o /dev/null -D - -X OPTIONS "https://$BUCKET.s3.amazonaws.com/uploads/staging/probe" \
+  -H "Origin: $APP_ORIGIN" -H "Access-Control-Request-Method: PUT" -H "Access-Control-Request-Headers: content-type" | grep -i -E "^HTTP|access-control"
+```
+
+Only `PUT` from the app's origin is allowed, and only with a valid presigned URL (the bucket policy grants no
+public write); public `GET` of the site prefixes is unchanged. Several origins (e.g. staging + production
+sharing a bucket): list them all in `AllowedOrigins`.
 
 ## Still open
 

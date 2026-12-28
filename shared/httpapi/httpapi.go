@@ -873,6 +873,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			uploadImage(c)
 		}
 	})
+	// Uploads of any purpose, direct to S3 when the page store is S3 (uploads.go, docs/UPLOADS.md).
+	registerUploadRoutes(router)
 
 	// Page editor support: the field schema per template, and a live preview (bakes HTML
 	// from posted config without saving). Top-level paths to avoid clashing with
@@ -1479,8 +1481,7 @@ func uploadImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	path, err := landingpage.StoreImage(c.Request.Context(), *org, fileHeader.Filename, content)
-	respond(c, http.StatusCreated, gin.H{"path": path}, err)
+	processImageUpload(c, uploadedFile{Org: *org, Filename: fileHeader.Filename, Content: content})
 }
 
 // uploadOverhead is the room a multipart request needs around the file itself (boundaries, headers).
@@ -1851,7 +1852,12 @@ func shortURLPreviews(c *gin.Context) {
 // retrieveShortURLInOrg returns the short URL if the caller can access it in the active org
 // (404 via respond otherwise). Used by the QR endpoints to gate access to a link.
 func retrieveShortURLInOrg(c *gin.Context) (*shorturl.ShortURL, bool) {
-	su, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, c.Param("id"), authzOf(c).OrgScope(),
+	return retrieveShortURLInOrgByID(c, c.Param("id"))
+}
+
+// retrieveShortURLInOrgByID is retrieveShortURLInOrg of the link id (key or id).
+func retrieveShortURLInOrgByID(c *gin.Context, id string) (*shorturl.ShortURL, bool) {
+	su, err := service.Retrieve(c.Request.Context(), shorturl.RetrieveSQL, id, authzOf(c).OrgScope(),
 		func(u *shorturl.ShortURL) (*shorturl.ShortURL, error) { return u, nil })
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)

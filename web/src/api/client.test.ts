@@ -33,3 +33,50 @@ describe("importShortURLs", () => {
     expect(q.has("dryRun")).toBe(false);
   });
 });
+
+describe("uploadFile", () => {
+  type Call = { url: string; method: string; headers: Record<string, string>; body: unknown };
+  function stubServer(direct: boolean): Call[] {
+    const calls: Call[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, method: init.method ?? "GET", headers: (init.headers ?? {}) as Record<string, string>, body: init.body });
+      if (url.endsWith("/uploads")) {
+        return new Response(JSON.stringify(direct
+          ? { direct: true, id: "u1", url: "https://bucket.s3.example/uploads/staging/o/u1?sig=x", method: "PUT", headers: { "Content-Type": "image/png" } }
+          : { direct: false }), { status: direct ? 201 : 200 });
+      }
+      if (url.startsWith("https://bucket.s3.example/")) return new Response("", { status: 200 });
+      return new Response(JSON.stringify({ path: "/landingpages/images/o/x.png" }), { status: 201 });
+    }));
+    return calls;
+  }
+  const file = () => new File([new Uint8Array([1, 2, 3])], "logo.png", { type: "image/png" });
+
+  it("PUTs straight to S3 with the presigned URL, then completes", async () => {
+    const calls = stubServer(true);
+    expect(await api.uploadImage(file())).toEqual({ path: "/landingpages/images/o/x.png" });
+    expect(calls.map((c) => `${c.method} ${c.url.replace(/\?.*/, "")}`)).toEqual([
+      "POST /api/uploads",
+      "PUT https://bucket.s3.example/uploads/staging/o/u1",
+      "POST /api/uploads/u1/complete",
+    ]);
+    expect(JSON.parse(calls[0].body as string)).toEqual({ purpose: "image", filename: "logo.png", size: 3, contentType: "image/png" });
+    expect(calls[1].headers).toEqual({ "Content-Type": "image/png" });
+    expect(calls[1].headers).not.toHaveProperty("Authorization");
+  });
+
+  it("posts the file to the API when the server has no direct uploads", async () => {
+    const calls = stubServer(false);
+    await api.uploadPreviewImage("abc", file());
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual(["POST /api/uploads", "POST /api/uploads/file?purpose=preview&ref=abc"]);
+    expect(JSON.parse(calls[0].body as string)).toMatchObject({ purpose: "preview", ref: "abc" });
+    expect(calls[1].body).toBeInstanceOf(FormData);
+  });
+
+  it("fails when S3 refuses the PUT", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url.endsWith("/uploads") ? new Response(JSON.stringify({ direct: true, id: "u1", url: "https://bucket.s3.example/k", method: "PUT", headers: {} }), { status: 201 })
+        : new Response("<Error/>", { status: 403 })));
+    await expect(api.uploadImage(file())).rejects.toMatchObject({ status: 403 });
+  });
+});
