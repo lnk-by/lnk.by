@@ -103,8 +103,11 @@ Operations:
   where needed and drops them.
 * `CLICK_ARCHIVE`: `s3://bucket/prefix/` or `file:///absolute/dir/` (the same store types as
   `AUDIT_ARCHIVE`). Files are `clicks/YYYY/MM/org-<id>.jsonl.gz`.
-* Not scheduled on AWS yet. The lambdas create partitions on demand, but nothing drops old months there.
-  Follow-up: a scheduled lambda, like the preview refresh.
+* On AWS the lambda `aws/stats/retention` runs the same job once per invocation, on an EventBridge
+  schedule of `rate(1 day)` (deploy it with "🧹 Click retention lambda" in Manage Application). Its
+  archive is the GitHub environment variable `CLICK_ARCHIVE` (`s3://bucket/prefix/`). Use a private
+  bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda role
+  GetObject/PutObject on that prefix. Unset, the months of unlimited-history plans are kept.
 
 ## Visitors (unique and returning)
 
@@ -155,8 +158,8 @@ Follow-ups:
 
 * The lambdas need `VISITOR_KEY` (or `SESSION_SECRET`) in their environment, else they store secrets
   in plain. Belongs with moving secrets to SSM / Secrets Manager.
-* The click job wipes expired secrets in the standalone server. On AWS a secret is wiped when the next
-  one is created, which waits for the organization's next click.
+* The click job wipes expired secrets (the standalone server's loop, or the `aws/stats/retention`
+  lambda on AWS); a secret is also wiped when the next one is created.
 
 ## Benchmark
 
