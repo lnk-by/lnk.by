@@ -230,10 +230,13 @@ The scope, range and time zone of `/stats/summary`, as granular rows instead of 
 
 | Table | Rows | Plan statsLevel |
 |---|---|---|
-| `links` | each link: key, target, campaign, status, created_at, clicks, bots (+ qr_scans at level 3) | 1 |
-| `daily` | local date × link: clicks, bots | 2 |
-| `hourly` | local hour × link: clicks, bots | 3 |
-| `breakdowns` | local date × link × dimension × value: clicks | 3 |
+| `links` | each link: key, target, campaign, status, created_at, clicks, bots (+ qr_scans at level 3), visitors, returning | 1 |
+| `daily` | local date × link: clicks, bots, visitors, returning | 2 |
+| `hourly` | local hour × link: clicks, bots, qr_scans, visitors, returning | 3 |
+| `breakdowns` | local date × link × dimension × value: clicks, visitors | 3 |
+
+`visitors` and `returning` are counted per row as in the summary (docs/CLICK_EVENTS.md, "Visitors"), so rows
+don't add up: a person who clicked two links, or on two days, is in both rows.
 
 `format=csv&table=…` (UTF-8 with a BOM, so Excel shows Hebrew/Russian), `format=json` (every allowed table, or
 `table=…`), `format=zip` (a CSV per allowed table). Rows are streamed; `statsHistoryDays` clamps `from` as in the

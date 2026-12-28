@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/lnk.by/shared/db"
 )
@@ -37,6 +38,9 @@ func TableLevel(table string) (int, bool) {
 }
 
 // Columns are a table's column names; the links table has a QR column at level 3 or with the qrStats switch.
+// visitors and returning count as the summary does (docs/CLICK_EVENTS.md, "Visitors"), per row: the
+// distinct visitors of the row's human clicks, and of those, the ones first seen in the scope on an
+// earlier day of their counting period. Rows don't add up: a visitor of two links or days is in both.
 func Columns(table string, level int, qrStats bool) []string {
 	switch table {
 	case TableLinks:
@@ -44,15 +48,37 @@ func Columns(table string, level int, qrStats bool) []string {
 		if level >= 3 || qrStats {
 			cols = append(cols, "qr_scans")
 		}
-		return cols
+		return append(cols, "visitors", "returning")
 	case TableDaily:
-		return []string{"date", "key", "clicks", "bots"}
+		return []string{"date", "key", "clicks", "bots", "visitors", "returning"}
 	case TableHourly:
-		return []string{"hour", "key", "clicks", "bots", "qr_scans"}
+		return []string{"hour", "key", "clicks", "bots", "qr_scans", "visitors", "returning"}
 	case TableBreakdowns:
-		return []string{"date", "key", "dimension", "value", "clicks"}
+		return []string{"date", "key", "dimension", "value", "clicks", "visitors"}
 	}
 	return nil
+}
+
+// firstSeenCTE is ", fs AS (…)": each visitor of the scope with the local date it was first seen, looking
+// back to the start of the earliest counting period overlapping the range (the argument it appends).
+func firstSeenCTE(ctx context.Context, conn *pgxpool.Conn, q SummaryQuery, args []any) (string, []any, error) {
+	_, lookback, err := visitorSpans(ctx, conn, q.OrgID, args[5].(time.Time), args[6].(time.Time))
+	if err != nil {
+		return "", nil, err
+	}
+	keyFilter := ""
+	if q.CampaignID != nil || q.NoCampaign || q.Keys != nil {
+		keyFilter = " AND e.key IN (SELECT key FROM k)"
+	}
+	return `, fs AS (
+	SELECT e.visitor, min((e.ts AT TIME ZONE $5)::date) AS first_day
+	FROM click_event e
+	WHERE e.ts >= $` + fmt.Sprint(len(args)+1) + ` AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1) AND NOT e.bot AND e.visitor IS NOT NULL` + keyFilter + `
+	GROUP BY e.visitor
+), cv AS (
+	SELECT c.*, CASE WHEN NOT c.bot THEN c.visitor END AS hv, (NOT c.bot AND fs.first_day < c.lt::date) AS ret
+	FROM c LEFT JOIN fs ON fs.visitor = c.visitor
+)`, append(args, lookback), nil
 }
 
 // ClampHistory moves q.From forward to the plan's history limit (q.HistoryDays, -1 = unlimited) and
@@ -89,7 +115,12 @@ func ExportTable(ctx context.Context, q SummaryQuery, table string, level int, e
 	}
 	defer conn.Release()
 
-	with, args := clicksCTE(q.Scope), clickArgs(q)
+	fs, args, err := firstSeenCTE(ctx, conn, q, clickArgs(q))
+	if err != nil {
+		return err
+	}
+	with := clicksCTE(q.Scope) + fs
+	visitorCols := "count(DISTINCT hv)::int, (count(DISTINCT hv) FILTER (WHERE ret))::int"
 	var rows pgx.Rows
 	switch table {
 	case TableLinks:
@@ -100,11 +131,12 @@ func ExportTable(ctx context.Context, q SummaryQuery, table string, level int, e
 		// every link of the scope, also those without clicks in the range
 		rows, err = conn.Query(ctx, with+`, agg AS (
 	SELECT key, count(*) FILTER (WHERE NOT bot)::int AS c, count(*) FILTER (WHERE bot)::int AS b,
-	       count(*) FILTER (WHERE NOT bot AND qr IS NOT NULL)::int AS q
-	FROM c GROUP BY key
+	       count(*) FILTER (WHERE NOT bot AND qr IS NOT NULL)::int AS q,
+	       count(DISTINCT hv)::int AS v, (count(DISTINCT hv) FILTER (WHERE ret))::int AS r
+	FROM cv GROUP BY key
 )
 SELECT s.key, s.target, COALESCE(cp.name, ''), COALESCE(s.status, ''), s.created_at,
-       COALESCE(agg.c, 0), COALESCE(agg.b, 0), `+qr+`
+       COALESCE(agg.c, 0), COALESCE(agg.b, 0), `+qr+`, COALESCE(agg.v, 0), COALESCE(agg.r, 0)
 FROM shorturl s JOIN k ON k.key = s.key
 LEFT JOIN campaign cp ON cp.id = s.campaign_id
 LEFT JOIN agg ON agg.key = s.key
@@ -116,11 +148,11 @@ ORDER BY 6 DESC, s.key`, args...)
 		}
 		rows, err = conn.Query(ctx, with+`
 SELECT to_char(lt, '`+format+`'), key, count(*) FILTER (WHERE NOT bot)::int, count(*) FILTER (WHERE bot)::int,
-       count(*) FILTER (WHERE NOT bot AND qr IS NOT NULL)::int
-FROM c GROUP BY 1, 2 ORDER BY 1, 2`, args...)
+       count(*) FILTER (WHERE NOT bot AND qr IS NOT NULL)::int, `+visitorCols+`
+FROM cv GROUP BY 1, 2 ORDER BY 1, 2`, args...)
 	case TableBreakdowns:
 		rows, err = conn.Query(ctx, with+`
-SELECT to_char(c.lt, 'YYYY-MM-DD') AS day, c.key, d.dim, d.value, count(*)::int AS n
+SELECT to_char(c.lt, 'YYYY-MM-DD') AS day, c.key, d.dim, d.value, count(*)::int AS n, count(DISTINCT c.visitor)::int
 FROM c `+dimsLateral+`
 WHERE NOT c.bot AND d.value IS NOT NULL
 GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, n DESC, 4`, args...)
@@ -131,37 +163,45 @@ GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, n DESC, 4`, args...)
 		return fmt.Errorf("failed to query %s export: %w", table, err)
 	}
 	defer rows.Close()
-	cols := len(Columns(table, level, q.QRStats))
+	qrCol := level >= 3 || q.QRStats
 	for rows.Next() {
 		var row []any
 		switch table {
 		case TableLinks:
 			var key, target, campaign, status string
 			var created time.Time
-			var clicks, bots, qr int
-			if err := rows.Scan(&key, &target, &campaign, &status, &created, &clicks, &bots, &qr); err != nil {
+			var clicks, bots, qr, visitors, returning int
+			if err := rows.Scan(&key, &target, &campaign, &status, &created, &clicks, &bots, &qr, &visitors, &returning); err != nil {
 				return fmt.Errorf("failed to read links export: %w", err)
 			}
-			row = []any{key, target, campaign, status, created.In(q.Loc), clicks, bots, qr}
+			row = []any{key, target, campaign, status, created.In(q.Loc), clicks, bots}
+			if qrCol {
+				row = append(row, qr)
+			}
+			row = append(row, visitors, returning)
 		case TableDaily, TableHourly:
 			var t, key string
-			var clicks, bots, qr int
-			if err := rows.Scan(&t, &key, &clicks, &bots, &qr); err != nil {
+			var clicks, bots, qr, visitors, returning int
+			if err := rows.Scan(&t, &key, &clicks, &bots, &qr, &visitors, &returning); err != nil {
 				return fmt.Errorf("failed to read %s export: %w", table, err)
 			}
 			if clicks == 0 && bots == 0 {
 				continue
 			}
-			row = []any{t, key, clicks, bots, qr}
+			if table == TableHourly {
+				row = []any{t, key, clicks, bots, qr, visitors, returning}
+			} else {
+				row = []any{t, key, clicks, bots, visitors, returning}
+			}
 		case TableBreakdowns:
 			var day, key, dim, value string
-			var clicks int
-			if err := rows.Scan(&day, &key, &dim, &value, &clicks); err != nil {
+			var clicks, visitors int
+			if err := rows.Scan(&day, &key, &dim, &value, &clicks, &visitors); err != nil {
 				return fmt.Errorf("failed to read breakdowns export: %w", err)
 			}
-			row = []any{day, key, dim, value, clicks}
+			row = []any{day, key, dim, value, clicks, visitors}
 		}
-		if err := emit(row[:cols]); err != nil {
+		if err := emit(row); err != nil {
 			return err
 		}
 	}

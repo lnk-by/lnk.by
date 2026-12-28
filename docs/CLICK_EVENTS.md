@@ -148,12 +148,13 @@ Counting (`Summary.visitors`, `Summary.returning`, level 1 and up):
   labelled "daily, summed per week".
 * `visitorPeriods` lists the organization's periods overlapping the range, for the "counted per month"
   note.
+* The export (`/stats/export`) has `visitors` and `returning` per row of links, daily and hourly, and
+  `visitors` in breakdowns, counted the same way. Rows don't add up: a person in two rows is in both.
 
 Follow-ups:
 
 * The lambdas need `VISITOR_KEY` (or `SESSION_SECRET`) in their environment, else they store secrets
   in plain. Belongs with moving secrets to SSM / Secrets Manager.
-* The CSV/XLSX export has no visitor columns yet.
 * The click job wipes expired secrets in the standalone server. On AWS a secret is wiped when the next
   one is created, which waits for the organization's next click.
 

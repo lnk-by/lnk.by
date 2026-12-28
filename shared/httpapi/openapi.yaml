@@ -1336,7 +1336,9 @@ paths:
       description: |
         Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
         statsLevel 3 or with qrStats, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
-        (local date × link × dimension × value). The plan's statsLevel decides which tables are allowed (1 links,
+        (local date × link × dimension × value). Links, daily and hourly rows also have `visitors` and `returning`,
+        breakdowns `visitors`, counted per row as in the summary (rows don't add up: a visitor of two rows is in
+        both). The plan's statsLevel decides which tables are allowed (1 links,
         2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
         (`table` required; UTF-8 with a BOM); `json` returns `{from, to, tz, historyFrom?, <table>: [rows]}` with
         every allowed table or the one named; `zip` holds a CSV per allowed table. Rows are streamed.

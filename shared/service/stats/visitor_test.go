@@ -122,6 +122,17 @@ func TestVisitors(t *testing.T) {
 			assert.Equal(t, 1, s.Returning, "seen yesterday")
 			assert.Equal(t, 1, s.DimsByDay[DimVisitors][ValueReturning][day.Format(time.DateOnly)])
 		}
+		// the export counts the same way, per row
+		var daily [][]any
+		require.NoError(t, ExportTable(ctx, SummaryQuery{Scope: Scope{OrgID: &orgA}, From: day, To: day, Loc: time.UTC, HistoryDays: -1}, TableDaily, 3,
+			func(row []any) error { daily = append(daily, row); return nil }))
+		require.Len(t, daily, 1)
+		assert.Equal(t, []string{"date", "key", "clicks", "bots", "visitors", "returning"}, Columns(TableDaily, 3, false))
+		assert.Equal(t, 2, daily[0][4], "visitors")
+		if PeriodMonth.Start(now).Before(now.AddDate(0, 0, -1)) {
+			assert.Equal(t, 1, daily[0][5], "returning")
+		}
+
 		// below level 3: the counts, not the series
 		s, err = Summarize(ctx, SummaryQuery{Scope: Scope{OrgID: &orgA}, From: day, To: day, Loc: time.UTC, HistoryDays: -1}, 1)
 		require.NoError(t, err)
