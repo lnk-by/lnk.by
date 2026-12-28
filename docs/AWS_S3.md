@@ -9,6 +9,7 @@ only**:
 | `landingpages/pages/` | published landing pages (baked HTML) | yes |
 | `landingpages/images/` | page images (`<org>/…`) and link-preview thumbnails (`previews/<key>.jpg`) | yes |
 | `landingpages/templates/` | page templates (the server reads them through its role) | yes (harmless) |
+| `landingpages/private/` | pages behind a link's password, served by the app (docs/LINK_PASSWORD.md) | **no** |
 | anything else | e.g. legacy `landingpages/conf/` (configs now live in the database) | no |
 
 No public listing (it would reveal every page id, organization id and short-link key, the last through the
@@ -77,10 +78,10 @@ from the bucket; that preview stops working (the React app doesn't use it).
 
 ## Still open
 
-- **Password-protected landing pages, and pages of expired, blocked or exhausted links, stay readable at
-  their bucket address** by anyone who has it: the password gates the short link, not the page. Page ids are
-  random, and without public listing they can't be enumerated, but a forwarded page address still works. A
-  real fix serves such pages through the app or with signed URLs.
+- **Pages behind a password** are kept under `landingpages/private/` (not public) and served by the app
+  after the link's unlock (docs/LINK_PASSWORD.md, "Landing pages behind a password"). **Pages of expired,
+  blocked or exhausted links without a password** stay readable at their bucket address by anyone who has
+  it; page ids are random and can't be listed.
 - **SVG uploads** are served from the bucket; a script inside one runs when the file is opened directly (on
   the bucket's origin, not the app's).
 - Longer term: a fully private bucket behind CloudFront (origin access control).

@@ -178,6 +178,8 @@ func run() error {
 		_ = os.Setenv("PAGE_STORE_DIR", "..")
 	}
 	landingpage.InitStoreFromEnv(context.Background())
+	// Pages behind a password live in private storage (docs/LINK_PASSWORD.md): move any left behind.
+	go httpapi.SyncPagePlacement(context.Background())
 	if err := maxmind.Init(); err != nil {
 		slog.Error("Failed to intialize mixmind", "error", err)
 	}

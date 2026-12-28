@@ -342,6 +342,9 @@ CREATE TABLE IF NOT EXISTS landingpage (
 	config JSONB NOT NULL DEFAULT '{}',
 	-- Optional: a page sources its action buttons from this router. FK added after router below.
 	router_id UUID,
+	-- Where the baked HTML is stored: false = public landingpages/pages/, true = landingpages/private/
+	-- (a password-protected link points at it; served by the app). Kept by landingpage.SyncPlacement.
+	private BOOLEAN NOT NULL DEFAULT false,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );

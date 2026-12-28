@@ -19,6 +19,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/linkpassword"
 	"github.com/lnk.by/shared/service/utm"
 	"github.com/lnk.by/shared/utils"
@@ -97,6 +98,27 @@ func (u *ShortURL) Destination() string {
 		return fmt.Sprintf("/landingpages/pages/%s.html", *u.LandingPageID)
 	}
 	return u.Target
+}
+
+// PageDestination is where a click on a landing-page link goes: the page's public baked path, or —
+// when the page is private (a password-protected link points at it, this one or another) — the app
+// path that serves it after checking the link's unlock (docs/LINK_PASSWORD.md, "Landing pages behind a
+// password"). A protected link always goes through the app, even before its page has moved.
+func (u *ShortURL) PageDestination(ctx context.Context) string {
+	if u.LandingPageID == nil {
+		return u.Destination()
+	}
+	if u.HasPassword {
+		return landingpage.ViewPath(u.Key, *u.LandingPageID)
+	}
+	private, err := landingpage.IsPrivate(ctx, *u.LandingPageID)
+	if err != nil {
+		slog.Warn("Failed to read a landing page's placement", "page", *u.LandingPageID, "error", err)
+	}
+	if private {
+		return landingpage.ViewPath(u.Key, *u.LandingPageID)
+	}
+	return u.Destination()
 }
 
 // SetsPassword reports whether this create/update sets or changes the link's password (valid after
@@ -316,7 +338,7 @@ var (
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL   = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
+	ListSQL                                = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.

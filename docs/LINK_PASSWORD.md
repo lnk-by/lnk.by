@@ -41,7 +41,9 @@ The order of checks on `/go/:id` (server) and the redirect lambda is the same:
      **303**; wrong → the form again with an error (403); throttled → the form with an error (429 +
      `Retry-After`).
 4. Count the click and redirect (302 on the server; the lambda keeps 301 for unprotected links but uses
-   302 for protected ones, so a browser never caches a permanent redirect past the password).
+   302 for protected ones, so a browser never caches a permanent redirect past the password). A landing
+   page behind a password is served by the app at `/p`: see
+   [Landing pages behind a password](#landing-pages-behind-a-password).
 
 A link without a password answers `POST` with 405.
 
@@ -149,6 +151,45 @@ protected link that lookup would bypass the password, so it requires `?u=<unlock
 the redirect to the page appends `&u=<token>` next to `?s=<key>`, and the interstitial script forwards it.
 Pages baked before this change don't forward `u`: their CTA stays hidden for protected links until the page
 is saved (re-baked) again.
+
+## Landing pages behind a password
+
+A published page is normally a static file in public storage (`landingpages/pages/`, the public bucket on
+AWS), so anyone who has its address can open it. A page that a password-protected link points at is kept
+out of there and served by the app instead, only after the link's unlock.
+
+- **Private storage.** Such a page's files (every language) live under `landingpages/private/`, which no
+  static route serves and the public bucket policy doesn't cover (docs/AWS_S3.md). `landingpage.private`
+  (migration `0047_private_pages.sql`) records where a page is stored now.
+- **When a page is private:** while any active link with a password points at it, also when other links
+  without a password share it (they then reach it through the app too, without a password).
+- **Served at `/p/<key>/<file>`**, `<file>` = `<page id>.html` or `<page id>.<lang>.html` (so the language
+  bar's relative links stay inside `/p/<key>/`). The link must resolve (an expired, deleted or blocked link
+  → 404) and the page must be that link's page. For a protected link the visitor needs the unlock cookie
+  (checked as the redirect checks it) or the unlock token from the address (`u`), accepted for 15 minutes
+  after the unlock so a forwarded address stops working soon; otherwise → 302 to `/go/<key>` (the form).
+  Responses carry `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` (the address holds a
+  token) and `X-Robots-Tag: noindex`. Viewing the page counts no click: the click is counted at `/go`.
+- **The redirect** sends a protected link's visitor to `/p/<key>/<id>.html?s=<key>&u=<token>`, and a link
+  without a password to `/p/…` when its page is private, else to the public path as before. A router
+  ending on a link whose page is private does the same.
+- **Owners** open a private page from the app (Pages, the page editor's "Open", the link editor's preview):
+  the API's `url` for a private page is `/p/-/<id>.html?t=<view token>`, an HMAC token (SESSION_SECRET) for
+  that page, valid 12 hours. `private: true` marks such pages.
+- **Moving pages.** `landingpage.SyncPlacement` moves every page whose recorded placement differs from
+  what its links need (one query when nothing moves), and records the new one. It runs after every
+  successful write to `/shorturls`, `/landingpages`, `/campaigns` (the active organization's pages) and to
+  `/organizations`, `/admin`, `/protections`, `/customers` (all pages), synchronously so a password set on a
+  link takes its page out of public storage before the response; at server start; and at the API
+  lambda's cold start. A page that fails to move is logged and retried on the next run. Saving a page
+  writes it straight to the right storage.
+- **Deployment:** on AWS the redirect lambda signs the unlock cookie and token and the API lambda (which
+  serves `/p`) checks them, so both need the same `SESSION_SECRET`; without it a visitor who unlocked is
+  sent back to the form. A short-domain proxy that forwards `/<key>` must forward `/p/` too. In dev, Vite
+  proxies `/p/` to the Go server.
+- **Not covered:** images stay in public storage (random names, no public listing); pages of expired,
+  blocked or exhausted links without a password stay readable at their public address; the "form
+  submitted" notification links the page's public path.
 
 ## API clients
 

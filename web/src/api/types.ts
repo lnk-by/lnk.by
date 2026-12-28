@@ -483,7 +483,8 @@ export interface LandingPage {
   customerId: string | null;
   routerId: string | null; // a router whose branches become the page's buttons
   status: Status;
-  url?: string; // public path to the baked static HTML
+  url?: string; // where the page opens: its public baked HTML, or for a private page the app's view path with a view token
+  private?: boolean; // a password-protected link points at it: served by the app after the link's unlock, not publicly
   createdAt: string;
   updatedAt: string;
 }

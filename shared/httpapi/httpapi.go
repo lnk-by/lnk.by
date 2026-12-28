@@ -149,7 +149,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router := gin.New()
 	configureTrustedProxies(router)
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: isInternal}), gin.Recovery(), auditRequestMiddleware,
-		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router))
+		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router), pagePlacementMiddleware)
 	router.RemoveExtraSlash = true
 
 	if os.Getenv("AUTH_MODE") == "dev" {
@@ -763,6 +763,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			if err := landingpage.Publish(c.Request.Context(), p); err != nil {
 				return err
 			}
+			p.URL = ownerPageURL(p)
 			go refreshLandingPagePreviews(p, orgScope)
 			return nil
 		})
@@ -1010,6 +1011,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	registerNotificationRoutes(router)
 
 	router.GET("/go/:id", redirect)
+	// A landing page behind a password, after the link's unlock (private_pages.go).
+	registerPrivatePageRoutes(router)
 	// The password form of a protected link posts back to the link itself (docs/LINK_PASSWORD.md).
 	router.POST("/go/:id", redirect)
 
@@ -1410,7 +1413,7 @@ func createLandingPage(c *gin.Context) {
 // withPageURL annotates a retrieved page with the public path to its baked static HTML (no
 // I/O — the config now travels with the row, so reads need no store round-trip).
 func withPageURL(p *landingpage.LandingPage) (*landingpage.LandingPage, error) {
-	p.URL = landingpage.BakedURL(p.ID)
+	p.URL = ownerPageURL(p) // a private page: the owners' view path with a view token
 	return p, nil
 }
 
@@ -3314,8 +3317,10 @@ func redirect(c *gin.Context) {
 		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
 		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
 	case url.LandingPageID != nil:
-		// Carry the entry key so an interstitial page can resolve its CTA's onward target (and, for a
-		// protected link, the unlock token the target lookup asks for).
+		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
+		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
+		// link, the unlock token the target lookup and /p ask for).
+		dest = url.PageDestination(c.Request.Context())
 		dest += "?s=" + url.Key
 		if unlockToken != "" {
 			dest += "&u=" + neturl.QueryEscape(unlockToken)

@@ -40,5 +40,8 @@ func main() {
 		os.Exit(1)
 	}
 	billing.UseProvider(provider)
+	// Pages behind a password live in private storage (docs/LINK_PASSWORD.md): move any left behind (one
+	// query when none is). After each write the API moves the pages it affected itself.
+	httpapi.SyncPagePlacement(ctx)
 	lambda.Start(adapter.Proxy(httpapi.BuildRouter(authenticator)))
 }

@@ -114,8 +114,10 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		rc := routing.BuildContext(ctx, req.Headers["user-agent"], req.RequestContext.HTTP.SourceIP, req.Headers["accept-language"], time.Now())
 		location = router.ResolveURL(ctx, url, rc)
 	case url.LandingPageID != nil:
-		// Carry the entry key so an interstitial page can resolve its CTA's onward target (and, for a
-		// protected link, the unlock token the target lookup asks for).
+		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
+		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
+		// link, the unlock token the target lookup and /p ask for).
+		location = url.PageDestination(ctx)
 		location += "?s=" + url.Key
 		if unlock.Token != "" {
 			location += "&u=" + neturl.QueryEscape(unlock.Token)

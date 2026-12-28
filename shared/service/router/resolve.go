@@ -69,6 +69,7 @@ func ResolveURL(ctx context.Context, entry *shorturl.ShortURL, rc routing.Contex
 	}
 	dest := su.Destination()
 	if su.LandingPageID != nil {
+		dest = su.PageDestination(ctx) // a page shared with a protected link is private: served at /p
 		dest += "?s=" + su.Key
 	}
 	return dest

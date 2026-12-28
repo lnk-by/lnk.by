@@ -30,7 +30,7 @@ const apiTokenContextKey = "apiToken"
 // apiTokenRoutes are the route prefixes a token may call (matched against gin's route template).
 var apiTokenRoutes = []string{
 	"/shorturls", "/campaigns", "/landingpages", "/routers", "/stats/", "/images", "/link-previews",
-	"/page-templates", "/page-preview", "/config", "/me", "/openapi.yaml", "/docs", "/go/",
+	"/page-templates", "/page-preview", "/config", "/me", "/openapi.yaml", "/docs", "/go/", "/p/",
 	"/notifications", // read-only in effect: managing subscriptions needs an admin, and a token is a member at most
 }
 

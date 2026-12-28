@@ -234,9 +234,16 @@ func BakedURL(id uuid.UUID) string {
 }
 
 // Publish bakes every language of the page to static HTML and writes it to the store (filesystem or
-// S3), removes the files of languages the page no longer has, then sets the page's public URL (its
-// default language). Served statically thereafter — no server in the view path.
+// S3), in public or private storage as its links need (placement.go), removes the files of languages
+// the page no longer has and any copy left in the other storage, records the placement, then sets
+// the page's public URL (its default language). A public page is served statically thereafter — no
+// server in the view path.
 func Publish(ctx context.Context, p *LandingPage) error {
+	private, err := mustBePrivate(ctx, p.ID)
+	if err != nil {
+		return err
+	}
+	dir := dirOf(private)
 	langs := Languages(p.Configuration)
 	written := make(map[string]bool, len(langs))
 	for i, lang := range langs {
@@ -244,34 +251,45 @@ func Publish(ctx context.Context, p *LandingPage) error {
 		if err != nil {
 			return err
 		}
-		key := pagesDir + variantFile(p.ID, lang, i == 0)
+		key := dir + variantFile(p.ID, lang, i == 0)
 		if err := store.PutBytes(ctx, key, []byte(html), "text/html; charset=utf-8"); err != nil {
 			return fmt.Errorf("publishing page %v (%s): %w", p.ID, lang, err)
 		}
 		written[key] = true
 	}
-	stale, err := variantKeys(ctx, p.ID)
-	if err != nil {
-		return err
+	var stale []string
+	for _, d := range []string{pagesDir, privateDir} {
+		keys, err := filesIn(ctx, d, p.ID)
+		if err != nil {
+			return err
+		}
+		stale = append(stale, keys...)
 	}
 	for _, key := range stale {
 		if !written[key] {
 			if err := store.Delete(ctx, key); err != nil {
-				return fmt.Errorf("removing a dropped language of page %v: %w", p.ID, err)
+				return fmt.Errorf("removing a stale file of page %v: %w", p.ID, err)
 			}
 		}
 	}
+	if err := setPrivate(ctx, p.ID, private); err != nil {
+		return err
+	}
+	p.Private = private
 	p.URL = BakedURL(p.ID)
 	return nil
 }
 
-// DeleteBaked removes a page's baked HTML, every language, from the store.
+// DeleteBaked removes a page's baked HTML, every language, from the store (public and private).
 func DeleteBaked(ctx context.Context, id uuid.UUID) error {
-	keys, err := variantKeys(ctx, id)
-	if err != nil {
-		return err
+	keys := []string{BakedPath(id), privateDir + id.String() + ".html"}
+	for _, d := range []string{pagesDir, privateDir} {
+		k, err := filesIn(ctx, d, id)
+		if err != nil {
+			return err
+		}
+		keys = append(keys, k...)
 	}
-	keys = append(keys, BakedPath(id))
 	for _, key := range keys {
 		if err := store.Delete(ctx, key); err != nil {
 			return err
@@ -281,12 +299,3 @@ func DeleteBaked(ctx context.Context, id uuid.UUID) error {
 }
 
 const pagesDir = "landingpages/pages/"
-
-// variantKeys lists the stored files of a page: "<id>.html" and "<id>.<lang>.html".
-func variantKeys(ctx context.Context, id uuid.UUID) ([]string, error) {
-	keys, err := store.List(ctx, pagesDir+id.String()+".", "html")
-	if err != nil {
-		return nil, fmt.Errorf("listing the files of page %v: %w", id, err)
-	}
-	return keys, nil
-}

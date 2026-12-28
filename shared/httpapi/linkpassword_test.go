@@ -251,7 +251,7 @@ func TestLinkPasswordLandingPageTarget(t *testing.T) {
 		require.Equal(t, http.StatusSeeOther, r.status)
 		loc, err := url.Parse(r.location)
 		require.NoError(t, err)
-		assert.Equal(t, "/landingpages/pages/"+pageID+".html", loc.Path)
+		assert.Equal(t, "/p/"+key+"/"+pageID+".html", loc.Path) // a page behind a password: served by the app
 		assert.Equal(t, key, loc.Query().Get("s"))
 		u := loc.Query().Get("u")
 		require.NotEmpty(t, u)

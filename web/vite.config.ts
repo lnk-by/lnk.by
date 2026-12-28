@@ -21,6 +21,12 @@ export default defineConfig({
         target: "http://localhost:8080",
         changeOrigin: true,
       },
+      // Landing pages behind a link's password are served by the Go server at /p (after the unlock,
+      // or to their owners with a view token).
+      "/p/": {
+        target: "http://localhost:8080",
+        changeOrigin: true,
+      },
       // Social-login (OAuth) start + callback are backend routes, but the provider redirects the
       // browser back to this (Vite) origin so the final hop lands on the SPA's /auth/callback. Proxy
       // only /auth/oauth to the Go server; /auth/callback stays a frontend route. Requires

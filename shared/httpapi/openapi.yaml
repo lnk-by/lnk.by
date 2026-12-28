@@ -2302,6 +2302,28 @@ paths:
         "405": { description: The link has no password }
         "429": { description: Click limit exceeded, or too many password attempts (the form with an error) }
 
+  /p/{key}/{file}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: "The short link's key; `-` with a view token (t)" }
+      - { name: file, in: path, required: true, schema: { type: string }, description: "The page's baked file: `<page id>.html` or `<page id>.<lang>.html`" }
+      - { name: u, in: query, schema: { type: string }, description: "The unlock token the redirect adds; opens the page for 15 minutes after the unlock" }
+      - { name: t, in: query, schema: { type: string }, description: "A page view token (LandingPage.url of a private page)" }
+    get:
+      tags: [redirect]
+      summary: A private landing page (behind a link's password)
+      description: >-
+        Serves the landing page of link `key` when it is private (a password-protected link points at it): to a
+        visitor who unlocked a protected link (its unlock cookie, or the fresh `u` token in the address), to any
+        visitor of a link without a password that shares the page, or with a view token (`t`) to the page's
+        owners. Otherwise a protected link's visitor is sent back to /go/{key} (its password form). Responses
+        are `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer`. See docs/LINK_PASSWORD.md.
+      security: []
+      responses:
+        "200": { description: The page (text/html) }
+        "302": { description: "Not unlocked — redirect to /go/{key}" }
+        "403": { description: The view token is invalid or expired }
+        "404": { description: Not this link's page, not a page file, or the link doesn't resolve }
+
   /audit:
     get:
       tags: [audit]
@@ -3045,6 +3067,18 @@ components:
         customerId: { type: string, format: uuid, nullable: true }
         routerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
+        url:
+          type: string
+          readOnly: true
+          description: >-
+            Where the page opens: the public path of its baked HTML, or for a private page the app's view path
+            with a view token valid 12 hours (`/p/-/<id>.html?t=…`), so its owners can open it in a new tab.
+        private:
+          type: boolean
+          readOnly: true
+          description: >-
+            A password-protected link points at the page: it is kept out of public storage and served at
+            /p/{key}/{file} only after that link's unlock (docs/LINK_PASSWORD.md, "Landing pages behind a password").
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     InvitationDisplay:
