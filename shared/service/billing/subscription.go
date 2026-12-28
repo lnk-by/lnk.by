@@ -104,6 +104,13 @@ type Subscription struct {
 	CancelAtEnd     bool       `json:"cancelAtEnd"`
 	RetryCount      int        `json:"retryCount"`
 	NextRetryAt     *time.Time `json:"nextRetryAt"`
+	// A fixed term (term.go): the current period is payment PeriodsBilled of TermPeriods; after the last
+	// one the subscription ends at TermEndsAt and the organization moves to TermThenPlan (nil = Free).
+	PeriodsBilled    int        `json:"periodsBilled"`
+	TermPeriods      *int       `json:"termPeriods"`
+	TermThenPlan     *int       `json:"termThenPlan"`
+	TermThenPlanName *string    `json:"termThenPlanName"`
+	TermEndsAt       *time.Time `json:"termEndsAt"`
 }
 
 // Live reports a subscription that is still billed (active or past due).
@@ -112,16 +119,19 @@ func (s *Subscription) Live() bool {
 }
 
 const subscriptionCols = `s.id, s.org_id, s.plan, p.name, s.currency, s.period, s.status, s.quote, s.period_start, s.period_end,
-	s.pending_plan, pp.name, s.pending_period, s.provider, s.provider_ref, s.cancel_at_end, s.retry_count, s.next_retry_at`
+	s.pending_plan, pp.name, s.pending_period, s.provider, s.provider_ref, s.cancel_at_end, s.retry_count, s.next_retry_at,
+	s.periods_billed, s.term_periods, s.term_then_plan, tp.name`
 
-const subscriptionFrom = ` FROM subscription s JOIN plan p ON p.plan = s.plan LEFT JOIN plan pp ON pp.plan = s.pending_plan`
+const subscriptionFrom = ` FROM subscription s JOIN plan p ON p.plan = s.plan LEFT JOIN plan pp ON pp.plan = s.pending_plan
+	LEFT JOIN plan tp ON tp.plan = s.term_then_plan`
 
 func scanSubscription(row pgx.Row) (*Subscription, error) {
 	s := &Subscription{}
 	var quote []byte
 	var pendingPeriod *string
 	err := row.Scan(&s.ID, &s.OrgID, &s.Plan, &s.PlanName, &s.Currency, &s.Period, &s.Status, &quote, &s.PeriodStart, &s.PeriodEnd,
-		&s.PendingPlan, &s.PendingPlanName, &pendingPeriod, &s.Provider, &s.ProviderRef, &s.CancelAtEnd, &s.RetryCount, &s.NextRetryAt)
+		&s.PendingPlan, &s.PendingPlanName, &pendingPeriod, &s.Provider, &s.ProviderRef, &s.CancelAtEnd, &s.RetryCount, &s.NextRetryAt,
+		&s.PeriodsBilled, &s.TermPeriods, &s.TermThenPlan, &s.TermThenPlanName)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +142,7 @@ func scanSubscription(row pgx.Row) (*Subscription, error) {
 	if err := json.Unmarshal(quote, &s.Quote); err != nil {
 		return nil, fmt.Errorf("failed to read the subscription quote: %w", err)
 	}
+	s.TermEndsAt = s.termEnd()
 	return s, nil
 }
 
@@ -342,6 +353,9 @@ func classify(sub *Subscription, orgPlan int, q Quote, now time.Time) (Change, e
 	}
 	if sub.Status == StatusPastDue {
 		return Change{}, fmt.Errorf("%w: the last payment failed; the plan can be changed once it is settled (or cancel the subscription)", service.ErrConflict)
+	}
+	if sub.TermPeriods != nil && q.Period != sub.Period {
+		return Change{}, fmt.Errorf("%w: this subscription has a fixed term, billed %sly; the billing period can't change during the term (contact support)", service.ErrConflict, sub.Period)
 	}
 	remaining, total := remainingDays(sub.PeriodStart, sub.PeriodEnd, now)
 	old := sub.Quote.AmountMinor
@@ -664,7 +678,8 @@ func paid(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time
 			ON CONFLICT (org_id) DO UPDATE SET plan = EXCLUDED.plan, currency = EXCLUDED.currency, period = EXCLUDED.period,
 				status = 'active', quote = EXCLUDED.quote, period_start = EXCLUDED.period_start, period_end = EXCLUDED.period_end,
 				provider = EXCLUDED.provider, provider_ref = EXCLUDED.provider_ref, pending_plan = NULL, pending_period = NULL,
-				cancel_at_end = false, retry_count = 0, next_retry_at = NULL, trial_plan = NULL, trial_end = NULL
+				cancel_at_end = false, retry_count = 0, next_retry_at = NULL, trial_plan = NULL, trial_end = NULL,
+				periods_billed = 1, term_periods = NULL, term_then_plan = NULL
 			RETURNING id`,
 			id, p.OrgID, p.Quote.Plan, p.Quote.Currency, string(p.Quote.Period), raw, now, p.Quote.Period.AddTo(now), p.Provider, ev.ProviderRef).Scan(&subID); err != nil {
 			return fmt.Errorf("failed to start the subscription: %w", err)

@@ -9,7 +9,7 @@ import { checkoutChoice, ensureOrg, perPeriod, periodName, statsLabel } from "..
 import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Payment, Subscription } from "../api/types";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
-import { paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel } from "../lib/billing";
+import { paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, termText } from "../lib/billing";
 
 function statusText(s: Subscription): string {
   switch (s.status) {
@@ -22,7 +22,8 @@ function statusText(s: Subscription): string {
     case "trialing":
       return t("Trial");
     default:
-      return s.cancelAtEnd ? t("Ends on {date}", { date: fmtDate(s.periodEnd) }) : t("Renews on {date}", { date: fmtDate(s.periodEnd) });
+      if (s.cancelAtEnd) return t("Ends on {date}", { date: fmtDate(s.periodEnd) });
+      return termText(s) ?? t("Renews on {date}", { date: fmtDate(s.periodEnd) });
   }
 }
 

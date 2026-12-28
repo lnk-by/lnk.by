@@ -19,6 +19,7 @@ func (p Period) Valid() bool { return p == Month || p == Year }
 
 // AddTo moves t forward by one period.
 func (p Period) AddTo(t time.Time) time.Time {
+	t = t.UTC() // calendar arithmetic in UTC, so renewal dates don't depend on the server's time zone (DST)
 	if p == Year {
 		return t.AddDate(1, 0, 0)
 	}

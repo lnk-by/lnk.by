@@ -692,6 +692,18 @@ export interface Subscription {
   cancelAtEnd: boolean;
   retryCount: number;
   nextRetryAt: string | null;
+  // a fixed term: the current period is payment periodsBilled of termPeriods; it ends at termEndsAt
+  periodsBilled: number;
+  termPeriods: number | null; // null = renews until cancelled
+  termThenPlan: number | null; // null = Free
+  termThenPlanName: string | null;
+  termEndsAt: string | null;
+}
+
+export interface SubscriptionTermInput {
+  termPeriods: number;
+  periodsBilled?: number;
+  thenPlan?: number | null;
 }
 
 export interface BillingPreview {
