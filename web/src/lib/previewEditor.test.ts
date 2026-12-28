@@ -104,7 +104,7 @@ const cfg = (over: Partial<PreviewCfg> = {}): PreviewCfg => ({
     photo: "Photo", picture: "Picture", link: "Link", answerType: "Answer type", categories: "Categories",
     moveUp: "Up", moveDown: "Down", duplicate: "Duplicate", remove: "Remove", ok: "OK", choice: "Choice",
     newCategory: "New", rename: "Rename", delete: "Delete", noGroups: "None", addLink: "Add link",
-    linkTitle: "Links", drag: "Drag", dropRemove: "Drop to remove",
+    linkTitle: "Links", drag: "Drag", dropRemove: "Drop to remove", pdf: "Upload a PDF", dropPdf: "Drop the PDF",
   },
   ...over,
 });
@@ -463,5 +463,57 @@ describe("explanations (data-editor-tip)", () => {
   it("does nothing without a text for it", () => {
     mountTip();
     expect(field().querySelector(".lnkby-tip")).toBeNull();
+  });
+});
+
+// A brochure's document area (data-doc-field): its empty placeholder asks the editor for a PDF on click,
+// and a file dropped anywhere on it goes to the editor.
+describe("brochure PDF: click and drop", () => {
+  const drag = (target: EventTarget, type: string, files: File[] = []) => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "dataTransfer", { value: { types: ["Files"], files, dropEffect: "none" } });
+    target.dispatchEvent(e);
+    return e;
+  };
+  const mountDoc = (inner: string) => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<main class="doc" data-doc-field="document">${inner}</main>`;
+    previewEditor(cfg());
+    messages = [];
+    return document.querySelector<HTMLElement>("main")!;
+  };
+
+  it("asks for a PDF when the empty placeholder is clicked", () => {
+    const box = mountDoc(`<div class="empty">Click to upload</div>`);
+    const empty = box.querySelector<HTMLElement>(".empty")!;
+    expect(empty.title).toBe("Upload a PDF");
+    click(empty);
+    expect(messages).toEqual([{ type: "doc", key: "document" }]);
+  });
+
+  it("highlights the area while a file is dragged over it and sends the dropped file", () => {
+    const box = mountDoc(`<figure class="page"><img src="/p1.jpg"></figure>`);
+    const img = box.querySelector("img")!;
+    expect(drag(img, "dragenter").defaultPrevented).toBe(true);
+    expect(box.classList.contains("lnkby-drop")).toBe(true);
+    expect(box.getAttribute("data-label")).toBe("Drop the PDF");
+    expect(drag(img, "dragover").defaultPrevented).toBe(true);
+    const file = new File(["%PDF-1.4"], "guide.pdf", { type: "application/pdf" });
+    expect(drag(img, "drop", [file]).defaultPrevented).toBe(true);
+    expect(box.classList.contains("lnkby-drop")).toBe(false);
+    expect(messages).toEqual([{ type: "docFile", key: "document", file }]);
+  });
+
+  it("clears the highlight when the drag leaves, and ignores drops while busy", () => {
+    const box = mountDoc(`<div class="empty">x</div>`);
+    drag(box, "dragenter");
+    drag(box, "dragleave");
+    expect(box.classList.contains("lnkby-drop")).toBe(false);
+    window.dispatchEvent(new MessageEvent("message", { data: { lnkbyDocBusy: "Rendering pages…" }, source: window }));
+    expect(box.getAttribute("data-label")).toBe("Rendering pages…");
+    drag(box, "drop", [new File(["x"], "a.pdf")]);
+    expect(messages).toEqual([]);
+    window.dispatchEvent(new MessageEvent("message", { data: { lnkbyDocBusy: null }, source: window }));
+    expect(box.hasAttribute("data-busy")).toBe(false);
   });
 });

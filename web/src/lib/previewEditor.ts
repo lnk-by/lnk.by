@@ -50,7 +50,8 @@ export interface PreviewCfg {
   tips?: Record<string, string>;
   str: Record<
     | "photo" | "picture" | "link" | "answerType" | "categories" | "moveUp" | "moveDown" | "duplicate" | "remove"
-    | "ok" | "choice" | "newCategory" | "rename" | "delete" | "noGroups" | "addLink" | "linkTitle" | "drag" | "dropRemove",
+    | "ok" | "choice" | "newCategory" | "rename" | "delete" | "noGroups" | "addLink" | "linkTitle" | "drag" | "dropRemove"
+    | "pdf" | "dropPdf",
     string
   >;
 }
@@ -76,6 +77,11 @@ export function previewEditor(cfg: PreviewCfg): void {
     ".lnkby-img{cursor:pointer;min-width:64px;min-height:64px}",
     ".lnkby-img:hover{outline:1px dashed rgba(27,53,224,.55);box-shadow:0 0 0 4px rgba(27,53,224,.12)}",
     ".lnkby-img:not([src]),.lnkby-img[src='']{outline:2px dashed rgba(27,53,224,.45);border-radius:10px;background:rgba(27,53,224,.06)}",
+    // a brochure's document area: click the empty placeholder, or drop a PDF anywhere on it
+    ".lnkby-doc{position:relative}",
+    ".lnkby-docpick{cursor:pointer}",
+    ".lnkby-docpick:hover{border-color:rgba(27,53,224,.7);background:rgba(27,53,224,.06);opacity:1}",
+    ".lnkby-doc.lnkby-drop::after,.lnkby-doc[data-busy]::after{content:attr(data-label);position:absolute;inset:4px;z-index:5;display:flex;align-items:flex-start;justify-content:center;padding-top:72px;border:3px dashed rgba(27,53,224,.8);border-radius:14px;background:rgba(255,255,255,.88);color:#1b35e0;font:600 17px system-ui,sans-serif;pointer-events:none}",
     "a.link-btn{cursor:pointer}",
     "a.link-btn:hover{outline:2px dashed rgba(27,53,224,.5);outline-offset:3px}",
     "[data-list]{position:relative}",
@@ -214,6 +220,51 @@ export function previewEditor(cfg: PreviewCfg): void {
       multiline: cfg.multiline.indexOf(key) >= 0,
       onValue: (value) => send({ type: "field", key, value }),
       target: { key },
+    });
+  });
+
+  // ---- a brochure's PDF: click the empty placeholder, or drop a file on the document area ----
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types, "Files") >= 0;
+  // a file dropped anywhere else must not make the frame navigate to it
+  window.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener("drop", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  doc.querySelectorAll<HTMLElement>("[data-doc-field]").forEach((box) => {
+    const key = box.getAttribute("data-doc-field") || "";
+    box.classList.add("lnkby-doc");
+    const empty = box.querySelector<HTMLElement>(".empty");
+    if (empty) {
+      empty.classList.add("lnkby-docpick");
+      empty.title = cfg.str.pdf;
+      empty.addEventListener("click", (e) => {
+        e.preventDefault();
+        send({ type: "doc", key });
+      });
+    }
+    let depth = 0; // dragenter/leave fire for every child crossed
+    const off = () => {
+      depth = 0;
+      box.classList.remove("lnkby-drop");
+    };
+    box.addEventListener("dragenter", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      depth++;
+      if (!box.hasAttribute("data-busy")) box.setAttribute("data-label", cfg.str.dropPdf);
+      box.classList.add("lnkby-drop");
+    });
+    box.addEventListener("dragover", (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    });
+    box.addEventListener("dragleave", () => {
+      if (--depth <= 0) off();
+    });
+    box.addEventListener("drop", (e) => {
+      e.preventDefault();
+      off();
+      const file = e.dataTransfer && e.dataTransfer.files[0];
+      if (file && !box.hasAttribute("data-busy")) send({ type: "docFile", key, file }); // a File survives postMessage
     });
   });
 
@@ -870,8 +921,17 @@ export function previewEditor(cfg: PreviewCfg): void {
   let hlTimer = 0;
   window.addEventListener("message", (e) => {
     if (e.source !== parent) return;
-    const d = e.data as { lnkbyHighlight?: PreviewTarget; lnkbyCats?: PreviewCats[]; assign?: { index: number; id: string } } | null;
+    const d = e.data as { lnkbyHighlight?: PreviewTarget; lnkbyCats?: PreviewCats[]; assign?: { index: number; id: string }; lnkbyDocBusy?: string | null } | null;
     if (!d) return;
+    if (d.lnkbyDocBusy !== undefined) {
+      // the editor is uploading / rendering a PDF: show it over the document area
+      doc.querySelectorAll<HTMLElement>("[data-doc-field]").forEach((box) => {
+        if (d.lnkbyDocBusy) {
+          box.setAttribute("data-busy", "");
+          box.setAttribute("data-label", d.lnkbyDocBusy);
+        } else box.removeAttribute("data-busy");
+      });
+    }
     if (d.lnkbyHighlight) {
       const el = find(d.lnkbyHighlight);
       doc.querySelectorAll(".lnkby-hl").forEach((n) => n.classList.remove("lnkby-hl"));

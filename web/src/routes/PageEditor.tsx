@@ -22,7 +22,8 @@ import { PASSWORD_TEMPLATE } from "../lib/passwordPage";
 
 // A message from the preview's in-place editor (lib/previewEditor).
 type PreviewMsg = PreviewTarget & {
-  type: "field" | "image" | "item" | "itemImage" | "op" | "focus" | "scroll" | "links" | "cat" | "reload";
+  type: "field" | "image" | "item" | "itemImage" | "op" | "focus" | "scroll" | "links" | "cat" | "reload" | "doc" | "docFile";
+  file?: File; // "docFile": a PDF dropped on the preview
   value?: string;
   reload?: boolean;
   op?: string;
@@ -94,6 +95,9 @@ export default function PageEditor() {
   const catsPush = useRef<{ assign?: { index: number; id: string } } | null>(null);
   const imgInput = useRef<HTMLInputElement>(null);
   const pendingImg = useRef<PreviewTarget | null>(null);
+  const docInput = useRef<HTMLInputElement>(null);
+  const pendingDoc = useRef<string | null>(null); // the document field a click in the preview picks a PDF for
+  const docBusy = useRef(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   // ---- side panel size ----
@@ -236,6 +240,8 @@ export default function PageEditor() {
         linkTitle: t("Each button points at one of your short links."),
         drag: t("Drag to move"),
         dropRemove: t("Drop here to remove"),
+        pdf: t("Click to upload a PDF, or drop one here"),
+        dropPdf: t("Drop the PDF to upload it"),
       },
     };
   }
@@ -370,6 +376,14 @@ export default function PageEditor() {
         pendingImg.current = m.type === "image" ? { key: m.key } : { list: m.list, index: m.index, field: m.field };
         imgInput.current?.click();
         return;
+      case "doc":
+        if (!m.key || docBusy.current) return;
+        pendingDoc.current = m.key;
+        docInput.current?.click();
+        return;
+      case "docFile":
+        if (m.key && m.file) void uploadDoc(m.key, m.file);
+        return;
       case "op":
         if (m.list !== undefined && m.op) void listOp(m.list, m.op as ListOp, m.index ?? 0, m.kind, m.to);
         return;
@@ -441,6 +455,38 @@ export default function PageEditor() {
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : t("Image upload failed."));
     }
+  }
+
+  // a brochure's PDF picked by clicking the preview's placeholder, or dropped on it: uploaded and rendered
+  // (seconds), progress shown over the preview's document area; in a translation, that language's PDF
+  async function uploadDoc(key: string, file: File) {
+    if (docBusy.current) return;
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+      setError(t("Only PDF files can be shown here."));
+      return;
+    }
+    const frame = () => frameRef.current?.contentWindow;
+    const busy = (label: string | null) => frame()?.postMessage({ lnkbyDocBusy: label }, "*");
+    docBusy.current = true;
+    setError(null);
+    busy(t("Rendering pages…"));
+    try {
+      const { document } = await api.uploadDocument(file, (f) => busy(f < 1 ? t("Uploading… {n}%", { n: Math.round(f * 100) }) : t("Rendering pages…")));
+      setField(keyOf(key), document); // re-renders the preview with the pages
+    } catch (ex) {
+      busy(null);
+      setError(ex instanceof Error ? ex.message : t("Upload failed."));
+    } finally {
+      docBusy.current = false;
+    }
+  }
+
+  function onDocPicked(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    const key = pendingDoc.current;
+    e.target.value = "";
+    pendingDoc.current = null;
+    if (file && key) void uploadDoc(key, file);
   }
 
   const setField = useCallback((key: string, value: string) => {
@@ -640,6 +686,7 @@ export default function PageEditor() {
             </div>
           )}
           <input ref={imgInput} type="file" accept="image/*" hidden onChange={(e) => void onImagePicked(e)} />
+          <input ref={docInput} type="file" accept="application/pdf,.pdf" hidden onChange={onDocPicked} />
         </div>
 
         {!panel.collapsed && (

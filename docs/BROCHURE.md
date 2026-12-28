@@ -29,6 +29,9 @@ of the page can have its own PDF. The person who makes the page only uploads the
 - **Link preview card:** the first page (`PreviewContent`).
 - **Editor:** the `document` field type: Upload / Replace / Remove PDF, a thumbnail of the first page, its
   file name, pages and size. In another language: "shows the default language's PDF until you upload one".
+  In the preview, clicking the empty placeholder picks a PDF too, and a PDF can be dropped anywhere on the
+  document area (also to replace one); the upload's progress and "Rendering pages…" show over the area. In
+  a translation, the dropped PDF is that language's.
 
 ## Limits and safety
 

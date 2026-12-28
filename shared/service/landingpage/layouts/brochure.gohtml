@@ -27,7 +27,7 @@
     <h1 dir="auto" data-field="title">{{.title}}</h1>
     {{if and $doc .downloadLabel}}<a class="download" href="{{$doc.Download}}" download="{{$doc.Name}}" dir="auto" data-field="downloadLabel">{{.downloadLabel}}</a>{{end}}
   </header>
-  <main class="doc">
+  <main class="doc"{{if editing}} data-doc-field="document"{{end}}>
     {{if $doc}}
       {{range $doc.Pages}}
       <figure class="page" aria-label="{{t "Page"}} {{.N}}">
@@ -37,7 +37,7 @@
       </figure>
       {{end}}
     {{else}}
-      <div class="empty">{{t "Upload a PDF to show it here."}}</div>
+      <div class="empty">{{if editing}}{{t "Click to upload a PDF, or drop one here."}}{{else}}{{t "Upload a PDF to show it here."}}{{end}}</div>
     {{end}}
   </main>
   {{template "interstitial" .}}
