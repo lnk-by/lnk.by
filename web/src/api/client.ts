@@ -8,6 +8,9 @@ import type { VisitorPeriod } from "../lib/visitors";
 import type {
   FlowKind,
   FlowReport,
+  AdminPaymentPage,
+  AdminPaymentQuery,
+  AdminSubscription,
   AdminOrg,
   AuditArchiveFile,
   AuditPage,
@@ -652,6 +655,22 @@ export const api = {
     const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
     return { blob: await res.blob(), name: m?.[1] ?? "lnkby-audit.csv" };
   },
+  // ---- superadmin billing manager ----
+  adminPayments: (q: AdminPaymentQuery) => request<AdminPaymentPage>(`/admin/payments?${auditParams(q)}`),
+  adminPaymentsExport: async (q: AdminPaymentQuery): Promise<{ blob: Blob; name: string }> => {
+    const { limit: _l, offset: _o, ...rest } = q;
+    const res = await fetch(`${BASE}/admin/payments.csv?${auditParams(rest)}`, { headers: authHeaders() });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Export failed."));
+    }
+    const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+    return { blob: await res.blob(), name: m?.[1] ?? "lnkby-payments.csv" };
+  },
+  adminOrgSubscription: (orgId: string) =>
+    request<{ subscription: AdminSubscription | null; provider: { name: string; test: boolean } | null }>(
+      `/admin/organizations/${encodeURIComponent(orgId)}/subscription`,
+    ),
   auditArchives: (orgId?: string) =>
     request<{ files: AuditArchiveFile[]; configured: boolean }>(`/audit/archives${orgId ? `?org=${encodeURIComponent(orgId)}` : ""}`),
   auditArchiveDownload: async (f: AuditArchiveFile): Promise<Blob> => {
@@ -798,7 +817,7 @@ function authHeaders(): Record<string, string> {
   return session.token ? { Authorization: `Bearer ${session.token}` } : {};
 }
 
-function auditParams(q: AuditQuery): string {
+function auditParams(q: AuditQuery | AdminPaymentQuery): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) {
     if (v !== undefined && v !== null && v !== "") p.set(k, String(v));

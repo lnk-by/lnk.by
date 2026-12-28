@@ -120,6 +120,24 @@ func registerBillingRoutes(router *gin.Engine) {
 		}
 	})
 
+	// --- superadmin: the billing manager (every payment across organizations) ---
+	router.GET("/admin/payments", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			adminPayments(c)
+		}
+	})
+	router.GET("/admin/payments.csv", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			adminPaymentsCSV(c)
+		}
+	})
+	router.GET("/admin/organizations/:id/subscription", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
+			sub, err := billing.AdminGetSubscription(c.Request.Context(), orgID)
+			respond(c, http.StatusOK, gin.H{"subscription": sub, "provider": activeProviderInfo()}, err)
+		}
+	})
+
 	// --- superadmin: price lists and settings ---
 	router.GET("/billing/plan-prices", func(c *gin.Context) {
 		if requireSuperadmin(c) {

@@ -52,3 +52,14 @@ func TestFromEnv(t *testing.T) {
 	_, err = FromEnv()
 	assert.ErrorContains(t, err, "unknown PAYMENT_PROVIDER")
 }
+
+func TestMoneyDecimal(t *testing.T) {
+	assert.Equal(t, "10.50", Money{AmountMinor: 1050, Currency: "USD"}.Decimal())
+	assert.Equal(t, "0.05", Money{AmountMinor: 5, Currency: "EUR"}.Decimal())
+	assert.Equal(t, "-5.00", Money{AmountMinor: -500, Currency: "ILS"}.Decimal())
+	assert.Equal(t, "1200", Money{AmountMinor: 1200, Currency: "JPY"}.Decimal())
+	assert.Equal(t, "1.234", Money{AmountMinor: 1234, Currency: "KWD"}.Decimal())
+	assert.Equal(t, "9.00 USD", Money{AmountMinor: 900, Currency: "USD"}.Format())
+	assert.Equal(t, 0, MinorDigits("jpy"))
+	assert.Equal(t, 2, MinorDigits("XYZ"))
+}
