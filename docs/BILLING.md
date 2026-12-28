@@ -125,6 +125,8 @@ from than a free number. Examples:
 | `qr_stats` | off free · on $2 |
 | `link_passwords` | off free · on $2 |
 | `audit_days` | 0 free · 30 days $2 · 365 days $6 · unlimited $12 |
+| `max_upload_mb` | 10 MB free · 25 MB $1 · 50 MB $2 · 100 MB $4 |
+| `storage_mb` | 100 MB free · 1 GB $2 · 10 GB $6 · 100 GB $20 · unlimited $40 |
 | `max_api_tokens` | 0 free · 2 $3 · 10 $8 · unlimited $20 |
 | `custom_keys` | off free · on $2 |
 

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -176,23 +175,11 @@ func uploadShortURLPreviewImage(c *gin.Context) {
 	if !ok {
 		return
 	}
-	fileHeader, err := c.FormFile("file")
-	if err != nil {
-		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: a multipart 'file' field is required", service.ErrValidation))
+	_, content, ok := readUploadedFile(c, su.OrganizationID)
+	if !ok {
 		return
 	}
-	f, err := fileHeader.Open()
-	if err != nil {
-		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to open uploaded file: %w", err))
-		return
-	}
-	defer func() { _ = f.Close() }()
-	content, err := io.ReadAll(io.LimitReader(f, landingpage.MaxImageBytes+1))
-	if err != nil {
-		respond(c, http.StatusInternalServerError, nil, fmt.Errorf("failed to read uploaded file: %w", err))
-		return
-	}
-	if err := preview.SetCustomImage(c.Request.Context(), su.Key, content); err != nil {
+	if err := preview.SetCustomImage(c.Request.Context(), su.OrganizationID, su.Key, content); err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
@@ -254,4 +241,5 @@ func recaptureShortURLPreview(c *gin.Context, su *shorturl.ShortURL) error {
 func deleteShortURLPreviewImages(ctx context.Context, key string) {
 	_ = landingpage.DeletePreviewImage(ctx, key)
 	_ = landingpage.DeleteCustomPreviewImage(ctx, key)
+	landingpage.ForgetUpload(ctx, landingpage.CustomPreviewImageKey(key))
 }

@@ -59,18 +59,18 @@ type Entitlements struct {
 	MaxLandingPages       int    `json:"maxLandingPages"`       // -1 = unlimited
 	MaxRouters            int    `json:"maxRouters"`            // -1 = unlimited
 	MaxBrandProtections   int    `json:"maxBrandProtections"`
-	CustomQR              bool   `json:"customQR"`           // branded QR (logo/colours)
-	FormRelay             bool   `json:"formRelay"`          // server-side form forwarding
-	BrandProtection       bool   `json:"brandProtection"`    // may request brand/short-code protection
-	MaxBlockedAttempts    int    `json:"maxBlockedAttempts"` // flagged URL-creation attempts tolerated before auto-block; -1 = never
-	MaxQRCodesPerLink     int    `json:"maxQRCodesPerLink"`  // QR codes (each with its own ref) per short link; -1 = unlimited
-	StatsHistoryDays      int    `json:"statsHistoryDays"`   // days of click stats kept and shown; -1 = unlimited
-	CustomQRRefs          bool   `json:"customQRRefs"`       // may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
-	MaxAPITokens          int    `json:"maxApiTokens"`       // API tokens per organization; 0 = no API access, -1 = unlimited
-	APITokenTTLs          string `json:"apiTokenTtls"`       // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
-	QRStats               bool   `json:"qrStats"`            // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
+	CustomQR              bool   `json:"customQR"`              // branded QR (logo/colours)
+	FormRelay             bool   `json:"formRelay"`             // server-side form forwarding
+	BrandProtection       bool   `json:"brandProtection"`       // may request brand/short-code protection
+	MaxBlockedAttempts    int    `json:"maxBlockedAttempts"`    // flagged URL-creation attempts tolerated before auto-block; -1 = never
+	MaxQRCodesPerLink     int    `json:"maxQRCodesPerLink"`     // QR codes (each with its own ref) per short link; -1 = unlimited
+	StatsHistoryDays      int    `json:"statsHistoryDays"`      // days of click stats kept and shown; -1 = unlimited
+	CustomQRRefs          bool   `json:"customQRRefs"`          // may choose a QR code's ref (?qr=<ref>) or derive it from the name; otherwise refs are qr, qr-2, …
+	MaxAPITokens          int    `json:"maxApiTokens"`          // API tokens per organization; 0 = no API access, -1 = unlimited
+	APITokenTTLs          string `json:"apiTokenTtls"`          // lifetimes a new API token may get: "30d,90d,365d,never" (<n>h, <n>d, never); the first is the default
+	QRStats               bool   `json:"qrStats"`               // QR scans vs link clicks and scans per QR code, also below statsLevel 3 (hours need 3)
 	PreviewRefreshMinDays int    `json:"previewRefreshMinDays"` // fastest automatic link-preview refresh allowed, in days (lower = more); >= 1
-	LinkPasswords         bool   `json:"linkPasswords"`      // may protect a short link with a password (docs/LINK_PASSWORD.md)
+	LinkPasswords         bool   `json:"linkPasswords"`         // may protect a short link with a password (docs/LINK_PASSWORD.md)
 	// MaxNotificationSubscriptions: notification subscriptions (webhooks, Slack, Teams, …) per organization; -1 = unlimited
 	MaxNotificationSubscriptions int `json:"maxNotificationSubscriptions"`
 	// AuditDays: days of audit log an org admin may view; 0 = no audit view, -1 = unlimited
@@ -78,7 +78,15 @@ type Entitlements struct {
 	// MaxVisitorPeriodDays: the longest visitor counting period, in days (1 day, 7 week, 31 month, 92 3 months,
 	// 366 year); an organization may choose this period or a shorter one (docs/CLICK_EVENTS.md, "Visitors")
 	MaxVisitorPeriodDays int `json:"maxVisitorPeriodDays"`
+	// MaxUploadMB: the largest file a member may upload, in MB (1..MaxUploadCeilingMB); docs/UPLOADS.md
+	MaxUploadMB int `json:"maxUploadMb"`
+	// StorageMB: the total size of the organization's stored uploads, in MB; -1 = unlimited
+	StorageMB int `json:"storageMb"`
 }
+
+// MaxUploadCeilingMB is the platform's largest upload whatever the plan says: an upload is read into
+// memory (and an image decoded), so this also bounds what one request may cost.
+const MaxUploadCeilingMB = 100
 
 // DefaultPreviewRefreshMinDays is the root (Free) value of previewRefreshMinDays: automatic link-preview
 // refresh at most every 30 days.
@@ -91,12 +99,12 @@ const resolveCapsSQL = `
 WITH RECURSIVE chain AS (
     SELECT id, parent_id, 0 AS depth,
            max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days
+           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb
       FROM entitlement WHERE id = $1
   UNION ALL
     SELECT e.id, e.parent_id, c.depth + 1,
            e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing,
-           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords, e.max_notification_subscriptions, e.audit_days, e.max_visitor_period_days
+           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords, e.max_notification_subscriptions, e.audit_days, e.max_visitor_period_days, e.max_upload_mb, e.storage_mb
       FROM entitlement e JOIN chain c ON e.id = c.parent_id
      WHERE c.depth < 16
 )
@@ -127,7 +135,9 @@ SELECT
     COALESCE((SELECT link_passwords FROM chain WHERE link_passwords IS NOT NULL ORDER BY depth LIMIT 1), false),
     COALESCE((SELECT max_notification_subscriptions FROM chain WHERE max_notification_subscriptions IS NOT NULL ORDER BY depth LIMIT 1), 0),
     COALESCE((SELECT audit_days FROM chain WHERE audit_days IS NOT NULL ORDER BY depth LIMIT 1), 0),
-    COALESCE((SELECT max_visitor_period_days FROM chain WHERE max_visitor_period_days IS NOT NULL ORDER BY depth LIMIT 1), 1)
+    COALESCE((SELECT max_visitor_period_days FROM chain WHERE max_visitor_period_days IS NOT NULL ORDER BY depth LIMIT 1), 1),
+    COALESCE((SELECT max_upload_mb FROM chain WHERE max_upload_mb IS NOT NULL ORDER BY depth LIMIT 1), 10),
+    COALESCE((SELECT storage_mb FROM chain WHERE storage_mb IS NOT NULL ORDER BY depth LIMIT 1), 100)
 `
 
 // capQuerier is satisfied by both *pgxpool.Conn and pgx.Tx, so resolution works inside a tx.
@@ -142,7 +152,7 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
 		&e.MaxSeats, &e.MaxOwnedOrganizations, &e.MaxLandingPages, &e.MaxRouters,
 		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection, &e.MaxBlockedAttempts,
-		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords, &e.MaxNotificationSubscriptions, &e.AuditDays, &e.MaxVisitorPeriodDays)
+		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords, &e.MaxNotificationSubscriptions, &e.AuditDays, &e.MaxVisitorPeriodDays, &e.MaxUploadMB, &e.StorageMB)
 }
 
 // clampSQL picks the plan $1 itself when it exists. A missing plan below 1000 (the hand-numbered

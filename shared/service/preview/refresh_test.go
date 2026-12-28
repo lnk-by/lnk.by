@@ -177,7 +177,7 @@ func TestRefreshSelection(t *testing.T) {
 		require.NoError(t, err)
 		_, err = SetOverride(ctx, "all-ov", Override{Title: "Mine", Description: "Mine too"})
 		require.NoError(t, err)
-		require.NoError(t, SetCustomImage(ctx, "all-ov", pngBytes(t, 300, 200)))
+		require.NoError(t, SetCustomImage(ctx, nil, "all-ov", pngBytes(t, 300, 200)))
 
 		assert.Equal(t, []string{"ok", "ok-inherit", "ok-weekly", "two-ov"}, dueKeys(t, 7))
 		assert.Equal(t, []string{"ok-weekly"}, dueKeys(t, 0), "platform off: only an organization that chose an interval")

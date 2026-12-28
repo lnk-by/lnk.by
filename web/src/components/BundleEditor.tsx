@@ -10,7 +10,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays" | "maxVisitorPeriodDays";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays" | "maxVisitorPeriodDays" | "maxUploadMb" | "storageMb";
   label: string;
   kind: "int" | "bool" | "text";
   unlimited?: number;
@@ -37,6 +37,8 @@ const fields = (): Field[] => [
   { key: "maxApiTokens", label: t("Max API tokens"), kind: "int", unlimited: -1, help: t("0 = no API access") },
   { key: "auditDays", label: t("Audit log, days"), kind: "int", unlimited: -1, help: t("0 = no audit log view") },
   { key: "maxVisitorPeriodDays", label: t("Longest visitor counting period, days"), kind: "int", help: t("1 = a day, 7 = a week, 31 = a month, 92 = 3 months, 366 = a year") },
+  { key: "maxUploadMb", label: t("Largest upload, MB"), kind: "int", help: t("1–100 MB per file") },
+  { key: "storageMb", label: t("Storage, MB"), kind: "int", unlimited: -1, help: t("Total size of the organization's uploads; 1024 = 1 GB") },
   { key: "apiTokenTtls", label: t("API token lifetimes"), kind: "text", help: t("e.g. 24h,72h or 30d,90d,never; the first is the default") },
   { key: "maxNotificationSubscriptions", label: t("Max notification subscriptions"), kind: "int", unlimited: -1, help: t("Webhooks and chat notifications; 0 = none") },
   { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },

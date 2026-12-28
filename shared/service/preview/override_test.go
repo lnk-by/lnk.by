@@ -87,7 +87,7 @@ func TestOverrideSurvivesRecapture(t *testing.T) {
 		assert.Equal(t, Meta{Title: "My title", Description: "New desc", Image: "https://example.com/new.png"}, m)
 
 		// a custom image: resized to the messenger-safe JPEG and stored apart from the captured one
-		require.NoError(t, SetCustomImage(ctx, "ov1", pngBytes(t, 1600, 800)))
+		require.NoError(t, SetCustomImage(ctx, nil, "ov1", pngBytes(t, 1600, 800)))
 		require.NoError(t, Store(ctx, "ov1", Meta{Title: "Newer", Image: "https://example.com/newer.png"}))
 		m, _ = Load(ctx, "ov1")
 		assert.True(t, strings.HasPrefix(m.Image, "/landingpages/images/previews/ov1-custom.jpg?v="), m.Image)
@@ -113,7 +113,7 @@ func TestOverrideReset(t *testing.T) {
 		require.NoError(t, Store(ctx, "ov2", Meta{Title: "Auto", Description: "Auto desc", Image: "https://example.com/i.png"}))
 		_, err := SetOverride(ctx, "ov2", Override{Title: "T", Description: "D"})
 		require.NoError(t, err)
-		require.NoError(t, SetCustomImage(ctx, "ov2", pngBytes(t, 300, 200)))
+		require.NoError(t, SetCustomImage(ctx, nil, "ov2", pngBytes(t, 300, 200)))
 		st, _ := LoadState(ctx, "ov2")
 
 		// a path that isn't the current custom image is refused (images come only by upload)
@@ -140,7 +140,7 @@ func TestOverrideReset(t *testing.T) {
 		assert.Equal(t, "https://example.com/i.png", st.Effective.Image)
 
 		// reset all
-		require.NoError(t, SetCustomImage(ctx, "ov2", pngBytes(t, 300, 200)))
+		require.NoError(t, SetCustomImage(ctx, nil, "ov2", pngBytes(t, 300, 200)))
 		changed, err = ResetOverride(ctx, "ov2")
 		require.NoError(t, err)
 		assert.True(t, changed)
@@ -152,7 +152,7 @@ func TestOverrideReset(t *testing.T) {
 		assert.Zero(t, testdb.ScanInt(t, `SELECT count(*) FROM link_preview_override WHERE key = 'ov2'`))
 
 		// non-raster upload is refused
-		assert.ErrorIs(t, SetCustomImage(ctx, "ov2", []byte("<svg xmlns='http://www.w3.org/2000/svg'/>")), service.ErrValidation)
+		assert.ErrorIs(t, SetCustomImage(ctx, nil, "ov2", []byte("<svg xmlns='http://www.w3.org/2000/svg'/>")), service.ErrValidation)
 	})
 }
 
@@ -256,7 +256,7 @@ func TestSetCustomImageRejects(t *testing.T) {
 			"not image":   []byte("plain text, definitely not a picture"),
 			"corrupt gif": append([]byte("GIF89a"), bytes.Repeat([]byte{0xff}, 64)...),
 		} {
-			err := SetCustomImage(ctx, "ov5", data)
+			err := SetCustomImage(ctx, nil, "ov5", data)
 			assert.ErrorIs(t, err, service.ErrValidation, name)
 		}
 		assert.Zero(t, testdb.ScanInt(t, `SELECT count(*) FROM link_preview_override WHERE key = 'ov5'`))
@@ -273,7 +273,7 @@ func TestCleanupExpiredKeepsOverride(t *testing.T) {
 		require.NoError(t, Store(ctx, "ov6", Meta{Title: "Auto", Image: "https://example.com/i.png"}))
 		_, err := SetOverride(ctx, "ov6", Override{Title: "Mine"})
 		require.NoError(t, err)
-		require.NoError(t, SetCustomImage(ctx, "ov6", pngBytes(t, 300, 200)))
+		require.NoError(t, SetCustomImage(ctx, nil, "ov6", pngBytes(t, 300, 200)))
 		conn, err := db.Get(ctx)
 		require.NoError(t, err)
 		_, err = conn.Exec(ctx, `UPDATE shorturl SET valid_from = now() - interval '2 days', valid_until = now() - interval '1 day' WHERE key = 'ov6'`)

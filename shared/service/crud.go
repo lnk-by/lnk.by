@@ -33,6 +33,7 @@ var (
 	ErrConflict     = errors.New("conflict")
 	ErrForbidden    = errors.New("forbidden")  // not allowed by the caller's plan / role
 	ErrUnsafeURL    = errors.New("unsafe URL") // target refused by phishing/malware screening
+	ErrTooLarge     = errors.New("too large")  // an upload above the plan's per-file limit or storage quota
 
 	ErrNameRequired      = errors.New("name is required")
 	ErrIDManagedByServer = errors.New("ID is managed by the server")

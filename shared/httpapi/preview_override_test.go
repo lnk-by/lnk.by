@@ -242,13 +242,16 @@ func TestLinkPreviewOverrideValidation(t *testing.T) {
 
 		for name, data := range map[string][]byte{
 			"empty file":   {},
-			"too large":    append(previewPNG(t), make([]byte, landingpage.MaxImageBytes)...),
 			"not an image": []byte("%PDF-1.4 not a picture"),
 			"corrupt gif":  append([]byte("GIF89a"), bytes.Repeat([]byte{0xff}, 64)...),
 		} {
 			status, _ := doUpload(t, path+"/image", alice, org, "upload.png", data)
 			assert.Equalf(t, http.StatusBadRequest, status, "upload %s", name)
 		}
+		// above the plan's per-file limit (Free: 10 MB): 413
+		status, body := doUpload(t, path+"/image", alice, org, "upload.png", append(previewPNG(t), make([]byte, 11*landingpage.MB)...))
+		assert.Equal(t, http.StatusRequestEntityTooLarge, status)
+		assert.Contains(t, body["error"], "your plan allows 10 MB per file")
 
 		// a multipart body without the "file" field
 		var buf bytes.Buffer

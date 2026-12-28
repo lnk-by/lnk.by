@@ -27,6 +27,8 @@ func StatusFor(err error) int {
 		return http.StatusForbidden
 	case errors.Is(err, service.ErrUnsafeURL):
 		return http.StatusUnprocessableEntity
+	case errors.Is(err, service.ErrTooLarge):
+		return http.StatusRequestEntityTooLarge
 	default:
 		return http.StatusInternalServerError
 	}

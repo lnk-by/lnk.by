@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/lnk.by/shared/db"
@@ -177,6 +178,7 @@ func SetOverride(ctx context.Context, key string, o Override) (textChanged bool,
 	}
 	if cur.Image != "" && o.Image == "" {
 		_ = landingpage.DeleteCustomPreviewImage(ctx, key)
+		landingpage.ForgetUpload(ctx, landingpage.CustomPreviewImageKey(key))
 	}
 	return cur.Title != o.Title || cur.Description != o.Description, nil
 }
@@ -188,8 +190,10 @@ func ResetOverride(ctx context.Context, key string) (textChanged bool, err error
 
 // SetCustomImage makes an uploaded image a link's custom preview image: it must be a raster image
 // (JPEG/PNG/GIF/WebP) up to landingpage.MaxImageBytes, and is resized to the same messenger-safe JPEG
-// as a captured og:image (≤1200px, <300 KB). The custom title/description are kept.
-func SetCustomImage(ctx context.Context, key string, data []byte) error {
+// as a captured og:image (≤1200px, <300 KB). The custom title/description are kept. The stored JPEG
+// counts against the storage of org (the link's organization; nil = not counted), replacing the
+// previous custom image's size (docs/UPLOADS.md).
+func SetCustomImage(ctx context.Context, org *uuid.UUID, key string, data []byte) error {
 	switch {
 	case len(data) == 0:
 		return fmt.Errorf("%w: the image is empty", service.ErrValidation)
@@ -202,8 +206,15 @@ func SetCustomImage(ctx context.Context, key string, data []byte) error {
 	if err != nil {
 		return fmt.Errorf("%w: unsupported image (use JPEG, PNG, GIF or WebP)", service.ErrValidation)
 	}
+	storeKey := landingpage.CustomPreviewImageKey(key)
+	if err := landingpage.CheckStorage(ctx, org, int64(len(jpg)), storeKey); err != nil {
+		return err
+	}
 	path, err := landingpage.SaveCustomPreviewImage(ctx, key, jpg)
 	if err != nil {
+		return err
+	}
+	if err := landingpage.RecordUpload(ctx, org, storeKey, landingpage.UploadPreview, int64(len(jpg))); err != nil {
 		return err
 	}
 	conn, err := db.Get(ctx)

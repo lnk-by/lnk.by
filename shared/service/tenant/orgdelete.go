@@ -136,6 +136,10 @@ func MoveContent(ctx context.Context, sourceOrg, targetOrg uuid.UUID) (ContentCo
 		}
 		*m.dst = int(tag.RowsAffected())
 	}
+	// the stored uploads (page images, preview images) follow the content and count against the target
+	if _, err := tx.Exec(ctx, "UPDATE upload SET organization_id = $2 WHERE organization_id = $1", sourceOrg, targetOrg); err != nil {
+		return cc, fmt.Errorf("failed to move uploads: %w", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return cc, fmt.Errorf("failed to commit content move: %w", err)
 	}
