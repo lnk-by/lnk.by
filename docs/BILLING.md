@@ -684,3 +684,93 @@ status, who, reason), and a refund's details show the payment it refunds. The or
 payment history lists refunds (negative amounts) and marks refunded payments.
 
 With the fake provider: buy a plan, open *Organizations → 💳 Payments*, open the payment and refund it.
+
+## Fixed-term subscriptions
+
+A subscription normally renews until it is cancelled. A **fixed term** makes it stop by itself: "$10/month ×
+12 months" charges 12 payments and then ends at the end of the 12th period; the organization moves to Free (or
+a configured free follow-up plan). Uses: a deal with a set end (a sponsored year), "first 12 months at $X"
+offers, prepaid packages. An annual plan is a different thing (charged yearly, renews for ever); a term is N
+payments of the subscription's own period, so it can be counted in months or in years.
+
+### Storage
+
+Migration `0055_fixed_term.sql` adds three columns to `subscription`:
+
+| Column | Meaning |
+|--------|---------|
+| `periods_billed` | Which payment the current period is: 1 for a new subscription, +1 on every successful renewal (also a renewal that costs 0). Always counted, term or not. |
+| `term_periods` | NULL = open-ended (renews until cancelled). N = N payments, then it ends. |
+| `term_then_plan` | The plan after the term; NULL = Free. Must be a free plan (see below). |
+
+**Why a count and not an `ends_at` date.** Renewals are period-aligned: each one moves the period by
+`Period.AddTo` from the previous renewal date. A count is exactly "N payments" — no partial last period, no
+question of what happens when an end date falls inside a period — and the end date is derived with the same
+arithmetic the renewals use (`termEndsAt` = `period_end` + (N − `periods_billed`) periods), so the shown date
+is the date the loop will stop. The price of a count is that the period must not change during a term; that
+is enforced (below). `Period.AddTo` now computes in UTC, so renewal dates don't shift by an hour with the
+server's time zone (DST).
+
+### Renewal
+
+At a renewal date the loop first checks the term: when `periods_billed >= term_periods` it **doesn't charge**;
+it ends the subscription (`status = canceled`, the same path as a cancellation) and moves the organization to
+`term_then_plan` (or Free), recording `plan.changed` (reason "fixed term ended") and
+`subscription.term_ended`. Otherwise it renews as usual and `periods_billed` goes up by one.
+
+- **Retries / past due** work as before inside a term: a failed payment doesn't count; when a retry succeeds the
+  count goes up. If a superadmin shortens the term while a payment beyond the new end is being retried, the
+  next retry ends the subscription instead of charging.
+- **Idempotent**: ending happens once (the subscription is no longer due); a renewal is counted only when its
+  payment succeeds (`HandleEvent` ignores a payment that is no longer pending).
+- A customer's **cancellation** wins over the term: the subscription ends at the current period end and the
+  organization goes to Free.
+
+### Follow-up plan
+
+Only a **free** plan (plan 0, or a plan whose price in the subscription's currency and period is 0) can follow
+a term; it is checked when the term is set and again when it ends (if it has become paid since, the
+organization goes to Free instead). A paid follow-up would mean charging the saved payment method for
+something the customer never confirmed; that needs a customer-side confirmation flow (a "continue on Pro
+after the term" choice at checkout or on `/plan`), which is the next step together with terms offered at
+checkout. Until then a customer who wants to continue checks out again after the term (a new first payment).
+
+### Changes during a term
+
+- **Upgrade / downgrade** of the plan (same period): as today (upgrade now with proration, downgrade at the
+  renewal). The count and the **end date stay the same**.
+- **Monthly ↔ annual**: refused while a term runs (409 "the billing period can't change during the term");
+  a superadmin can remove the term first. A term can't be set while a change of period is scheduled.
+- **Customer cancel**: `cancel_at_end` as today (ends earlier than the term).
+- **Superadmin**: set, extend, shorten (not below the current payment), change the follow-up plan, or remove the
+  term (open-ended again). Each is audited: `subscription.term_set`, `subscription.term_changed`,
+  `subscription.term_removed` (before / after of `termPeriods`, `periodsBilled`, `thenPlan`, `endsAt`).
+- A new first checkout after the subscription ended starts open-ended at payment 1.
+
+### API
+
+- `PUT /admin/organizations/:id/subscription/term` (superadmin) — `{termPeriods, periodsBilled?, thenPlan?}`.
+  `termPeriods` 1..1200 counts the payments already made; `periodsBilled` says which payment the current
+  period is (omit to keep the count, e.g. to restart a "12 months from now" deal set it to 1); `thenPlan`
+  null/0 = Free. Answers `{subscription}` like `GET /admin/organizations/:id/subscription`. 404 without a live
+  subscription, 400 for a bad count or a paid follow-up, 409 when a change of period is scheduled.
+- `DELETE /admin/organizations/:id/subscription/term` (superadmin) — remove the term.
+- The subscription (customer `GET /billing/subscription`, superadmin views) carries `periodsBilled`,
+  `termPeriods`, `termThenPlan`, `termThenPlanName` and `termEndsAt`.
+
+### UI
+
+- `/plan`: "Payment 3 of 12 · ends on <date>" (+ "then <plan>") instead of "Renews on".
+- The Payments screen's subscription card (`/admin/payments?org=<id>`): the same line, and a **Fixed term**
+  editor (number of payments, current payment, follow-up plan; Save / Remove term).
+
+To try it with the fake provider: buy a monthly plan on `/plan`, open *Organizations → 💳 Payments* for
+that organization, set a term of 3 payments, then press "Renew now (test)" on `/plan` (as a
+superadmin) twice: "Payment 3 of 3"; the third press ends the subscription and the organization is on Free,
+with no third renewal payment.
+
+Not built yet: terms offered **at checkout** (a plan/price option "N payments", e.g. a promotion) — it needs a
+term on the quote, the catalog and the plan cards; a **reminder** to the organization's admins some days
+before a term ends — the notification service delivers only to the organization's own webhooks/chat
+channels and the mailer has no admin-notification mail yet (it fits the planned in-app inbox / email
+notifications); a paid follow-up plan with customer confirmation.

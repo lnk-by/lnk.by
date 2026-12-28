@@ -10,11 +10,12 @@ import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
 import { periodName } from "../lib/plans";
 import {
-  noBillingFilters, paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, subscriptionStatusLabel, toQuery, type BillingFilters,
+  noBillingFilters, paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, subscriptionStatusLabel, termText, toQuery, type BillingFilters,
 } from "../lib/billing";
 import { QuoteLines, TestBadge } from "./BillingQuote";
 import FakeProviderControls from "./FakeProviderControls";
 import RefundDialog from "./RefundDialog";
+import SubscriptionTerm from "./SubscriptionTerm";
 
 const PAGE = 50;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,7 +57,7 @@ function SubscriptionSummary({ state, onChanged, setError }: { state: SubState; 
       <div className="muted" style={{ display: "flex", gap: 16, flexWrap: "wrap", marginTop: 6, fontSize: 13.5 }}>
         <span>{formatMoney(sub.quote.amountMinor, sub.currency, true)} · {periodName(sub.period)}</span>
         <span>{t("Period: {from} – {to}", { from: fmtDate(sub.periodStart), to: fmtDate(sub.periodEnd) })}</span>
-        {live && <span>{sub.cancelAtEnd ? t("Ends on {date}", { date: fmtDate(sub.periodEnd) }) : t("Renews on {date}", { date: fmtDate(sub.periodEnd) })}</span>}
+        {live && <span>{sub.cancelAtEnd ? t("Ends on {date}", { date: fmtDate(sub.periodEnd) }) : (termText(sub) ?? t("Renews on {date}", { date: fmtDate(sub.periodEnd) }))}</span>}
         {sub.status === "past_due" && sub.nextRetryAt && (
           <span>{t("Retry {n} on {date}", { n: sub.retryCount + 1, date: fmtDate(sub.nextRetryAt) })}</span>
         )}
@@ -266,6 +267,7 @@ export default function BillingManager({ initialOrg, orgName }: { initialOrg?: s
         <>
           {shownName && <h2 style={{ fontSize: 18, margin: "0 0 8px" }}>{shownName}</h2>}
           <SubscriptionSummary state={sub} onChanged={reload} setError={setError} />
+          {sub.sub && <SubscriptionTerm sub={sub.sub} plans={plans} onSaved={(s) => setSub({ ...sub, sub: s })} />}
         </>
       )}
       <div className="card">

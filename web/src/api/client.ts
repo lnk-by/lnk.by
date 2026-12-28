@@ -33,6 +33,7 @@ import type {
   PlanPrice,
   SavedPlan,
   Subscription,
+  SubscriptionTermInput,
   APIToken,
   APITokenList,
   FormSubmission,
@@ -705,6 +706,16 @@ export const api = {
   // amount in minor units (omitted = everything still refundable); the same key never refunds twice
   adminRefund: (paymentId: string, body: { amount?: number; reason: string; cancel: boolean; idempotencyKey: string }) =>
     request<RefundResult>(`/admin/payments/${encodeURIComponent(paymentId)}/refunds`, { method: "POST", body }),
+  // superadmin: a fixed term on an organization's subscription (docs/BILLING.md, "Fixed-term subscriptions")
+  setSubscriptionTerm: (orgId: string, term: SubscriptionTermInput) =>
+    request<{ subscription: AdminSubscription }>(`/admin/organizations/${encodeURIComponent(orgId)}/subscription/term`, {
+      method: "PUT",
+      body: term,
+    }),
+  removeSubscriptionTerm: (orgId: string) =>
+    request<{ subscription: AdminSubscription }>(`/admin/organizations/${encodeURIComponent(orgId)}/subscription/term`, {
+      method: "DELETE",
+    }),
   auditArchives: (orgId?: string) =>
     request<{ files: AuditArchiveFile[]; configured: boolean }>(`/audit/archives${orgId ? `?org=${encodeURIComponent(orgId)}` : ""}`),
   auditArchiveDownload: async (f: AuditArchiveFile): Promise<Blob> => {

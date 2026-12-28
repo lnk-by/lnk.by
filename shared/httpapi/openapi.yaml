@@ -900,6 +900,41 @@ paths:
                   fakeDeclines: { type: boolean, description: "Test providers only: the \"decline renewals (test)\" switch" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/organizations/{id}/subscription/term:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    put:
+      tags: [billing]
+      summary: Set or change a fixed term on an organization's live subscription (superadmin)
+      description: >-
+        N payments of the subscription's period, then the subscription ends at the end of the last one and the
+        organization moves to `thenPlan` (a free plan; null/0 = Free). `periodsBilled` says which payment the current
+        period is (omit to keep the count). The billing period can't change while a term runs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [termPeriods]
+              properties:
+                termPeriods: { type: integer, minimum: 1, maximum: 1200 }
+                periodsBilled: { type: integer, minimum: 1, nullable: true }
+                thenPlan: { type: integer, nullable: true }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { subscription: { type: object, description: "Subscription fields plus providerRef and amount" } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: A change of the billing period is scheduled }
+    delete:
+      tags: [billing]
+      summary: Remove the fixed term; the subscription renews until cancelled (superadmin)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { subscription: { type: object } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /billing/webhook/{provider}:
     parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
     post:
@@ -3345,6 +3380,11 @@ components:
         cancelAtEnd: { type: boolean }
         retryCount: { type: integer }
         nextRetryAt: { type: string, format: date-time, nullable: true }
+        periodsBilled: { type: integer, description: Which payment the current period is (1 = the first). }
+        termPeriods: { type: integer, nullable: true, description: "A fixed term: the number of payments, then it ends. null = renews until cancelled." }
+        termThenPlan: { type: integer, nullable: true, description: The plan after the term (null = Free). }
+        termThenPlanName: { type: string, nullable: true }
+        termEndsAt: { type: string, format: date-time, nullable: true, description: When the fixed term ends (no renewal after it). }
     Payment:
       type: object
       properties:

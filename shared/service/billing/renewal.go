@@ -87,6 +87,10 @@ func RenewDue(ctx context.Context, now time.Time) (int, error) {
 
 func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) error {
 	q := sub.Quote
+	// 0. a fixed term whose last payment is behind it ends (a customer's cancellation wins: to Free)
+	if sub.TermReached() && !(sub.Status == StatusActive && sub.CancelAtEnd) {
+		return endTerm(ctx, tx, sub, now)
+	}
 	if sub.Status == StatusActive {
 		// 1. a cancellation or a scheduled change takes effect
 		if sub.CancelAtEnd {
@@ -178,14 +182,23 @@ func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'active', quote = $2, period_start = period_end, period_end = $3,
-		retry_count = 0, next_retry_at = NULL WHERE id = $1`, sub.ID, raw, sub.Period.AddTo(sub.PeriodEnd)); err != nil {
+		retry_count = 0, next_retry_at = NULL, periods_billed = periods_billed + 1 WHERE id = $1`, sub.ID, raw, sub.Period.AddTo(sub.PeriodEnd)); err != nil {
 		return fmt.Errorf("failed to renew the subscription: %w", err)
 	}
 	return audit.Record(ctx, tx, audit.Entry{
 		Action: "subscription.renewed", OrgID: &sub.OrgID, ObjectType: "subscription", ObjectID: sub.ID.String(),
 		Actor:   &audit.Actor{Kind: audit.ActorSystem, System: renewalComponent},
-		Changes: audit.Fields(map[string]any{"plan": sub.Plan, "period": string(sub.Period), "amountMinor": q.AmountMinor, "currency": q.Currency}),
+		Changes: audit.Fields(renewedFields(sub, q)),
 	})
+}
+
+func renewedFields(sub *Subscription, q Quote) map[string]any {
+	f := map[string]any{"plan": sub.Plan, "period": string(sub.Period), "amountMinor": q.AmountMinor, "currency": q.Currency}
+	if sub.TermPeriods != nil {
+		f["payment"] = sub.PeriodsBilled + 1
+		f["termPeriods"] = *sub.TermPeriods
+	}
+	return f
 }
 
 // renewalFailed schedules the next retry, or after the last one moves the organization to Free.
@@ -216,13 +229,18 @@ func renewalFailed(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.T
 // end closes a subscription and puts the organization on plan (data is kept; limits apply as for any
 // downgrade).
 func end(ctx context.Context, tx pgx.Tx, sub *Subscription, plan int) error {
-	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'canceled', cancel_at_end = false, pending_plan = NULL,
-		pending_period = NULL, next_retry_at = NULL WHERE id = $1`, sub.ID); err != nil {
-		return fmt.Errorf("failed to end the subscription: %w", err)
-	}
 	reason := "subscription ended"
 	if sub.Status == StatusPastDue {
 		reason = "renewal payment failed"
+	}
+	return endWith(ctx, tx, sub, plan, reason)
+}
+
+// endWith is end with the reason recorded on the plan change.
+func endWith(ctx context.Context, tx pgx.Tx, sub *Subscription, plan int, reason string) error {
+	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'canceled', cancel_at_end = false, pending_plan = NULL,
+		pending_period = NULL, next_retry_at = NULL WHERE id = $1`, sub.ID); err != nil {
+		return fmt.Errorf("failed to end the subscription: %w", err)
 	}
 	err := setPlan(ctx, tx, sub.OrgID, plan, renewalComponent, reason)
 	if errors.Is(err, service.ErrNotFound) {

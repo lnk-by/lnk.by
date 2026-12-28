@@ -1,6 +1,6 @@
 // Display names for billing enum values (the plans page and the superadmin billing manager).
-import type { AdminPaymentQuery, Payment, Subscription } from "../api/types";
-import { t } from "./i18n";
+import type { AdminPaymentQuery, BillingPeriod, Payment, Subscription } from "../api/types";
+import { fmtDate, t } from "./i18n";
 import { parseMoney } from "./money";
 
 export function paymentKindLabel(kind: Payment["kind"]): string {
@@ -72,6 +72,32 @@ export function minorToInput(minor: number, digits: number): string {
   if (digits === 0) return String(minor);
   const s = String(Math.abs(minor)).padStart(digits + 1, "0");
   return (minor < 0 ? "-" : "") + s.slice(0, -digits) + "." + s.slice(-digits);
+}
+
+// ---- fixed-term subscriptions ----
+
+type TermFields = Pick<Subscription, "periodsBilled" | "termPeriods" | "termEndsAt" | "termThenPlanName">;
+
+// "Payment 3 of 12 · ends on 1/3/2027 · then Free", or null for a subscription without a term.
+export function termText(s: TermFields): string | null {
+  if (s.termPeriods === null || s.termEndsAt === null) return null;
+  return (
+    t("Payment {n} of {total} · ends on {date}", { n: s.periodsBilled, total: s.termPeriods, date: fmtDate(s.termEndsAt) }) +
+    " · " +
+    t("then {plan}", { plan: s.termThenPlanName ?? t("Free") })
+  );
+}
+
+// When a term of `total` payments ends, the current period (ending at periodEnd) being payment `billed`:
+// the same arithmetic as the server's renewals (calendar months/years in UTC). null for nonsense input.
+export function termEnd(periodEnd: string, period: BillingPeriod, billed: number, total: number): Date | null {
+  if (!Number.isInteger(billed) || !Number.isInteger(total) || billed < 1 || total < billed) return null;
+  const d = new Date(periodEnd);
+  for (let i = billed; i < total; i++) {
+    if (period === "year") d.setUTCFullYear(d.getUTCFullYear() + 1);
+    else d.setUTCMonth(d.getUTCMonth() + 1);
+  }
+  return d;
 }
 
 // ---- the billing manager's filters ----

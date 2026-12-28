@@ -538,6 +538,11 @@ CREATE TABLE IF NOT EXISTS subscription (
 	updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_subscription_due ON subscription (period_end) WHERE status IN ('active', 'past_due');
+-- 0055 fixed-term subscriptions: periods_billed = which payment the current period is; term_periods = N
+-- payments then end (NULL = renews until cancelled); term_then_plan = the free plan after the term (NULL = Free)
+ALTER TABLE subscription ADD COLUMN IF NOT EXISTS periods_billed INT NOT NULL DEFAULT 1 CONSTRAINT subscription_periods_billed_check CHECK (periods_billed >= 1);
+ALTER TABLE subscription ADD COLUMN IF NOT EXISTS term_periods INT CONSTRAINT subscription_term_periods_check CHECK (term_periods >= 1);
+ALTER TABLE subscription ADD COLUMN IF NOT EXISTS term_then_plan INT REFERENCES plan ON DELETE SET NULL;
 
 CREATE TABLE IF NOT EXISTS payment (
 	id              UUID PRIMARY KEY,
