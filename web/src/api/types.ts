@@ -1,4 +1,5 @@
 import type { VisitorPeriod } from "../lib/visitors";
+import type { StatsFilters } from "../lib/statsFilters";
 // Hand-written API types for the endpoints the app uses today.
 //
 // These mirror shared/httpapi/openapi.yaml. Once the toolchain is installed, run
@@ -437,6 +438,37 @@ export interface StatsSummary {
   links: { key: string; clicks: number }[];
   linkCount: number;
   campaigns: { id: string | null; clicks: number }[];
+  // one breakdown over time, asked for with SummaryParams.series (statsLevel 3)
+  series?: DimSeries;
+}
+
+export interface DimSeries {
+  dim: string;
+  values: string[]; // top values, busiest first; "(other)" last when the rest has clicks
+  totals: Record<string, number>;
+  byDay: Record<string, Record<string, number>>; // value -> local date -> clicks
+  byHourDate?: Record<string, Record<string, number[]>>; // value -> local date -> [24]; ranges up to 7 days
+}
+
+// GET /stats/live: the scope's human clicks of the last 60 minutes
+export interface LiveStats {
+  from: string; // the first minute (UTC, RFC 3339); minutes[i] is from + i minutes
+  minutes: number[]; // 60, oldest first; the last is the current minute
+  total: number;
+  bots: number;
+}
+
+// GET /stats/decay: human clicks in the range by the age of their link (whole days since it was created)
+export interface DecayStats {
+  from: string;
+  to: string;
+  tz: string;
+  historyFrom?: string;
+  maxAge: number;
+  byAge: number[]; // maxAge+1
+  older: number; // clicks at an age above maxAge
+  total: number;
+  links: number;
 }
 
 // The scope and range of a summary request. Omit org fields for the active org.
@@ -451,6 +483,9 @@ export interface SummaryParams {
   campaign?: string; // a campaign id, or "none"
   keys?: string[];
   top?: number;
+  filters?: StatsFilters; // drill-down (statsLevel 3)
+  series?: string; // a dimension: SummaryParams' summary carries it over time
+  seriesTop?: number;
 }
 
 // GET /stats/flows/{kind}/{id}: where the visits of a router or a landing page went (docs/FLOWS.md).
