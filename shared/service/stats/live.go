@@ -73,45 +73,66 @@ type Decay struct {
 	Older  int   `json:"older"` // clicks at an age above MaxAge
 	Total  int   `json:"total"` // human clicks in the range (sum of ByAge and Older)
 	Links  int   `json:"links"` // links with clicks in the range
+	// SinceCreation: only links created inside the range count, each from its first day (see DecayCurve).
+	SinceCreation bool `json:"sinceCreation,omitempty"`
+	// Young: of Links, those created less than MaxAge days ago — they haven't reached the end of the curve
+	// yet, so they weigh on its early days only.
+	Young int `json:"young"`
 }
+
+// DecaySinceCreationDays is how far back a "since creation" curve looks for links' creation dates (before
+// the plan's history clamp): a year of links, each followed from day 0.
+const DecaySinceCreationDays = 365
 
 // DecayCurve computes q's Decay (call ClampHistory first). maxAge outside 1..MaxDecayDays means
 // DefaultDecayDays.
-func DecayCurve(ctx context.Context, q SummaryQuery, maxAge int) (*Decay, error) {
+//
+// sinceCreation keeps only links created inside q's range, so every link's curve starts at its day 0 (its
+// clicks can't precede its creation, and the range runs to today): "how fast does a link fade" without the
+// bias of a range that cuts off the early days of older links. Without it, every click in the range counts
+// at whatever age its link had then.
+func DecayCurve(ctx context.Context, q SummaryQuery, maxAge int, sinceCreation bool) (*Decay, error) {
 	if q.Loc == nil {
 		q.Loc = time.UTC
 	}
 	if maxAge < 1 || maxAge > MaxDecayDays {
 		maxAge = DefaultDecayDays
 	}
-	out := &Decay{MaxAge: maxAge, ByAge: make([]int, maxAge+1)}
+	out := &Decay{MaxAge: maxAge, ByAge: make([]int, maxAge+1), SinceCreation: sinceCreation}
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
 	args := clickArgs(q)
+	n := fmt.Sprint(len(args) + 1)
+	created := ""
+	if sinceCreation {
+		created = " AND s.created_at >= $6" // $6: the range's first instant (clicksCTE)
+	}
 	// a click logged before its link's created_at (a clock skew, a re-created custom key) is age 0
 	rows, err := conn.Query(ctx, clicksCTE(q.Scope)+`, a AS (
-	SELECT c.key, LEAST(GREATEST(0, floor(extract(epoch FROM c.ts - s.created_at) / 86400)), $`+fmt.Sprint(len(args)+1)+`::int + 1)::int AS age
+	SELECT c.key, LEAST(GREATEST(0, floor(extract(epoch FROM c.ts - s.created_at) / 86400)), $`+n+`::int + 1)::int AS age,
+	       s.created_at > now() - make_interval(days => $`+n+`::int) AS young
 	FROM c JOIN shorturl s ON s.key = c.key
-	WHERE NOT c.bot
+	WHERE NOT c.bot`+created+`
 )
-SELECT GROUPING(age), age, count(*)::int, count(DISTINCT key)::int FROM a GROUP BY GROUPING SETS ((age), ())`,
+SELECT GROUPING(age), age, count(*)::int, count(DISTINCT key)::int, count(DISTINCT key) FILTER (WHERE young)::int
+FROM a GROUP BY GROUPING SETS ((age), ())`,
 		append(args, maxAge)...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query link decay: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var grouping, n, links int
+		var grouping, n, links, young int
 		var age *int
-		if err := rows.Scan(&grouping, &age, &n, &links); err != nil {
+		if err := rows.Scan(&grouping, &age, &n, &links, &young); err != nil {
 			return nil, fmt.Errorf("failed to read link decay: %w", err)
 		}
 		switch {
 		case grouping == 1:
-			out.Total, out.Links = n, links
+			out.Total, out.Links, out.Young = n, links, young
 		case *age > maxAge:
 			out.Older += n
 		default:

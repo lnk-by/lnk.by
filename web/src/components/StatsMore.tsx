@@ -281,6 +281,8 @@ export function DecayCard({ scope, filters, range, tz, enabled, single, card }: 
   const [d, setD] = useState<DecayStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"daily" | "cumulative">("daily");
+  // "created" (default): each link from its first day, whatever the page's period; "range": the period's clicks
+  const [mode, setMode] = useState<"created" | "range">("created");
   const seq = useRef(0);
   const scopeKey = JSON.stringify(scope);
   const fKey = filtersKey(filters);
@@ -289,10 +291,10 @@ export function DecayCard({ scope, filters, range, tz, enabled, single, card }: 
     const n = ++seq.current;
     setError(null);
     api
-      .statsDecay({ ...scope, filters, tz, ...range, maxAge: DECAY_DAYS })
+      .statsDecay({ ...scope, filters, tz, ...range, maxAge: DECAY_DAYS, since: mode === "created" ? "created" : undefined })
       .then((x) => n === seq.current && setD(x))
       .catch((e) => n === seq.current && setError(e instanceof Error ? e.message : t("Couldn't load statistics.")));
-  }, [enabled, scopeKey, fKey, range.from, range.to, tz]);
+  }, [enabled, scopeKey, fKey, range.from, range.to, tz, mode]);
 
   const byAge = d?.byAge ?? new Array(DECAY_DAYS + 1).fill(0);
   const half = halfLife(byAge);
@@ -301,9 +303,15 @@ export function DecayCard({ scope, filters, range, tz, enabled, single, card }: 
   const cumulative = view === "cumulative";
   const values = cumulative ? cumulativeShare(byAge).map((x) => Math.round(x * 100)) : byAge;
   const tools = (
-    <div className="seg" role="group" aria-label={t("Show")}>
-      <button type="button" aria-pressed={!cumulative} onClick={() => setView("daily")}>{t("Per day")}</button>
-      <button type="button" aria-pressed={cumulative} onClick={() => setView("cumulative")}>{t("Cumulative %")}</button>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div className="seg" role="group" aria-label={t("Which clicks")}>
+        <button type="button" aria-pressed={mode === "created"} onClick={() => setMode("created")}>{t("Since creation")}</button>
+        <button type="button" aria-pressed={mode === "range"} onClick={() => setMode("range")}>{t("Selected period")}</button>
+      </div>
+      <div className="seg" role="group" aria-label={t("Show")}>
+        <button type="button" aria-pressed={!cumulative} onClick={() => setView("daily")}>{t("Per day")}</button>
+        <button type="button" aria-pressed={cumulative} onClick={() => setView("cumulative")}>{t("Cumulative %")}</button>
+      </div>
     </div>
   );
   return card(
@@ -322,7 +330,20 @@ export function DecayCard({ scope, filters, range, tz, enabled, single, card }: 
           </span>
         )}
         {d && d.older > 0 && <span>{t("{n} clicks on links older than {days} days are not in the chart.", { n: fmtNum(d.older), days: d.maxAge })}</span>}
-        <span>{t("Counts the clicks of the selected period only: choose a period that covers the links' first days for a full curve.")}</span>
+        {mode === "created" ? (
+          <>
+            <span>
+              {d?.historyFrom
+                ? t("Links created since {date} (your plan's history), each counted from its first day.", { date: d.historyFrom })
+                : t("Links created in the last year, each counted from its first day; the period selected above doesn't apply.")}
+            </span>
+            {d && d.young > 0 && !single && (
+              <span>{t("{n} of these links are younger than {days} days: they count in the early days only, so the curve may fall faster than it will.", { n: fmtNum(d.young), days: d.maxAge })}</span>
+            )}
+          </>
+        ) : (
+          <span>{t("Counts the clicks of the selected period only: choose a period that covers the links' first days for a full curve.")}</span>
+        )}
       </div>
     </>,
   );

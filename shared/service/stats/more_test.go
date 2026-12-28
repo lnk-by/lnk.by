@@ -261,7 +261,7 @@ func TestDecayCurve(t *testing.T) {
 		q := func(s Scope) SummaryQuery {
 			return SummaryQuery{Scope: s, From: from, To: to, Loc: time.UTC, HistoryDays: -1}
 		}
-		d, err := DecayCurve(ctx, q(Scope{OrgID: &org}), 30)
+		d, err := DecayCurve(ctx, q(Scope{OrgID: &org}), 30, false)
 		require.NoError(t, err)
 		assert.Equal(t, 30, d.MaxAge)
 		require.Len(t, d.ByAge, 31)
@@ -271,20 +271,32 @@ func TestDecayCurve(t *testing.T) {
 		assert.Equal(t, 2, d.Older)
 		assert.Equal(t, 11, d.Total)
 		assert.Equal(t, 3, d.Links)
+		assert.Equal(t, 2, d.Young, "n1 and n2 are under 30 days old; old isn't")
+		assert.False(t, d.SinceCreation)
+
+		// since creation: only links created inside the range (from the day before n1), each from day 0 —
+		// old (created 200 days ago) and its late clicks drop out
+		d, err = DecayCurve(ctx, q(Scope{OrgID: &org}), 30, true)
+		require.NoError(t, err)
+		assert.True(t, d.SinceCreation)
+		assert.Equal(t, 9, d.Total)
+		assert.Equal(t, 2, d.Links)
+		assert.Equal(t, 0, d.Older)
+		assert.Equal(t, 6, d.ByAge[0])
 
 		// one link, and a filter
-		d, err = DecayCurve(ctx, q(Scope{OrgID: &org, Keys: []string{"n1"}}), 0)
+		d, err = DecayCurve(ctx, q(Scope{OrgID: &org, Keys: []string{"n1"}}), 0, false)
 		require.NoError(t, err)
 		assert.Equal(t, DefaultDecayDays, d.MaxAge)
 		assert.Equal(t, 4, d.ByAge[0])
 		assert.Equal(t, 7, d.Total)
-		d, err = DecayCurve(ctx, q(Scope{OrgID: &org, Filters: Filters{"country": {"FR"}}}), 30)
+		d, err = DecayCurve(ctx, q(Scope{OrgID: &org, Filters: Filters{"country": {"FR"}}}), 30, false)
 		require.NoError(t, err)
 		assert.Equal(t, 1, d.Total)
 		assert.Equal(t, 1, d.ByAge[10])
 
 		// nothing in range
-		d, err = DecayCurve(ctx, q(Scope{OrgID: &org, Keys: []string{"none"}}), 30)
+		d, err = DecayCurve(ctx, q(Scope{OrgID: &org, Keys: []string{"none"}}), 30, false)
 		require.NoError(t, err)
 		assert.Equal(t, 0, d.Total)
 		assert.Len(t, d.ByAge, 31)

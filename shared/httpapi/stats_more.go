@@ -13,11 +13,15 @@ import (
 )
 
 // Live view and link decay (docs/ANALYTICS.md, "More analytics"): scoped like /stats/summary (org, platform,
-// campaign, keys) and narrowed by the same drill-down filters. Both need statsLevel 2 (the daily series);
-// filters need 3.
+// campaign, keys) and narrowed by the same drill-down filters. The live view needs statsLevel 3, the decay
+// curve 2; filters need 3.
 
-// liveDecayLevel is the plan statsLevel the live view and the decay curve need.
-const liveDecayLevel = 2
+// liveLevel is the plan statsLevel the live view needs: per-minute detail, finer than level 3's hours (and a
+// reason to upgrade during a launch); decayLevel is the decay curve's, a day-resolution series like level 2's.
+const (
+	liveLevel  = 3
+	decayLevel = 2
+)
 
 // statsLive serves GET /stats/live: the scope's clicks in the last 60 minutes, per minute. Polled by the
 // dashboard while visible; the query reads the last hour only.
@@ -35,7 +39,7 @@ func statsLive(c *gin.Context, org *uuid.UUID) {
 		}
 		level = ent.StatsLevel
 	}
-	if level < liveDecayLevel {
+	if level < liveLevel {
 		abort(c, http.StatusForbidden, "your plan's statistics do not include the live view")
 		return
 	}
@@ -48,14 +52,27 @@ func statsLive(c *gin.Context, org *uuid.UUID) {
 }
 
 // statsDecay serves GET /stats/decay: the scope's clicks in the range (clamped to the plan's history) by the
-// age of their link, ?maxAge=1..365 days (default 90).
+// age of their link, ?maxAge=1..365 days (default 90). ?since=created ignores the range: links created in the
+// last year (within the plan's history), each followed from its day 0 (stats.DecayCurve).
 func statsDecay(c *gin.Context, org *uuid.UUID) {
 	q, level, ok := statsQuery(c, org)
 	if !ok {
 		return
 	}
-	if level < liveDecayLevel {
+	if level < decayLevel {
 		abort(c, http.StatusForbidden, "your plan's statistics do not include link decay")
+		return
+	}
+	sinceCreation := false
+	switch c.Query("since") {
+	case "", "range":
+	case "created":
+		sinceCreation = true
+		today := time.Now().In(q.Loc)
+		q.To = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, q.Loc)
+		q.From = q.To.AddDate(0, 0, -stats.DecaySinceCreationDays)
+	default:
+		abort(c, http.StatusBadRequest, "since must be created or range")
 		return
 	}
 	if !statsFilters(c, &q.Scope, level) {
@@ -71,7 +88,7 @@ func statsDecay(c *gin.Context, org *uuid.UUID) {
 		maxAge = n
 	}
 	historyFrom := stats.ClampHistory(&q)
-	out, err := stats.DecayCurve(c.Request.Context(), q, maxAge)
+	out, err := stats.DecayCurve(c.Request.Context(), q, maxAge, sinceCreation)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return

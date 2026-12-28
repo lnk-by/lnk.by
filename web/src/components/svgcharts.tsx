@@ -286,6 +286,9 @@ export function RankedCompare({ rows, top = 10, emptyText, total, onPick, picked
   onPick?: (key: string) => void;
   picked?: (key: string) => boolean;
 }) {
+  // "(other)" sums the long tail past the top values (and, for referrers, hosts that couldn't be read): as a
+  // filter it would match only the latter, so it isn't offered as one
+  const pickable = (key: string) => key !== "(other)";
   const [all, setAll] = useState(false);
   if (rows.length === 0) return <div className="chart-empty">{emptyText ?? t("No data in this period")}</div>;
   const sorted = [...rows].sort((a, b) => b.value - a.value);
@@ -295,7 +298,7 @@ export function RankedCompare({ rows, top = 10, emptyText, total, onPick, picked
     <div className="hbars">
       {shown.map((r) => (
         <div className="hbar hbar-cmp" key={r.key} title={r.title}>
-          {onPick ? (
+          {onPick && pickable(r.key) ? (
             <button type="button" className={"hbar-label hbar-pick" + (picked?.(r.key) ? " on" : "")} aria-pressed={!!picked?.(r.key)}
               title={picked?.(r.key) ? t("Remove this filter") : t("Show only this")} onClick={() => onPick(r.key)}>
               {r.label}

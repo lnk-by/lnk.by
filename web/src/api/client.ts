@@ -575,13 +575,15 @@ export const api = {
     return request<LiveStats>(`/stats/live?${q}`, { orgScoped: !p.platform });
   },
 
-  // clicks in the range by the age of their link (link decay; statsLevel 2)
-  statsDecay: (p: SummaryParams & { maxAge?: number }) => {
+  // clicks by the age of their link (link decay; statsLevel 2). since "created": ignore the range, follow
+  // each link created in the last year from its day 0; otherwise the clicks of the range
+  statsDecay: (p: SummaryParams & { maxAge?: number; since?: "created" }) => {
     const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
     if (p.platform) q.set("platform", "1");
     if (p.campaign) q.set("campaign", p.campaign);
     if (p.keys?.length) q.set("keys", p.keys.join(","));
     if (p.maxAge) q.set("maxAge", String(p.maxAge));
+    if (p.since) q.set("since", p.since);
     addFilters(q, p.filters);
     return request<DecayStats>(`/stats/decay?${q}`, { orgScoped: !p.platform });
   },

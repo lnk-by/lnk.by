@@ -208,7 +208,7 @@ export function StatsDashboard({
   }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi, fKey]);
 
   const gran = granularityOf(range);
-  const { live, paused: livePaused } = useLive(scope, filters, level >= 2);
+  const { live, paused: livePaused } = useLive(scope, filters, level >= 3);
   const card = (title: string, sub: ReactNode, tools: ReactNode, body: ReactNode) => (
     <div className="card pad" style={{ marginBottom: 16 }}>
       <div className="chart-head">
@@ -559,7 +559,7 @@ export function StatsDashboard({
           <div className="t-num tnum">{fmtNum(cur?.bots ?? 0)}</div>
           <div className="t-sub">{t("crawlers and scanners, not counted above")}</div>
         </div>
-        {level >= 2 && (
+        {level >= 3 && (
           <div className="card tile" title={t("Refreshed every 20 seconds while this page is open")}>
             <div className="t-label"><span className={"live-dot" + (livePaused ? " paused" : "")} aria-hidden="true" />{t("Last hour")}</div>
             <div className="t-num tnum">{live ? fmtNum(live.total) : "—"}</div>
@@ -658,7 +658,7 @@ export function StatsDashboard({
         </Gated>
       )}
 
-      <Gated need={2} level={level}>
+      <Gated need={3} level={level}>
         {card(t("Live"), <>{t("clicks per minute, last 60 minutes")} · <span dir="ltr">{tz}</span></>, null, <LiveChart live={live} tz={tz} />)}
       </Gated>
     </>

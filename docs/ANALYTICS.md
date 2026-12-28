@@ -315,21 +315,27 @@ decision). No migration. Bots are excluded everywhere (counted apart in `bots` w
   (history-clamped) by whole days (24 h) between `shorturl.created_at` and the click, summed over the scope's
   links: `{from, to, tz, historyFrom?, maxAge, byAge[maxAge+1], older, total, links}`. A click logged before its
   link's `created_at` counts as age 0. For one link (`keys=<key>`, the link page) it is that link's own curve.
+  - `since=created` (the card's default, "Since creation"): the range becomes the last 365 days (then the
+    history clamp) and only links **created** inside it count, so each is followed from its day 0 — no link's
+    launch days are cut off by the page's period. `young` (links younger than `maxAge` days, which have no tail
+    yet) is reported; the card warns that they make the curve fall faster. "Selected period" keeps the old
+    meaning (the period's clicks at whatever age their link had).
 - **Half-life** (UI, `web/src/lib/decay.ts`, tested): the smallest age by which half of the window's clicks
   (ages 0..maxAge, `older` excluded) had happened, shown as "half of these clicks came within N days of the
   link's creation". The card toggles per-day clicks / cumulative %.
-- **Gating**: both need statsLevel 2 (they are daily-resolution series); filters on them need 3. Superadmin and
-  the platform view are unlimited.
+- **Gating**: the live view needs statsLevel 3 (per-minute detail, finer than level 3's hours, and a reason to
+  upgrade during a launch); decay needs 2 (a day-resolution series). Filters on either need 3. Superadmin and the
+  platform view are unlimited.
+- **Map**: countries with clicks are clickable (toggle the country filter, like the list); filtered countries are
+  drawn in coral with an outline. The list stays the keyboard way to pick.
+- **"Other"** (`(other)`: the long tail past a breakdown's top values, and referrers without a readable host) is
+  shown but not clickable: as a filter it would match only the latter.
 
 ### Open items
 
-- Decay only sees clicks in the selected range: links created before the range have their early days missing.
-  The card says so; a "since each link's creation" mode (range = link lifetimes, still clamped to history) could
-  follow.
+- Since-creation decay still counts young links in their early days only (reported as `young`); a per-age
+  average over links old enough to reach that age would remove the bias, if it ever matters.
 - Breakdown over time is lines only; a stacked-area option was not built.
-- The world map is not clickable (the country list is).
-- Clicking "Other" (the long-tail fold) in a breakdown filters on the literal value `(other)`, which only a
-  referrer without a usable host really has.
 - Not opened in a browser on this branch (type-checked, unit-tested, built): the layout of the new cards, the
   heatmap in Hebrew and dark mode want a visual check.
 

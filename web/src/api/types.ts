@@ -469,6 +469,8 @@ export interface DecayStats {
   older: number; // clicks at an age above maxAge
   total: number;
   links: number;
+  sinceCreation?: boolean; // only links created in the range (the last year), each from its day 0
+  young: number; // of links, those younger than maxAge days (they weigh on the early days only)
 }
 
 // The scope and range of a summary request. Omit org fields for the active org.

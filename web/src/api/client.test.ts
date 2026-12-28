@@ -96,5 +96,12 @@ describe("stats filters", () => {
     expect(s.get("seriesTop")).toBe("5");
     expect(new URL(urls[1], "http://x").pathname).toMatch(/\/stats\/live$/);
     expect(new URL(urls[2], "http://x").searchParams.get("maxAge")).toBe("30");
+    expect(new URL(urls[2], "http://x").searchParams.has("since")).toBe(false);
+  });
+
+  it("asks for a since-creation decay curve", async () => {
+    const urls = stubFetch();
+    await api.statsDecay({ from: "2026-12-01", to: "2026-12-28", tz: "UTC", since: "created" });
+    expect(new URL(urls[0], "http://x").searchParams.get("since")).toBe("created");
   });
 });

@@ -62,19 +62,24 @@ func TestStatsMore(t *testing.T) {
 		status, _ = get("/stats/decay", alice, org)
 		assert.Equal(t, http.StatusForbidden, status)
 
-		// level 2: live and decay, still no filters
+		// level 2: decay, still no filters and no live view (level 3)
 		setPlan(t, org, 1)
-		status, live := get("/stats/live", alice, org)
-		require.Equal(t, http.StatusOK, status)
-		assert.Equal(t, float64(3), live["total"])
-		assert.Len(t, live["minutes"], 60)
+		status, _ = get("/stats/live", alice, org)
+		assert.Equal(t, http.StatusForbidden, status)
 		status, decay := get("/stats/decay?maxAge=30", alice, org)
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, float64(30), decay["maxAge"])
 		assert.Len(t, decay["byAge"], 31)
 		assert.Equal(t, float64(3), decay["byAge"].([]any)[0], "every click on the link's first day")
 		assert.Equal(t, float64(3), decay["total"])
-		status, _ = get("/stats/live?"+f("device:mobile"), alice, org)
+		status, decay = get("/stats/decay?maxAge=30&since=created", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, true, decay["sinceCreation"])
+		assert.Equal(t, float64(3), decay["total"], "the link was created today: all its clicks count")
+		assert.Equal(t, float64(1), decay["young"])
+		status, _ = get("/stats/decay?since=yesterday", alice, org)
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = get("/stats/decay?"+f("device:mobile"), alice, org)
 		assert.Equal(t, http.StatusForbidden, status)
 		status, _ = get("/stats/decay?maxAge=0", alice, org)
 		assert.Equal(t, http.StatusBadRequest, status)
@@ -82,8 +87,12 @@ func TestStatsMore(t *testing.T) {
 		require.Equal(t, http.StatusOK, status)
 		assert.Nil(t, sum["series"], "no breakdowns below level 3")
 
-		// level 3: filters everywhere
+		// level 3: the live view, and filters everywhere
 		setPlan(t, org, 2)
+		status, live := get("/stats/live", alice, org)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(3), live["total"])
+		assert.Len(t, live["minutes"], 60)
 		for _, tc := range []struct {
 			name   string
 			query  string
