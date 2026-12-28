@@ -115,6 +115,9 @@ referral job (after each billing renewal run, hourly)
        slot free under cap  → grants from the CURRENT price, status=active, milestones, notify referrer
        cap reached          → status=waiting
      otherwise              → not_eligible(stopped_paying | refunded)
+
+billing: a refund of the paying org's latest subscription payment succeeded      (same transaction)
+   └─ referral.OnRefundedTx(tx, org, payment)  → see "Refunds" below
 ```
 
 ### 4. Invitee stops paying → suspended
@@ -411,8 +414,9 @@ check sets `not_eligible` + `reason`. Rows marked *(later)* are not built yet (s
 | paid in a currency without rates or without a minimum | payment | doesn't qualify (`signed_up`, reason `currency`) |
 | below `referral.min_payment` | payment | doesn't qualify yet (`signed_up`, reason `below_minimum`; a later bigger payment may) |
 | the paying subscription ended during the hold | hold end / event | not eligible: `stopped_paying` |
-| the qualifying payment no longer succeeded at hold end | hold end | not eligible: `refunded` |
-| refund or chargeback after activation | event | revoked *(later: billing has no refund events yet)* |
+| the payment the referral follows is refunded (fully, or below `min_payment`) during the hold | refund | not eligible: `refunded` |
+| the same after activation (or while waiting) | refund | revoked: `refunded` |
+| a chargeback | event | revoked *(later: no provider reports chargebacks yet)* |
 | invitee blocked or deleted | event | revoked: `invitee_blocked` |
 | more than `referral.max_per_month` qualifying in a month for one bonus org | payment | `on_hold` with `reason = review`: a superadmin approves or rejects |
 | same sign-up IP / device as the referrer | sign-up | flag only, shown in review *(later)* |
@@ -530,13 +534,44 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 | **Invitee upgrades / downgrades** a paid plan | the bonus is recomputed from the new price when it takes effect (an upgrade at once, a downgrade at renewal), up or down — still above `min_payment` or not (qualifying is checked once). To Free → suspended. |
 | **Cap reached** | `waiting`, activated first-in-first-out when a slot frees. |
 | **Cap lowered / config changed** (grandfathering) | grants are a snapshot per period: config edits apply to each referral at its **next recompute** (the invitee's next renewal or plan change) or activation; until then its grants keep their deltas. A lowered cap keeps the referrals already active (no slot is taken away); new ones wait. |
-| **Refund** of the qualifying payment | during hold → `not_eligible: refunded` (checked at hold end); after activation → `revoked` once billing reports refunds (*later*). |
+| **Refund** of an invitee's payment | see *Refunds*: during the hold → `not_eligible: refunded`; after activation → `revoked: refunded`; partial → the bonus follows what is left. |
 | **Annual invitee** | qualifies and earns on the monthly equivalent (annual ÷ 12, floor); hold is still 30 days. |
 | **A discounted invitee** | the bonus follows what is actually charged (the quote's amount after discounts); a renewal fully covered by a promo recomputes to nothing. |
 | **Both an invite and a referral link** | the invite wins; one referral per invitee. |
 | **Invitee was referred, then deletes the account and signs up again** | the new account matches the old one by `email_norm` → `existing_account`. |
 | **Usage above the limit after a bonus ends** | nothing deleted; new items refused until usage drops. |
 | **Independent (org-less) payers** | not billed today (`BILLING.md`); when they are, the same rules apply with the customer as the billing account. |
+
+## Refunds
+
+A superadmin's refund (`BILLING.md`, "Refunds") reaches the bonus in the transaction that marks the refund
+`succeeded` (`billing.Refund` → `referral.OnRefundedTx`). A failed refund does nothing.
+
+- **Which payment counts.** The bonus follows the paying organization's **latest succeeded subscription
+  payment** (first payment, renewal or upgrade). Only a refund of that payment changes anything: a refund
+  of an earlier period's payment leaves the bonus alone, because a later payment funds it now. This also
+  covers the hold (the qualifying payment is the latest one until the first renewal).
+- **What is left** = that payment's price (its quote's amount, the price the bonus is computed from) less
+  its succeeded refunds, as a monthly equivalent.
+  - nothing left, or less than `referral.min_payment` → treated as a full refund: a referral **on hold**
+    doesn't qualify (`not_eligible`, reason `refunded`, audited `referral.not_eligible`, the referrer gets
+    the "doesn't qualify" notice); an **active** or **waiting** one is **revoked** (reason `refunded`,
+    grants revoked, milestones re-synced, the freed slot goes to the oldest waiting referral, audited
+    `referral.revoked`, the "removed" notice) — the same path as a superadmin's revoke. Revoked is final: a
+    later payment does not bring it back (a refund is the strongest abuse signal we have).
+  - otherwise → **recomputed** from what is left (`counted_minor`, the grants of an active referral,
+    audited `referral.recomputed`). A held or waiting referral keeps its place, and when it activates its
+    bonus is computed from the subscription price less the refunds of the latest payment.
+  - the next renewal is a new payment, so the bonus follows the full price again.
+- **Idempotent.** The hook reads the refund totals from the database, not the refund's amount, so running
+  it twice changes nothing; a replayed refund request (same idempotency key) doesn't reach it at all.
+- **Refund and cancel** applies the refund first (revoke or recompute), then ends the subscription, which
+  pauses a bonus that survived the refund (`OnSubscriptionEndedTx`).
+- **Upgrades (proration).** The bonus follows the new plan's price, not the prorated charge, so a refund
+  of an upgrade charge lowers the counted price by the amount returned (an approximation: e.g. a $10
+  upgrade charge to a $29 plan fully refunded → counted as $19). A refunded upgrade is not undone.
+- **Known edge.** A renewal fully covered by a discount has no payment row, so the previous period's
+  payment is still "the latest": refunding it then takes the (already zero) bonus away for good.
 
 ## Where it runs
 
@@ -606,8 +641,9 @@ not built. 9 `existing_account` reason shown generically.
 
 ## Open questions
 
-1. **Refunds and chargebacks**: billing doesn't report refunds yet (`RefundSucceeded` is a no-op), so an
-   activated bonus is not revoked by a refund; hook it in when refunds land.
+1. **Chargebacks, and refunds made outside lnk.by** (in the provider's dashboard): the provider's
+   `refund.succeeded` webhook is still a no-op in billing, so only refunds made on the Payments screen
+   reach the bonus (see *Refunds*). Hook chargebacks / external refunds in with the real provider.
 2. **Scheduled job on AWS**: run `billing.RenewDue` + `referral.RunDue` from a scheduled lambda.
 3. **Organization notification events** `referral.bonus_activated` / `referral.bonus_suspended` (Slack,
    webhooks) — not built; referrers get emails only.

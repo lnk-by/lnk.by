@@ -664,6 +664,11 @@ Superadmin only (the API answers 403 to everyone else). Migration `0054_payment_
   `refund:<payment id>:<key>`. The same key for the same payment returns the first refund with
   `replayed: true` and moves no money. The web dialog makes one key per attempt (a new one after an error),
   so a double click never refunds twice. Without a key there is no protection across requests.
+- **Referral bonus.** In the same transaction that marks the refund `succeeded`, `referral.OnRefundedTx`
+  adjusts a Referral bonus that the refunded payment funds (only the organization's latest succeeded
+  subscription payment counts): fully refunded or below the referral minimum → a held referral doesn't
+  qualify, an active one is revoked; partially refunded → the bonus is recomputed from what is left. See
+  `REFERRALS.md`, "Refunds". A failed or replayed refund changes nothing.
 - **Notifications:** none yet. The notification service has no billing event types and billing sends no
   emails (renewal failures don't either); a "payment refunded" email to the organization's admins belongs
   with those (not built).

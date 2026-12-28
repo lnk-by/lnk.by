@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/gofrs/uuid"
@@ -18,6 +19,7 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/referral"
 )
 
 // MaxRefundReason bounds the reason text (characters); MaxRefundKey bounds a client's idempotency key.
@@ -169,6 +171,7 @@ func Refund(ctx context.Context, in RefundInput) (RefundResult, error) {
 		return res, err
 	}
 
+	defer referral.FlushNotices(ctx)
 	// the money moves outside the transaction; the pending row holds the amount meanwhile
 	ref, perr := refundThrough(ctx, orig, payment.RefundRequest{
 		PaymentID: orig.ID, RefundID: refundID, OrgID: orig.OrgID, PaymentRef: origRef, Reason: reason,
@@ -193,6 +196,10 @@ func Refund(ctx context.Context, in RefundInput) (RefundResult, error) {
 			return audit.Record(ctx, tx, entry)
 		}
 		if err := finishPayment(ctx, tx, refundID, "succeeded", ref, ""); err != nil {
+			return err
+		}
+		// the Referral bonus follows what is left of the payment (docs/REFERRALS.md, "Refunds")
+		if err := referral.OnRefundedTx(ctx, tx, orig.OrgID, orig.ID, time.Now()); err != nil {
 			return err
 		}
 		if in.Cancel {

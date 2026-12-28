@@ -199,6 +199,102 @@ func OnSubscriptionEndedTx(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, now 
 	return nil
 }
 
+// fundingPaymentSQL picks an organization's latest succeeded subscription payment (first payment, renewal
+// or upgrade): the payment the bonus of a referral it pays for currently follows.
+const fundingPaymentSQL = `SELECT id FROM payment WHERE org_id = $1 AND status = 'succeeded' AND kind IN ('initial', 'renewal', 'proration')
+	ORDER BY created_at DESC, id DESC LIMIT 1`
+
+// OnRefundedTx runs when a refund of an organization's payment succeeded (billing, in the transaction that
+// marks the refund succeeded). It only matters when the refunded payment is the one the bonus currently
+// follows — the paying organization's latest succeeded subscription payment; a refund of an earlier
+// period's payment changes nothing (a later payment funds the bonus). The bonus then follows what is
+// left of that payment (its price less its succeeded refunds):
+//   - nothing left, or less than referral.min_payment (monthly equivalent): a held referral doesn't
+//     qualify (not_eligible: refunded); an active or waiting one is revoked (refunded);
+//   - otherwise the bonus is recomputed from what is left (a held / waiting referral is activated with it).
+//
+// It reads the refund totals from the database rather than the refund's amount, so running it again for
+// the same refund changes nothing.
+func OnRefundedTx(ctx context.Context, tx pgx.Tx, orgID, paymentID uuid.UUID, now time.Time) error {
+	var latest uuid.UUID
+	err := tx.QueryRow(ctx, fundingPaymentSQL, orgID).Scan(&latest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if latest != paymentID {
+		return nil
+	}
+	rows, err := tx.Query(ctx, "SELECT id FROM referral WHERE paying_org_id = $1 AND status = ANY($2) FOR UPDATE", orgID, liveStatuses)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	var raw []byte
+	var refunded int64
+	if err := tx.QueryRow(ctx, `SELECT quote, (SELECT COALESCE(-sum(amount_minor), 0) FROM payment WHERE refund_of = p.id AND status = 'succeeded')
+		FROM payment p WHERE id = $1`, paymentID).Scan(&raw, &refunded); err != nil {
+		return fmt.Errorf("failed to read the refunded payment: %w", err)
+	}
+	q, err := parseQuote(raw)
+	if err != nil {
+		return err
+	}
+	monthly := MonthlyEquivalent(max(q.AmountMinor-refunded, 0), q.Period == "year")
+	minPay, hasMin := GetSettings(ctx).MinPayment[q.Currency]
+	gone := monthly <= 0 || (hasMin && monthly < minPay)
+	c, err := loadConfig(ctx, tx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		r, err := loadReferral(ctx, tx, id, true)
+		if err != nil {
+			return err
+		}
+		switch {
+		case gone && r.Status == StatusOnHold:
+			if err := setStatus(ctx, tx, r, StatusNotEligible, strp(ReasonRefunded), "not_eligible", "ended_at = $5", now); err != nil {
+				return err
+			}
+			if err := record(ctx, tx, r, "referral.not_eligible", systemActor, map[string]any{"reason": ReasonRefunded, "payment": paymentID.String()}); err != nil {
+				return err
+			}
+		case gone:
+			if err := suspend(ctx, tx, r, c, StatusRevoked, strp(ReasonRefunded), now); err != nil {
+				return err
+			}
+		default:
+			if _, err := tx.Exec(ctx, "UPDATE referral SET currency = $2, counted_minor = $3, updated_at = now() WHERE id = $1", r.ID, q.Currency, monthly); err != nil {
+				return err
+			}
+			if r.Status == StatusActive {
+				if err := applyDeltas(ctx, tx, r, c.Deltas(q.Currency, monthly), "referral.recomputed"); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// countedMonthly is the monthly equivalent the bonus of a referral paid by org counts, from its live
+// subscription price q less the succeeded refunds of its latest subscription payment (see OnRefundedTx).
+func countedMonthly(ctx context.Context, tx pgx.Tx, org uuid.UUID, q quote) (int64, error) {
+	var refunded int64
+	err := tx.QueryRow(ctx, `SELECT COALESCE(-sum(amount_minor), 0) FROM payment WHERE refund_of = (`+fundingPaymentSQL+`) AND status = 'succeeded'`,
+		org).Scan(&refunded)
+	if err != nil {
+		return 0, fmt.Errorf("failed to sum the refunds: %w", err)
+	}
+	return MonthlyEquivalent(max(q.AmountMinor-refunded, 0), q.Period == "year"), nil
+}
+
 // moveToOtherSubscription keeps a referral alive on another live subscription of an organization the
 // invitee admins (not the bonus organization), recomputing its bonus from that price.
 func moveToOtherSubscription(ctx context.Context, tx pgx.Tx, r *Referral, ending uuid.UUID, c Config) (bool, error) {
@@ -222,7 +318,10 @@ func moveToOtherSubscription(ctx context.Context, tx pgx.Tx, r *Referral, ending
 	if err != nil {
 		return false, err
 	}
-	monthly := MonthlyEquivalent(q.AmountMinor, q.Period == "year")
+	monthly, err := countedMonthly(ctx, tx, org, q)
+	if err != nil {
+		return false, err
+	}
 	if _, err := tx.Exec(ctx, "UPDATE referral SET paying_org_id = $2, currency = $3, counted_minor = $4, updated_at = now() WHERE id = $1",
 		r.ID, org, q.Currency, monthly); err != nil {
 		return false, err
@@ -331,7 +430,10 @@ func activate(ctx context.Context, tx pgx.Tx, r *Referral, c Config, now time.Ti
 	}
 	deltas := map[string]int{}
 	if live {
-		monthly := MonthlyEquivalent(q.AmountMinor, q.Period == "year")
+		monthly, err := countedMonthly(ctx, tx, *r.PayingOrgID, q)
+		if err != nil {
+			return err
+		}
 		deltas = c.Deltas(q.Currency, monthly)
 		if _, err := tx.Exec(ctx, "UPDATE referral SET currency = $2, counted_minor = $3 WHERE id = $1", r.ID, q.Currency, monthly); err != nil {
 			return err
