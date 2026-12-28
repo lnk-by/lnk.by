@@ -88,7 +88,8 @@ func TestUploadDocument(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, status, body)
 
 		pdf := tinyPDF(2)
-		status, body = doUpload(t, "/documents", alice, org, `C:\Users\me\Museum Guide.PDF`, pdf)
+		// ref=download: keep the PDF (cleaned up) for the download button
+		status, body = doUpload(t, "/documents?ref=download", alice, org, `C:\Users\me\Museum Guide.PDF`, pdf)
 		require.Equal(t, http.StatusCreated, status, body)
 		assert.EqualValues(t, 2, body["pages"])
 		doc := landingpage.ParseDocument(body["document"])
@@ -103,7 +104,8 @@ func TestUploadDocument(t *testing.T) {
 		assert.InDelta(t, 10, l.X, 0.1) // 42/420
 		assert.InDelta(t, 100*(595-530)/595.0, l.Y, 0.1)
 
-		total := int64(len(pdf))
+		assert.False(t, doc.NoDownload)
+		total := int64(0)
 		for i := range 2 {
 			for _, w := range pdfdoc.Widths {
 				b, err := os.ReadFile(filepath.Join(dir, doc.Base, fmt.Sprintf("p%d-%d.jpg", i+1, w)))
@@ -117,12 +119,14 @@ func TestUploadDocument(t *testing.T) {
 		}
 		stored, err := os.ReadFile(filepath.Join(dir, doc.Base, "document.pdf"))
 		require.NoError(t, err)
-		assert.Equal(t, pdf, stored)
+		assert.LessOrEqual(t, len(stored), len(pdf), "never bigger than the upload")
+		assert.True(t, bytes.HasPrefix(stored, []byte("%PDF-")))
+		total += int64(len(stored))
 		assert.Equal(t, int(total), testdb.ScanInt(t, `SELECT bytes FROM upload WHERE organization_id = $1 AND kind = 'document'`, org))
 
 		// the brochure layout shows it
 		page := &landingpage.LandingPage{ID: uuid.Must(uuid.NewV4()), Template: "brochure",
-			Configuration: landingpage.Config{"title": "Guide", "document": body["document"], "downloadLabel": "Download"}}
+			Configuration: landingpage.Config{"title": "Guide", "document": body["document"], "downloadLabel": "Download", "pdfDownload": "on"}}
 		html, err := landingpage.Generate(page)
 		require.NoError(t, err)
 		assert.Contains(t, html, doc.Base+"p1-480.jpg 480w, "+doc.Base+"p1-960.jpg 960w")
@@ -141,6 +145,43 @@ func TestUploadDocument(t *testing.T) {
 		assert.True(t, os.IsNotExist(err), "the PDF is deleted")
 		_, err = os.Stat(filepath.Join(dir, doc.Base, "p2-1440.jpg"))
 		assert.True(t, os.IsNotExist(err), "the page images are deleted")
+	})
+}
+
+// Without ref=download (the brochure's default) only the page images are stored: no PDF, no download
+// button, and the quota counts the images alone.
+func TestUploadDocumentWithoutPDF(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts PDFium")
+	}
+	dir := t.TempDir()
+	defer landingpage.SetStore(landingpage.SetStore(landingpage.NewFileStore(dir)))
+
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "upload", "landingpage", "shorturl"}, func() {
+		alice := login(t, "alice@nopdf.test")
+		org := createOrg(t, alice, "NoPDFCorp")
+		pdf := tinyPDF(1)
+		status, body := doUpload(t, "/documents", alice, org, "guide.pdf", pdf)
+		require.Equal(t, http.StatusCreated, status, body)
+		doc := landingpage.ParseDocument(body["document"])
+		require.NotNil(t, doc)
+		assert.True(t, doc.NoDownload)
+		_, err := os.Stat(filepath.Join(dir, doc.Base, "document.pdf"))
+		assert.True(t, os.IsNotExist(err), "the PDF is not kept")
+
+		var images int64
+		for _, w := range pdfdoc.Widths {
+			fi, err := os.Stat(filepath.Join(dir, doc.Base, fmt.Sprintf("p1-%d.jpg", w)))
+			require.NoError(t, err)
+			images += fi.Size()
+		}
+		assert.Equal(t, int(images), testdb.ScanInt(t, `SELECT bytes FROM upload WHERE organization_id = $1 AND kind = 'document'`, org))
+
+		html, err := landingpage.Generate(&landingpage.LandingPage{ID: uuid.Must(uuid.NewV4()), Template: "brochure",
+			Configuration: landingpage.Config{"title": "Guide", "document": body["document"], "downloadLabel": "Download", "pdfDownload": "on"}})
+		require.NoError(t, err)
+		assert.Contains(t, html, doc.Base+"p1-480.jpg")
+		assert.NotContains(t, html, "document.pdf")
 	})
 }
 
@@ -173,7 +214,7 @@ func TestDirectUploadDocument(t *testing.T) {
 		pdf := tinyPDF(3)
 
 		status, up := do(t, http.MethodPost, "/uploads", alice, org, map[string]any{
-			"purpose": "document", "filename": "guide.pdf", "size": len(pdf), "contentType": "application/pdf"})
+			"purpose": "document", "ref": "download", "filename": "guide.pdf", "size": len(pdf), "contentType": "application/pdf"})
 		require.Equal(t, http.StatusCreated, status, "%v", up)
 		require.Equal(t, true, up["direct"])
 		require.Equal(t, http.StatusOK, putTo(t, up, pdf))
@@ -185,6 +226,8 @@ func TestDirectUploadDocument(t *testing.T) {
 		assert.Equal(t, "guide.pdf", doc.Name)
 		_, err := os.Stat(filepath.Join(ds.dir, doc.Base, "p3-1440.jpg"))
 		assert.NoError(t, err)
+		_, err = os.Stat(filepath.Join(ds.dir, doc.Base, "document.pdf"))
+		assert.NoError(t, err, "ref travels from the declaration to /complete: the PDF is kept")
 		assert.Equal(t, 0, testdb.ScanInt(t, `SELECT count(*) FROM upload_pending`))
 
 		status, res = doUpload(t, "/uploads/file?purpose=document", alice, org, "again.pdf", pdf)

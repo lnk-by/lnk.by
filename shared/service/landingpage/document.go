@@ -23,6 +23,10 @@ import (
 // UploadDocument is the upload kind of a document: one row for all its files, keyed by their folder.
 const UploadDocument = "document"
 
+// DocumentKeepPDF is the ref of a document upload that keeps the PDF itself for visitors to download (the
+// brochure's "pdfDownload" on); any other ref stores only the page images.
+const DocumentKeepPDF = "download"
+
 // docOriginal is the file name of the uploaded PDF inside a document's folder (the download).
 const docOriginal = "document.pdf"
 
@@ -53,11 +57,14 @@ type DocPage struct {
 
 // Document is what a page's config keeps about an uploaded PDF.
 type Document struct {
-	Base   string    `json:"base"` // the folder of its files, root-relative, ending in "/"
-	Name   string    `json:"name"` // the uploaded file's name
-	Bytes  int64     `json:"bytes"`
-	Widths []int     `json:"widths"`
-	Pages  []DocPage `json:"pages"`
+	Base  string `json:"base"` // the folder of its files, root-relative, ending in "/"
+	Name  string `json:"name"` // the uploaded file's name
+	Bytes int64  `json:"bytes"`
+	// NoDownload: the PDF itself was not kept (the page's "pdfDownload" was off at upload), only its page
+	// images, so there is nothing to download. Documents stored before this existed all kept the PDF.
+	NoDownload bool      `json:"noDownload,omitempty"`
+	Widths     []int     `json:"widths"`
+	Pages      []DocPage `json:"pages"`
 }
 
 // pageImage is the file name of page i (from 0) at width w.
@@ -81,11 +88,14 @@ func SafeDocHref(raw string) (string, bool) {
 	return u.String(), true
 }
 
-// StoreDocument stores a rendered PDF for an organization: the page images, the PDF itself (for the
-// download), counted as one upload against the organization's storage. Returns the Document as the JSON
-// string a page's config keeps.
-func StoreDocument(ctx context.Context, orgID uuid.UUID, filename string, pdf []byte, pages []RenderedPage, widths []int) (string, error) {
-	total := int64(len(pdf))
+// StoreDocument stores a rendered PDF for an organization: the page images and, when keepPDF, the PDF
+// itself (for the download; pass it already optimized), counted as one upload against the organization's
+// storage. Returns the Document as the JSON string a page's config keeps.
+func StoreDocument(ctx context.Context, orgID uuid.UUID, filename string, pdf []byte, keepPDF bool, pages []RenderedPage, widths []int) (string, error) {
+	total := int64(0)
+	if keepPDF {
+		total = int64(len(pdf))
+	}
 	for _, p := range pages {
 		for _, img := range p.Images {
 			total += int64(len(img))
@@ -95,7 +105,7 @@ func StoreDocument(ctx context.Context, orgID uuid.UUID, filename string, pdf []
 		return "", err
 	}
 	dir := fmt.Sprintf("landingpages/images/%s/doc-%s/", orgID, service.UUID())
-	doc := Document{Base: "/" + dir, Name: cleanDocName(filename), Bytes: int64(len(pdf)), Widths: slices.Clone(widths)}
+	doc := Document{Base: "/" + dir, Name: cleanDocName(filename), Bytes: int64(len(pdf)), NoDownload: !keepPDF, Widths: slices.Clone(widths)}
 	var stored []string
 	fail := func(err error) (string, error) {
 		DeleteStored(ctx, stored)
@@ -115,10 +125,12 @@ func StoreDocument(ctx context.Context, orgID uuid.UUID, filename string, pdf []
 		}
 		doc.Pages = append(doc.Pages, DocPage{W: p.WidthPt, H: p.HeightPt, Text: strings.TrimSpace(p.Text), Links: p.Links})
 	}
-	if err := store.PutBytes(ctx, dir+docOriginal, pdf, "application/pdf"); err != nil {
-		return fail(fmt.Errorf("failed to store the PDF: %w", err))
+	if keepPDF {
+		if err := store.PutBytes(ctx, dir+docOriginal, pdf, "application/pdf"); err != nil {
+			return fail(fmt.Errorf("failed to store the PDF: %w", err))
+		}
+		stored = append(stored, dir+docOriginal)
 	}
-	stored = append(stored, dir+docOriginal)
 	if err := RecordUpload(ctx, &orgID, dir, UploadDocument, total); err != nil {
 		return fail(err)
 	}
@@ -191,7 +203,10 @@ func brochureView(v any) *docView {
 	if d == nil {
 		return nil
 	}
-	out := &docView{Name: d.Name, Download: d.Base + docOriginal}
+	out := &docView{Name: d.Name}
+	if !d.NoDownload {
+		out.Download = d.Base + docOriginal
+	}
 	for i, p := range d.Pages {
 		var set []string
 		for _, w := range d.Widths {

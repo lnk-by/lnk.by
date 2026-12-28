@@ -33,7 +33,7 @@ export function serverLabels(): string[] {
     t("Submit button"), t("Send answers to (URL — blank = only stored)"), t("HTTP method"),
     t("Request headers (one per line, Key: Value — e.g. Authorization: Bearer …)"),
     t("Languages"), t("Language"), t("Opens (your short link or any URL)"),
-    t("Categories"), t("Brochure (PDF)"), t("PDF"), t("Download button (blank = no download)"),
+    t("Categories"), t("Brochure (PDF)"), t("PDF"), t("Download button (blank = no download)"), t("Let visitors download the PDF (uses more storage)"),
     // select options (the stored value stays English; only the shown text is translated)
     t("text"), t("textarea"), t("radio"), t("checkbox"),
   ];
@@ -50,7 +50,8 @@ const LTR_TYPES = new Set(["url", "email", "tel", "number"]);
 // idPrefix: makes the input id unique when the SAME field schema is repeated (list/repeater items),
 // so a <label htmlFor> / file <input id> pair can't collide across items (which would route an upload
 // to the wrong item).
-export function FieldControl({ field, value, onChange, selectDefault, idPrefix, placeholder }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string; placeholder?: string }) {
+// keepPdf: for a "document" field, whether an upload keeps the PDF itself (the brochure's "pdfDownload").
+export function FieldControl({ field, value, onChange, selectDefault, idPrefix, placeholder, keepPdf }: { field: TemplateField; value: string; onChange: (v: string) => void; selectDefault?: boolean; idPrefix?: string; placeholder?: string; keepPdf?: boolean }) {
   const id = `fld-${idPrefix ? idPrefix + "-" : ""}${field.key}`;
   const onFocus = selectDefault
     ? (e: FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { const el = e.currentTarget; requestAnimationFrame(() => el.select()); }
@@ -68,7 +69,10 @@ export function FieldControl({ field, value, onChange, selectDefault, idPrefix, 
     case "image":
       return <ImageField id={id} value={value} onChange={onChange} />;
     case "document":
-      return <DocumentField id={id} value={value} onChange={onChange} inherited={placeholder} />;
+      return <DocumentField id={id} value={value} onChange={onChange} inherited={placeholder} keepPdf={!!keepPdf} />;
+    case "checkbox":
+      // stored as "on" / "off"; anything else (no value yet) is off
+      return <input id={id} type="checkbox" checked={value === "on"} onChange={(e) => onChange(e.target.checked ? "on" : "off")} />;
     case "select":
       return (
         <select id={id} className="fld-input" value={value} onChange={(e) => onChange(e.target.value)}>
@@ -127,7 +131,7 @@ function ImageField({ id, value, onChange }: { id: string; value: string; onChan
 }
 
 // A brochure's document as the page config keeps it (shared/service/landingpage/document.go).
-interface DocInfo { base: string; name: string; bytes: number; widths: number[]; pages: { w: number; h: number }[] }
+interface DocInfo { base: string; name: string; bytes: number; noDownload?: boolean; widths: number[]; pages: { w: number; h: number }[] }
 
 function parseDoc(v: string | undefined): DocInfo | null {
   if (!v) return null;
@@ -141,7 +145,8 @@ function parseDoc(v: string | undefined): DocInfo | null {
 
 // DocumentField uploads a brochure's PDF: the server renders its pages, which takes a few seconds.
 // inherited: in another language, the default language's document (shown when this one has none).
-function DocumentField({ id, value, onChange, inherited }: { id: string; value: string; onChange: (v: string) => void; inherited?: string }) {
+// keepPdf: the upload keeps the PDF for visitors to download; otherwise only its page images are stored.
+function DocumentField({ id, value, onChange, inherited, keepPdf }: { id: string; value: string; onChange: (v: string) => void; inherited?: string; keepPdf: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -156,7 +161,7 @@ function DocumentField({ id, value, onChange, inherited }: { id: string; value: 
     setErr(null);
     setProgress(null);
     try {
-      const { document } = await api.uploadDocument(file, setProgress);
+      const { document } = await api.uploadDocument(file, keepPdf, setProgress);
       onChange(document);
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : t("Upload failed."));
@@ -176,6 +181,7 @@ function DocumentField({ id, value, onChange, inherited }: { id: string; value: 
           </div>
         </div>
       )}
+      {doc?.noDownload && keepPdf && <div className="muted" style={{ fontSize: 12 }}>{t("This PDF was uploaded without a downloadable copy. Upload it again to let visitors download it.")}</div>}
       {fallback && <div className="muted" style={{ fontSize: 12 }}>{t("Shows the default language's PDF ({name}) until you upload one for this language.", { name: fallback.name })}</div>}
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <label className="btn btn-ghost btn-sm" htmlFor={id} style={{ cursor: busy ? "wait" : "pointer" }}>

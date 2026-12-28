@@ -766,8 +766,10 @@ export const api = {
 
   // a brochure's PDF (direct to S3 when the server's store is S3); the server renders its pages (seconds)
   // and returns the document as the JSON string the page's "document" field keeps (docs/BROCHURE.md)
-  uploadDocument: (file: File, onProgress?: (fraction: number) => void): Promise<{ document: string; pages: number }> =>
-    uploadFile<{ document: string; pages: number }>(file, "document", { onProgress }),
+  // keepPdf: also keep the PDF itself (cleaned up) for the download button — the page's "pdfDownload";
+  // otherwise only the page images are stored
+  uploadDocument: (file: File, keepPdf: boolean, onProgress?: (fraction: number) => void): Promise<{ document: string; pages: number }> =>
+    uploadFile<{ document: string; pages: number }>(file, "document", { onProgress, ref: keepPdf ? "download" : undefined }),
 };
 
 // ---- uploads (docs/UPLOADS.md) ----

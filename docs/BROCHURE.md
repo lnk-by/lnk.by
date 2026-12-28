@@ -12,7 +12,8 @@ of the page can have its own PDF. The person who makes the page only uploads the
   - its web links (`http(s)`, `mailto`, `tel`; anything else, e.g. `javascript:`, is dropped), as areas
     in percent of the page.
 
-  The files and the original PDF (the download) go to `landingpages/images/<org>/doc-<uuid>/`. The answer
+  The files, and the PDF itself when it's kept for the download (see "PDF size"), go to
+  `landingpages/images/<org>/doc-<uuid>/`. The answer
   is the **document**: a JSON string the page's `document` field keeps (`landingpage.Document`: folder,
   file name, size, widths, and per page its size in points, text and links). A string, so a
   per-language `document@<lang>` works like any translated text; a language without its own PDF shows the
@@ -22,8 +23,8 @@ of the page can have its own PDF. The person who makes the page only uploads the
   cgo, no external program; the same on the standalone server and on Lambda. About 0.1–0.5 s a page
   (the samples: 1–5 pages in 0.2–3 s). It's started once per process (3–4 s the first time; the compiled
   module is cached in `$PDFIUM_CACHE_DIR`, default `<tmp>/lnkby-pdfium-cache`, ~0.1 s afterwards).
-- **The page** (`layouts/brochure.gohtml`): a sticky title bar with the download button (blank label = no
-  download), then the pages stacked, sized to the screen (`srcset`, so a phone loads the 480/960 px
+- **The page** (`layouts/brochure.gohtml`): a sticky title bar with the download button (shown only when
+  `pdfDownload` is on, the PDF was kept and the label isn't blank), then the pages stacked, sized to the screen (`srcset`, so a phone loads the 480/960 px
   images), lazy-loaded after the first two, with the links as tappable areas over the image and the text
   hidden visually but read by screen readers. Pinch-zoom is the browser's own. No JavaScript.
 - **Link preview card:** the first page (`PreviewContent`).
@@ -33,6 +34,29 @@ of the page can have its own PDF. The person who makes the page only uploads the
   editor (also to replace one; a full-page overlay shows while dragging over the preview); the upload's
   progress and "Rendering pages…" show over the preview. In
   a translation, the dropped PDF is that language's.
+
+## PDF size
+
+Visitors see the page images; the PDF itself is needed only for the download button, and it is often the
+biggest part (a scanned 40 MB brochure has 1–3 MB of page images). So:
+
+- **"Let visitors download the PDF (uses more storage)"** (`pdfDownload`, a checkbox: `"on"` / `"off"`,
+  off for new pages). It decides at upload: on → the upload carries `ref=download` (`POST /uploads` body,
+  `POST /uploads/file?ref=`, `POST /documents?ref=`) and the PDF is kept; off → only the page images are
+  stored and the document says `noDownload: true`. The storage quota counts what is stored.
+  - Turning it on after an upload without the PDF: the editor says to upload the PDF again (the PDF is
+    gone; there is nothing to bring back).
+  - Turning it off after an upload with the PDF hides the button; the stored PDF stays (and keeps
+    counting) until the PDF is replaced or removed.
+- **A kept PDF is cleaned up losslessly** first (`pdfdoc.Optimize`, [pdfcpu](https://github.com/pdfcpu/pdfcpu),
+  pure Go, Apache-2.0): duplicate fonts, images and page contents and unused objects go, objects are packed
+  into compressed object streams. Typically 5–30% off an exported PDF (Word, InDesign, Canva), almost
+  nothing off a scan: it doesn't resample images. The result is stored only when smaller, and it is read
+  back once to make sure it opens; any failure (a PDF pdfcpu can't read, 20 s timeout) keeps the original —
+  the upload never fails because of it. Rendering always uses the uploaded PDF. pdfcpu runs with its
+  stateless configuration (the default one writes a config file to the home directory, which Lambda can't).
+- Not done: real compression (downsampling images inside the PDF) needs Ghostscript or similar — an
+  external program, awkward on Lambda; not worth it at this scale.
 
 ## Limits and safety
 

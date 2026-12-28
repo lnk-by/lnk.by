@@ -150,13 +150,16 @@ var Templates = []TemplateInfo{
 		Fields: []Field{
 			{Key: "title", Label: "Title", Type: "text"},
 			{Key: "document", Label: "PDF", Type: "document"},
+			// pdfDownload: "on" keeps the uploaded PDF so visitors can download it; "off" (the default) stores only
+			// the page images, which takes much less storage (docs/BROCHURE.md, "PDF size").
+			{Key: "pdfDownload", Label: "Let visitors download the PDF (uses more storage)", Type: "checkbox"},
 			{Key: "downloadLabel", Label: "Download button (blank = no download)", Type: "text"},
 			{Key: "bg", Label: "Background", Type: "color"},
 			{Key: "textColor", Label: "Text color", Type: "color"},
 			{Key: "accent", Label: "Accent", Type: "color"},
 		},
 		Defaults: map[string]any{
-			"title": "Our brochure", "downloadLabel": "Download PDF",
+			"title": "Our brochure", "pdfDownload": "off", "downloadLabel": "Download PDF",
 			"bg": "#f3f1ec", "textColor": "#1d1d1f", "accent": "#1b35e0",
 		},
 	},
