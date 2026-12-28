@@ -2267,12 +2267,15 @@ paths:
       tags: [landingpages]
       summary: Upload a PDF for a brochure page; renders its pages to images
       description: >-
-        The PDF's pages are rendered to JPEG images at a few widths, with their text and web links, and stored
-        with the PDF (the download); the response's document is the JSON string the page's "document" field
+        The PDF's pages are rendered to JPEG images at a few widths, with their text and web links, and stored;
+        with ref=download the PDF itself is kept too (cleaned up losslessly) for the page's download button,
+        otherwise the document says noDownload (docs/BROCHURE.md, "PDF size"). The response's document is the JSON string the page's "document" field
         keeps. Waits for the rendering (about half a second a page; at most 60 pages). Not a PDF, a
         password-protected PDF or too many pages → 400; over the plan's per-file limit (maxUploadMb) or the
         organization's storage (storageMb) → 413 (docs/BROCHURE.md, docs/UPLOADS.md).
-      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: ref, in: query, required: false, schema: { type: string, enum: [download] }, description: "download: keep the PDF for visitors to download" }
       requestBody:
         required: true
         content:
@@ -2340,7 +2343,7 @@ paths:
               required: [purpose, size]
               properties:
                 purpose: { type: string, example: image }
-                ref: { type: string, description: "what the purpose needs besides the file (preview: the link)" }
+                ref: { type: string, description: "what the purpose needs besides the file (preview: the link; document: download keeps the PDF)" }
                 filename: { type: string }
                 size: { type: integer, format: int64, description: bytes }
                 contentType: { type: string, example: image/png }

@@ -25,7 +25,7 @@
   {{$doc := brochure .document}}
   <header class="head">
     <h1 dir="auto" data-field="title">{{.title}}</h1>
-    {{if and $doc .downloadLabel}}<a class="download" href="{{$doc.Download}}" download="{{$doc.Name}}" dir="auto" data-field="downloadLabel">{{.downloadLabel}}</a>{{end}}
+    {{if and $doc $doc.Download .downloadLabel (eq .pdfDownload "on")}}<a class="download" href="{{$doc.Download}}" download="{{$doc.Name}}" dir="auto" data-field="downloadLabel">{{.downloadLabel}}</a>{{end}}
   </header>
   <main class="doc"{{if editing}} data-doc-field="document"{{end}}>
     {{if $doc}}

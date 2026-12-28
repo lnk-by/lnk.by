@@ -479,7 +479,7 @@ export default function PageEditor() {
     setError(null);
     busy(t("Rendering pages…"));
     try {
-      const { document } = await api.uploadDocument(file, (f) => busy(f < 1 ? t("Uploading… {n}%", { n: Math.round(f * 100) }) : t("Rendering pages…")));
+      const { document } = await api.uploadDocument(file, config.pdfDownload === "on", (f) => busy(f < 1 ? t("Uploading… {n}%", { n: Math.round(f * 100) }) : t("Rendering pages…")));
       setField(keyOf(key), document); // re-renders the preview with the pages
     } catch (ex) {
       busy(null);
@@ -867,6 +867,7 @@ export default function PageEditor() {
                     value={(config[keyOf(f.key)] as string) ?? ""}
                     placeholder={translating ? ((config[f.key] as string) ?? "") : undefined}
                     onChange={(v) => setField(keyOf(f.key), v)}
+                    keepPdf={config.pdfDownload === "on"}
                     selectDefault={!translating && typeof schema?.defaults?.[f.key] === "string" && ((config[f.key] as string) ?? "") === schema.defaults[f.key]}
                   />
                 </div>
