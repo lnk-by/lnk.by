@@ -16,6 +16,9 @@ This replaces the former shared, hand-made `LAMBDA_MANAGER` role, which had coll
 | `aws_audit_job_role` | `Get/PutObject` on the `AUDIT_ARCHIVE` prefix |
 | `aws_stats_record_role`, `aws_notify_drain_role`, `aws_user_created_role` | nothing |
 
+The API and preview-refresh lambdas set up their S3 client at start (`s3client.InitializeFromEnvironment`), as
+the template lambdas do: the page store defaults to S3.
+
 The grants are the inline policy `access`; a role with nothing beyond the basics has none. The deploy
 log prints each role's grants (no secrets).
 
