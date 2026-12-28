@@ -40,10 +40,10 @@ func notifyStmts(e Event) []db.Stmt {
 	link := notify.Link{Key: e.Key, ShortURL: e.ShortURL, Target: e.Target}
 	source := "/shorturls/" + e.Key
 
-	ua := useragent.Parse(e.UserAgent)
-	if ua.Bot {
+	if IsBot(e.UserAgent) {
 		return nil
 	}
+	ua := useragent.Parse(e.UserAgent)
 	ref := NormalizeReferrer(e.Referer, e.Host)
 	if ref == ValueDirect || ref == ValueOther {
 		ref = ""

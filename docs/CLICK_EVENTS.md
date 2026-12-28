@@ -98,6 +98,30 @@ Differences from the proposal:
 * **Partitions on demand.** The click job keeps two months ahead. If an insert still finds no partition
   (on AWS, where the job doesn't run), `Process` creates it and retries.
 
+### How bots are detected
+
+One function decides it everywhere (`botua.IsBot` in `shared/service/botua`, wrapped by `stats.IsBot`):
+the click's `bot` column, click limits, click notifications (none for a bot), the page-exit beacon, and
+a router's `device == "bot"`. Only the User-Agent is looked at; a click is a bot when any of these
+says so:
+
+1. **The user-agent parser** (`github.com/mileusna/useragent`): named crawlers (Googlebot, Bingbot,
+   Applebot, YandexBot, …), any agent whose name contains "bot", and any agent carrying a URL
+   (`+https://example.com/bot.html`, which GPTBot, AhrefsBot and most crawlers send).
+2. **Link-preview fetchers** (`botua.IsPreviewCrawler`, the list `preview.IsCrawler` uses): WhatsApp,
+   Telegram, Viber, Discord, Slack, Facebook, LinkedIn, … They are served the OG-tag page when a preview
+   is cached, and redirected otherwise; either way they no longer count as a person.
+3. **Scripts and the empty agent**: a blank User-Agent; command-line tools and HTTP libraries (curl,
+   Wget, python-requests, Python-urllib, httpx, aiohttp, Go-http-client, okhttp, Java, Apache-HttpClient,
+   libwww-perl, node-fetch, axios, undici, PostmanRuntime, HTTPie, Guzzle, …); headless browsers
+   (HeadlessChrome, PhantomJS, Lighthouse); and a product token named like a crawler
+   (`SomethingBot/1.0`, `Baiduspider/2.0`). A bare substring "bot" is deliberately not used: it would
+   flag phone models such as "CUBOT X30"; the word must end a `name/version` token or stand alone.
+
+**Known gap:** a bot that sends an ordinary browser User-Agent (email link scanners such as Outlook Safe
+Links or Proofpoint, client-side previewers like iMessage and Signal, most scrapers that bother) is
+counted as a person. Telling those apart needs behaviour (timing, IP ranges, JS), not the agent string.
+
 ### Click limits and bots
 
 A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored as `2147483647`) count

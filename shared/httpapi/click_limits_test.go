@@ -54,9 +54,10 @@ func TestClickLimits(t *testing.T) {
 		chrome := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 		bot := "Googlebot/2.1 (+http://www.google.com/bot.html)"
 
-		for i := 0; i < 3; i++ {
-			status, _, _ := click(bot, "")
-			assert.Equal(t, http.StatusFound, status, "bots pass while humans have clicks left")
+		// declared crawlers, link-preview fetchers, scripts and an empty User-Agent are all bots (botua.IsBot)
+		for _, ua := range []string{bot, "WhatsApp/2.23.20.0", "curl/8.4.0", "python-requests/2.31.0", ""} {
+			status, _, _ := click(ua, "")
+			assert.Equal(t, http.StatusFound, status, "bots pass while humans have clicks left: %q", ua)
 		}
 		assert.Equal(t, map[string]any{key: map[string]any{
 			"total": map[string]any{"used": float64(0), "limit": float64(2)},

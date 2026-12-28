@@ -16,6 +16,7 @@ import (
 	"cel.dev/cel-go/cel"
 	"github.com/mileusna/useragent"
 
+	"github.com/lnk.by/shared/service/botua"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
@@ -129,7 +130,7 @@ func BuildContext(ctx context.Context, userAgent, ip, acceptLanguage string, now
 	country := strings.ToUpper(maxmind.IPToCountry(ctx, ip))
 	return Context{
 		OS:      osOf(ua),
-		Device:  deviceOf(ua),
+		Device:  deviceOf(ua, botua.IsBot(userAgent)),
 		Browser: ua.Name,
 		Country: country,
 		Lang:    lang,
@@ -157,9 +158,11 @@ func osOf(ua useragent.UserAgent) string {
 	}
 }
 
-func deviceOf(ua useragent.UserAgent) string {
+// deviceOf is the router's device value; bot comes from botua.IsBot (the same rule click statistics
+// use), so device == "bot" also covers link-preview fetchers, scripts and an empty User-Agent.
+func deviceOf(ua useragent.UserAgent, bot bool) string {
 	switch {
-	case ua.Bot:
+	case bot:
 		return "bot"
 	case ua.Tablet:
 		return "tablet"

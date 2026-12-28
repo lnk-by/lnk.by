@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/lnk.by/shared/service/botua"
 	"github.com/mileusna/useragent"
 )
 
@@ -143,8 +144,9 @@ func Sanitize(v string) string {
 	return b.String()
 }
 
-// IsBot reports whether the user agent declares a bot/crawler.
-func IsBot(userAgent string) bool { return useragent.Parse(userAgent).Bot }
+// IsBot reports whether the user agent is a bot: a declared crawler, a link-preview fetcher, a script
+// or HTTP library, or empty (botua.IsBot, the single source of truth).
+func IsBot(userAgent string) bool { return botua.IsBot(userAgent) }
 
 func deviceOf(ua useragent.UserAgent) string {
 	switch {

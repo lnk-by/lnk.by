@@ -44,9 +44,27 @@ func TestMain(m *testing.M) {
 		}
 		srv = httptest.NewServer(httpapi.BuildRouter(authn))
 		defer srv.Close()
+		// Go's client sends "Go-http-client/1.1" when a request has no User-Agent, and that is a bot
+		// (botua.IsBot), so clicks the tests make would not count. Give every request a browser UA
+		// unless the test set the header itself (an explicit "" keeps it empty, to test that case).
+		http.DefaultTransport = browserUA{http.DefaultTransport}
 
 		return m.Run()
 	}())
+}
+
+// testBrowserUA is the User-Agent test requests carry by default: a desktop Chrome, i.e. a person.
+const testBrowserUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+// browserUA sets testBrowserUA on requests that carry no User-Agent header at all.
+type browserUA struct{ next http.RoundTripper }
+
+func (b browserUA) RoundTrip(r *http.Request) (*http.Response, error) {
+	if _, set := r.Header["User-Agent"]; !set {
+		r = r.Clone(r.Context())
+		r.Header.Set("User-Agent", testBrowserUA)
+	}
+	return b.next.RoundTrip(r)
 }
 
 // do issues a request to the shared router and returns status + decoded JSON body.

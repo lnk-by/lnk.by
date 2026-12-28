@@ -47,4 +47,10 @@ func TestBuildContext(t *testing.T) {
 	android := BuildContext(ctx, "Mozilla/5.0 (Linux; Android 14; Pixel) AppleWebKit/537.36", "", "de", time.Now())
 	assert.Equal(t, "android", android.OS)
 	assert.Equal(t, "de", android.Lang)
+
+	// device == "bot" follows botua.IsBot: crawlers, link-preview fetchers, scripts and an empty UA
+	for _, ua := range []string{"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+		"WhatsApp/2.23.20.0", "curl/8.4.0", ""} {
+		assert.Equal(t, "bot", BuildContext(ctx, ua, "", "", time.Now()).Device, ua)
+	}
 }

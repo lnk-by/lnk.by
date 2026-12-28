@@ -139,7 +139,8 @@ Printed codes made before this change encode the plain URL and stay counted as `
 
 Both transports add to the event: `QR` (from `?qr=`), `Ref` (`?ref=` or `?via=`), `UTMSource`, `UTMMedium`,
 `UTMCampaign`. These query params are consumed by the shortener, not forwarded (the target is unchanged, as today).
-The receivers classify bot vs human with the user-agent parser already in use.
+The receivers classify bot vs human with `stats.IsBot` (the user-agent parser, link-preview fetchers, scripts and
+the empty agent; see docs/CLICK_EVENTS.md "How bots are detected").
 
 ### Read API
 

@@ -13,7 +13,6 @@ import (
 	"github.com/lnk.by/shared/ratelimit"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/landingpage"
-	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/stats"
 )
 
@@ -35,7 +34,7 @@ const maxBeaconBody = 4 << 10
 func pageExitBeacon(c *gin.Context) {
 	defer c.Status(http.StatusNoContent)
 	ua := c.Request.UserAgent()
-	if ua == "" || stats.IsBot(ua) || preview.IsCrawler(ua) {
+	if stats.IsBot(ua) {
 		return
 	}
 	if ok, _ := exitLimiter.Allow(c.ClientIP()); !ok {
