@@ -489,6 +489,34 @@ export default function PageEditor() {
     }
   }
 
+  // A brochure: a PDF dropped anywhere on the editor outside the preview (the preview frame takes its own
+  // drops) uploads it too, instead of the browser opening the file; except on a file input of the panel.
+  const docKey = fields.find((f) => f.type === "document")?.key;
+  const uploadDocRef = useRef(uploadDoc);
+  uploadDocRef.current = uploadDoc;
+  useEffect(() => {
+    if (!docKey) return;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    const onFileInput = (e: DragEvent) => e.target instanceof HTMLInputElement && e.target.type === "file";
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e) || onFileInput(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = docBusy.current ? "none" : "copy";
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e) || onFileInput(e)) return;
+      e.preventDefault();
+      const file = e.dataTransfer?.files[0];
+      if (file) void uploadDocRef.current(docKey, file);
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop);
+    };
+  }, [docKey]);
+
   function onDocPicked(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     const key = pendingDoc.current;

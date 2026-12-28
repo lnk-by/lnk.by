@@ -475,13 +475,28 @@ describe("brochure PDF: click and drop", () => {
     target.dispatchEvent(e);
     return e;
   };
+  const zone = () => document.querySelector<HTMLElement>(".lnkby-dropzone");
   const mountDoc = (inner: string) => {
     document.head.innerHTML = "";
-    document.body.innerHTML = `<main class="doc" data-doc-field="document">${inner}</main>`;
+    document.body.innerHTML = `<header><h1>Title</h1></header><main class="doc" data-doc-field="document">${inner}</main>`;
     previewEditor(cfg());
     messages = [];
     return document.querySelector<HTMLElement>("main")!;
   };
+  // the editor listens on window; drop the listeners each test adds
+  let winAdded: [string, EventListenerOrEventListenerObject][] = [];
+  beforeEach(() => {
+    winAdded = [];
+    const orig = window.addEventListener.bind(window);
+    vi.spyOn(window, "addEventListener").mockImplementation((type: string, l: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) => {
+      winAdded.push([type, l]);
+      orig(type, l, o);
+    });
+  });
+  afterEach(() => {
+    for (const [type, l] of winAdded) window.removeEventListener(type, l);
+    zone()?.remove();
+  });
 
   it("asks for a PDF when the empty placeholder is clicked", () => {
     const box = mountDoc(`<div class="empty">Click to upload</div>`);
@@ -491,16 +506,15 @@ describe("brochure PDF: click and drop", () => {
     expect(messages).toEqual([{ type: "doc", key: "document" }]);
   });
 
-  it("highlights the area while a file is dragged over it and sends the dropped file's bytes", async () => {
-    const box = mountDoc(`<figure class="page"><img src="/p1.jpg"></figure>`);
-    const img = box.querySelector("img")!;
-    expect(drag(img, "dragenter").defaultPrevented).toBe(true);
-    expect(box.classList.contains("lnkby-drop")).toBe(true);
-    expect(box.getAttribute("data-label")).toBe("Drop the PDF");
-    expect(drag(img, "dragover").defaultPrevented).toBe(true);
+  it("covers the whole page while a file is dragged, and sends the bytes of a file dropped anywhere", async () => {
+    mountDoc(`<figure class="page"><img src="/p1.jpg"></figure>`);
+    const title = document.querySelector("h1")!; // outside the document area
+    expect(drag(title, "dragenter").defaultPrevented).toBe(true);
+    expect(zone()?.textContent).toBe("Drop the PDF");
+    expect(drag(title, "dragover").defaultPrevented).toBe(true);
     const file = new File(["%PDF-1.4"], "guide.pdf", { type: "application/pdf" });
-    expect(drag(img, "drop", [file]).defaultPrevented).toBe(true);
-    expect(box.classList.contains("lnkby-drop")).toBe(false);
+    expect(drag(title, "drop", [file]).defaultPrevented).toBe(true);
+    expect(zone()).toBeNull();
     // the frame reads the file and sends its bytes (the editor can't read a file dropped in the frame)
     await vi.waitFor(() => expect(messages).toHaveLength(1));
     const m = messages[0] as { type: string; key: string; name: string; mime: string; data: ArrayBuffer };
@@ -508,16 +522,25 @@ describe("brochure PDF: click and drop", () => {
     expect(new TextDecoder().decode(m.data)).toBe("%PDF-1.4");
   });
 
-  it("clears the highlight when the drag leaves, and ignores drops while busy", () => {
+  it("hides the overlay when the drag leaves, and ignores drops while busy", () => {
     const box = mountDoc(`<div class="empty">x</div>`);
     drag(box, "dragenter");
     drag(box, "dragleave");
-    expect(box.classList.contains("lnkby-drop")).toBe(false);
+    expect(zone()).toBeNull();
     window.dispatchEvent(new MessageEvent("message", { data: { lnkbyDocBusy: "Rendering pages…" }, source: window }));
-    expect(box.getAttribute("data-label")).toBe("Rendering pages…");
+    expect(zone()?.textContent).toBe("Rendering pages…");
     drag(box, "drop", [new File(["x"], "a.pdf")]);
+    click(box.querySelector(".empty")!);
     expect(messages).toEqual([]);
     window.dispatchEvent(new MessageEvent("message", { data: { lnkbyDocBusy: null }, source: window }));
-    expect(box.hasAttribute("data-busy")).toBe(false);
+    expect(zone()).toBeNull();
+  });
+
+  it("still stops a dropped file from opening on a page without a document", () => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<h1 data-field="title">T</h1>`;
+    previewEditor(cfg());
+    expect(drag(document.body, "drop", [new File(["x"], "a.pdf")]).defaultPrevented).toBe(true);
+    expect(zone()).toBeNull();
   });
 });
