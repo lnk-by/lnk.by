@@ -21,7 +21,7 @@ import (
 // TestRetention: a month past the longest finite plan history (+ grace) is folded into archived_clicks and
 // dropped; an unlimited plan's clicks are archived first, and without an archive the month is kept.
 func TestRetention(t *testing.T) {
-	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "click_archive"}, func() {
+	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "click_archive", "click_hourly", "click_rollup_state"}, func() {
 		ctx := context.Background()
 		free, unlimited := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
 		exec(t, `INSERT INTO organization (id, name, plan, status) VALUES ($1, 'Free', 0, 'active'), ($2, 'Enterprise', 3, 'active')`, free, unlimited)
@@ -62,6 +62,12 @@ func TestRetention(t *testing.T) {
 		s, err := Retrieve(ctx, "f", time.Time{})
 		require.NoError(t, err)
 		assert.Equal(t, 7, s.Total)
+		// the run rolled up the kept hours; the dropped month's rolled-up hours went with it
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM click_hourly WHERE hour < $1", month.AddDate(0, -3, 0)))
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM click_hourly WHERE key = 'f'"), "the recent click")
+		totals, err := Totals(ctx, Scope{OrgID: &free})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int{"f": 7}, totals, "archived + rolled up, nothing twice")
 		// the unlimited plan's clicks are in the archive, recorded and verified
 		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT clicks FROM click_archive WHERE org_id = $1 AND month = $2::date", unlimited, month.AddDate(0, -4, 0).Format(time.DateOnly)))
 		f, err := os.Open(filepath.Join(dir, ArchiveKey(old, unlimited)))

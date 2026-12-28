@@ -91,6 +91,9 @@ func RunRetention(ctx context.Context, cfg RetentionConfig, now time.Time) (Rete
 	if err := WipeExpiredSecrets(ctx, now); err != nil {
 		return rep, err
 	}
+	if _, err := RollUp(ctx, now); err != nil {
+		return rep, err
+	}
 	keepDays, unlimited, err := historyNeeds(ctx)
 	if err != nil {
 		return rep, err
@@ -275,6 +278,10 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 	if _, err := tx.Exec(ctx, `UPDATE shorturl s SET archived_clicks = s.archived_clicks + m.n
 		FROM (SELECT key, count(*) AS n FROM `+ident+` GROUP BY key) m WHERE s.key = m.key`); err != nil {
 		return 0, fmt.Errorf("failed to fold the month's clicks: %w", err)
+	}
+	// the month's rolled-up hours go with it: from now on its clicks count through archived_clicks
+	if _, err := tx.Exec(ctx, "DELETE FROM click_hourly WHERE hour >= $1::date AND hour < ($1::date + interval '1 month')", month); err != nil {
+		return 0, fmt.Errorf("failed to drop the month's rollup: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "DROP TABLE "+ident); err != nil {
 		return 0, fmt.Errorf("failed to drop partition %s: %w", p.Name, err)

@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 
 // One invocation creates the partitions ahead and wipes visitor secrets whose period ended.
 func TestRetention(t *testing.T) {
-	testdb.WithTables(t, []string{"visitor_secret"}, func() {
+	testdb.WithTables(t, []string{"visitor_secret", "click_hourly", "click_rollup_state"}, func() {
 		t.Setenv("CLICK_ARCHIVE", "")
 		require.Equal(t, 1, testdb.ScanInt(t, `WITH ins AS (INSERT INTO visitor_secret (id, org_id, period, starts_at, ends_at, secret)
 			VALUES (gen_random_uuid(), NULL, 'day', now() - interval '3 days', now() - interval '2 days', '\x00aa') RETURNING 1)
