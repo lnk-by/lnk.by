@@ -597,6 +597,7 @@ export default function PageEditor() {
         <div className="editor-top-right">
           {/* A password page is shown by protected links' password gate, not at its own address. */}
           {page.url && page.template !== PASSWORD_TEMPLATE && <a className="iconbtn" href={page.url} target="_blank" rel="noopener">{t("Open ↗")}</a>}
+          {page.template !== PASSWORD_TEMPLATE && <button className="iconbtn" onClick={() => navigate(`/analytics/flows/page/${page.id}`)} title={t("Where this page's visitors went next")}>{t("Flow")}</button>}
           {from && <button className="iconbtn" onClick={() => void detach()} title={t("Detach from {key}", { key: from })}>{t("Detach")}</button>}
           <button className="iconbtn danger" onClick={() => void removePage()} title={t("Delete this page")}>{t("Delete")}</button>
           <button className="btn btn-primary btn-sm" onClick={() => void save()} disabled={saving || !dirty}>

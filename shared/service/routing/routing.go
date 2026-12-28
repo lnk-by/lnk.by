@@ -21,22 +21,27 @@ import (
 
 // Context is the set of request signals a condition can test.
 type Context struct {
-	OS      string   // ios | android | windows | macos | linux | other
-	Device  string   // mobile | tablet | desktop | bot | other
-	Browser string   // e.g. Chrome, Safari
-	Country string   // ISO-3166 alpha-2, upper-case ("" / "UNKNOWN" if not resolved)
+	OS      string    // ios | android | windows | macos | linux | other
+	Device  string    // mobile | tablet | desktop | bot | other
+	Browser string    // e.g. Chrome, Safari
+	Country string    // ISO-3166 alpha-2, upper-case ("" / "UNKNOWN" if not resolved)
 	Lang    string    // primary (most-preferred) language subtag, lower-case ("" if unknown)
 	Langs   []string  // all accepted language subtags, most-preferred first (from Accept-Language)
 	Hour    int       // 0-23, UTC (shorthand for now.getHours())
 	Now     time.Time // request time; exposed as a CEL timestamp for now.getDayOfWeek() etc.
 	TZ      string    // visitor's IANA zone, approximated from country ("" -> UTC); for now.getHours(tz)
+	// Visitor is the random visitor id (the lnk_v cookie, or a fresh one for this request); Rnd is
+	// derived from it per router (see RndFor) — set by the caller just before a router's branches are
+	// evaluated, so every condition of one router sees the same value. Exposed to CEL as rnd.
+	Visitor string
+	Rnd     float64
 }
 
 func (c Context) activation() map[string]any {
 	return map[string]any{
 		"os": c.OS, "device": c.Device, "browser": c.Browser,
 		"country": c.Country, "lang": c.Lang, "langs": c.Langs,
-		"hour": c.Hour, "now": c.Now, "tz": c.TZ,
+		"hour": c.Hour, "now": c.Now, "tz": c.TZ, "rnd": c.Rnd,
 	}
 }
 
@@ -52,6 +57,9 @@ var celEnv = sync.OnceValues(func() (*cel.Env, error) {
 		cel.Variable("hour", cel.IntType),
 		cel.Variable("now", cel.TimestampType),
 		cel.Variable("tz", cel.StringType),
+		cel.Variable("rnd", cel.DoubleType),
+		// so `rnd < 1` works like `rnd < 1.0` (CEL would otherwise reject comparing a double to an int)
+		cel.CrossTypeNumericComparisons(true),
 	)
 })
 

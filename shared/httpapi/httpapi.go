@@ -686,6 +686,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	statsScopeRoute(router, "/stats/totals", statsTotals)
 	// The same scope as granular rows (links, daily, hourly, breakdowns) as CSV, JSON or a ZIP of CSVs.
 	statsScopeRoute(router, "/stats/export", statsExport)
+	// Where the visits of a router or a landing page went: entries, each exit, no exit (docs/FLOWS.md).
+	statsScopeRoute(router, "/stats/flows/:kind/:id", flowReport)
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
 	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -797,6 +799,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// Public: a baked form page posts its answers here: stored, published as form.submitted, relayed to
 	// the page's Submit URL when it has one (docs/NOTIFICATIONS.md).
 	router.POST("/landingpages/:id/submit", submitPageForm)
+	// Public: a baked page reports a click on an exit that is not a short link (docs/FLOWS.md).
+	router.POST("/landingpages/:id/exit", pageExitBeacon)
 	// A form page's stored submissions: members read (JSON, or ?format=csv); creator or admin deletes.
 	router.GET("/landingpages/:id/submissions", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -2197,7 +2201,8 @@ func resolvePageButtons(c *gin.Context) {
 			// it targets (e.g. an "iPhone" button appears only on iOS).
 			rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
 			for _, b := range routersvc.MatchingBranches(r, rc) {
-				buttons = append(buttons, button{Label: b.Label, Href: base + "/" + *b.TargetKey})
+				// tagged as an exit of this page (the redirect consumes the tag, docs/FLOWS.md)
+				buttons = append(buttons, button{Label: b.Label, Href: base + "/" + *b.TargetKey + "?" + stats.FromParam + "=p." + page.ID.String()})
 			}
 		}
 	}
@@ -3302,20 +3307,24 @@ func redirect(c *gin.Context) {
 		}
 	}
 
-	if err := sendStatistics(c, key, url); err != nil {
-		slog.Warn("Failed to send stats", "error", err)
-	}
-
 	// Don't leak the short-URL origin as the Referer to the destination. Besides being good
 	// privacy hygiene for a shortener, many WAFs (e.g. Akamai in front of nba.com) return an
 	// "Access Denied" when the Referer is an unexpected/localhost origin.
 	c.Header("Referrer-Policy", "no-referrer")
 	dest := url.Destination()
+	var flow routersvc.Resolution // the flow columns of the click (docs/FLOWS.md)
 	switch {
 	case url.RouterID != nil:
 		// Transparent station: evaluate the router against this request and follow the chain.
+		visitor, fresh := visitorID(c)
 		rc := routing.BuildContext(c.Request.Context(), c.Request.UserAgent(), c.ClientIP(), c.GetHeader("Accept-Language"), time.Now())
-		dest = routersvc.ResolveURL(c.Request.Context(), url, rc)
+		rc.Visitor = visitor
+		flow = routersvc.ResolveURL(c.Request.Context(), url, rc)
+		dest = flow.URL
+		if flow.UsedRnd && fresh {
+			// a split router (docs/FLOWS.md): keep the visitor in the same branch on their next visit
+			http.SetCookie(c.Writer, routing.VisitorCookieFor(visitor, isHTTPS(c)))
+		}
 	case url.LandingPageID != nil:
 		// A private page (behind a password) is served by the app at /p, the rest statically. Carry the
 		// entry key so an interstitial page can resolve its CTA's onward target (and, for a protected
@@ -3325,6 +3334,11 @@ func redirect(c *gin.Context) {
 		if unlockToken != "" {
 			dest += "&u=" + neturl.QueryEscape(unlockToken)
 		}
+		flow.ToPage = url.LandingPageID
+	}
+	// Recorded after routing, so the router hops go in the same round trip as the click.
+	if err := sendStatistics(c, key, url, flow); err != nil {
+		slog.Warn("Failed to send stats", "error", err)
 	}
 	// UTM passthrough (docs/UTM.md): forward the click's utm_* (+ a QR scan's translation) when the
 	// link — or its org default — has it on. The entry link's setting and QR codes apply, also when a
@@ -3335,6 +3349,19 @@ func redirect(c *gin.Context) {
 		status = http.StatusSeeOther // after the password form: GET the destination
 	}
 	c.Redirect(status, dest)
+}
+
+// visitorID returns the visitor id from the lnk_v cookie, or a fresh one (fresh=true) when there is none.
+func visitorID(c *gin.Context) (id string, fresh bool) {
+	if v, err := c.Cookie(routing.VisitorCookie); err == nil && routing.ValidVisitorID(v) {
+		return v, false
+	}
+	return routing.NewVisitorID(), true
+}
+
+// isHTTPS reports whether the client reached us over HTTPS (directly or through a TLS-terminating proxy).
+func isHTTPS(c *gin.Context) bool {
+	return c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 }
 
 // gatePassword runs the password gate (linkpassword.Gate) for a protected link. ok=false means the
@@ -3352,7 +3379,7 @@ func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, 
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10)
 		password = c.PostForm(linkpassword.FormField)
 	}
-	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	secure := isHTTPS(c)
 	scheme := "http"
 	if secure {
 		scheme = "https"
@@ -3382,7 +3409,7 @@ func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, 
 	return res, true
 }
 
-func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
+func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow routersvc.Resolution) error {
 	header := c.Request.Header
 	ip := c.ClientIP()
 	ctx := c.Request.Context()
@@ -3406,6 +3433,7 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL) error {
 		q[k] = v[0]
 	}
 	event.SetQuery(q)
+	event.ToRouter, event.ToPage, event.Hops = flow.ToRouter, flow.ToPage, flow.Hops
 	return stats.Process(ctx, event)
 }
 

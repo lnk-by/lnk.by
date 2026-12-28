@@ -81,7 +81,9 @@ func TestProcessCreatesMissingPartition(t *testing.T) {
 		require.NoError(t, Process(ctx, Event{Key: "future", UserAgent: "Mozilla/5.0", Timestamp: ts}))
 		require.NoError(t, Process(ctx, Event{Key: "future", UserAgent: "Mozilla/5.0", Timestamp: ts}))
 		assert.Equal(t, 2, db.ScanInt(t, "SELECT count(*) FROM click_event_y2031m07"))
-		exec(t, "DROP TABLE click_event_y2031m07")
+		// the month's exit_event partition (docs/FLOWS.md) comes with it
+		assert.Equal(t, 0, db.ScanInt(t, "SELECT count(*) FROM exit_event_y2031m07"))
+		exec(t, "DROP TABLE click_event_y2031m07, exit_event_y2031m07")
 	})
 }
 

@@ -6,6 +6,8 @@ import { t } from "../lib/i18n";
 import { localZone } from "../lib/period";
 import type { VisitorPeriod } from "../lib/visitors";
 import type {
+  FlowKind,
+  FlowReport,
   AdminOrg,
   AuditArchiveFile,
   AuditPage,
@@ -550,6 +552,27 @@ export const api = {
     if (p.keys?.length) q.set("keys", p.keys.join(","));
     if (p.top) q.set("top", String(p.top));
     return request<StatsSummary>(`/stats/summary?${q}`, { orgScoped: !p.platform });
+  },
+
+  // where the visits of a router or a landing page went (GET /stats/flows/{kind}/{id})
+  flowReport: (kind: FlowKind, id: string, p: { from: string; to: string; tz: string }) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    return request<FlowReport>(`/stats/flows/${kind}/${encodeURIComponent(id)}?${q}`, { orgScoped: true });
+  },
+
+  // the same report as CSV rows (date, exit kind, exit, label, clicks)
+  flowCSV: async (kind: FlowKind, id: string, p: { from: string; to: string; tz: string }): Promise<{ blob: Blob; name: string }> => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz, format: "csv" });
+    const headers: Record<string, string> = {};
+    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
+    if (session.orgId) headers["X-Org-Id"] = session.orgId;
+    const res = await fetch(`${BASE}/stats/flows/${kind}/${encodeURIComponent(id)}?${q}`, { headers });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Export failed."));
+    }
+    const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+    return { blob: await res.blob(), name: m?.[1] ?? `flow-${kind}-${id}.csv` };
   },
 
   // a link's QR codes (each encodes <short url>?qr=<ref>); changes: owner or org admin

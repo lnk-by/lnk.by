@@ -1,0 +1,51 @@
+{{/*
+  flow: exit tracking, added to every published page before </body> (see render; docs/FLOWS.md). On a
+  click of a link:
+  - a short link (same-origin /go/<key>, or under SHORT_URL_BASE) gets ?from=p.<page id>, so the redirect
+    counts the click as an exit of this page;
+  - any other exit (tel:, mailto:, a messenger, a plain URL) keeps its address, and the page sends a
+    background beacon (POST /landingpages/<id>/exit) naming it: data-exit (a stable id) if the link has
+    one, else its href, plus a short label;
+  - links to this page's own language variants are not exits (public, or a private page at /p/<key>/).
+  lnkFlow.exit(href, label) does the same for a script that navigates by itself (the interstitial's
+  auto-redirect). Never runs inside an iframe (the editor's preview).
+*/}}{{define "flow"}}<script>
+window.lnkFlow = (function () {
+  var P = {{.pageId}}, S = {{.shortBases}}, API = window.__API_BASE__ || "";
+  var off = !P || P === "00000000-0000-0000-0000-000000000000" || window.top !== window.self;
+  function isShort(u) {
+    if (u.origin === location.origin && u.pathname.indexOf("/go/") === 0) return true;
+    for (var i = 0; i < S.length; i++) if (u.href.indexOf(S[i] + "/") === 0) return true;
+    return false;
+  }
+  function exit(href, label, id) {
+    if (off || !href) return href;
+    var u;
+    try { u = new URL(href, location.href); } catch (_) { return href; }
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      if (isShort(u)) {
+        if (!u.searchParams.has("from")) u.searchParams.set("from", "p." + P);
+        return u.href;
+      }
+      // this page's own language variants (<id>.html, <id>.<lang>.html; public or served at /p/<key>/)
+      if (u.origin === location.origin && u.pathname.split("/").pop().indexOf(P) === 0) return href;
+    } // other schemes: the server keeps only real exits (tel:, mailto:, messengers …)
+    try {
+      var body = JSON.stringify({ id: id || "", href: u.href, label: String(label || "").replace(/\s+/g, " ").trim().slice(0, 64) });
+      if (navigator.sendBeacon) navigator.sendBeacon(API + "/landingpages/" + encodeURIComponent(P) + "/exit", new Blob([body], { type: "text/plain" }));
+    } catch (_) {}
+    return href;
+  }
+  function onClick(e) {
+    var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || off) return;
+    var raw = a.getAttribute("href");
+    if (!raw || raw.charAt(0) === "#") return;
+    var next = exit(a.href, a.getAttribute("aria-label") || a.getAttribute("title") || a.textContent, a.getAttribute("data-exit"));
+    if (next !== a.href) a.setAttribute("href", next);
+  }
+  document.addEventListener("click", onClick, true);
+  document.addEventListener("auxclick", onClick, true);
+  return { exit: exit };
+})();
+</script>{{end}}

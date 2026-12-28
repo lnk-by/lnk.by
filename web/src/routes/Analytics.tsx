@@ -185,6 +185,7 @@ export default function Analytics() {
               <button type="button" aria-pressed={platform} onClick={() => setPlatform(true)}>{t("All organizations")}</button>
             </div>
           )}
+          {!platform && <button className="btn btn-ghost btn-sm" onClick={() => navigate("/analytics/flows")} title={t("Where visitors go next from a smart route or a page — counted automatically.")}>{t("Flows")}</button>}
           {cameFromLinks && <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>{t("← Back to links")}</button>}
         </div>
       </div>

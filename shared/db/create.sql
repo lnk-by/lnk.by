@@ -673,30 +673,54 @@ CREATE TABLE IF NOT EXISTS click_event (
 	utm_source   VARCHAR(64),
 	utm_medium   VARCHAR(64),
 	utm_campaign VARCHAR(64),
-	visitor      BIGINT                         -- anonymous visitor code (migration 0046); NULL = unknown
+	visitor      BIGINT,                        -- anonymous visitor code (migration 0046); NULL = unknown
+	-- flows (migration 0048, docs/FLOWS.md); NULL = not part of a flow
+	to_router    UUID,                          -- the router this click's link went through
+	to_page      UUID,                          -- the landing page this click's link opened
+	from_router  UUID,                          -- a router picked this link inside the redirect (a hop)
+	from_page    UUID                           -- a page's exit: the ?from=p.<id> tag, validated against the link's org
 ) PARTITION BY RANGE (ts);
 
 -- Per link (charts of a link or a few, the limit checks) and per organization (org-wide charts).
 CREATE INDEX IF NOT EXISTS idx_click_event_key ON click_event (key, ts);
 CREATE INDEX IF NOT EXISTS idx_click_event_org ON click_event (org_id, ts);
 
--- click_ensure_partition creates the partition holding the month of `month` (idempotent, race-safe). Fresh
--- rows become visible to index-only scans sooner with a low insert-triggered autovacuum threshold.
+-- Exits that are not a click of a short link: a page's other links (tel:, mailto:, messengers, plain URLs),
+-- reported by the page's beacon, and a router's password-protected branch (the visitor is sent to that link,
+-- whose own click is recorded when it opens). Humans only. Partitioned by month with click_event: the same
+-- partition function creates both, the click job drops and archives both.
+CREATE TABLE IF NOT EXISTS exit_event (
+	ts        TIMESTAMPTZ  NOT NULL,
+	org_id    UUID,                          -- the source's organization; kept in step by triggers
+	src_kind  VARCHAR(6)   NOT NULL CHECK (src_kind IN ('router', 'page')),
+	src_id    UUID         NOT NULL,         -- the router / landing page; no FK (triggers delete and move rows)
+	exit_kind VARCHAR(4)   NOT NULL CHECK (exit_kind IN ('link', 'url')),
+	exit_id   VARCHAR(255) NOT NULL,         -- a short link key, or id:<stable id> / the normalized link
+	label     VARCHAR(64)                    -- display label as the page showed it
+) PARTITION BY RANGE (ts);
+CREATE INDEX IF NOT EXISTS idx_exit_event_src ON exit_event (src_id, ts);
+
+-- click_ensure_partition creates the partitions holding the month of `month` (idempotent, race-safe): one of
+-- click_event and one of exit_event (migration 0048). Fresh rows become visible to index-only scans sooner
+-- with a low insert-triggered autovacuum threshold.
 CREATE OR REPLACE FUNCTION click_ensure_partition(month DATE) RETURNS TEXT AS $$
 DECLARE
 	start_at DATE := date_trunc('month', month)::DATE;
-	name     TEXT := format('click_event_y%sm%s', to_char(start_at, 'YYYY'), to_char(start_at, 'MM'));
+	suffix   TEXT := format('_y%sm%s', to_char(start_at, 'YYYY'), to_char(start_at, 'MM'));
+	parent   TEXT;
 BEGIN
-	IF to_regclass(name) IS NULL THEN
-		BEGIN
-			EXECUTE format('CREATE TABLE IF NOT EXISTS %I PARTITION OF click_event FOR VALUES FROM (%L) TO (%L)'
-				' WITH (autovacuum_vacuum_insert_scale_factor = 0.02)',
-				name, start_at::TIMESTAMP AT TIME ZONE 'UTC', (start_at + INTERVAL '1 month')::TIMESTAMP AT TIME ZONE 'UTC');
-		EXCEPTION WHEN duplicate_table OR unique_violation THEN
-			NULL; -- another session created it first
-		END;
-	END IF;
-	RETURN name;
+	FOREACH parent IN ARRAY ARRAY['click_event', 'exit_event'] LOOP
+		IF to_regclass(parent || suffix) IS NULL THEN
+			BEGIN
+				EXECUTE format('CREATE TABLE IF NOT EXISTS %I PARTITION OF %I FOR VALUES FROM (%L) TO (%L)'
+					' WITH (autovacuum_vacuum_insert_scale_factor = 0.02)',
+					parent || suffix, parent, start_at::TIMESTAMP AT TIME ZONE 'UTC', (start_at + INTERVAL '1 month')::TIMESTAMP AT TIME ZONE 'UTC');
+			EXCEPTION WHEN duplicate_table OR unique_violation THEN
+				NULL; -- another session created it first
+			END;
+		END IF;
+	END LOOP;
+	RETURN 'click_event' || suffix;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -736,6 +760,32 @@ DROP TRIGGER IF EXISTS shorturl_click_events_move ON shorturl;
 CREATE TRIGGER shorturl_click_events_move AFTER UPDATE OF organization_id ON shorturl
 	FOR EACH ROW WHEN (OLD.organization_id IS DISTINCT FROM NEW.organization_id) EXECUTE FUNCTION shorturl_click_events();
 
+-- A deleted router or page takes its exit rows with it; one that moves to another organization takes them
+-- along (click rows belong to their links and follow the links' own trigger).
+CREATE OR REPLACE FUNCTION flow_source_exit_events() RETURNS TRIGGER AS $$
+BEGIN
+	IF TG_OP = 'DELETE' THEN
+		DELETE FROM exit_event WHERE src_kind = TG_ARGV[0] AND src_id = OLD.id;
+		RETURN OLD;
+	END IF;
+	UPDATE exit_event SET org_id = NEW.organization_id WHERE src_kind = TG_ARGV[0] AND src_id = NEW.id;
+	RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS landingpage_exit_events_delete ON landingpage;
+CREATE TRIGGER landingpage_exit_events_delete AFTER DELETE ON landingpage
+	FOR EACH ROW EXECUTE FUNCTION flow_source_exit_events('page');
+DROP TRIGGER IF EXISTS landingpage_exit_events_move ON landingpage;
+CREATE TRIGGER landingpage_exit_events_move AFTER UPDATE OF organization_id ON landingpage
+	FOR EACH ROW WHEN (OLD.organization_id IS DISTINCT FROM NEW.organization_id) EXECUTE FUNCTION flow_source_exit_events('page');
+DROP TRIGGER IF EXISTS router_exit_events_delete ON router;
+CREATE TRIGGER router_exit_events_delete AFTER DELETE ON router
+	FOR EACH ROW EXECUTE FUNCTION flow_source_exit_events('router');
+DROP TRIGGER IF EXISTS router_exit_events_move ON router;
+CREATE TRIGGER router_exit_events_move AFTER UPDATE OF organization_id ON router
+	FOR EACH ROW WHEN (OLD.organization_id IS DISTINCT FROM NEW.organization_id) EXECUTE FUNCTION flow_source_exit_events('router');
+
 -- The secrets, one per organization and period (org_id NULL = links without an organization). The row is
 -- kept after the period ends, with the secret wiped: the statistics need the period boundaries.
 CREATE TABLE IF NOT EXISTS visitor_secret (
@@ -758,6 +808,7 @@ CREATE TABLE IF NOT EXISTS click_archive (
 	org_id     UUID         NOT NULL,
 	location   TEXT         NOT NULL,          -- s3://bucket/prefix/key or file:///dir/key
 	clicks     BIGINT       NOT NULL,
+	exits      BIGINT       NOT NULL DEFAULT 0, -- exit_event rows in the same file (migration 0048)
 	sha256     VARCHAR(64)  NOT NULL,
 	bytes      BIGINT       NOT NULL,
 	created_at TIMESTAMPTZ  NOT NULL DEFAULT now(),
