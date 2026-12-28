@@ -193,10 +193,10 @@ function viewerWeekStart(): 0 | 1 {
   return weekStartFor(nav && nav.split("-")[0] === language() ? nav : language());
 }
 
-export function WeekHourHeatmap({ byHourDate }: { byHourDate?: Record<string, number[]> }) {
+export function WeekHourHeatmap({ byHourDate, unit, emptyText, hint }: { byHourDate?: Record<string, number[]>; unit?: string; emptyText?: string; hint?: string }) {
   const start = viewerWeekStart();
   const cells = useMemo(() => weekHourGrid(byHourDate, start), [byHourDate, start]);
-  return <Heatmap rows={dayNames(start)} cells={cells} step={heatStep} />;
+  return <Heatmap rows={dayNames(start)} cells={cells} step={heatStep} unit={unit} emptyText={emptyText} hint={hint} />;
 }
 
 // ---- live view ----

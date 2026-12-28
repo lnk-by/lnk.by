@@ -212,10 +212,10 @@ function save(blob: Blob, name: string) {
 type Filters = Required<Pick<AuditQuery, "from" | "to" | "org" | "actor" | "actorKind" | "action" | "object" | "result" | "ip">>;
 const noFilters: Filters = { from: "", to: "", org: "", actor: "", actorKind: "", action: "", object: "", result: "", ip: "" };
 
-export default function AuditLog({ orgId }: { orgId: string | null }) {
+export default function AuditLog({ orgId, initial }: { orgId: string | null; initial?: Partial<Filters> }) {
   const platform = orgId === null;
-  const [filters, setFilters] = useState<Filters>(noFilters);
-  const [applied, setApplied] = useState<Filters>(noFilters); // text filters settle after typing pauses
+  const [filters, setFilters] = useState<Filters>(() => ({ ...noFilters, ...initial }));
+  const [applied, setApplied] = useState<Filters>(() => ({ ...noFilters, ...initial })); // text filters settle after typing pauses
   const [sort, setSort] = useState<{ col: AuditSortColumn; desc: boolean }>({ col: "occurredAt", desc: true });
   const [entries, setEntries] = useState<AuditEntry[] | null>(null);
   const [next, setNext] = useState<{ cursor?: string; offset?: number }>({});
@@ -342,6 +342,8 @@ export default function AuditLog({ orgId }: { orgId: string | null }) {
                 <select className="filter-select" value={filters.action} onChange={(e) => set("action", e.target.value)}>
                   <option value="">{t("All")}</option>
                   {actionAreas().map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}
+                  {/* one exact action (opened from API usage) */}
+                  {filters.action && !actionAreas().some((a) => a.value === filters.action) && <option value={filters.action}>{actionLabel(filters.action)}</option>}
                 </select>
               </th>
               <th>{text("object", t("Search…"))}</th>

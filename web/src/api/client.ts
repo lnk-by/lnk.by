@@ -17,6 +17,8 @@ import type {
   AuditArchiveFile,
   AuditPage,
   AuditQuery,
+  AuditStats,
+  AuditStatsParams,
   BillingCatalog,
   BillingPeriod,
   BillingPreview,
@@ -686,6 +688,15 @@ export const api = {
   // ---- audit log: the platform's (superadmin, orgId null) or one organization's (its admins) ----
   auditLog: (orgId: string | null, q: AuditQuery) =>
     request<AuditPage>(`${orgId ? `/organizations/${orgId}/audit` : "/audit"}?${auditParams(q)}`),
+  // API usage analytics over the log, with the log's scoping (orgId null: the platform, superadmins)
+  auditStats: (orgId: string | null, p: AuditStatsParams) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    for (const f of p.filters ?? []) q.append("filter", f);
+    if (p.series) q.set("series", p.series);
+    if (p.seriesTop) q.set("seriesTop", String(p.seriesTop));
+    if (p.compare) q.set("compare", "previous");
+    return request<AuditStats>(`${orgId ? `/organizations/${orgId}/audit/stats` : "/audit/stats"}?${q}`);
+  },
   // The whole filtered result as CSV (streamed by the server).
   auditExport: async (orgId: string | null, q: AuditQuery): Promise<{ blob: Blob; name: string }> => {
     const { cursor: _c, offset: _o, limit: _l, ...rest } = q;
