@@ -785,6 +785,75 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Payment" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/payments:
+    get:
+      tags: [billing]
+      summary: Billing manager — every payment across organizations, filtered, sorted and paged (superadmin)
+      description: |
+        docs/BILLING.md, "Billing manager (superadmin)". `summary` sums the succeeded payments of the whole
+        filtered set per currency (refunds count negative). Plan, plan name and period come from the payment's
+        quote (what it bought). `user` is null for renewals (charged by the renewal loop) and deleted accounts.
+      parameters: &paymentParams
+        - { name: from, in: query, schema: { type: string }, description: "From (inclusive): RFC 3339 time or YYYY-MM-DD (UTC)" }
+        - { name: to, in: query, schema: { type: string }, description: "To: RFC 3339 time (exclusive) or YYYY-MM-DD (inclusive day)" }
+        - { name: org, in: query, schema: { type: string }, description: Organization id, or name substring }
+        - { name: user, in: query, schema: { type: string }, description: Payer's email or name (substring) }
+        - { name: status, in: query, schema: { type: string, enum: [pending, succeeded, failed] } }
+        - { name: kind, in: query, schema: { type: string, enum: [initial, renewal, proration, refund] } }
+        - { name: provider, in: query, schema: { type: string } }
+        - { name: currency, in: query, schema: { type: string } }
+        - { name: plan, in: query, schema: { type: integer } }
+        - { name: minAmount, in: query, schema: { type: integer }, description: Minor units, inclusive }
+        - { name: maxAmount, in: query, schema: { type: integer }, description: Minor units, inclusive }
+        - { name: sort, in: query, schema: { type: string, enum: [date, amount], default: date } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 }, description: (JSON only) }
+        - { name: offset, in: query, schema: { type: integer, default: 0 }, description: (JSON only) }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  payments: { type: array, items: { $ref: "#/components/schemas/AdminPayment" } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+                  summary:
+                    type: array
+                    items: { type: object, properties: { currency: { type: string }, count: { type: integer }, sumMinor: { type: integer }, sum: { type: string } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/payments.csv:
+    get:
+      tags: [billing]
+      summary: The billing manager's filtered payments as CSV, every row (superadmin; recorded in the audit log)
+      parameters: *paymentParams
+      responses:
+        "200": { description: CSV (UTF-8 with BOM), content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/organizations/{id}/subscription:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [billing]
+      summary: An organization's subscription for the billing manager, incl. the provider's customer reference (superadmin)
+      responses:
+        "200":
+          description: "`subscription` is null when the org never subscribed"
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  subscription: { type: object, nullable: true, description: "Subscription fields plus providerRef and amount (major units)" }
+                  provider: { type: object, nullable: true, properties: { name: { type: string }, test: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /billing/webhook/{provider}:
     parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
     post:
@@ -3148,6 +3217,26 @@ components:
         provider: { type: string }
         message: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
+    AdminPayment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        amountMinor: { type: integer }
+        currency: { type: string }
+        amount: { type: string, description: "amountMinor in major units, e.g. \"9.00\"" }
+        kind: { type: string, enum: [initial, renewal, proration, refund] }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        message: { type: string, nullable: true, description: Failure reason from the provider }
+        plan: { type: integer }
+        planName: { type: string }
+        period: { type: string, enum: [month, year] }
+        quote: { $ref: "#/components/schemas/Quote" }
+        provider: { type: string }
+        providerRef: { type: string, nullable: true, description: "The provider's payment/customer reference (never card data)" }
+        subscription: { type: string, format: uuid, nullable: true }
+        org: { type: object, properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        user: { type: object, nullable: true, properties: { id: { type: string, format: uuid }, email: { type: string }, name: { type: string } } }
     FakeCheckoutResult:
       type: object
       properties:
