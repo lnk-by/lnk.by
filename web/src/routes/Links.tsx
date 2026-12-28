@@ -22,6 +22,7 @@ import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 import type { ShareContent } from "../lib/share";
 import { choosesPasswordPage, passwordPageChoice, passwordPages } from "../lib/passwordPage";
+import { inputsOf, parseLimitInput, parseLimits, reachedPeriods, usageWithLimits, type LimitInputs, type LimitPeriod, type LimitUsage } from "../lib/clickLimits";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
@@ -46,6 +47,27 @@ interface PasswordEdit {
 }
 
 const PW_MIN = 4; // server: linkpassword.MinLength
+
+const NO_LIMITS: LimitInputs = { total: "", day: "", hour: "" };
+
+// Why a used-up limit refuses the link's clicks, per period (the list badge's tooltip and the editor).
+function reachedText(p: LimitPeriod): string {
+  switch (p) {
+    case "total": return t("The total click limit is used up: the link no longer redirects.");
+    case "day": return t("Today's click limit is used up. It resets at midnight UTC.");
+    case "hour": return t("This hour's click limit is used up. It resets at the start of the next hour.");
+  }
+}
+
+// "312 of 1,000 clicks used" / "Today: 3 of 50" / "This hour: 1 of 5".
+function usageText(p: LimitPeriod, used: number, limit: number): string {
+  const vars = { used: fmtNum(used), limit: fmtNum(limit) };
+  switch (p) {
+    case "total": return t("{used} of {limit} clicks used", vars);
+    case "day": return t("Today: {used} of {limit}", vars);
+    case "hour": return t("This hour: {used} of {limit}", vars);
+  }
+}
 
 type SortCol = "short" | "target" | "campaign" | "clicks" | "created" | "expires";
 type LinkStatus = "active" | "scheduled" | "expired";
@@ -253,7 +275,10 @@ export default function Links() {
     pw: PasswordEdit;
     pwPage: string; // the custom password page's id, "" = the built-in form
     remember: RememberParts; // "remember the unlock for"; an empty amount = the platform default
+    limits: LimitInputs; // the click-limit fields; "" = no limit
   } | null>(null);
+  const [newLimits, setNewLimits] = useState<LimitInputs>(NO_LIMITS); // the create form's click limits
+  const [limitUse, setLimitUse] = useState<Record<string, LimitUsage>>({}); // click-limit use by key (GET /stats/totals)
   const [rememberDefault, setRememberDefault] = useState(43200); // the platform default, seconds (GET /config)
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
@@ -376,8 +401,10 @@ export default function Links() {
       }
 
       // fill click totals: every link's lifetime clicks in one call (a link missing from the answer shows 0)
-      const totals = await api.statsTotals().catch(() => ({}) as Record<string, number>);
+      // and the click-limit use of the links that have a limit (human clicks), from the same call
+      const { totals, limits } = await api.statsTotals().catch(() => ({ totals: {} as Record<string, number>, limits: {} as Record<string, LimitUsage> }));
       setRows((prev) => prev.map((r) => ({ ...r, clicks: totals[r.key] ?? 0 })));
+      setLimitUse(limits);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Failed to load links."));
       setLoading(false);
@@ -440,6 +467,12 @@ export default function Links() {
       setError(`${capMessage(ent?.name, capSec)} ${t("Choose an earlier expiry or upgrade your plan.")}`);
       return;
     }
+    const parsedLimits = parseLimits(isLoggedIn ? newLimits : NO_LIMITS);
+    if ("invalid" in parsedLimits) {
+      setError(t("A click limit must be a whole number of at least 1, or blank for no limit."));
+      return;
+    }
+    const { totalLimit, dailyLimit, hourlyLimit } = parsedLimits.limits;
 
     setCreating(true);
     setError(null);
@@ -452,6 +485,10 @@ export default function Links() {
         // The single campaign selector doubles as the "working campaign": a new link joins whatever
         // campaign is selected (so it shows up in the list you're looking at). "All"/"No campaign" = none.
         ...(campaignFilter && campaignFilter !== "none" && { campaignId: campaignFilter }),
+        // click limits: 0 = none, so only the ones set are sent
+        ...(totalLimit > 0 && { totalLimit }),
+        ...(dailyLimit > 0 && { dailyLimit }),
+        ...(hourlyLimit > 0 && { hourlyLimit }),
       };
       const su = isLoggedIn
         ? await api.createShortURL(body)
@@ -472,8 +509,11 @@ export default function Links() {
         },
         ...prev,
       ]);
+      const use = usageWithLimits(undefined, su);
+      if (use) setLimitUse((m) => ({ ...m, [su.key]: use }));
       setInput("");
       setCustomKey("");
+      setNewLimits(NO_LIMITS);
       resetSchedule(capSec);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't shorten that link."));
@@ -521,6 +561,7 @@ export default function Links() {
         remember: su.passwordRememberSeconds != null
           ? toParts(su.passwordRememberSeconds)
           : { amount: "", unit: toParts(rememberDefault).unit },
+        limits: inputsOf(su),
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
@@ -566,6 +607,11 @@ export default function Links() {
       setEditing({ ...editing, error: t("The password must be at least {n} characters.", { n: PW_MIN }) });
       return;
     }
+    const parsedLimits = parseLimits(editing.limits);
+    if ("invalid" in parsedLimits) {
+      setEditing({ ...editing, error: t("A click limit must be a whole number of at least 1, or blank for no limit.") });
+      return;
+    }
     setEditing({ ...editing, saving: true, error: null });
     try {
       // Send the write-only password inputs only when they change something (never the read-only flag).
@@ -579,11 +625,19 @@ export default function Links() {
         ...(editing.pw.clear && { clearPassword: true }),
         passwordPageId: editing.pwPage || null,
         passwordRememberSeconds: remember.seconds,
+        ...parsedLimits.limits, // all three: the update replaces them (0 = none)
       };
       delete body.hasPassword;
       const saved = await api.updateShortURL(editing.key, body);
       const hasPassword = saved?.hasPassword ?? (pw ? true : editing.pw.clear ? false : !!editing.full.hasPassword);
       setRows((prev) => prev.map((r) => (r.key === editing.key ? { ...r, target, validFrom: from.getTime(), validUntil: until.getTime(), hasPassword } : r)));
+      setLimitUse((m) => {
+        const next = { ...m };
+        const use = usageWithLimits(m[editing.key], parsedLimits.limits);
+        if (use) next[editing.key] = use;
+        else delete next[editing.key];
+        return next;
+      });
       setEditing(null);
       // A password set or removed can move the link's page between public and private storage (its URL).
       if (editing.full.landingPageId) void api.listPages().then(setPages).catch(() => {});
@@ -922,6 +976,12 @@ export default function Links() {
           </label>
         </div>
         <div className="sched-hint">{capHint}</div>
+        {isLoggedIn && (
+          <details className="limits-details">
+            <summary>{t("Click limits")}</summary>
+            <ClickLimitsControl value={newLimits} onChange={setNewLimits} />
+          </details>
+        )}
       </form>
 
       {!isLoggedIn && rows.length > 0 && (
@@ -1081,6 +1141,7 @@ export default function Links() {
                           ) : (
                             <span className="clicks">{fmtNum(r.clicks)}</span>
                           )}
+                          <LimitBadge usage={limitUse[r.key]} />
                         </td>
                         <td>
                           <span className="muted" title={fmtDateTime(r.created)}>
@@ -1221,6 +1282,8 @@ export default function Links() {
                 <input type="datetime-local" value={editing.until} onChange={(e) => setEditing({ ...editing, until: e.target.value })} />
               </label>
               <div className="sched-hint">{capHint}</div>
+              <h3 className="edit-subhead">{t("Click limits")}</h3>
+              <ClickLimitsControl value={editing.limits} onChange={(limits) => setEditing({ ...editing, limits })} usage={limitUse[editing.key]} />
               <PasswordControl
                 value={editing.pw}
                 hasPassword={!!editing.full.hasPassword}
@@ -1329,6 +1392,65 @@ export default function Links() {
         </div>
       )}
     </>
+  );
+}
+
+// LimitBadge marks a link whose click limit is used up (the redirect refuses its clicks); the tooltip
+// says which limit and how much of each is used. Nothing while every limit has clicks left.
+function LimitBadge({ usage }: { usage: LimitUsage | undefined }) {
+  const reached = reachedPeriods(usage);
+  if (!usage || reached.length === 0) return null;
+  const lines = [
+    ...reached.map(reachedText),
+    ...(["total", "day", "hour"] as const).flatMap((p) => (usage[p] ? [usageText(p, usage[p].used, usage[p].limit)] : [])),
+  ];
+  return (
+    <span className="limit-badge" title={lines.join("\n")}>
+      {t("Limit reached")}
+    </span>
+  );
+}
+
+// ClickLimitsControl edits a link's click limits: total, per UTC day and per UTC hour, blank = no limit.
+// With usage (the link's counted clicks) it shows how much of each set limit is used. Only human clicks
+// count (docs/CLICK_EVENTS.md).
+function ClickLimitsControl({ value, onChange, usage }: { value: LimitInputs; onChange: (v: LimitInputs) => void; usage?: LimitUsage }) {
+  const fields: { p: LimitPeriod; label: string }[] = [
+    { p: "total", label: t("Total limit") },
+    { p: "day", label: t("Daily limit") },
+    { p: "hour", label: t("Hourly limit") },
+  ];
+  const reached = reachedPeriods(usage);
+  return (
+    <div className="limits-control">
+      <div className="limits-row">
+        {fields.map(({ p, label }) => {
+          const v = value[p];
+          const bad = "error" in parseLimitInput(v);
+          const use = usage?.[p];
+          return (
+            <label key={p} className="sched-field limit-field">
+              <span>{label}</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder={t("No limit")}
+                value={v}
+                aria-invalid={bad || undefined}
+                onChange={(e) => onChange({ ...value, [p]: e.target.value })}
+              />
+              {use && <span className={"limit-use" + (use.used >= use.limit ? " reached" : "")}>{usageText(p, use.used, use.limit)}</span>}
+            </label>
+          );
+        })}
+      </div>
+      {reached.length > 0 && (
+        <div className="limit-reached-note">
+          <span className="limit-badge">{t("Limit reached")}</span> {reached.map(reachedText).join(" ")}
+        </div>
+      )}
+      <div className="sched-hint">{t("Leave blank for no limit. Days and hours are counted in UTC; bots don't count.")}</div>
+    </div>
   );
 }
 

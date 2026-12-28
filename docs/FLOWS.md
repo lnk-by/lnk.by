@@ -127,9 +127,9 @@ standalone server and `aws/redirect`) now record the click **after** routing and
 **Click limits are not applied on a hop.** The picked link is loaded with `shorturl.LoadActive` (active and within
 its validity window), not with the limit check: the visitor's click was admitted by the entry link, and failing
 the redirect half-way would be worse than over-counting the picked link. The hop row still counts toward that
-link's limits when it is opened directly (limits count rows).
+link's limits when it is opened directly (limits count human rows).
 
-Bots: a bot's hop is a bot row of the picked link (bots count for limits and are shown separately, as for any
+Bots: a bot's hop is a bot row of the picked link (shown separately and not counted against limits, as for any
 click); a bot's protected hop writes nothing. Flow reports read humans only.
 
 ### Page exits that are short links: `?from=p.<page id>`

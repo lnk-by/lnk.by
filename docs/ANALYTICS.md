@@ -39,7 +39,8 @@ SVG charts (no chart library).
   SQL with `$1` = key.
 - Limits (`shorturl.RetrieveValidSQL`) read `total_count`/`daily_count`/`hourly_count`. **Bots must keep counting
   toward limits**: the bot flag is a self-declared user agent, so excluding bots from limits would let anyone
-  bypass a limit.
+  bypass a limit. *(Superseded 2026-12: limits now count human clicks only, so they match what Analytics
+  shows; see docs/CLICK_EVENTS.md "Click limits and bots" for the decision and the bypass trade-off.)*
 - Reads: only `GET /shorturls/:id/stats` (one key, full history, no range). The Analytics and Campaign pages call it
   **once per link** and sum in the browser. For a superadmin `OrgScope()` is nil, so the Analytics page silently
   fans out over **every link on the platform**, ignoring the selected org.

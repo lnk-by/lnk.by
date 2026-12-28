@@ -106,6 +106,11 @@ A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored
 * **Bots never use up a limit**, but **once humans have used a limit up, the link stops for everyone**,
   bots included: the redirect answers 429 whatever the user agent. A bot on a link with one click left
   is let through and doesn't fire `link.limit_reached` (`notifyStmts` publishes nothing for a bot click).
+* **Trade-off (this reverses the earlier "bots must count" rule in docs/ANALYTICS.md).** The bot flag is
+  a self-declared user agent, so a visitor who pretends to be a bot is redirected without using up the
+  limit while humans still have clicks left. Accepted: a redirect limit never hid the target (the first
+  redirect reveals it, and it can be bookmarked), while counting bots let messenger and search crawlers
+  eat a limit meant for people, and made "312 of 1,000 used" disagree with Analytics.
 * **The 429 text** comes in the visitor's language (Accept-Language; en/ru/he, `limitMessages` in
   `shorturl`, the same pick as the password page until server i18n lands). The longest wait wins: total
   (no `Retry-After`), then day (until UTC midnight), then hour.
