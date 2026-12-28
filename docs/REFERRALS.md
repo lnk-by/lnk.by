@@ -1,10 +1,13 @@
 # Referrals ("friend brings friend")
 
-Status: **design only** — no code, no migrations yet.
+Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`) behind the
+`referral.enabled` setting, default **off**. *Implementation notes* at the end list what was built and where
+it differs from the first design; *Open questions* what remains.
 
 A user invites someone to lnk.by. When the invited person starts **paying**, the inviter's organization
-gets a **Referral bonus**: fixed extra capacity (e.g. +100 short links) on top of whatever its plan gives.
-The bonus lasts while the invited account keeps paying, up to a cap.
+gets a **Referral bonus**: extra capacity (e.g. +100 short links) on top of whatever its plan gives,
+**computed from what the invitee pays** (10 links per $1/month by default) and recomputed at every renewal
+and plan change of the invitee. The bonus lasts while the invited account keeps paying, up to a cap.
 
 Read first: `ENTITLEMENTS.md` (what a plan grants), `BILLING.md` (what it costs), `INVITATIONS.md`
 (sealed-context invitations). This document adds one new layer to entitlements (**additive grants**), one
@@ -14,9 +17,11 @@ new kind of invitation (**platform invite**), and the rules that decide when a r
 
 1. **One invitation mechanism**, organization optional: "invite to my organization" (exists today) or
    "invite to lnk.by" (new). Plus a **personal referral link** per user.
-2. The bonus is granted **when the invited account starts paying**, after a **hold**, as **fixed extra
-   capacity** added to the resolved entitlements. It survives the inviter's plan changes.
-3. **Configurable like entitlements**: superadmins edit the bonus per plan, with inheritance; nothing hardcoded.
+2. The bonus is granted **when the invited account starts paying**, after a **hold**, as **extra
+   capacity** added to the resolved entitlements, **proportional to what the invitee pays** and following
+   it (up or down) at each renewal / plan change. It survives the inviter's plan changes.
+3. **Configurable**: superadmins edit one global formula (rates per currency, caps, milestones) with a live
+   value check; nothing hardcoded.
 4. **A fake account must cost more than it earns.** Each referral's bonus is worth (by `feature_price`)
    much less than the invited account pays.
 5. **Stop the obvious abuse** (`john@gmail.com` inviting `john+1@gmail.com`) without blocking anybody's
@@ -33,8 +38,8 @@ says "extra, on top", not a discount.
 
 | Where | Name |
 |-------|------|
-| UI | **Referral bonus**; the page is **Invite friends** |
-| Config bundle table / API | `referral_bonus` · `/referral-bonus` |
+| UI | **Referral bonus** (the page and the menu item) |
+| The formula / API | `referral_config` · `/referral-bonus` (terms), `/admin/referral-bonus` (editor) |
 | One invitation-to-payment record | `referral` · `/referrals` |
 | The additive layer (generic, also for superadmin comps) | `entitlement_grant` · `/organizations/:id/grants` |
 
@@ -69,9 +74,9 @@ says "extra, on top", not a discount.
 ### 1. Referrer invites
 
 ```
-Invite friends page
- ├─ copy my referral link  …/signup?ref=K7P2QX          (multi-use, one per user, rotatable)
- └─ send by email: {email, bonus org}  → POST /invitations {email, scope: "platform", bonusOrgId}
+Referral bonus page
+ ├─ copy my referral link  lnk.by/<key> → …/join?ref=K7P2QXAB   (multi-use, one per user, rotatable)
+ └─ send by email: {email, bonus org}  → POST /referrals {email, bonusOrgId}
         └─ sealed_context(kind=platform_invite, email, payload={referrer, bonusOrg}, ttl 30d, max_uses 1)
            + referral(status=invited)
            + email "Alice invites you to lnk.by"   (fixed template, no free text; 20 per user per day)
@@ -82,28 +87,34 @@ A user who admins no organization may still share a link, but nothing is earned 
 
 ### 2. Invitee signs up
 
-- Opens the invite (`/ui/invite?token=…`) or the referral link (`/signup?ref=…`; the code is kept in
-  `localStorage` for 30 days so "look around first, sign up tomorrow" still counts).
-- Signs up by email+password or social login. The token/code travels with `POST /auth/signup` or in the
-  OAuth `state`. Only **new** accounts: an existing user who opens a platform invite is told "you already
-  have an account" and the referral becomes *not eligible*.
-- After the email is verified, `referral.status = signed_up` and the eligibility checks (see *Abuse*) run.
-  A failed check never blocks the sign-up; the referral is just marked *not eligible* with a reason.
+- Opens the invite (`/join?invite=…`) or the referral link (`/join?ref=…`, usually through the referrer's
+  lnk.by short link). The web app keeps the token/code in `localStorage` (a code for 30 days, so "look
+  around first, sign up tomorrow" still counts; an invite beats a code).
+- Signs up any way (email+password, social login, code login, Cognito). Once signed in, the web app calls
+  `POST /referrals/claim {invite | ref}` and forgets the token/code. This works with every auth mode without
+  threading tokens through each sign-up flow. Only **new** accounts count (created in the last 72 hours):
+  an existing user who accepts a platform invite makes it *not eligible* (`existing_account`); an existing
+  user following a referral link creates nothing.
+- `referral.status = signed_up` and the sign-up checks (see *Abuse*) run. A failed check never blocks the
+  sign-up; the referral is just marked *not eligible* with a reason. (A session implies a verified email
+  where verification is required.)
 
 ### 3. Invitee pays → hold → active
 
 ```
-billing.paid() — kind=initial, payment.created_by = invitee     (same transaction)
-   └─ referral.OnPayment(tx, payment)
-        qualifies?  → status=on_hold, hold_until = now + hold_days, paying_org_id, first_payment_id
-        not?        → stays signed_up (e.g. below minimum) or not_eligible(reason)
+billing: a succeeded payment (first payment, upgrade, renewal)        (same transaction)
+   └─ referral.OnPaidTx(tx, {org, payment, amount, currency, period})
+        live referrals paid by this org  → recompute the grants from the new price ("follow the payment")
+        suspended, invitee admins org    → resume (active, or waiting if the cap is full)
+        signed_up, invitee admins org    → qualifies? on_hold, hold_until = now + holdDays, paying_org_id
+                                           below min_payment / currency without rates → stays signed_up (reason)
 
-referral loop (hourly, like RunRenewalLoop)
-   on_hold and hold_until passed:
-     invitee's subscription still live, payment not refunded?
-       slot free under cap  → create grants (status active), status=active, notify referrer
+referral job (after each billing renewal run, hourly)
+   on_hold and hold_until passed (and not waiting for review):
+     paying org's subscription still live and the payment still succeeded?
+       slot free under cap  → grants from the CURRENT price, status=active, milestones, notify referrer
        cap reached          → status=waiting
-     otherwise              → not_eligible(reason)
+     otherwise              → not_eligible(stopped_paying | refunded)
 ```
 
 ### 4. Invitee stops paying → suspended
@@ -112,8 +123,10 @@ referral loop (hourly, like RunRenewalLoop)
 - Past due: the bonus stays during billing's retries (up to 7 days), which is the grace period.
 - Subscription ends (`canceled`, moved to Free): grants → `suspended`, `referral.status = suspended`, the
   slot is freed (the oldest *waiting* referral of that organization is activated).
-- Pays again within **90 days** (any qualifying organization of the invitee): active again, no new hold,
-  if a slot is free (else *waiting*). After 90 days suspended → `ended`.
+- Pays again within **90 days** (any organization the invitee admins, other than the bonus org): active
+  again, no new hold, if a slot is free (else *waiting*), with the bonus computed from the new price. After
+  90 days suspended → `ended`.
+- A *waiting* referral whose invitee stops paying is paused as well (it had no grants).
 
 ### Referral statuses
 
@@ -157,8 +170,9 @@ CREATE TABLE entitlement_grant (
 CREATE INDEX idx_entitlement_grant_org ON entitlement_grant (org_id) WHERE status = 'active';
 ```
 
-Each grant stores its own `delta` (a snapshot of the config at grant time), so later config edits never
-change granted bonuses (see *Grandfathering*). A side benefit: superadmins get **additive comps**
+Each referral grant stores its own `delta`, a snapshot of the formula applied to the invitee's price for the
+current period; it is recomputed at the invitee's next renewal or plan change, so config edits apply from
+the next recompute (see *Grandfathering* in *Edge cases*). A side benefit: superadmins get **additive comps**
 ("+2,000 links for 3 months") that, unlike overrides, survive an upgrade.
 
 ### Resolution change
@@ -187,7 +201,7 @@ SELECT feature, SUM(delta) AS delta, bool_or(flag) AS flag
   query returns the winning `depth` per column, which tells the two apart. The admin's cap on member
   overrides uses the organization's effective value, bonus included.
 - **Cap** is enforced when a grant is activated (slots), not at read time. The read-time **ceiling** is a
-  per-feature hard limit (`referral_bonus` `default` row, below) that protects against bugs and manual
+  per-feature hard limit (`referral_config.ceiling`, below) that protects against bugs and manual
   mistakes; it should never bite in normal use.
 - **Shape**: `Entitlements` keeps its fields (now including bonuses, so enforcement call sites don't
   change) and gains `bonus map[string]int` and `bonusFlags []string` for display. Base = effective − bonus.
@@ -197,82 +211,104 @@ SELECT feature, SUM(delta) AS delta, bool_or(flag) AS flag
 
 ## Referral bonus configuration
 
-A small inheritance tree like `entitlement`: a `default` row plus optional per-plan rows (`plan:<N>`, the
-**referrer's** organization plan). NULL = inherit from `default`. Columns mirror entitlement column names.
+**One global formula, no per-plan tiers.** The bonus is a function of **what the invitee pays**: per
+rewardable feature a **rate** — units granted per 100 major currency units of the invitee's
+**monthly-equivalent payment** (annual ÷ 12, floor) — so a $10 referrer who brings a $100 invitee gets
+10× what a $10 invitee brings. Rates are set **per currency** by hand (prices are never converted), like
+`referral.min_payment`; a currency without rates earns nothing (the editor says so). Each feature is
+rounded down on its own.
+
+```
+counted      = min(monthly-equivalent payment, maxCounted[currency])          -- the per-referral cap
+delta[f]     = floor(rate[currency][f] × counted / (100 × 10^minorDigits))    -- per rewardable feature
+```
+
+Rates are integers "per 100 major units" (10 links per $1 is stored as `1000`) so the arithmetic is exact
+in minor units; the editor shows them per 1 unit too.
+
+The formula is one JSON document (table `referral_config`, row `default`):
 
 ```sql
-CREATE TABLE referral_bonus (
-    id            VARCHAR(32) PRIMARY KEY,     -- 'default' | 'plan:<N>'
-    parent_id     VARCHAR(32) REFERENCES referral_bonus(id),  -- 'default'; NULL only on 'default'
-    enabled       BOOLEAN,     -- may an org on this plan earn bonuses at all
-    max_referrals INT,         -- cap: referrals with an active bonus at once, per bonus org
-    hold_days     INT,
-    -- per-referral deltas; 0 = none
-    max_short_urls INT, max_landing_pages INT, max_campaigns INT, max_routers INT,
-    max_notification_subscriptions INT,
-    -- boolean milestones: granted while the org has ≥ N active referrals; 0 = never
-    custom_keys_at INT, custom_qr_at INT, qr_stats_at INT, link_passwords_at INT,
-    -- 'default' row only: read-time ceiling per numeric feature (JSON {feature: max total bonus})
-    ceiling        JSONB,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+CREATE TABLE referral_config (
+    id         VARCHAR(16) PRIMARY KEY,   -- 'default'
+    config     JSONB NOT NULL,            -- below
+    updated_by UUID,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ```
 
-Platform settings (System settings, `shared/service/settings`):
+```json
+{
+  "maxReferrals": 10,                     // cap: referrals with an active bonus at once, per bonus org
+  "holdDays": 30,
+  "rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10}},
+  "maxCounted": {"USD": 10000},           // per-referral cap: at most $100/month of payment counts
+  "milestones": {"custom_keys": 3},       // flag granted while the bonus org has ≥ N active referrals; 0 = off
+  "ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100}  // read-time safety net
+}
+```
+
+The per-referral cap is expressed as a cap on the **counted payment** rather than on the value: the value
+is linear in the payment, so `maxCounted` bounds it exactly and the editor shows the resulting "at most
+$X of capacity per referral".
+
+Platform settings (System settings, `shared/service/settings`; the three marked * are also editable in the
+bonus editor):
 
 | Key | Default | Meaning |
 |-----|---------|---------|
-| `referral.enabled` | `off` | global switch; **stays off in production until a real payment provider is live** |
-| `referral.min_payment` | `USD:900` | minimum qualifying payment, monthly equivalent, per currency (annual ÷ 12) |
-| `referral.max_value_percent` | `25` | the config editor refuses a bundle whose per-referral value exceeds this share of the minimum payment |
+| `referral.enabled`* | `off` | global switch; **stays off in production until a real payment provider is live**. Off = no new invitations, claims or qualifications; existing bonuses keep counting and still pause / end |
+| `referral.min_payment`* | `USD:900` | minimum qualifying payment, monthly equivalent, per currency (minor units); a currency not listed never qualifies |
+| `referral.max_value_percent`* | `25` | the editor refuses a formula whose bonus is worth more than this share of the payment, in any currency |
 | `referral.resume_window` | `2160h` (90 d) | suspended → ended |
 | `referral.invite_ttl` | `720h` (30 d) | platform invite lifetime |
 | `referral.invites_per_day` | `20` | email invites per user per day |
-| `referral.max_per_month` | `5` | qualifying referrals per bonus org per month before the rest go to superadmin review |
+| `referral.max_per_month` | `5` | qualifying referrals per bonus org per calendar month before the rest wait for a superadmin's review |
 | `referral.extra_disposable_domains` / `referral.extra_free_mail_domains` | empty | additions to the built-in lists |
 
-**Keyed by the referrer's plan, not by what the invitee buys** (recommendation): the referrer's plan
-decides what extra capacity is *meaningful* (+100 links matters on Starter, not on Pro), and one key keeps
-the editor and the value check simple. The invitee's purchase only has to clear `min_payment`. Scaling the
-bonus with the invitee's plan (a Pro invitee earns more) is an open question.
+### Default numbers and their value
 
-A referrer on a composed/special plan (id ≥ 1000) without its own row uses `default`.
+Seed plans: Free $0 (25 links / 3 pages / 1 campaign), Starter $9 (500 / 25 / 10), Pro $29 (10,000 / 250 /
+100), Enterprise $99 (unlimited). Seed `feature_price` steps (USD/month): links 25 free · 500 $3 · 10,000
+$12; pages 3 free · 25 $2 · 250 $6; campaigns 1 free · 10 $1 · 100 $3; custom keys $2.
 
-### Proposed default numbers
+| Feature | Rate | Unit price* | Share of the payment |
+|---------|------|-------------|----------------------|
+| `max_short_urls` | 10 per $1 (`1000`) | $0.0063 (25→500: $3 / 475) | 6.32 % |
+| `max_landing_pages` | 0.5 per $1 (`50`) | $0.091 (3→25: $2 / 22) | 4.55 % |
+| `max_campaigns` | 0.1 per $1 (`10`) | $0.111 (1→10: $1 / 9) | 1.11 % |
+| **rates total** | | | **11.97 %** |
+| milestone: custom keys at 3 active referrals | | $2 / 3 referrals / $9 minimum | 7.41 % |
+| **total (checked against 25 %)** | | | **19.38 %** |
 
-Grounded in the seed plans (Free $0: 25 links / 3 pages / 1 campaign; Starter $9: 500 / 25 / 10;
-Pro $29: 10,000 / 250 / 100; Enterprise $99: unlimited) and the seeded `feature_price` steps.
+\* **How the value is computed** (live in the editor, `POST /admin/referral-bonus/check`): a feature's unit
+price is the **dearest** per-unit price among its consecutive finite `feature_price` steps in that currency —
+plan-independent and conservative (the real marginal price on a big plan is lower). The share of the
+payment is `rate × unitPrice / 10^minorDigits` (independent of the payment, since the bonus is linear in
+it). A milestone's price is spread over the referrals that unlock it, relative to the minimum payment.
+A rate whose feature has no prices in that currency can't be valued and is refused.
 
-| Referrer plan | Per paying referral | Milestone | Cap | Max total bonus | Value per referral* |
-|---------------|--------------------|-----------|-----|-----------------|--------------------|
-| Free (`plan:0`) | +50 links, +2 landing pages | custom keys at 3 active referrals | 10 | +500 links, +20 pages | ≈ $0.50 (+$0.67 for custom keys) |
-| Starter (`plan:1`) and `default` | +100 links, +5 pages, +1 campaign | — | 10 | +1,000 links, +50 pages, +10 campaigns | ≈ $1.19 |
-| Pro (`plan:2`) | +1,000 links, +25 pages, +5 campaigns | — | 10 | +10,000 links, +250 pages, +50 campaigns | ≈ $1.50 |
-| Enterprise (`plan:3`) | disabled (everything unlimited) | — | — | — | — |
+Examples (USD, defaults):
 
-Hold 30 days for all. Minimum qualifying payment: **$9/month equivalent** (the Starter price).
-`ceiling` (safety net): 20,000 links, 500 pages, 100 campaigns.
-
-\* **How the value is computed** (shown live in the config editor): for each delta, the per-unit price of
-the `feature_price` step the referrer's plan value sits on (the dearer of the two adjacent steps), times
-the delta. Links: 25→500 costs $3 for 475 = $0.0063/link; 500→10,000 costs $9 for 9,500 = $0.00095/link.
-Pages: 3→25 = $0.091/page; 25→250 = $0.018/page. Campaigns: 1→10 = $0.11; 10→100 = $0.022. Custom keys
-$2/month, spread over the 3 referrals that unlock it.
+| Invitee pays (monthly equivalent) | Bonus per referral | Value |
+|-----------------------------------|--------------------|-------|
+| $9 (Starter, the minimum) | +90 links, +4 pages | $0.93 |
+| $10 | +100 links, +5 pages, +1 campaign | $1.20 |
+| $24.07 (Pro yearly ÷ 12) | +240 links, +12 pages, +2 campaigns | — |
+| $29 (Pro) | +290 links, +14 pages, +2 campaigns | — |
+| $100 or more (capped) | +1,000 links, +50 pages, +10 campaigns | $11.97 |
 
 Why these numbers:
 
-- **Every referral is worth at most ~17 % of the cheapest qualifying payment** ($1.50 of $9). Even at the
-  cap, a Pro organization's +10,000 links (≈ $28 if bought as the unlimited step) cost the fraudster 10 ×
-  $9 = $90/month in fake subscriptions. Fake accounts never pay off; buying capacity is always cheaper.
-- **Meaningful to the referrer**: +50 links triples a Free organization; +100 is +20 % on Starter;
-  +1,000 is +10 % on Pro. Ten referrals roughly double a Starter's links and turn Free into "almost Starter"
-  — earned by bringing ten paying customers, which is a good deal for lnk.by.
-- **Free referrers are eligible** (with smaller deltas): they are the users most motivated by extra
-  capacity and the bonus is paid for by the invitee's money. A milestone flag (custom keys) gives Free
-  users a taste of a paid feature, which tends to convert.
-- **Cap 10**: beyond ten paying referrals someone is an affiliate, not a friend; that deserves a
-  different program (cash, later), and the cap bounds our exposure.
+- **A referral is worth at most ~12 % (+ the milestone) of what the invitee pays**, so a fake account always
+  costs more than it earns; at the cap a fraudster pays 10 × ≥ $9/month for ≤ $120/month of capacity they
+  could buy for less.
+- **Fair**: a referrer who brings a big customer earns more than one who brings a small one, whatever plan
+  the referrer is on (the user's decision; the earlier per-plan table is gone).
+- **Free referrers are eligible**; +90 links per $9 friend more than quadruples a Free org's links.
+- **Cap 10** active referrals and the $100 counted cap bound our exposure; beyond that it's an affiliate
+  program (later). The ceiling (20,000 links, 500 pages, 100 campaigns) is above the reachable maximum
+  (10 × 1,000 links) and only protects against bugs or manual mistakes.
 - Values are configuration: change them in the editor, no deploy.
 
 ### Rewardable capabilities
@@ -291,43 +327,47 @@ Why these numbers:
 ## Referral records and invitation changes
 
 ```sql
--- invitations: organization becomes optional; two new sealed_context kinds
---   platform_invite : email-bound, max_uses 1, payload {referrer_id, bonus_org_id}
---   referral_link   : email NULL, max_uses NULL (unlimited), one live per user, payload {referrer_id, bonus_org_id}
-ALTER TABLE sealed_context ALTER COLUMN max_uses DROP NOT NULL;   -- NULL = unlimited (referral links)
+-- platform invite: a new sealed_context kind 'platform_invite' — email-bound, max_uses 1,
+--   organization_id = the bonus org (so its deletion cleans it up), payload {referral_id, referrer_id, bonus_org_id}
+
+-- referral link: its own small table (not an unlimited sealed_context): one code per user
+CREATE TABLE referral_link (
+    customer_id  UUID PRIMARY KEY REFERENCES customer ON DELETE CASCADE,
+    code         VARCHAR(16) NOT NULL UNIQUE,        -- 8 chars, no 0/O/1/I; rotatable
+    bonus_org_id UUID REFERENCES organization ON DELETE SET NULL,
+    short_key    VARCHAR(64),                         -- the lnk.by short link to /join?ref=CODE, if one was made
+    created_at, updated_at
+);
 
 CREATE TABLE referral (
     id                  UUID PRIMARY KEY,
     referrer_id         UUID REFERENCES customer ON DELETE SET NULL,      -- history survives
     bonus_org_id        UUID REFERENCES organization ON DELETE SET NULL,
     source              VARCHAR(8) NOT NULL CHECK (source IN ('invite', 'link')),
-    token               VARCHAR(32),               -- the sealed_context it came from
+    token               VARCHAR(32),               -- the platform invite it came from
     invitee_email       VARCHAR(255),              -- as typed (invite) or as signed up (link)
     invitee_email_norm  VARCHAR(255),
     invitee_id          UUID UNIQUE REFERENCES customer ON DELETE SET NULL,  -- one referral per invitee, ever
     status              VARCHAR(12) NOT NULL,      -- see Referral statuses
-    reason              VARCHAR(32),               -- not_eligible / revoked: self, existing_account, colleague,
-                                                   -- disposable, refunded, chargeback, invitee_blocked, review, …
+    reason              VARCHAR(32),               -- see Abuse and the statuses
     paying_org_id       UUID,                      -- no FK: history
     first_payment_id    UUID,
-    bonus_id            VARCHAR(32),               -- referral_bonus row used
-    signed_up_at TIMESTAMPTZ, qualified_at TIMESTAMPTZ, hold_until TIMESTAMPTZ,
-    activated_at TIMESTAMPTZ, suspended_at TIMESTAMPTZ, ended_at TIMESTAMPTZ,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    currency            VARCHAR(3),                -- of the paying subscription
+    counted_minor       BIGINT,                    -- the monthly-equivalent payment the bonus was last computed from
+    pending_notice      VARCHAR(24),               -- an email to the referrer not sent yet
+    signed_up_at, qualified_at, hold_until, activated_at, suspended_at, ended_at, created_at, updated_at
 );
-CREATE INDEX idx_referral_bonus_org ON referral (bonus_org_id, status);
-CREATE INDEX idx_referral_referrer  ON referral (referrer_id, created_at DESC);
-CREATE INDEX idx_referral_due       ON referral (hold_until) WHERE status = 'on_hold';
 ```
 
-- `invitation.Create` gains a `scope`: `organization` (today: org + role, kind `org_invite`) or `platform`.
-  `Describe` shows "Alice invites you to lnk.by"; `Accept` for a platform invite only links the new
-  account to the referral (no membership).
+- Platform invitations have their own endpoint (`POST /referrals`), not a `scope` on `POST /invitations`:
+  the two share the sealed-context machinery but nothing else (no role, no membership, a different
+  email, rate limit and lifetime), so one endpoint with a mode would only mix two validations.
 - Several people may invite the same address; the first accepted wins, the others become `canceled`
-  ("joined through another invitation").
+  (`other_referral`). A second invitation to the same normalized address within 30 days is refused.
 - An org invite never earns, even if the person later creates their own organization and pays.
 - Precedence: an email invite beats a referral link in the same browser (explicit beats ambient).
+- The referral link's short link is created in the bonus organization (it counts towards its link quota;
+  when the quota is full the plain `/join?ref=` URL is used). Its clicks show in the org's analytics.
 
 ## Email normalization
 
@@ -338,8 +378,8 @@ ALTER TABLE customer ADD COLUMN email_norm VARCHAR(255);
 CREATE INDEX idx_customer_email_norm ON customer (email_norm);   -- NOT unique: existing accounts may collide
 ```
 
-Rules (`shared/service/emailnorm`, mirrored by an `IMMUTABLE` SQL function `email_normalize(text)` used
-for the backfill; a test asserts both give the same result on a fixture list):
+Rules (`referral.NormalizeEmail` in `shared/service/referral/emailnorm.go`, mirrored by the `IMMUTABLE` SQL
+function `email_normalize(text)`; a test asserts both give the same result on a fixture list):
 
 1. trim, lowercase the whole address (punycode domains stay punycode);
 2. `googlemail.com` → `gmail.com`;
@@ -348,32 +388,35 @@ for the backfill; a test asserts both give the same result on a fixture list):
 
 `John.Smith+promo@GoogleMail.com` → `johnsmith@gmail.com`; `j.smith+x@acme.com` → `j.smith@acme.com`.
 
-- Set on every write of `customer.email`: local sign-up, social login (`tenant.RegisterCustomer`),
-  code login, dev login, superadmin edits; backfilled for all existing rows (all statuses: deleted and
-  cancelled accounts count as "existing" too).
+- Set on every write of `customer.email` by a `BEFORE INSERT OR UPDATE OF email` trigger
+  (`trg_customer_email_norm`), so no write path can forget it; backfilled for all existing rows (all
+  statuses: deleted and cancelled accounts count as "existing" too).
 - The existing unique index on `lower(email)` stays as is. Normalization **never blocks** sign-up or
   login; "good guys" see their address untouched, abusers see that `+1` doesn't create a new person for
   referrals.
 
 ## Abuse
 
-Checks run at **verified sign-up** (cheap ones) and again at **qualifying payment**. None blocks the
-sign-up. A failed check sets `not_eligible` + `reason`.
+Checks run at **sign-up** (the claim) and at **qualifying payment**. None blocks the sign-up. A failed
+check sets `not_eligible` + `reason`. Rows marked *(later)* are not built yet (see *Open questions*).
 
 | Check | When | Result |
 |-------|------|--------|
 | invitee `email_norm` = referrer's `email_norm` | sign-up | not eligible: `self` |
 | invitee `email_norm` matches any other account (any status) created earlier | sign-up | not eligible: `existing_account` |
 | same company domain as the referrer (not a free-mail domain) | sign-up | not eligible: `colleague` — "invite them to your organization instead" |
-| disposable-email domain (built-in list, e.g. the CC0 `disposable-email-domains` list, refreshed per release, + setting) | sign-up | not eligible: `disposable` |
-| payment not by the invitee, or for the bonus org, or for an org that has the referrer as a member | payment | doesn't qualify (stays `signed_up`) |
-| below `referral.min_payment` | payment | doesn't qualify yet (a later bigger payment may) |
-| refunded / charged back during hold | hold end | not eligible: `refunded` |
-| refund or chargeback after activation | event | revoked (chargeback also flags the bonus org for review) |
+| disposable-email domain (a short built-in list + `referral.extra_disposable_domains`; the full CC0 list is *(later)*) | sign-up | not eligible: `disposable` |
+| the bonus organization is missing (the referrer admins none) | sign-up | not eligible: `no_bonus_org` |
+| the paying org is not one the invitee admins, is the bonus org, has the referrer as a member, or already pays for another live referral | payment | doesn't qualify (stays `signed_up`) |
+| paid in a currency without rates or without a minimum | payment | doesn't qualify (`signed_up`, reason `currency`) |
+| below `referral.min_payment` | payment | doesn't qualify yet (`signed_up`, reason `below_minimum`; a later bigger payment may) |
+| the paying subscription ended during the hold | hold end / event | not eligible: `stopped_paying` |
+| the qualifying payment no longer succeeded at hold end | hold end | not eligible: `refunded` |
+| refund or chargeback after activation | event | revoked *(later: billing has no refund events yet)* |
 | invitee blocked or deleted | event | revoked: `invitee_blocked` |
 | more than `referral.max_per_month` qualifying in a month for one bonus org | payment | `on_hold` with `reason = review`: a superadmin approves or rejects |
-| same sign-up IP / device as the referrer | sign-up | flag only (offices and mobile NAT share IPs); shown in review |
-| same payment-card fingerprint as any payment of the bonus org (real provider only: e.g. Stripe `card.fingerprint`) | payment | not eligible: `same_payer` |
+| same sign-up IP / device as the referrer | sign-up | flag only, shown in review *(later)* |
+| same payment-card fingerprint as any payment of the bonus org (real provider only: e.g. Stripe `card.fingerprint`) | payment | not eligible: `same_payer` *(later)* |
 
 **What the referrer is told.** Plain, short reasons for `self`, `colleague`, `disposable`, refunds and
 "friend's plan ended". For `existing_account` only "Doesn't qualify — referrals count for people new to
@@ -381,67 +424,65 @@ lnk.by", so the page can't be used to test whether an address has an account. (T
 the check runs after a *verified* sign-up, which needs the mailbox.)
 
 **Why the rest is unprofitable.** A fake referral needs a verified mailbox, a real payment of ≥ $9/month
-for 30+ days, a card different from the referrer's (once a real provider is live), and earns ≤ ~$1.50/month
-of capacity, capped at 10. Buying the capacity is always cheaper.
+for 30+ days, a card different from the referrer's (once a real provider is live), and earns capacity worth
+≤ ~12 % of what it pays (+ the milestone), capped at 10 referrals and $100/month counted each. Buying the
+capacity is always cheaper.
 
 **Platform invites as a spam channel.** Invite emails come from our domain to arbitrary addresses:
 fixed template (the referrer's name, no free text), 20 per user per day, not to addresses that already
-received a platform invite in the last 30 days, and the usual unsubscribe/complaint handling.
+received a platform invite in the last 30 days (normalized), and the usual unsubscribe/complaint handling
+*(later, with the mail provider)*.
 
-## API (sketch)
+## API
 
-Customer side:
+All in `shared/httpapi/referrals.go`, documented in `openapi.yaml` (tag `referrals`).
 
-- `POST /invitations` `{email, scope: "organization"|"platform", role?, bonusOrgId?}` — platform scope:
-  caller must admin `bonusOrgId` (default active org); rate-limited.
-- `GET /invitations/:token`, `POST /invitations/accept` — unchanged shape; platform invites accept on sign-up.
-- `GET /me/referral-link` → `{url, code, bonusOrgId}` (minted on first call) · `POST /me/referral-link/rotate`
-  (old code stops working) · `PUT /me/referral-link {bonusOrgId}`.
-- `GET /referrals?orgId=` → the caller's referrals (and, for admins, all referrals of the bonus org):
-  status, plain reason, bonus, dates. Invitee shown as typed (invites) or masked `j***@gmail.com` (links).
-- `DELETE /referrals/:id` — withdraw an unaccepted invite.
-- `GET /organizations/:id/referral-bonus` → terms for this org's plan (deltas, milestones, cap, hold),
-  slots used, and the active grants.
-- `GET /me/entitlements`, `GET /organizations/:id/entitlements` → add `bonus` / `bonusFlags`.
-- `POST /auth/signup` and the OAuth start take an optional `ref` / `invite` token.
+Customer side (the actions answer 403 while `referral.enabled` is off):
+
+- `GET /referral-bonus?orgId=` → the terms (rates per currency by entitlement field, `maxCounted`,
+  `minPayment`, milestones, cap, hold, resume days, `enabled`) and, for an org the caller belongs to
+  (default the active one), slots used (`active`, `waiting`) and what referrals add now (`bonus`, `flags`).
+  Works while the program is off (the web hides the page from `enabled`).
+- `GET /me/referral-link` → `{code, bonusOrgId, shortKey, url, shortUrl}` (minted on first call, with a
+  lnk.by short link in the bonus org when one can be made) · `PUT /me/referral-link {bonusOrgId}` ·
+  `POST /me/referral-link/rotate` (old code stops working; a new short link).
+- `POST /referrals {email, bonusOrgId?}` → 201 `{referral, sent}` — a platform invitation (caller admins
+  the bonus org, default the active one); 409 invited recently, 429 daily limit.
+- `GET /referrals?orgId=` → the caller's referrals and, for an org they admin, every referral earning for
+  it: status, plain reason, bonus (by entitlement field), dates. Invitee as typed (invites) or masked
+  `j***@gmail.com` (links). The `review` reason is not shown to customers.
+- `DELETE /referrals/:id` — withdraw an unaccepted invitation.
+- `POST /referrals/claim {invite?, ref?}` → `{referral | null}` — after sign-up (see *User flows*).
+- `GET /referral-invites/:token` (public) → `{referrer, email, expired}` for the invitation page.
+- `GET /me/entitlements`, `GET /organizations/:id/entitlements`, `…/members/:cid/entitlements` → effective
+  values include grants, plus `bonus` / `bonusFlags`.
 
 Superadmin:
 
-- `GET /referral-bonus` · `PUT /referral-bonus/:id` (sparse; `null` = inherit) — validated against
-  `max_value_percent`; the response carries the computed value per referral.
-- `GET /admin/referrals?status=&reason=` · `POST /admin/referrals/:id/approve` · `POST /admin/referrals/:id/revoke`.
-- `GET /organizations/:id/grants` · `POST /organizations/:id/grants` · `DELETE /organizations/:id/grants/:gid`
-  — manual additive grants.
-
-## UI
-
-- **Invite friends** (`/invite`; avatar menu, plus a hint on "limit reached" errors and the plans page:
-  "Need more links? Get +100 for each friend who subscribes"):
-  - the terms for the selected bonus organization ("Each friend who subscribes: +100 links, +5 pages. Up
-    to 10 friends. Starts 30 days after their first payment, lasts while they pay");
-  - referral link with copy and QR; email invite form; bonus-organization selector (orgs the user admins);
-  - progress: "3 of 10 slots used · +300 links, +15 pages";
-  - table: friend, sent, status chip (table above), bonus, "active from" date.
-- **Organization limits** (Settings → Plan, usage meters, entitlement grids): "Short links: 1,000
-  **+ 300 from referrals**" with a tooltip listing referrals and superadmin grants; usage meters use the
-  effective value.
-- **Plans page / composer**: "Your referral bonus (+300 links) stays on any plan"; prices and
-  comparisons ignore bonuses.
-- **Superadmin → Plans & Entitlements → Referral bonus** tab: one row per plan (`default` first), the
-  same tri-state Inherit / value controls as the entitlement grid, a computed **value per referral**
-  column, green/red against `min_payment × max_value_percent`, the ceiling, and the global settings.
-- **Superadmin → Referrals**: review queue (flags: same IP, velocity, chargeback), search by referrer /
-  invitee / org, approve / revoke; totals: referrals, paying, monthly revenue from referred accounts,
-  bonus value granted.
-- **Superadmin → Organization detail**: grants (referral and manual), add/end a manual grant.
+- `GET /admin/referral-bonus` → the formula with its value check per currency · `POST
+  /admin/referral-bonus/check {config, settings?}` (live check, saves nothing) · `PUT /admin/referral-bonus
+  {config, settings?}` (`settings`: `enabled`, `minPayment`, `maxValuePercent`) — refused with 400 and the
+  `evaluation` when a currency breaks `max_value_percent` or can't be valued.
+- `GET /admin/referrals?status=&reason=&org=&q=&limit=&offset=` · `GET /admin/referrals/:id` ·
+  `POST /admin/referrals/:id/approve` (review queue) · `POST /admin/referrals/:id/revoke` ·
+  `POST /admin/referrals/:id/release-hold` (test payment provider only: end the hold now) ·
+  `POST /admin/referrals/run` (run the job now).
+- `GET /organizations/:id/grants` · `POST /organizations/:id/grants {feature, delta | flag, validUntil?,
+  note?}` · `DELETE /organizations/:id/grants/:gid` — additive comps (referral grants end with their
+  referral).
 
 ## Notifications and audit
 
 Referrer notifications (email via the mailer, later the in-app inbox): friend signed up, bonus on hold
 ("active on 2027-02-01"), bonus active, waiting for a slot, paused, removed. Never the invitee's payment details.
 
-Organization notification events (`docs/NOTIFICATIONS.md`, optional, for admins who want them in Slack):
-`referral.bonus_activated`, `referral.bonus_suspended` — `{referral: {id, status}, grants: [...]}`.
+Built: status changes queue a notice on the referral (`pending_notice`) inside the same transaction; it is
+emailed after the commit (`referral.FlushNotices`, also run by the job, so a failed send is retried):
+signed up, on hold ("starts on …"), active (with the bonus), waiting, paused, ended / removed, doesn't
+qualify.
+
+Organization notification events (`docs/NOTIFICATIONS.md`, `referral.bonus_activated` /
+`referral.bonus_suspended`) are *not built yet*.
 
 Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change):
 
@@ -449,7 +490,7 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 |--------|-------|-----|
 | `referral.invited`, `referral.withdrawn`, `referral.link_rotated` | user | bonus org |
 | `referral.signed_up`, `referral.qualified`, `referral.not_eligible` | system `referral` | bonus org |
-| `referral.activated`, `referral.waiting`, `referral.suspended`, `referral.resumed`, `referral.ended` | system `referral` | bonus org |
+| `referral.activated`, `referral.recomputed` (before/after deltas), `referral.waiting`, `referral.suspended`, `referral.resumed`, `referral.ended`, `referral.milestone_granted`, `referral.milestone_ended` | system `referral` | bonus org |
 | `referral.revoked`, `referral.approved` | system or superadmin | bonus org |
 | `grant.created`, `grant.ended` (manual) | superadmin | the org |
 | `referral_bonus.updated`, `settings.updated` (`referral.*`) | superadmin | platform |
@@ -462,46 +503,99 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 | **Referrer leaves the org, loses admin, or deletes the account** | the bonus stays with the organization: it was earned for it. Pending invites keep working. |
 | **Invitee joins someone else's organization** as a member | no payment by the invitee → nothing. If they later admin and pay for an org without the referrer in it, it qualifies. |
 | **Invitee owns several organizations** | one referral = one bonus. It stays active while **any** qualifying org of the invitee has a live paid subscription; `paying_org_id` follows the one currently paying. |
-| **Referrer org changes plan** | grants keep their snapshot deltas and add to the new base; unlimited stays unlimited. New referrals use the new plan's row and cap. On Enterprise, new referrals are recorded but earn nothing (`enabled = false`); existing grants stay (no effect while unlimited). |
-| **Invitee downgrades** to a cheaper paid plan | stays active (any live paid subscription counts after qualifying). To Free → suspended. |
+| **Referrer org changes plan** | grants add to the new base; unlimited stays unlimited (nothing is shown as bonus there). The formula doesn't depend on the referrer's plan. |
+| **Invitee upgrades / downgrades** a paid plan | the bonus is recomputed from the new price when it takes effect (an upgrade at once, a downgrade at renewal), up or down — still above `min_payment` or not (qualifying is checked once). To Free → suspended. |
 | **Cap reached** | `waiting`, activated first-in-first-out when a slot frees. |
-| **Cap lowered / config changed** (grandfathering) | existing grants keep their deltas and slots; the new values apply to referrals activated from now on. A superadmin bulk action "apply current values to active grants" may be added later. |
-| **Refund** of the qualifying payment | during hold → `not_eligible: refunded`; after activation → `revoked`. Proration refunds of later changes don't matter. |
-| **Annual invitee** | qualifies like monthly (`min_payment` compares the monthly equivalent); hold is still 30 days. |
+| **Cap lowered / config changed** (grandfathering) | grants are a snapshot per period: config edits apply to each referral at its **next recompute** (the invitee's next renewal or plan change) or activation; until then its grants keep their deltas. A lowered cap keeps the referrals already active (no slot is taken away); new ones wait. |
+| **Refund** of the qualifying payment | during hold → `not_eligible: refunded` (checked at hold end); after activation → `revoked` once billing reports refunds (*later*). |
+| **Annual invitee** | qualifies and earns on the monthly equivalent (annual ÷ 12, floor); hold is still 30 days. |
+| **A discounted invitee** | the bonus follows what is actually charged (the quote's amount after discounts); a renewal fully covered by a promo recomputes to nothing. |
 | **Both an invite and a referral link** | the invite wins; one referral per invitee. |
 | **Invitee was referred, then deletes the account and signs up again** | the new account matches the old one by `email_norm` → `existing_account`. |
 | **Usage above the limit after a bonus ends** | nothing deleted; new items refused until usage drops. |
 | **Independent (org-less) payers** | not billed today (`BILLING.md`); when they are, the same rules apply with the customer as the billing account. |
 
-## Phases
+## Where it runs
 
-1. **Email normalization**: `email_norm` column, Go + SQL function, backfill, set on every write. Useful
-   on its own (duplicate-account visibility in superadmin screens).
-2. **Grant layer**: `entitlement_grant`, the resolution change, `bonus` in the API, "+ N from referrals"
-   display, superadmin manual grants.
-3. **Platform invites and referral links**: invitation `scope`, new sealed-context kinds, `referral`
-   records up to `signed_up`, the Invite friends page, sign-up checks.
-4. **Referral bonus**: `referral_bonus` config + editor with value check, `OnPayment` hook in billing,
-   hold, the hourly loop, suspension/resume, notifications, audit. Behind `referral.enabled`.
-5. **Hardening**: review queue, velocity limit, disposable list refresh; card fingerprint and
-   chargebacks once a real payment provider exists. Production launch only after the real provider.
+| What | Standalone server | AWS |
+|------|-------------------|-----|
+| API routes, claim, invitations, editor | the server | the API lambda (same router) |
+| billing hooks (qualify, recompute, pause) | in billing's transactions: checkout / fake pay / upgrade requests, and the renewal loop | the API lambda for request-driven payments; renewals only where the renewal loop runs |
+| the referral job (`referral.RunDue`: holds, waiting slots, resume windows, expired invitations, notices) | after each run of billing's renewal loop (`BILLING_RENEWAL_INTERVAL`, default hourly) | **not scheduled yet** — like billing renewals (see `BILLING.md`, "Not built yet"); a scheduled lambda calling `billing.RenewDue` + `referral.RunDue` is the follow-up, and `POST /admin/referrals/run` works meanwhile |
+
+No new loop: the job piggybacks on the renewal loop because both are hourly, billing-driven and need the
+same deployment. It is cheap (indexed by status; one transaction per changed referral), so no batching or
+caching is needed at today's scale.
+
+## Trying it with the fake payment provider
+
+1. As a superadmin: System settings → `referral.enabled` = on (or the Referral bonus editor's switch).
+2. As Alice (admin of org A): Referral bonus page → copy the referral link (or invite by email; with the log
+   mailer the invitation link is in the server log).
+3. In another browser, open the link, sign up as Bob (a different email domain, not a `+alias` of Alice),
+   then on `/plan` buy Starter for Bob's own org and **Pay** on the test checkout page → Alice sees
+   "Paying — bonus on <date>".
+4. As the superadmin: Referral bonus → Referrals → **End hold now (test)** → Alice's limits show
+   "25 + 90 from Referral bonus".
+5. Bob upgrades to Pro → Alice's bonus becomes +290 links; "Renew now (test)" after a scheduled downgrade
+   or a cancel shows the recompute down / the pause (`POST /billing/fake/renew/:orgId`).
+
+## Implementation notes
+
+Code: migration `0051_referrals.sql` (mirrored in `create.sql` / `drop.sql`); `shared/service/referral`
+(config + value check, invitations, links, claim, lifecycle hooks, job, superadmin actions, grants, notices,
+email normalization); `shared/service/entitlement/grants.go` (resolution); hooks in
+`shared/service/billing` (`paid`, `applyUpgrade`, `renewed`, `end`, the renewal loop),
+`shared/service/tenant/orgdelete.go` (org deleted) and `shared/service/customer` (`SetStatus`: invitee
+blocked / deleted → revoked); routes `shared/httpapi/referrals.go`.
+
+Where it differs from the first design, and why:
+
+- **One formula, not per-plan rows** (the user's decision): `referral_config` replaces the `referral_bonus`
+  inheritance tree; the bonus is proportional to the invitee's payment and recomputed at each renewal /
+  plan change; milestones are global.
+- **Per-referral cap** = `maxCounted` (the most monthly payment counted) rather than a value cap: same
+  effect (value is linear in payment), simpler to explain ("up to $100/month counts").
+- **Claim after sign-in** (`POST /referrals/claim`) instead of tokens in `POST /auth/signup` / OAuth
+  `state`: works with every auth mode, and "new account" = created in the last 72 hours.
+- **`referral_link` table** instead of unlimited sealed contexts (no `max_uses` change).
+- **Platform invitations** have their own endpoint (`POST /referrals`), not `POST /invitations {scope}`.
+- **Who qualifies**: the invitee must **admin** the paying organization (any payment of it — first,
+  upgrade or renewal — can qualify a signed-up referral), instead of "the payment was made by the
+  invitee": renewals have no payer, and an invitee who paid below the minimum first can qualify later.
+- **One paying org pays for one referral** at a time (two invitees admin the same org → one bonus).
+- **Grants** have one row per (referral, feature), updated in place on recompute, plus one milestone row per
+  (org, feature); the read-time ceiling clamps referral grants only (superadmin comps are not clamped).
+- **Members**: grants add only to values a member inherits; a member's explicit override wins (checked per
+  column on the member's own bundle).
+- **`referral.enabled` off** stops new invitations, claims, qualifications and activations; existing grants
+  keep counting, and pausing / ending still happens (switching the program off doesn't take away earned
+  capacity).
+
+Decisions taken on the first design's open questions (unless the user's decisions above changed them):
+1 Free accounts per normalized email — only flagged (the referral checks); limiting Free orgs is left open.
+2 Two-sided reward — not built (open). 3 Scale with the invitee's plan — superseded: the bonus is
+proportional to the payment. 4 `min_payment` only at qualification; afterwards any live paid subscription
+counts (the bonus shrinks with the payment). 5 Only admins of some organization earn (others may share a
+link; the referral records `no_bonus_org`). 6 Bonus org chosen per invite / per link (default the active
+org). 7 Resume window 90 days; a paused referral does not keep its slot. 8 Affiliates — separate program,
+not built. 9 `existing_account` reason shown generically.
 
 ## Open questions
 
-1. **Free accounts per normalized email.** The `+tag` trick also lets anyone open many Free accounts
-   today (each with its own Free org). Options: new accounts whose `email_norm` matches a live account get
-   `max_owned_organizations = 0` until they pay; or one Free org per `email_norm`; or only flag it.
-2. **Two-sided reward**: should the invitee also get something (e.g. a promo code, 20 % off the first
-   3 months — `BILLING.md` already lists "referral codes (both sides get a discount)" for later)?
-3. **Scale with the invitee's plan**: should a Pro invitee earn more than a Starter one (a multiplier per
-   invitee plan)?
-4. **Keep requiring `min_payment`** at every renewal, or is any live paid subscription enough after
-   qualifying (current proposal)?
-5. **Who may refer**: only admins of some organization (proposal), or also plain members / users with no
-   organization (bonus on their personal account)?
-6. **Bonus organization choice**: chosen per invite (proposal) or always the referrer's active org?
-7. **Resume window** (90 days) and whether a suspended referral keeps its slot (proposal: it doesn't).
-8. **Affiliates** beyond the cap: cash or revenue share for creators/agencies — separate program?
-9. **Reason detail** for `existing_account`: generic (proposal) vs explicit.
-10. **The numbers** above — to be reviewed together with final plan pricing (feature prices are still
-    placeholders).
+1. **Refunds and chargebacks**: billing doesn't report refunds yet (`RefundSucceeded` is a no-op), so an
+   activated bonus is not revoked by a refund; hook it in when refunds land.
+2. **Scheduled job on AWS**: run `billing.RenewDue` + `referral.RunDue` from a scheduled lambda.
+3. **Organization notification events** `referral.bonus_activated` / `referral.bonus_suspended` (Slack,
+   webhooks) — not built; referrers get emails only.
+4. **Review signals**: same sign-up IP / device, card fingerprint (`same_payer`, real provider only),
+   chargeback flag; totals on the superadmin screen (paying referred accounts, revenue, bonus value).
+5. **Disposable-domain list**: ship the CC0 `disposable-email-domains` list (refreshed per release) instead
+   of the short built-in one.
+6. **Free accounts per normalized email** (first design, question 1): `max_owned_organizations = 0` for new
+   accounts whose `email_norm` matches a live account, one Free org per `email_norm`, or only flag.
+7. **Two-sided reward**: a promo code for the invitee (needs promo codes, `BILLING.md` phase 4).
+8. **Affiliates** beyond the cap: cash / revenue share — a separate program.
+9. **The numbers** (rates, `maxCounted`, cap 10, hold 30 days, custom keys at 3) — to be reviewed with
+   final pricing; feature prices are still placeholders, and the value check follows them.
+10. **Unsubscribe / complaint handling** for platform invitation emails, with the production mail provider.

@@ -1,3 +1,9 @@
+DROP TABLE IF EXISTS referral_config;
+DROP TABLE IF EXISTS referral_link;
+DROP TABLE IF EXISTS referral;
+DROP TABLE IF EXISTS entitlement_grant;
+DROP FUNCTION IF EXISTS customer_email_norm() CASCADE;
+DROP FUNCTION IF EXISTS email_normalize(TEXT);
 DROP TABLE IF EXISTS upload_pending;
 DROP TABLE IF EXISTS upload;
 DROP TABLE IF EXISTS visitor_secret;

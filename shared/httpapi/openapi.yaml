@@ -34,6 +34,8 @@ tags:
   - name: organizations
   - name: plans
   - name: billing
+  - name: referrals
+    description: Referral bonus (docs/REFERRALS.md)
   - name: protections
   - name: campaigns
   - name: shorturls
@@ -2852,6 +2854,248 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { description: AUDIT_ARCHIVE is not configured }
 
+  /referral-bonus:
+    get:
+      tags: [referrals]
+      summary: Referral bonus terms (the global formula) and, for an organization the caller belongs to, its standing — slots used and what referrals add now
+      description: docs/REFERRALS.md. `rates` are units per 100 major currency units of the invitee's monthly-equivalent payment (annual / 12), per currency, by entitlement field name.
+      parameters:
+        - { name: orgId, in: query, schema: { type: string, format: uuid }, description: "Default: the active organization (X-Org-Id)" }
+        - { $ref: "#/components/parameters/OrgId" }
+      responses:
+        "200": { description: Terms, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralTerms" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /me/referral-link:
+    get:
+      tags: [referrals]
+      summary: The caller's personal referral link (minted on first call, with a lnk.by short link in the bonus organization when one can be made)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: The link, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralLink" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: The Referral bonus is off (referral.enabled) }
+    put:
+      tags: [referrals]
+      summary: Change the referral link's bonus organization (one the caller admins)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [bonusOrgId], properties: { bonusOrgId: { type: string, format: uuid } } } } } }
+      responses:
+        "200": { description: The link, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralLink" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /me/referral-link/rotate:
+    post:
+      tags: [referrals]
+      summary: Replace the referral code (the old one stops working) and make a new short link
+      responses:
+        "200": { description: The new link, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralLink" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /referrals:
+    get:
+      tags: [referrals]
+      summary: The caller's referrals and, for an organization they admin, every referral earning for it (newest first)
+      parameters:
+        - { name: orgId, in: query, schema: { type: string, format: uuid }, description: "Default: the active organization" }
+        - { $ref: "#/components/parameters/OrgId" }
+      responses:
+        "200": { description: Referrals, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Referral" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [referrals]
+      summary: Invite someone to lnk.by by email (a platform invitation; fixed template; referral.invites_per_day per user)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string }
+                bonusOrgId: { type: string, format: uuid, description: "The organization that earns the bonus (the caller must admin it); default the active one" }
+      responses:
+        "201":
+          description: Invited
+          content: { application/json: { schema: { type: object, properties: { referral: { $ref: "#/components/schemas/Referral" }, sent: { type: boolean } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: This address was invited recently }
+        "429": { description: The daily invitation limit is reached }
+  /referrals/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    delete:
+      tags: [referrals]
+      summary: Withdraw the caller's invitation that nobody accepted yet
+      responses:
+        "204": { description: Withdrawn }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Already accepted }
+  /referrals/claim:
+    post:
+      tags: [referrals]
+      summary: After sign-up, link the new account to the invitation or referral link it came from
+      description: An invitation beats a referral link. Only accounts created in the last 72 hours count as new; the sign-up checks (self, existing account by normalized email, colleague, disposable domain) mark the referral not eligible but never block anything. `referral` is null when there was nothing to claim.
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { invite: { type: string }, ref: { type: string } } } } } }
+      responses:
+        "200": { description: Claimed (or nothing to claim), content: { application/json: { schema: { type: object, properties: { referral: { $ref: "#/components/schemas/Referral" } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The invitation expired, was used or withdrawn }
+  /referral-invites/{token}:
+    parameters: [ { $ref: "#/components/parameters/Token" } ]
+    get:
+      tags: [referrals]
+      summary: What a platform invitation is (public; does not consume it)
+      security: []
+      responses:
+        "200": { description: The invitation, content: { application/json: { schema: { type: object, properties: { referrer: { type: string }, email: { type: string }, expired: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/referral-bonus:
+    get:
+      tags: [referrals]
+      summary: The bonus formula with its live value check per currency (superadmin)
+      responses:
+        "200": { description: The evaluation, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralEvaluation" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [referrals]
+      summary: Save the bonus formula (and optionally the referral settings) — refused when a referral's bonus would be worth more than referral.max_value_percent of the payment (superadmin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralConfigBody" } } } }
+      responses:
+        "200": { description: Saved; the evaluation, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralEvaluation" } } } }
+        "400": { description: "Invalid, or refused by the value check (then `evaluation` says why)" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referral-bonus/check:
+    post:
+      tags: [referrals]
+      summary: Value-check a formula without saving it (the editor's live check; superadmin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralConfigBody" } } } }
+      responses:
+        "200": { description: The evaluation, content: { application/json: { schema: { $ref: "#/components/schemas/ReferralEvaluation" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referrals:
+    get:
+      tags: [referrals]
+      summary: Every referral, newest first (superadmin)
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: reason, in: query, schema: { type: string }, description: "e.g. review (the review queue)" }
+        - { name: org, in: query, schema: { type: string, format: uuid }, description: Bonus or paying organization }
+        - { name: q, in: query, schema: { type: string }, description: Referrer or invitee email substring }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        "200": { description: One page, content: { application/json: { schema: { type: object, properties: { referrals: { type: array, items: { $ref: "#/components/schemas/Referral" } }, total: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referrals/run:
+    post:
+      tags: [referrals]
+      summary: Run the referral job now (holds, waiting slots, resume windows, expired invitations; superadmin)
+      responses:
+        "200": { description: How many referrals changed, content: { application/json: { schema: { type: object, properties: { changed: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referrals/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [referrals]
+      summary: One referral (superadmin)
+      responses:
+        "200": { description: The referral, content: { application/json: { schema: { $ref: "#/components/schemas/Referral" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /admin/referrals/{id}/approve:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [referrals]
+      summary: Approve a held referral waiting for review (over referral.max_per_month); released at once if its hold ended (superadmin)
+      responses:
+        "200": { description: The referral, content: { application/json: { schema: { $ref: "#/components/schemas/Referral" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Not waiting for review }
+  /admin/referrals/{id}/revoke:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [referrals]
+      summary: Revoke a referral and its bonus for good (superadmin)
+      responses:
+        "200": { description: The referral, content: { application/json: { schema: { $ref: "#/components/schemas/Referral" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Already over }
+  /admin/referrals/{id}/release-hold:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [referrals]
+      summary: Development aid (superadmin, test payment provider only) — end the referral's hold now and run the job
+      responses:
+        "200": { description: The referral, content: { application/json: { schema: { $ref: "#/components/schemas/Referral" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Not a test provider, or no such referral }
+        "409": { description: Not on hold }
+  /organizations/{id}/grants:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [referrals]
+      summary: The organization's additive grants — referral bonuses, milestones and superadmin comps (superadmin)
+      responses:
+        "200": { description: Grants, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Grant" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [referrals]
+      summary: Add a superadmin comp — extra capacity added to the plan that survives plan changes (superadmin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feature]
+              properties:
+                feature: { type: string, description: "Entitlement column or field name, e.g. max_short_urls / customKeys" }
+                delta: { type: integer, description: "Numeric features, > 0" }
+                flag: { type: boolean, description: "On/off features (always true)" }
+                validUntil: { type: string, format: date-time }
+                note: { type: string, description: Internal, never shown to the customer }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Grant" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /organizations/{id}/grants/{gid}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: gid, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [referrals]
+      summary: End a superadmin grant now (a referral grant ends with its referral; superadmin)
+      responses:
+        "204": { description: Ended }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: A referral grant }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -2941,6 +3185,114 @@ components:
               configuration: { type: object, additionalProperties: true }
 
   schemas:
+    Referral:
+      type: object
+      description: One invitation-to-payment record (docs/REFERRALS.md). Customers see the invitee as typed (invitations) or masked (links); superadmins also see referrerEmail, inviteeId and payingOrgId.
+      properties:
+        id: { type: string, format: uuid }
+        referrerId: { type: string, format: uuid, nullable: true }
+        referrerEmail: { type: string }
+        bonusOrgId: { type: string, format: uuid, nullable: true }
+        bonusOrgName: { type: string }
+        source: { type: string, enum: [invite, link] }
+        invitee: { type: string }
+        inviteeId: { type: string, format: uuid }
+        status: { type: string, enum: [invited, signed_up, on_hold, active, waiting, suspended, ended, not_eligible, revoked, expired, canceled] }
+        reason: { type: string, nullable: true, description: "self, existing_account, colleague, disposable, no_bonus_org, below_minimum, currency, review, stopped_paying, refunded, invitee_blocked, superadmin, org_deleted, other_referral, withdrawn" }
+        payingOrgId: { type: string, format: uuid }
+        currency: { type: string, nullable: true }
+        countedMinor: { type: integer, nullable: true, description: The monthly-equivalent payment the bonus was last computed from }
+        bonus: { type: object, additionalProperties: { type: integer }, description: The referral's grants by entitlement field name }
+        createdAt: { type: string, format: date-time }
+        signedUpAt: { type: string, format: date-time, nullable: true }
+        qualifiedAt: { type: string, format: date-time, nullable: true }
+        holdUntil: { type: string, format: date-time, nullable: true }
+        activatedAt: { type: string, format: date-time, nullable: true }
+        suspendedAt: { type: string, format: date-time, nullable: true }
+        endedAt: { type: string, format: date-time, nullable: true }
+    ReferralTerms:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        maxReferrals: { type: integer }
+        holdDays: { type: integer }
+        rates: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: "currency -> entitlement field -> units per 100 major units of monthly-equivalent payment" }
+        maxCounted: { type: object, additionalProperties: { type: integer }, description: "currency -> the most monthly-equivalent payment counted per referral (minor units)" }
+        minPayment: { type: object, additionalProperties: { type: integer }, description: "currency -> minimum qualifying monthly-equivalent payment (minor units)" }
+        milestones: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> active referrals needed" }
+        resumeDays: { type: integer }
+        active: { type: integer }
+        waiting: { type: integer }
+        bonus: { type: object, additionalProperties: { type: integer } }
+        flags: { type: array, items: { type: string } }
+    ReferralLink:
+      type: object
+      properties:
+        code: { type: string }
+        bonusOrgId: { type: string, format: uuid, nullable: true }
+        shortKey: { type: string, nullable: true }
+        url: { type: string }
+        shortUrl: { type: string }
+    ReferralConfig:
+      type: object
+      properties:
+        maxReferrals: { type: integer }
+        holdDays: { type: integer }
+        rates: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: "currency -> entitlement column -> units per 100 major units" }
+        maxCounted: { type: object, additionalProperties: { type: integer } }
+        milestones: { type: object, additionalProperties: { type: integer } }
+        ceiling: { type: object, additionalProperties: { type: integer } }
+    ReferralConfigBody:
+      type: object
+      required: [config]
+      properties:
+        config: { $ref: "#/components/schemas/ReferralConfig" }
+        settings:
+          type: object
+          properties:
+            enabled: { type: boolean }
+            minPayment: { type: object, additionalProperties: { type: integer } }
+            maxValuePercent: { type: integer }
+    ReferralEvaluation:
+      type: object
+      properties:
+        config: { $ref: "#/components/schemas/ReferralConfig" }
+        settings: { type: object, additionalProperties: true }
+        ok: { type: boolean }
+        currencies:
+          type: array
+          items:
+            type: object
+            properties:
+              currency: { type: string }
+              earns: { type: boolean }
+              minPaymentMinor: { type: integer, nullable: true }
+              maxCountedMinor: { type: integer, nullable: true }
+              features: { type: array, items: { type: object, additionalProperties: true } }
+              milestones: { type: array, items: { type: object, additionalProperties: true } }
+              ratePercent: { type: number }
+              milestonePercent: { type: number }
+              totalPercent: { type: number }
+              maxValueMinor: { type: integer, nullable: true }
+              examples: { type: array, items: { type: object, additionalProperties: true } }
+              ok: { type: boolean }
+              problems: { type: array, items: { type: string } }
+              notes: { type: array, items: { type: string } }
+    Grant:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        orgId: { type: string, format: uuid }
+        feature: { type: string }
+        field: { type: string }
+        delta: { type: integer, nullable: true }
+        flag: { type: boolean, nullable: true }
+        sourceKind: { type: string, enum: [referral, referral_milestone, superadmin] }
+        sourceId: { type: string, format: uuid, nullable: true }
+        status: { type: string, enum: [active, suspended, ended, revoked] }
+        validUntil: { type: string, format: date-time, nullable: true }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
     ImportResult:
       type: object
       properties:
@@ -3435,6 +3787,8 @@ components:
       type: object
       description: One plan tier — its identity (name, price) and what it allows. Numeric limits use -1 for "unlimited". Also the body shape for creating/updating a plan.
       properties:
+        bonus: { type: object, additionalProperties: { type: integer }, description: "What additive grants (Referral bonus, superadmin comps) add, by field name; the fields already include it (base = field - bonus). Only for an organization's / member's effective entitlements." }
+        bonusFlags: { type: array, items: { type: string }, description: On/off fields a grant turned on }
         plan: { type: integer, description: "Numeric level (0 = free, higher = more)." }
         name: { type: string, description: "Display name, e.g. 'Free', 'Pro'." }
         priceCents: { type: integer, description: "DEPRECATED: the plan's USD monthly price in minor units, mirrored from its price list (GET /billing/catalog, PUT /plans/{plan}/prices). Ignored on update." }

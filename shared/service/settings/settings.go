@@ -37,6 +37,12 @@ const (
 	KindCurrencies Kind = "currencies"
 	// KindChoice is one of the setting's Options.
 	KindChoice Kind = "choice"
+	// KindInt is a whole number >= 0; an Optional one may be empty (= not set).
+	KindInt Kind = "int"
+	// KindMoneyList is a comma-separated list of CUR:minor amounts, e.g. "USD:900,ILS:3500" (minor units).
+	KindMoneyList Kind = "money_list"
+	// KindDomains is a comma-separated list of email domains, e.g. "example.org,mail.test"; may be empty.
+	KindDomains Kind = "domains"
 )
 
 // Setting keys (also the DB primary keys).
@@ -54,6 +60,17 @@ const (
 
 	// Visitor counting period default (docs/CLICK_EVENTS.md, "Visitors").
 	KeyVisitorPeriod = "visitors.period"
+
+	// Referral bonus (docs/REFERRALS.md). The bonus formula itself lives in referral_config.
+	KeyReferralEnabled         = "referral.enabled"
+	KeyReferralMinPayment      = "referral.min_payment"
+	KeyReferralMaxValuePercent = "referral.max_value_percent"
+	KeyReferralResumeWindow    = "referral.resume_window"
+	KeyReferralInviteTTL       = "referral.invite_ttl"
+	KeyReferralInvitesPerDay   = "referral.invites_per_day"
+	KeyReferralMaxPerMonth     = "referral.max_per_month"
+	KeyReferralExtraDisposable = "referral.extra_disposable_domains"
+	KeyReferralExtraFreeMail   = "referral.extra_free_mail_domains"
 )
 
 // Def describes a known setting.
@@ -81,6 +98,15 @@ var Catalog = []Def{
 	{Key: KeyAnnualDiscount, Label: "Annual billing discount, %", Kind: KindPercent, Default: "17", Help: "How much less a year costs than 12 months; 17% is shown as \"2 months free\"."},
 	{Key: KeyMaxCombinedDiscount, Label: "Max combined discount, %", Kind: KindPercent, Optional: true, Default: "", Help: "Cap on the total discount when a personal price and a promo code both apply. Empty = no cap."},
 	{Key: KeyVisitorPeriod, Label: "Visitor counting period (default)", Kind: KindChoice, Options: []string{"day", "week", "month", "quarter", "year"}, Default: "month", Help: "How long an anonymous visitor code stays the same, for organizations that keep the default. Longer counts unique visitors over longer ranges; shorter links less together. Never longer than an organization's plan allows."},
+	{Key: KeyReferralEnabled, Label: "Referral bonus", Kind: KindBool, Default: "off", Help: "Users may invite friends and earn extra capacity when a friend pays. Keep off in production until a real payment provider is live."},
+	{Key: KeyReferralMinPayment, Label: "Referral: minimum qualifying payment", Kind: KindMoneyList, Default: "USD:900", Help: "Per currency, in minor units of the monthly equivalent (annual / 12), e.g. USD:900 = $9/month. A currency not listed never qualifies."},
+	{Key: KeyReferralMaxValuePercent, Label: "Referral: max bonus value, % of payment", Kind: KindPercent, Default: "25", Help: "The bonus editor refuses a formula whose bonus, priced with the feature prices, is worth more than this share of the invitee's payment."},
+	{Key: KeyReferralResumeWindow, Label: "Referral: resume window", Kind: KindDuration, Default: "2160h", Help: "A paused referral whose friend pays again within this time resumes; after it, it ends (2160h = 90 days)."},
+	{Key: KeyReferralInviteTTL, Label: "Referral: invitation lifetime", Kind: KindDuration, Default: "720h", Help: "How long an emailed invitation to lnk.by stays valid (720h = 30 days)."},
+	{Key: KeyReferralInvitesPerDay, Label: "Referral: invitations per user per day", Kind: KindInt, Default: "20", Help: "Emailed invitations a user may send per day."},
+	{Key: KeyReferralMaxPerMonth, Label: "Referral: qualifying referrals per organization per month", Kind: KindInt, Default: "5", Help: "More qualifying referrals than this in a month for one organization wait for a superadmin's review."},
+	{Key: KeyReferralExtraDisposable, Label: "Referral: extra disposable email domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list; invitees with these domains don't qualify."},
+	{Key: KeyReferralExtraFreeMail, Label: "Referral: extra free-mail domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list of public mail providers (same domain as the referrer is not a colleague there)."},
 	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
 }
 
@@ -188,6 +214,25 @@ func validate(d Def, value string) error {
 		if !ok {
 			return fmt.Errorf("%w: expected one of %s", service.ErrValidation, strings.Join(d.Options, ", "))
 		}
+	case KindInt:
+		v := strings.TrimSpace(value)
+		if v == "" && d.Optional {
+			return nil
+		}
+		if n, err := strconv.Atoi(v); err != nil || n < 0 {
+			return fmt.Errorf("%w: expected a whole number >= 0", service.ErrValidation)
+		}
+	case KindMoneyList:
+		if _, err := ParseMoneyList(value); err != nil {
+			return err
+		}
+	case KindDomains:
+		for _, x := range strings.Split(value, ",") {
+			x = strings.TrimSpace(x)
+			if x != "" && !domainRe.MatchString(strings.ToLower(x)) {
+				return fmt.Errorf("%w: %q is not a domain (e.g. example.org)", service.ErrValidation, x)
+			}
+		}
 	case KindEmail:
 		if _, err := mail.ParseAddress(value); err != nil {
 			return fmt.Errorf("%w: %q is not a valid email", service.ErrValidation, value)
@@ -203,6 +248,38 @@ func Int(ctx context.Context, key string) (int, bool) {
 }
 
 var currencyRe = regexp.MustCompile(`^[A-Z]{3}$`)
+
+var domainRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// ParseMoneyList parses "USD:900,ILS:3500" into currency -> minor units. Empty is an empty map.
+func ParseMoneyList(value string) (map[string]int64, error) {
+	out := map[string]int64{}
+	for _, part := range strings.Split(value, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		cur, amt, ok := strings.Cut(part, ":")
+		cur = strings.ToUpper(strings.TrimSpace(cur))
+		n, err := strconv.ParseInt(strings.TrimSpace(amt), 10, 64)
+		if !ok || !currencyRe.MatchString(cur) || err != nil || n < 0 {
+			return nil, fmt.Errorf("%w: %q: expected CUR:amount in minor units, e.g. USD:900", service.ErrValidation, part)
+		}
+		out[cur] = n
+	}
+	return out, nil
+}
+
+// Domains parses a comma-separated domain list (lower-cased, blanks dropped).
+func Domains(value string) []string {
+	out := []string{}
+	for _, x := range strings.Split(value, ",") {
+		if x = strings.ToLower(strings.TrimSpace(x)); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
+}
 
 // Currencies parses a comma-separated currency list: upper-cased, de-duplicated, invalid codes dropped.
 func Currencies(value string) []string {

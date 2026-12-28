@@ -3,12 +3,14 @@ package tenant
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/gofrs/uuid"
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/referral"
 )
 
 // defaultOrgName is the personal organization a user gets at registration and, via auto-heal, again
@@ -193,6 +195,10 @@ func DeleteCascade(ctx context.Context, orgID uuid.UUID) ([]HealedMember, error)
 	// Delete content in FK-safe order (shorturl first — it references campaign; its qr/preview/stats
 	// cascade by key), then the org itself (membership + protected_entry cascade; blocked_attempt
 	// detaches via SET NULL, preserving moderation evidence).
+	// Referral bonus: referrals earning for this organization end; one it paid for is paused (docs/REFERRALS.md).
+	if err := referral.OnOrgDeletedTx(ctx, tx, orgID, time.Now()); err != nil {
+		return nil, err
+	}
 	for _, sql := range []string{
 		"DELETE FROM shorturl WHERE organization_id = $1",
 		"DELETE FROM campaign WHERE organization_id = $1",

@@ -579,6 +579,13 @@ Where it differs from the design above, and why:
 - **Superadmins in the composer** change only their active organization's plans; published plans are edited
   in place in the Plan catalog (limits at once, price at renewal), as before.
 
+## Referral bonus hooks
+
+Billing tells the Referral bonus (`docs/REFERRALS.md`) about every succeeded payment that (re)prices a
+subscription — first payment, upgrade, renewal: `referral.OnPaidTx` in the same transaction — and about a
+subscription that ends (`referral.OnSubscriptionEndedTx` in `end`). The renewal loop also runs the referral
+job (`referral.RunDue`). Billing never reads bonuses: plans, quotes and the composer use plan bundles only.
+
 ## Billing manager (superadmin)
 
 The screen is called **Payments** in the UI. One screen for every payment across organizations — for development and QA with the fake provider today,
