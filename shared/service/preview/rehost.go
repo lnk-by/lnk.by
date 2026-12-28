@@ -69,7 +69,7 @@ func fetchImage(ctx context.Context, imgURL string) ([]byte, error) {
 // resizeToJPEG decodes a raster image (JPEG/PNG/GIF/WebP), scales it so the longest side is ≤ maxDim
 // (never upscaling), and re-encodes as JPEG — dropping to a lower quality if it's still over target.
 func resizeToJPEG(data []byte) ([]byte, error) {
-	src, _, err := image.Decode(bytes.NewReader(data))
+	src, _, err := landingpage.DecodeImage(data) // refuses a decompression bomb; turned upright (EXIF)
 	if err != nil {
 		return nil, err
 	}

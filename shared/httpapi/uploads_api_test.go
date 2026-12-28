@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"math/rand/v2"
 	"net/http"
@@ -107,5 +108,37 @@ func TestUploadLimits(t *testing.T) {
 		assert.Zero(t, testdb.ScanInt(t, `SELECT count(*) FROM upload`))
 		_, err = os.Stat(filepath.Join(dir, young))
 		assert.True(t, os.IsNotExist(err), "the file is deleted with its organization")
+	})
+}
+
+// A large photo is stored shrunk: at most 2048 px, re-encoded as JPEG, counted at its stored size.
+func TestUploadShrinksImage(t *testing.T) {
+	dir := t.TempDir()
+	defer landingpage.SetStore(landingpage.SetStore(landingpage.NewFileStore(dir)))
+
+	testdb.WithTables(t, []string{"customer", "organization", "membership", "platform_role", "upload"}, func() {
+		alice := login(t, "alice@shrink.test")
+		org := createOrg(t, alice, "ShrinkCorp")
+
+		photo := image.NewRGBA(image.Rect(0, 0, 4000, 3000))
+		for i := range photo.Pix { // a gradient with some grain
+			x, y := i/4%4000, i/16000
+			photo.Pix[i] = uint8(x/16 + y/12 + i*31%17)
+		}
+		var buf bytes.Buffer
+		require.NoError(t, jpeg.Encode(&buf, photo, &jpeg.Options{Quality: 95}))
+
+		status, body := doUpload(t, "/images", alice, org, "photo.jpeg", buf.Bytes())
+		require.Equal(t, http.StatusCreated, status)
+		path := body["path"].(string)
+		assert.True(t, strings.HasSuffix(path, ".jpg"), path)
+		stored, err := os.ReadFile(filepath.Join(dir, path))
+		require.NoError(t, err)
+		assert.Less(t, len(stored), buf.Len())
+		cfg, err := jpeg.DecodeConfig(bytes.NewReader(stored))
+		require.NoError(t, err)
+		assert.Equal(t, 2048, cfg.Width)
+		assert.Equal(t, 1536, cfg.Height)
+		assert.Equal(t, len(stored), testdb.ScanInt(t, `SELECT bytes FROM upload WHERE organization_id = $1`, org))
 	})
 }

@@ -69,12 +69,19 @@ func SaveImage(ctx context.Context, orgID uuid.UUID, filename string, content []
 	return "/" + key, nil
 }
 
-// StoreImage is the upload of a page image: it checks the file, checks that it fits the organization's
-// storage quota, stores it and counts it (docs/UPLOADS.md). Returns the path for the page config.
+// StoreImage is the upload of a page image: it checks the file, shrinks a raster image (ShrinkImage),
+// checks that the result fits the organization's storage quota, stores it and counts it
+// (docs/UPLOADS.md). Returns the path for the page config.
 func StoreImage(ctx context.Context, orgID uuid.UUID, filename string, content []byte) (string, error) {
-	if _, _, err := validateImage(filename, content); err != nil {
+	ext, _, err := validateImage(filename, content)
+	if err != nil {
 		return "", err
 	}
+	content, outExt, err := ShrinkImage(ext, content)
+	if err != nil {
+		return "", err
+	}
+	filename = strings.TrimSuffix(filename, filepath.Ext(filename)) + outExt
 	if err := CheckStorage(ctx, &orgID, int64(len(content)), ""); err != nil {
 		return "", err
 	}

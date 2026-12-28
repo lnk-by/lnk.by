@@ -2117,8 +2117,10 @@ paths:
       tags: [landingpages]
       summary: Upload an image for a page; returns its stored path (filesystem or S3 per config)
       description: >-
-        The file must fit the plan's per-file limit (maxUploadMb) and the organization's storage
-        (storageMb), else 413 (docs/UPLOADS.md).
+        A raster image is shrunk before it is stored: turned upright, at most 2048 px on the longest side,
+        re-encoded without metadata (SVG and animated GIF are kept as they are; above 50 megapixels → 400).
+        The file must fit the plan's per-file limit (maxUploadMb) and the stored image the organization's
+        storage (storageMb), else 413 (docs/UPLOADS.md).
       parameters: [ { $ref: "#/components/parameters/OrgId" } ]
       requestBody:
         required: true
