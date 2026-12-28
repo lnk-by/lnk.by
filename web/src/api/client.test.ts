@@ -80,3 +80,28 @@ describe("uploadFile", () => {
     await expect(api.uploadImage(file())).rejects.toMatchObject({ status: 403 });
   });
 });
+
+describe("stats filters", () => {
+  it("sends drill-down filters as repeated filter=dim:value on the summary, live and decay calls", async () => {
+    const urls = stubFetch();
+    const filters = { country: ["DE", "FR"], device: ["mobile"] };
+    await api.statsSummary({ from: "2026-12-01", to: "2026-12-28", tz: "UTC", filters, series: "country", seriesTop: 5 });
+    await api.statsLive({ keys: ["abc"], filters });
+    await api.statsDecay({ from: "2026-12-01", to: "2026-12-28", tz: "UTC", maxAge: 30, filters });
+    for (const u of urls) {
+      expect(new URL(u, "http://x").searchParams.getAll("filter")).toEqual(["country:DE", "country:FR", "device:mobile"]);
+    }
+    const s = new URL(urls[0], "http://x").searchParams;
+    expect(s.get("series")).toBe("country");
+    expect(s.get("seriesTop")).toBe("5");
+    expect(new URL(urls[1], "http://x").pathname).toMatch(/\/stats\/live$/);
+    expect(new URL(urls[2], "http://x").searchParams.get("maxAge")).toBe("30");
+    expect(new URL(urls[2], "http://x").searchParams.has("since")).toBe(false);
+  });
+
+  it("asks for a since-creation decay curve", async () => {
+    const urls = stubFetch();
+    await api.statsDecay({ from: "2026-12-01", to: "2026-12-28", tz: "UTC", since: "created" });
+    expect(new URL(urls[0], "http://x").searchParams.get("since")).toBe("created");
+  });
+});

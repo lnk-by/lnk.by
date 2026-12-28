@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { StatsSummary, SummaryParams } from "../api/types";
 import { ExportMenu } from "./ExportMenu";
@@ -13,6 +14,8 @@ import {
 } from "../lib/period";
 import { fmtDate, fmtNum, t } from "../lib/i18n";
 import { perVisitorPeriod } from "../lib/visitors";
+import { filtersFromSearch, filtersKey, hasFilter, toggleFilter, withFilters, type FilterDim, type StatsFilters } from "../lib/statsFilters";
+import { DecayCard, FilterBar, LiveChart, TrendCard, WeekHourHeatmap, sourceLabel, special, techLabel, useLive } from "./StatsMore";
 
 // The analytics dashboard for one scope (the org, a campaign, some links, or the whole platform): one
 // date range and time zone for the page, an optional comparison period, tiles with change, clicks over
@@ -51,35 +54,7 @@ function loadView(): View {
   }
 }
 
-// Display labels for dimension values (the values themselves are data from the server).
-const sourceLabel = (k: string) => (k === "qr" ? t("QR scans") : k === "link" ? t("Link clicks") : k);
-const special = (v: string) =>
-  v === "(direct)" ? t("Direct / none") : v === "(other)" ? t("Other") : v === "(unknown)" ? t("Unregistered code") : v;
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-// device classes are UI words; OS and browser names are product names (kept, but cased)
-const techLabel = (k: string) => {
-  switch (k) {
-    case "mobile":
-      return t("Mobile");
-    case "tablet":
-      return t("Tablet");
-    case "desktop":
-      return t("Desktop");
-    case "other":
-    case "(other)":
-      return t("Other");
-    case "ios":
-      return "iOS";
-    case "macos":
-      return "macOS";
-    case "ie":
-      return "Internet Explorer";
-    case "chromeos":
-      return "ChromeOS";
-    default:
-      return cap(k);
-  }
-};
+// Display labels for dimension values (sourceLabel, special, techLabel) live in StatsMore.
 
 function rowsOf(cur?: Record<string, number>, prev?: Record<string, number> | null, label: (k: string) => ReactNode = special): RankedRow[] {
   const keys = new Set([...Object.keys(cur ?? {}), ...Object.keys(prev ?? {})]);
@@ -171,6 +146,16 @@ export function StatsDashboard({
   extraTiles?: ReactNode;
 }) {
   const [view, setView] = useState<View>(loadView);
+  // drill-down filters, kept in the page URL (?f=dim:value) so a filtered view can be shared and reloaded;
+  // they narrow every request of the page, comparisons included (statsLevel 3)
+  const [search, setSearch] = useSearchParams();
+  const urlFilters = useMemo(() => filtersFromSearch(search), [search]);
+  const canFilter = level >= 3;
+  const filters: StatsFilters = canFilter ? urlFilters : {};
+  const fKey = filtersKey(filters);
+  const setFilters = (f: StatsFilters) => setSearch((q) => withFilters(q, f), { replace: true });
+  const pickOf = (d: FilterDim) => (canFilter ? (v: string) => setFilters(toggleFilter(filters, d, v)) : undefined);
+  const pickedOf = (d: FilterDim) => (v: string) => hasFilter(filters, d, v);
   const tz = view.utc ? "UTC" : localZone();
   const range = view.range;
   const cmpRange = compareRange(range, view.compare, view.compareFrom);
@@ -197,11 +182,11 @@ export function StatsDashboard({
     const n = ++seq.current;
     setLoading(true);
     setError(null);
-    const base = { ...scope, tz, top: scope.top ?? 1000 };
+    const base = { ...scope, tz, top: scope.top ?? 1000, filters };
     const reqs: Promise<unknown>[] = [
       api.statsSummary({ ...base, ...range }),
       cmpRange && !multi ? api.statsSummary({ ...base, ...cmpRange, top: 1 }) : Promise.resolve(null),
-      multi ? Promise.all(items!.map((it) => api.statsSummary({ ...it.scope, tz, ...range, top: 1 }))) : Promise.resolve([]),
+      multi ? Promise.all(items!.map((it) => api.statsSummary({ ...it.scope, filters, tz, ...range, top: 1 }))) : Promise.resolve([]),
     ];
     Promise.all(reqs)
       .then(([c, p, its]) => {
@@ -220,9 +205,20 @@ export function StatsDashboard({
         if (n === seq.current) setLoading(false);
       });
     // keyed by value (scopeKey, itemsKey, cmpKey), not by object identity
-  }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi]);
+  }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi, fKey]);
 
   const gran = granularityOf(range);
+  const { live, paused: livePaused } = useLive(scope, filters, level >= 3);
+  const card = (title: string, sub: ReactNode, tools: ReactNode, body: ReactNode) => (
+    <div className="card pad" style={{ marginBottom: 16 }}>
+      <div className="chart-head">
+        <h2>{title}</h2>
+        {sub && <span className="muted">{sub}</span>}
+        {tools && <span style={{ marginInlineStart: "auto" }}>{tools}</span>}
+      </div>
+      {body}
+    </div>
+  );
 
   // lines of the clicks-over-time chart (see Lines); QR code names come from the link's codes
   const oneKey = scope.keys?.length === 1 ? scope.keys[0] : null;
@@ -391,6 +387,8 @@ export function StatsDashboard({
           rows={rowsOf(dims?.[cardDim], pdims?.[cardDim], (v) => valueLabel(cardDim, v))}
           total={sum(dims?.source)}
           emptyText={t("Nothing recorded in this period")}
+          onPick={cardDim === "visitors" ? undefined : pickOf(cardDim)}
+          picked={cardDim === "visitors" ? undefined : pickedOf(cardDim)}
         />
       )}
     </Card>
@@ -504,10 +502,14 @@ export function StatsDashboard({
           />
         </div>
         {loading && <span className="spinner" aria-label={t("Loading")} />}
-        <ExportMenu params={{ ...scope, tz, ...range }} level={level} />
+        <ExportMenu params={{ ...scope, tz, ...range, filters }} level={level} />
       </div>
 
       {error && <div className="err">{error}</div>}
+      <FilterBar filters={filters} onChange={setFilters} codeNames={codeNames} />
+      {canFilter && !Object.keys(filters).length && cur && cur.total > 0 && (
+        <div className="muted" style={{ fontSize: 12.5, marginBottom: 10 }}>{t("Tip: click a referrer, country, device or tag below to show only its clicks.")}</div>
+      )}
       {cur?.historyFrom && (
         <div className="dash-note">{t("Your plan keeps statistics from {date} on; earlier days are not shown.", { date: fmtDate(cur.historyFrom.slice(0, 10) + "T00:00:00Z", { dateStyle: "medium", timeZone: "UTC" }) })}</div>
       )}
@@ -557,6 +559,13 @@ export function StatsDashboard({
           <div className="t-num tnum">{fmtNum(cur?.bots ?? 0)}</div>
           <div className="t-sub">{t("crawlers and scanners, not counted above")}</div>
         </div>
+        {level >= 3 && (
+          <div className="card tile" title={t("Refreshed every 20 seconds while this page is open")}>
+            <div className="t-label"><span className={"live-dot" + (livePaused ? " paused" : "")} aria-hidden="true" />{t("Last hour")}</div>
+            <div className="t-num tnum">{live ? fmtNum(live.total) : "—"}</div>
+            <div className="t-sub">{livePaused ? t("paused while the page is hidden") : t("clicks in the last 60 minutes")}</div>
+          </div>
+        )}
         {extraTiles}
       </div>
 
@@ -605,12 +614,16 @@ export function StatsDashboard({
         </div>
       </Gated>
 
+      <Gated need={3} level={level}>
+        {card(t("Weekday and hour"), <>{t("summed over the period")} · <span dir="ltr">{tz}</span></>, null, <WeekHourHeatmap byHourDate={cur?.byHourDate} />)}
+      </Gated>
+
       {level < 3 && !multi && <div className="dash-grid">{breakdownCard}</div>}
       <Gated need={3} level={level}>
         <>
           <div className="dash-grid">
             <Card title={t("Referrers")} sub={t("where clicks came from")}>
-              <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} />
+              <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} onPick={pickOf("referrer")} picked={pickedOf("referrer")} />
             </Card>
             {level >= 3 && breakdownCard}
             <Card title={t("Countries")}>
@@ -618,17 +631,35 @@ export function StatsDashboard({
                 rows={rowsOf(dims?.country, pdims?.country, (c) => <>{flagEmoji(c)} {countryName(c)}</>)}
                 total={sum(dims?.country)}
                 top={12}
+                onPick={pickOf("country")}
+                picked={pickedOf("country")}
               />
             </Card>
             <Card
               title={t("Technology")}
               tools={<Seg label={t("Breakdown")} value={techDim} onChange={setTechDim} options={[["device", t("Device")], ["os", t("OS")], ["browser", t("Browser")]]} />}
             >
-              <RankedCompare rows={rowsOf(dims?.[techDim], pdims?.[techDim], techLabel)} total={sum(dims?.[techDim])} />
+              <RankedCompare rows={rowsOf(dims?.[techDim], pdims?.[techDim], techLabel)} total={sum(dims?.[techDim])} onPick={pickOf(techDim)} picked={pickedOf(techDim)} />
             </Card>
           </div>
-          {mapped && <div style={{ marginBottom: 16 }}><WorldMap byCountry={mapped} /></div>}
+          {mapped && <div style={{ marginBottom: 16 }}><WorldMap byCountry={mapped} onPick={pickOf("country")} picked={pickedOf("country")} /></div>}
         </>
+      </Gated>
+
+      {!multi && (
+        <Gated need={3} level={level}>
+          <TrendCard scope={scope} filters={filters} range={range} tz={tz} gran={gran} enabled={level >= 3} codeNames={codeNames} card={card} />
+        </Gated>
+      )}
+
+      {!multi && (
+        <Gated need={2} level={level}>
+          <DecayCard scope={scope} filters={filters} range={range} tz={tz} enabled={level >= 2} single={scope.keys?.length === 1} card={card} />
+        </Gated>
+      )}
+
+      <Gated need={3} level={level}>
+        {card(t("Live"), <>{t("clicks per minute, last 60 minutes")} · <span dir="ltr">{tz}</span></>, null, <LiveChart live={live} tz={tz} />)}
       </Gated>
     </>
   );

@@ -5,6 +5,7 @@ import { session } from "../lib/session";
 import { t } from "../lib/i18n";
 import { localZone } from "../lib/period";
 import type { VisitorPeriod } from "../lib/visitors";
+import { encodeFilters, type StatsFilters } from "../lib/statsFilters";
 import type {
   FlowKind,
   FlowReport,
@@ -79,6 +80,8 @@ import type {
   StorageUsage,
   Stats,
   StatsSummary,
+  LiveStats,
+  DecayStats,
   SummaryParams,
   ExportTable,
   QRCode,
@@ -556,7 +559,33 @@ export const api = {
     if (p.campaign) q.set("campaign", p.campaign);
     if (p.keys?.length) q.set("keys", p.keys.join(","));
     if (p.top) q.set("top", String(p.top));
+    if (p.series) q.set("series", p.series);
+    if (p.seriesTop) q.set("seriesTop", String(p.seriesTop));
+    addFilters(q, p.filters);
     return request<StatsSummary>(`/stats/summary?${q}`, { orgScoped: !p.platform });
+  },
+
+  // the scope's clicks of the last hour, per minute (live view; statsLevel 2)
+  statsLive: (p: Omit<SummaryParams, "from" | "to" | "tz" | "top">) => {
+    const q = new URLSearchParams();
+    if (p.platform) q.set("platform", "1");
+    if (p.campaign) q.set("campaign", p.campaign);
+    if (p.keys?.length) q.set("keys", p.keys.join(","));
+    addFilters(q, p.filters);
+    return request<LiveStats>(`/stats/live?${q}`, { orgScoped: !p.platform });
+  },
+
+  // clicks by the age of their link (link decay; statsLevel 2). since "created": ignore the range, follow
+  // each link created in the last year from its day 0; otherwise the clicks of the range
+  statsDecay: (p: SummaryParams & { maxAge?: number; since?: "created" }) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    if (p.platform) q.set("platform", "1");
+    if (p.campaign) q.set("campaign", p.campaign);
+    if (p.keys?.length) q.set("keys", p.keys.join(","));
+    if (p.maxAge) q.set("maxAge", String(p.maxAge));
+    if (p.since) q.set("since", p.since);
+    addFilters(q, p.filters);
+    return request<DecayStats>(`/stats/decay?${q}`, { orgScoped: !p.platform });
   },
 
   // where the visits of a router or a landing page went (GET /stats/flows/{kind}/{id})
@@ -629,6 +658,7 @@ export const api = {
     if (p.platform) q.set("platform", "1");
     if (p.campaign) q.set("campaign", p.campaign);
     if (p.keys?.length) q.set("keys", p.keys.join(","));
+    addFilters(q, p.filters);
     const headers: Record<string, string> = {};
     if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
     if (session.orgId && !p.platform) headers["X-Org-Id"] = session.orgId;
@@ -815,6 +845,11 @@ function send(method: string, url: string, headers: Record<string, string>, body
 
 function authHeaders(): Record<string, string> {
   return session.token ? { Authorization: `Bearer ${session.token}` } : {};
+}
+
+// the drill-down filters as repeated filter=dim:value parameters
+function addFilters(q: URLSearchParams, f?: StatsFilters) {
+  if (f) for (const p of encodeFilters(f)) q.append("filter", p);
 }
 
 function auditParams(q: AuditQuery | AdminPaymentQuery): string {

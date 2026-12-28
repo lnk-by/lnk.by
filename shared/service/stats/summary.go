@@ -21,6 +21,8 @@ type Scope struct {
 	CampaignID *uuid.UUID
 	NoCampaign bool     // only links without a campaign
 	Keys       []string // only these links (still within the org)
+	// Filters narrows the clicks to some breakdown values (drill-down); nil = all clicks.
+	Filters Filters
 }
 
 // SummaryQuery is one summary request: a scope, an inclusive range of local dates, and the viewer's zone.
@@ -34,6 +36,10 @@ type SummaryQuery struct {
 	TopLinks int
 	// QRStats adds the QR breakdowns (source and qr, per day) below level 3: the plan's qrStats switch.
 	QRStats bool
+	// Series asks for one breakdown over time (Summary.Series, level 3): a dimension name, "" = none.
+	// SeriesTop is how many of its values to chart (0 = DefaultSeriesTop).
+	Series    string
+	SeriesTop int
 }
 
 // Summary is the click statistics of a scope over a date range, humans only (bots are counted
@@ -70,6 +76,9 @@ type Summary struct {
 	Links     []LinkClicks     `json:"links"`
 	LinkCount int              `json:"linkCount"` // links with clicks in range (Links may be cut to TopLinks)
 	Campaigns []CampaignClicks `json:"campaigns"`
+
+	// Series is the breakdown asked for with SummaryQuery.Series, over time (level 3).
+	Series *DimSeries `json:"series,omitempty"`
 }
 
 type LinkClicks struct {
@@ -177,6 +186,12 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 	case q.QRStats:
 		// QR statistics on their own: only the QR breakdowns, per day (hours need level 3)
 		if err := dims(ctx, conn, with, args, out, []string{DimSource, DimQR}, false); err != nil {
+			return nil, err
+		}
+	}
+	if level >= 3 && q.Series != "" {
+		hours := q.To.Sub(q.From) < SeriesHourDays*24*time.Hour
+		if out.Series, err = dimSeries(ctx, conn, with, args, q.Series, q.SeriesTop, hours); err != nil {
 			return nil, err
 		}
 	}
@@ -293,11 +308,11 @@ func dims(ctx context.Context, conn *pgxpool.Conn, with string, args []any, out 
 	}
 	rows, err := conn.Query(ctx, with+`
 SELECT d.dim, d.value,
-       CASE WHEN d.dim = ANY($8) THEN c.lt::date END,
-       CASE WHEN d.dim = ANY($8) THEN extract(hour FROM c.lt)::int END,
+       CASE WHEN d.dim = ANY($9) THEN c.lt::date END,
+       CASE WHEN d.dim = ANY($9) THEN extract(hour FROM c.lt)::int END,
        count(*)::int
 FROM c `+dimsLateral+`
-WHERE NOT c.bot AND d.value IS NOT NULL AND ($9::text[] IS NULL OR d.dim = ANY($9))
+WHERE NOT c.bot AND d.value IS NOT NULL AND ($10::text[] IS NULL OR d.dim = ANY($10))
 GROUP BY 1, 2, 3, 4`, append(append([]any{}, args...), HourlyDims, onlyArg)...)
 	if err != nil {
 		return fmt.Errorf("failed to query breakdowns: %w", err)
@@ -428,7 +443,7 @@ func visitors(ctx context.Context, conn *pgxpool.Conn, q SummaryQuery, out *Summ
 	rows, err := conn.Query(ctx, clicksCTE(q.Scope)+`, fs AS (
 	SELECT e.visitor, min((e.ts AT TIME ZONE $5)::date) AS first_day
 	FROM click_event e
-	WHERE e.ts >= $8 AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1) AND NOT e.bot AND e.visitor IS NOT NULL`+keyFilter+`
+	WHERE e.ts >= $9 AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1) AND NOT e.bot AND e.visitor IS NOT NULL`+keyFilter+`
 	GROUP BY e.visitor
 ), v AS (
 	SELECT c.lt::date AS d, extract(hour FROM c.lt)::int AS h, c.visitor, fs.first_day < c.lt::date AS ret

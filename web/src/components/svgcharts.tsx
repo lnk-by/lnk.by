@@ -12,13 +12,15 @@ export interface Series {
   values: number[];
   /** per-point label for the tooltip (e.g. the comparison period's own dates); defaults to the x label */
   pointLabels?: string[];
-  /** categorical colour slot 1..5 (default 1) */
+  /** categorical colour slot 1..5 (default 1); 0 is the neutral grey of an "Other" remainder (drawn dashed) */
   slot?: number;
   /** comparison style: same hue as its slot, dashed and faint */
   compare?: boolean;
 }
 
-const color = (s: Series) => `var(--series-${s.slot ?? 1})`;
+const color = (s: Series) => (s.slot === 0 ? "var(--slate-2)" : `var(--series-${s.slot ?? 1})`);
+// a dashed stroke tells the comparison and the "Other" remainder from the series, besides their colour
+const dashed = (s: Series) => s.compare || s.slot === 0;
 
 /** "+12%", "−5%", "new" or "" (no comparison). */
 export function delta(cur: number, prev: number | undefined): { text: string; dir: "up" | "down" | "flat" } | null {
@@ -120,7 +122,7 @@ export function SeriesChart({
             {kind === "bar" && !s.compare ? (
               <rect x="2" y="1" width="14" height="8" rx="2" fill={color(s)} />
             ) : (
-              <line x1="1" y1="5" x2="17" y2="5" stroke={color(s)} strokeWidth="2" strokeDasharray={s.compare ? "4 3" : undefined} opacity={s.compare ? 0.6 : 1} />
+              <line x1="1" y1="5" x2="17" y2="5" stroke={color(s)} strokeWidth="2" strokeDasharray={dashed(s) ? "4 3" : undefined} opacity={s.compare ? 0.6 : 1} />
             )}
           </svg>
           {s.label}
@@ -221,7 +223,7 @@ export function SeriesChart({
           {kind === "line"
             ? series.map((s) => (
                 <path key={s.id} d={linePath(s.values)} fill="none" stroke={color(s)} strokeWidth={2} strokeLinejoin="round"
-                  strokeLinecap="round" strokeDasharray={s.compare ? "5 4" : undefined} opacity={s.compare ? 0.6 : 1} />
+                  strokeLinecap="round" strokeDasharray={dashed(s) ? "5 4" : undefined} opacity={s.compare ? 0.6 : 1} />
               ))
             : labels.map((_, i) =>
                 series.map((s, j) => (
@@ -275,12 +277,18 @@ export interface RankedRow {
  * Ranked horizontal bars with an optional comparison: a thin marker where the previous value was and
  * a change chip. `total` turns values into shares.
  */
-export function RankedCompare({ rows, top = 10, emptyText, total }: {
+export function RankedCompare({ rows, top = 10, emptyText, total, onPick, picked }: {
   rows: RankedRow[];
   top?: number;
   emptyText?: string;
   total?: number;
+  /** makes each row's label a button (e.g. a drill-down filter); picked rows are shown pressed */
+  onPick?: (key: string) => void;
+  picked?: (key: string) => boolean;
 }) {
+  // "(other)" sums the long tail past the top values (and, for referrers, hosts that couldn't be read): as a
+  // filter it would match only the latter, so it isn't offered as one
+  const pickable = (key: string) => key !== "(other)";
   const [all, setAll] = useState(false);
   if (rows.length === 0) return <div className="chart-empty">{emptyText ?? t("No data in this period")}</div>;
   const sorted = [...rows].sort((a, b) => b.value - a.value);
@@ -290,7 +298,14 @@ export function RankedCompare({ rows, top = 10, emptyText, total }: {
     <div className="hbars">
       {shown.map((r) => (
         <div className="hbar hbar-cmp" key={r.key} title={r.title}>
-          <span className="hbar-label">{r.label}</span>
+          {onPick && pickable(r.key) ? (
+            <button type="button" className={"hbar-label hbar-pick" + (picked?.(r.key) ? " on" : "")} aria-pressed={!!picked?.(r.key)}
+              title={picked?.(r.key) ? t("Remove this filter") : t("Show only this")} onClick={() => onPick(r.key)}>
+              {r.label}
+            </button>
+          ) : (
+            <span className="hbar-label">{r.label}</span>
+          )}
           <span className="hbar-track">
             <span className="hbar-fill" style={{ width: `${(r.value / max) * 100}%` }} />
             {r.prev !== undefined && r.prev > 0 && (
@@ -309,6 +324,107 @@ export function RankedCompare({ rows, top = 10, emptyText, total }: {
           {all ? t("Show fewer") : t("Show all {count}", { count: sorted.length })}
         </button>
       )}
+    </div>
+  );
+}
+
+/**
+ * A weekday × hour grid (rows × 24 columns) on a single-hue sequential scale, with a hover tooltip, row and
+ * hour labels, a scale legend and a table view. `rows` are the row labels, `cells[r][h]` the values.
+ */
+export function Heatmap({ rows, cells, unit, emptyText, step }: {
+  rows: string[];
+  cells: number[][];
+  unit?: string;
+  emptyText?: string;
+  /** a value's colour step 0..5 (0 = none) */
+  step: (n: number, max: number) => number;
+}) {
+  const [table, setTable] = useState(false);
+  const [hover, setHover] = useState<[number, number] | null>(null);
+  const max = Math.max(0, ...cells.flat());
+  const unitText = unit ?? t("clicks");
+  const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
+  const head = (
+    <div className="chart-tools">
+      {max > 0 && (
+        <span className="heat-legend" aria-hidden="true">
+          <span className="muted">{t("fewer")}</span>
+          {[1, 2, 3, 4, 5].map((k) => <span key={k} className={`heat-cell heat-${k}`} />)}
+          <span className="muted">{t("more")}</span>
+        </span>
+      )}
+      <span style={{ flex: 1 }} />
+      <button className="iconbtn" aria-pressed={table} onClick={() => setTable((x) => !x)}>{table ? t("Chart") : t("Table")}</button>
+    </div>
+  );
+  if (max === 0) {
+    return (
+      <div>
+        {head}
+        <div className="chart-empty">{emptyText ?? t("No clicks in this period")}</div>
+      </div>
+    );
+  }
+  if (table) {
+    return (
+      <div>
+        {head}
+        <div className="table-wrap chart-table" dir="ltr">
+          <table className="links">
+            <thead>
+              <tr><th>{t("Hour")}</th>{rows.map((r) => <th key={r}>{r}</th>)}</tr>
+            </thead>
+            <tbody>
+              {Array.from({ length: 24 }, (_, h) => (
+                <tr key={h}>
+                  <td className="mono">{hourLabel(h)}</td>
+                  {rows.map((r, i) => <td key={r} className="tnum">{fmt(cells[i]?.[h] ?? 0)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div>
+      {head}
+      {/* hours run left to right in every language, like the other time axes */}
+      <div className="heat" dir="ltr" role="img"
+        aria-label={t("{unit} by weekday and hour; use the Table button for values", { unit: unitText })}
+        onPointerLeave={() => setHover(null)}>
+        {rows.map((r, i) => (
+          <div className="heat-row" key={r}>
+            <span className="heat-day" dir={dir()}>{r}</span>
+            {Array.from({ length: 24 }, (_, h) => {
+              const n = cells[i]?.[h] ?? 0;
+              const on = hover?.[0] === i && hover?.[1] === h;
+              return (
+                <span key={h} className={`heat-cell heat-${step(n, max)}` + (on ? " hover" : "")}
+                  onPointerEnter={() => setHover([i, h])} title={`${r} ${hourLabel(h)}: ${fmt(n)}`} />
+              );
+            })}
+          </div>
+        ))}
+        <div className="heat-row heat-hours" aria-hidden="true">
+          <span className="heat-day" />
+          {Array.from({ length: 24 }, (_, h) => <span key={h} className="heat-hour">{h % 3 === 0 ? String(h).padStart(2, "0") : ""}</span>)}
+        </div>
+      </div>
+      {/* the hovered cell's readout, under the grid (a floating tip would be clipped by the scroll box) */}
+      <div className="heat-readout" dir={dir()} aria-live="polite">
+        {hover ? (
+          <>
+            <span className={`heat-cell heat-${step(cells[hover[0]][hover[1]], max)}`} />
+            <span>{rows[hover[0]]} · <span dir="ltr">{hourLabel(hover[1])}–{hourLabel((hover[1] + 1) % 24)}</span></span>
+            <span className="tnum">{fmt(cells[hover[0]][hover[1]])} {unitText}</span>
+          </>
+        ) : (
+          <span className="muted">{t("Point at a cell to see its clicks")}</span>
+        )}
+      </div>
     </div>
   );
 }

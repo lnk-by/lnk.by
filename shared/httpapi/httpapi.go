@@ -693,6 +693,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	// (?platform=1, superadmin), over a date range in the viewer's time zone. See docs/ANALYTICS.md.
 	statsScopeRoute(router, "/stats/summary", statsSummary)
 	statsScopeRoute(router, "/stats/totals", statsTotals)
+	// The last hour per minute (live view) and clicks by link age (decay), same scope and filters.
+	statsScopeRoute(router, "/stats/live", statsLive)
+	statsScopeRoute(router, "/stats/decay", statsDecay)
 	// The same scope as granular rows (links, daily, hourly, breakdowns) as CSV, JSON or a ZIP of CSVs.
 	statsScopeRoute(router, "/stats/export", statsExport)
 	// Where the visits of a router or a landing page went: entries, each exit, no exit (docs/FLOWS.md).
@@ -1728,6 +1731,23 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 	return q, level, true
 }
 
+// statsFilters reads the drill-down filters (?filter=dim:value, repeated; docs/ANALYTICS.md) into s. An
+// unknown dimension or a malformed filter is a 400; filters need the breakdowns, so statsLevel 3 (403
+// below). ok=false: the response was written.
+func statsFilters(c *gin.Context, s *stats.Scope, level int) bool {
+	f, err := stats.ParseFilters(c.QueryArray("filter"))
+	if err != nil {
+		abort(c, http.StatusBadRequest, err.Error())
+		return false
+	}
+	if len(f) > 0 && level < 3 {
+		abort(c, http.StatusForbidden, "your plan's statistics do not include filtering by breakdowns")
+		return false
+	}
+	s.Filters = f
+	return true
+}
+
 // statsScope reads the narrowing of a stats scope: ?campaign=<uuid>|none and ?keys=a,b (at most
 // maxSummaryKeys), within org (nil = the platform).
 func statsScope(c *gin.Context, org *uuid.UUID) (stats.Scope, bool) {
@@ -1779,11 +1799,22 @@ func statsTotals(c *gin.Context, org *uuid.UUID) {
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {
 	q, level, ok := statsQuery(c, org)
-	if !ok {
+	if !ok || !statsFilters(c, &q.Scope, level) {
 		return
 	}
 	if top, err := strconv.Atoi(c.Query("top")); err == nil && top > 0 {
 		q.TopLinks = min(top, 1000)
+	}
+	// one breakdown over time (level 3; below it the summary has no series, as it has no breakdowns)
+	if dim := c.Query("series"); dim != "" {
+		if !stats.IsDim(dim) {
+			abort(c, http.StatusBadRequest, fmt.Sprintf("unknown series dimension %q", dim))
+			return
+		}
+		q.Series = dim
+		if n, err := strconv.Atoi(c.Query("seriesTop")); err == nil {
+			q.SeriesTop = n
+		}
 	}
 	out, err := stats.Summarize(c.Request.Context(), q, level)
 	respond(c, http.StatusOK, out, err)

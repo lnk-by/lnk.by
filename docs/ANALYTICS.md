@@ -176,6 +176,9 @@ of them are exact.
 Comparison needs no extra endpoint: the UI requests the summary once per series (current + previous period, or up
 to 5 links/campaigns).
 
+Drill-down filters (`filter=dim:value`), one breakdown over time (`series=<dim>`), `GET /stats/live` and
+`GET /stats/decay`: see "More analytics" below.
+
 `GET /shorturls/:id/stats` stays (CSV export, compatibility).
 
 `GET /stats/flows/{router|page}/{id}` (same org/platform scope, range, zone, history clamp and level gating; no
@@ -250,6 +253,91 @@ don't add up: a person who clicked two links, or on two days, is in both rows.
 `table=…`), `format=zip` (a CSV per allowed table). Rows are streamed; `statsHistoryDays` clamps `from` as in the
 summary. The dashboard's Export menu offers each, for the period and scope on screen; it replaces the link page's
 old all-time CSV and summary-JSON buttons (the per-link `GET /shorturls/:id/stats?format=csv` endpoint remains).
+
+## More analytics (branch `feature/analytics-more`, December 2026)
+
+Four additions the raw click log (docs/CLICK_EVENTS.md) made possible. All of them go through the one query layer
+(`shared/service/stats/query.go`, `clicksCTE`), so a future rollup can still slot in behind it. No rollup, cache
+or new index: raw queries on the `(org_id, ts)` / `(key, ts)` indexes are fine below ~10M kept rows (product
+decision). No migration. Bots are excluded everywhere (counted apart in `bots` where shown).
+
+### 1. Drill-down filters
+
+- **API**: `filter=dim:value`, repeatable, on `/stats/summary`, `/stats/export`, `/stats/live` and `/stats/decay`.
+  Dimensions are ANDed, values of one dimension ORed (`filter=country:DE&filter=country:FR&filter=device:mobile`).
+  Dimensions: referrer, country, device, os, browser, source (`link`|`qr`), qr, ref, utm_source, utm_medium,
+  utm_campaign. The value is everything after the first colon. At most 20 filters, values up to 100 characters.
+- **Safety**: the dimension must be a key of `dimExprs` (`stats/filter.go`): an unknown one is a 400. Each filtered
+  dimension adds a fixed, whitelisted condition `('<dim>:' || COALESCE(<expr>, '')) = ANY($8::text[])`; every value
+  travels in that one bind parameter (`clickArgs` always passes `$8`, NULL without filters). No SQL is built from
+  request text; tests send SQL-looking dimensions (400) and values (matched as data, 0 clicks).
+- **Gating**: filters need statsLevel 3 (403 below), as the breakdowns they come from.
+- **Visitors**: the visitor counts of a filtered view count the filtered clicks; "returning" still looks for an
+  earlier sighting anywhere in the scope (a visitor who first came from x.com and now from Google is returning).
+- **UI**: in every breakdown panel (referrers, sources and tags, countries, devices/OS/browsers) a value is a
+  button: clicking it narrows the whole dashboard (tiles, both time charts, the other breakdowns, the map, top
+  links/campaigns on the Analytics page, the comparison series, compare items, live, decay, and the Export menu).
+  Active filters are chips above the charts ("Showing only Country: Germany or France and Device: Mobile"), each
+  removable, plus "Clear filters". They are kept in the page URL as `?f=dim:value` (repeated), so a filtered view
+  can be shared or reloaded; a plan below level 3 ignores them. Same on the single-link and campaign pages (they
+  share `StatsDashboard`). Helpers: `web/src/lib/statsFilters.ts` (tested).
+
+### 2. Any breakdown over time
+
+- **API**: `/stats/summary?series=<dim>&seriesTop=5` (1..10, default 5) adds `series`: `{dim, values, totals,
+  byDay, byHourDate?}`, the top values per local date in the viewer's zone, the rest summed into `(other)`
+  (listed last). `byHourDate` (value → date → [24]) only for ranges shorter than 7 days, to keep the response
+  small. Only the requested dimension is returned. statsLevel 3 (omitted below); unknown dimension → 400.
+- **UI**: "Breakdown over time" card with a dimension picker: the top 5 as lines (series colours 1–5) and "Other"
+  as a dashed grey line; per hour on 1–2 day ranges, per day, or per week, like "Clicks over time". Legend, hover
+  tooltip, table view. It is fetched by its own request (`top=1`), so switching the dimension doesn't reload the
+  page; it respects the filters and zone.
+
+### 3. Weekday × hour heatmap
+
+- No new endpoint: computed in the browser from the summary's `byHourDate` (local date → 24 hours, already in the
+  viewer's zone and already filtered), so it is exact and costs nothing. statsLevel 3 (as `byHourDate`).
+- 7×24 grid, single-hue sequential scale (series-1 mixed into the surface in 5 steps on a square-root scale; empty
+  hours in the track grey), legend "fewer … more", a readout of the hovered cell under the grid, a title per
+  cell, and a table view (hours × weekdays). The week starts as in the viewer's locale (`Intl.Locale` week info,
+  with a region table fallback: Hebrew/US Sunday, Russian/UK Monday). Hours run left to right in every
+  language, like the other time axes; day names are localized. Helpers: `web/src/lib/heatmap.ts` (tested).
+
+### 4. Live view and link decay
+
+- **`GET /stats/live`** (scope + filters, no range): `{from, minutes[60], total, bots}`: the last 60 minutes
+  per minute, the last entry being the current minute. The range is the last hour only (`ts >= now-59min`), so
+  Postgres prunes to the current partition (and the previous one in a month's first hour). `Cache-Control:
+  no-store`. The dashboard polls every 20 s while the tab is visible, pauses on `visibilitychange` and refreshes
+  at once when shown again: a "Last hour" tile (with a paused state) and a "Live" per-minute bar chart in the
+  viewer's zone.
+- **`GET /stats/decay`** (scope, range, zone, filters; `maxAge` 1..365, default 90): human clicks in the range
+  (history-clamped) by whole days (24 h) between `shorturl.created_at` and the click, summed over the scope's
+  links: `{from, to, tz, historyFrom?, maxAge, byAge[maxAge+1], older, total, links}`. A click logged before its
+  link's `created_at` counts as age 0. For one link (`keys=<key>`, the link page) it is that link's own curve.
+  - `since=created` (the card's default, "Since creation"): the range becomes the last 365 days (then the
+    history clamp) and only links **created** inside it count, so each is followed from its day 0 — no link's
+    launch days are cut off by the page's period. `young` (links younger than `maxAge` days, which have no tail
+    yet) is reported; the card warns that they make the curve fall faster. "Selected period" keeps the old
+    meaning (the period's clicks at whatever age their link had).
+- **Half-life** (UI, `web/src/lib/decay.ts`, tested): the smallest age by which half of the window's clicks
+  (ages 0..maxAge, `older` excluded) had happened, shown as "half of these clicks came within N days of the
+  link's creation". The card toggles per-day clicks / cumulative %.
+- **Gating**: the live view needs statsLevel 3 (per-minute detail, finer than level 3's hours, and a reason to
+  upgrade during a launch); decay needs 2 (a day-resolution series). Filters on either need 3. Superadmin and the
+  platform view are unlimited.
+- **Map**: countries with clicks are clickable (toggle the country filter, like the list); filtered countries are
+  drawn in coral with an outline. The list stays the keyboard way to pick.
+- **"Other"** (`(other)`: the long tail past a breakdown's top values, and referrers without a readable host) is
+  shown but not clickable: as a filter it would match only the latter.
+
+### Open items
+
+- Since-creation decay still counts young links in their early days only (reported as `young`); a per-age
+  average over links old enough to reach that age would remove the bias, if it ever matters.
+- Breakdown over time is lines only; a stacked-area option was not built.
+- Not opened in a browser on this branch (type-checked, unit-tested, built): the layout of the new cards, the
+  heatmap in Hebrew and dark mode want a visual check.
 
 ## Notes from the implementation
 
