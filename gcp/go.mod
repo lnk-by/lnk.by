@@ -1,3 +1,3 @@
 module github.com/lnk.by/gcp
 
-go 1.25.12
+go 1.27.5

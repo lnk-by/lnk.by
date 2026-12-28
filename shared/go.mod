@@ -1,6 +1,6 @@
 module github.com/lnk.by/shared
 
-go 1.26.0
+go 1.27.5
 
 require github.com/gofrs/uuid v4.4.0+incompatible
 
