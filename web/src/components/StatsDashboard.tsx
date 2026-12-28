@@ -97,6 +97,8 @@ type ClickDim = "source" | "qr" | "ref" | "utm_source" | "utm_medium" | "utm_cam
 const CLICK_DIMS: ClickDim[] = ["source", "qr", "ref", "utm_source", "utm_medium", "utm_campaign"];
 const LINE_DIMS: ClickDim[] = [...CLICK_DIMS, "visitors"];
 const dimName = (d: ClickDim) => (d === "source" ? t("Link or QR") : d === "qr" ? t("QR code") : d === "visitors" ? t("Visitors") : d);
+// "2026-12-27", or "2026-12-01 → 2026-12-27"
+const spanText = (r: { from: string; to: string }) => (r.from === r.to ? r.from : `${r.from} → ${r.to}`);
 const visitorLabel = (v: string) => (v === "returning" ? t("Returning visitors") : t("Unique visitors"));
 // the link parameter a breakdown comes from
 const dimParam = (d: ClickDim) => (d === "ref" ? "?ref= / ?via=" : `?${d}=`);
@@ -357,6 +359,12 @@ export function StatsDashboard({
   // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
   const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
+  // nothing in the selected period but something in the compared one: only the faded comparison is visible
+  const emptyNote = cmpRange && prev && cur && !multi && cur.total === 0 && prev.total > 0 ? (
+    <div className="muted" style={{ fontSize: 12.5, marginTop: 6 }}>
+      {t("No clicks in this period. The faded marks show the compared period, {period}.", { period: spanText(cmpRange) })}
+    </div>
+  ) : null;
   // visitor codes live one counting period: say which, and that a range across periods counts a person per period
   const periods = [...new Set((cur?.visitorPeriods ?? []).map((p) => p.period))];
   const dailyOnly = periods.length > 0 && periods.every((p) => p === "day");
@@ -415,16 +423,28 @@ export function StatsDashboard({
         );
       })}
       {cmpRange && prev && "all" in lines && (
-        <span className="chart-legend-item line-cmp">
-          <svg width="18" height="10" aria-hidden="true">
-            {bars ? (
-              <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} opacity={0.35} />
-            ) : (
-              <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
-            )}
-          </svg>
-          {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")}
-        </span>
+        <>
+          <span className="chart-legend-item line-cmp">
+            <svg width="18" height="10" aria-hidden="true">
+              {bars ? (
+                <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} />
+              ) : (
+                <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" />
+              )}
+            </svg>
+            {t("This period")} <span dir="ltr">{spanText(range)}</span>
+          </span>
+          <span className="chart-legend-item line-cmp">
+            <svg width="18" height="10" aria-hidden="true">
+              {bars ? (
+                <rect x="2" y="1" width="14" height="8" rx="2" fill={`var(--series-${lines.all})`} opacity={0.35} />
+              ) : (
+                <line x1="1" y1="5" x2="17" y2="5" stroke={`var(--series-${lines.all})`} strokeWidth="2" strokeDasharray="4 3" opacity={0.6} />
+              )}
+            </svg>
+            {view.compare === "year" && !bars ? t("A year earlier") : t("Compared period")} <span dir="ltr">{spanText(cmpRange)}</span>
+          </span>
+        </>
       )}
     </div>
   );
@@ -565,6 +585,7 @@ export function StatsDashboard({
               {teaser && <LockOverlay note={t("These lines are available on a higher plan")} />}
             </div>
           )}
+          {emptyNote}
         </div>
       </Gated>
 
@@ -580,6 +601,7 @@ export function StatsDashboard({
               legend={showPicks ? linePicks(true) : undefined}
             />
           )}
+          {emptyNote}
         </div>
       </Gated>
 

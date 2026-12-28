@@ -244,7 +244,11 @@ export function SeriesChart({
         </svg>
         {hover !== null && (
           <div className="chart-tip" dir={dir()} style={{ left: tipLeft ? undefined : hx + 12, right: tipLeft ? width - hx + 12 : undefined }}>
-            <div className="chart-tip-head">{labels[hover]}</div>
+            <div className="chart-tip-head">
+              {labels[hover]}
+              {/* with a comparison, the x labels are the current period's: say so (compare rows carry their own) */}
+              {series.some((s) => s.compare && s.pointLabels) && <span className="muted"> · {t("this period")}</span>}
+            </div>
             {series.map((s) => (
               <div key={s.id} className="chart-tip-row">
                 <span className="chart-tip-swatch" style={{ background: color(s), opacity: s.compare ? 0.6 : 1 }} />
