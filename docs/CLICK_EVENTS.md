@@ -106,8 +106,8 @@ Operations:
 * On AWS the lambda `aws/stats/retention` runs the same job once per invocation, on an EventBridge
   schedule of `rate(1 day)` (deploy it with "🧹 Click retention lambda" in Manage Application). Its
   archive is the GitHub environment variable `CLICK_ARCHIVE` (`s3://bucket/prefix/`). Use a private
-  bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda role
-  GetObject/PutObject on that prefix. Unset, the months of unlimited-history plans are kept.
+  bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda's own role
+  GetObject/PutObject on that prefix (docs/AWS_IAM.md). Unset, the months of unlimited-history plans are kept.
 
 ## Visitors (unique and returning)
 

@@ -279,6 +279,17 @@ jobs:
         aws lambda remove-permission --function-name "$out_name" --statement-id allow-eventbridge-schedule
         set -e
 
+    - name: Remove Lambda Role
+      if: ${{ endsWith(inputs.operation, 'Remove') && inputs.manage == 'Lambda' }}
+      run: |
+        set +e
+        role="${out_name}_role"
+        aws iam detach-role-policy --role-name "$role" \
+          --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+        aws iam delete-role-policy --role-name "$role" --policy-name access
+        aws iam delete-role --role-name "$role"
+        set -e
+
     - name: Checkout
       uses: actions/checkout@v4
       if: ${{ endsWith(inputs.operation, 'Deploy') }}
@@ -307,6 +318,76 @@ jobs:
         mkdir -p mmdb
         tar --strip-components=1 -xzf GeoLite2-Country.tar.gz -C mmdb
 
+
+    - name: Config Lambda Role
+      # Each lambda runs under its own role, <function>_role, holding only what that lambda calls: logs and
+      # VPC networking for all, plus the table below. Re-created idempotently on every deploy, so a change
+      # here (or to an archive variable) reaches the role. Replaces the formerly shared LAMBDA_MANAGER role.
+      if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' }}
+      run: |
+        set -e
+        role="${out_name}_role"
+        trust='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"lambda.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+        if aws iam get-role --role-name "$role" > /dev/null 2>&1; then
+          aws iam update-assume-role-policy --role-name "$role" --policy-document "$trust"
+        else
+          echo "🔧 Creating role $role"
+          aws iam create-role --role-name "$role" --assume-role-policy-document "$trust" \
+            --description "lnk.by lambda $out_name" > /dev/null
+        fi
+        # CloudWatch logs and the network interfaces of a lambda in the VPC
+        aws iam attach-role-policy --role-name "$role" \
+          --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+
+        stmts='[]'
+        allow() { # allow <actions JSON> <resource>
+          stmts=$(echo "$stmts" | jq --argjson a "$1" --arg r "$2" '. + [{Effect: "Allow", Action: $a, Resource: $r}]')
+        }
+        prefix_arn() { # s3://bucket/prefix/ → arn:aws:s3:::bucket/prefix*
+          local b p
+          b=$(echo "$1" | sed -E 's|^s3://([^/]+).*|\1|')
+          p=$(echo "$1" | sed -E 's|^s3://[^/]+/?||')
+          echo "arn:aws:s3:::${b}/${p}*"
+        }
+        case "$out_name" in
+          aws_redirect)
+            # records each click by invoking the stats lambda
+            allow '["lambda:InvokeFunction"]' "arn:aws:lambda:$AWS_REGION:$AWS_ACCOUNT_ID:function:aws_stats_record"
+            ;;
+          aws_api|aws_preview_refresh)
+            # the page store (PAGE_STORE=s3): landing pages and link-preview images
+            allow '["s3:ListBucket"]' "arn:aws:s3:::$S3_BUCKET"
+            allow '["s3:GetObject","s3:PutObject","s3:DeleteObject"]' "arn:aws:s3:::$S3_BUCKET/*"
+            # the API serves the archived audit months to the superadmin (docs/AUDIT.md)
+            if [[ "$out_name" == "aws_api" && -n "$AUDIT_ARCHIVE" ]]; then
+              allow '["s3:GetObject"]' "$(prefix_arn "$AUDIT_ARCHIVE")"
+            fi
+            ;;
+          aws_template_list|aws_template_retrieve)
+            allow '["s3:ListBucket"]' "arn:aws:s3:::$S3_BUCKET"
+            allow '["s3:GetObject"]' "arn:aws:s3:::$S3_BUCKET/*"
+            ;;
+          aws_stats_retention)
+            # writes the archive files and reads them back to verify them (docs/CLICK_EVENTS.md)
+            if [[ -n "$CLICK_ARCHIVE" ]]; then
+              allow '["s3:GetObject","s3:PutObject"]' "$(prefix_arn "$CLICK_ARCHIVE")"
+            fi
+            ;;
+          aws_audit_job)
+            if [[ -n "$AUDIT_ARCHIVE" ]]; then
+              allow '["s3:GetObject","s3:PutObject"]' "$(prefix_arn "$AUDIT_ARCHIVE")"
+            fi
+            ;;
+        esac
+        if [[ $(echo "$stmts" | jq length) -gt 0 ]]; then
+          jq -n --argjson s "$stmts" '{Version: "2012-10-17", Statement: $s}' > role-policy.json
+          aws iam put-role-policy --role-name "$role" --policy-name access --policy-document file://role-policy.json
+          rm -f role-policy.json
+        else
+          aws iam delete-role-policy --role-name "$role" --policy-name access > /dev/null 2>&1 || true
+        fi
+        echo "🔐 $role: logs + VPC; $(echo "$stmts" | jq -r 'if length == 0 then "nothing else" else map("\(.Action | join(",")) on \(.Resource)") | join("; ") end')"
+        echo "LAMBDA_ROLE_ARN=$(aws iam get-role --role-name "$role" --query Role.Arn --output text)" >> "$GITHUB_ENV"
 
     - name: Deploy Lambda
       if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' }}
@@ -364,6 +445,25 @@ jobs:
           aws lambda wait function-updated --function-name "$out_name"
         }
 
+        # with_role_retry runs an aws command, retrying while a just-created role can't be assumed yet
+        # (IAM is eventually consistent: a few seconds).
+        with_role_retry() {
+          local i
+          for i in $(seq 1 12); do
+            if "$@" > /dev/null 2> aws-err.txt; then
+              rm -f aws-err.txt
+              return 0
+            fi
+            if grep -q "cannot be assumed\|role defined for the function" aws-err.txt && [[ $i -lt 12 ]]; then
+              echo "… the role isn't usable yet, retrying"
+              sleep 5
+            else
+              cat aws-err.txt
+              return 1
+            fi
+          done
+        }
+
         echo "🔧 Checking if Lambda exists..."
         set +e
         aws lambda get-function --function-name "$out_name" >/dev/null 2>&1
@@ -375,6 +475,11 @@ jobs:
           aws lambda update-function-code --function-name "$out_name" --zip-file "fileb://${out_name}.zip" > /dev/null
           # the configuration can't change while the code update is in progress
           aws lambda wait function-updated --function-name "$out_name"
+          if [[ "$(aws lambda get-function-configuration --function-name "$out_name" --query Role --output text)" != "$LAMBDA_ROLE_ARN" ]]; then
+            echo "🔧 Moving $out_name to its own role"
+            with_role_retry aws lambda update-function-configuration --function-name "$out_name" --role "$LAMBDA_ROLE_ARN"
+            aws lambda wait function-updated --function-name "$out_name"
+          fi
           configure_env
           echo "✅ Lambda update complete."
           exit 0
@@ -382,8 +487,6 @@ jobs:
 
         echo "Lambda does not exist. Creating Lambda..."
         echo environment=${{ inputs.environment }}
-
-        LAMBDA_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/LAMBDA_MANAGER"
 
         # The API lambda runs the whole router (gin + all services), so give it more memory.
         memory=128
@@ -406,7 +509,7 @@ jobs:
           timeout=900
         fi
 
-        aws lambda create-function \
+        with_role_retry aws lambda create-function \
           --function-name "$out_name" \
           --runtime provided.al2 \
           --role "$LAMBDA_ROLE_ARN" \
@@ -557,73 +660,4 @@ jobs:
           --principal lambda.amazonaws.com \
           --source-arn "arn:aws:lambda:$AWS_REGION:$AWS_ACCOUNT_ID:function:aws_redirect"
         set -e
-
-        aws iam put-role-policy \
-          --role-name LAMBDA_MANAGER \
-          --policy-name AllowInvokeRecordStatistics \
-          --policy-document "{
-            \"Version\": \"2012-10-17\",
-            \"Statement\": [
-              {
-                \"Effect\": \"Allow\",
-                \"Action\": \"lambda:InvokeFunction\",
-                \"Resource\": \"arn:aws:lambda:$AWS_REGION:$AWS_ACCOUNT_ID:function:$out_name\"
-              }
-            ]
-          }"
-
-    - name: Config Archive Access
-      # The click and audit jobs write their archive files and read them back to verify them
-      # (docs/CLICK_EVENTS.md, docs/AUDIT.md); each gets GetObject/PutObject on its own prefix.
-      # The lambdas share the LAMBDA_MANAGER role, so the policy (named per archive) is the same whichever
-      # deploys first; the API needs the audit one to serve the archived files.
-      if: ${{ endsWith(inputs.operation, 'Deploy') && ((env.lambda_path == 'aws/stats/retention' && env.CLICK_ARCHIVE != '') || ((env.lambda_path == 'aws/audit/job' || env.lambda_path == 'aws/api') && env.AUDIT_ARCHIVE != '')) }}
-      run: |
-        set -e
-        archive="$CLICK_ARCHIVE"
-        policy=AllowClickArchive
-        if [[ "$lambda_path" != "aws/stats/retention" ]]; then
-          archive="$AUDIT_ARCHIVE"
-          policy=AllowAuditArchive
-        fi
-        bucket=$(echo "$archive" | sed -E 's|^s3://([^/]+).*|\1|')
-        prefix=$(echo "$archive" | sed -E 's|^s3://[^/]+/?||')
-        aws iam put-role-policy \
-          --role-name LAMBDA_MANAGER \
-          --policy-name "$policy" \
-          --policy-document "{
-            \"Version\": \"2012-10-17\",
-            \"Statement\": [
-              {
-                \"Effect\": \"Allow\",
-                \"Action\": [\"s3:GetObject\", \"s3:PutObject\"],
-                \"Resource\": \"arn:aws:s3:::${bucket}/${prefix}*\"
-              }
-            ]
-          }"
-
-    - name: Config S3 Access
-      if: ${{ endsWith(inputs.operation, 'Deploy') && (startsWith(env.lambda_path, 'aws/template') || startsWith(env.lambda_path, 'aws/landingpage')) }}
-      run: |
-        set +e
-        aws iam put-role-policy \
-          --role-name LAMBDA_MANAGER \
-          --policy-name AllowS3Access \
-          --policy-document "{
-            \"Version\": \"2012-10-17\",
-            \"Statement\": [
-              {
-                \"Effect\": \"Allow\",
-                \"Action\": \"s3:ListBucket\",
-                \"Resource\": \"arn:aws:s3:::${S3_BUCKET}\"
-              },
-              {
-                \"Effect\": \"Allow\",
-                \"Action\": [
-                  \"s3:GetObject\",
-                  \"s3:PutObject\"
-                ],
-                \"Resource\": \"arn:aws:s3:::${S3_BUCKET}/*\"
-              }
-            ]
-          }"
+        # the redirect lambda's right to invoke it is in aws_redirect_role (Config Lambda Role)

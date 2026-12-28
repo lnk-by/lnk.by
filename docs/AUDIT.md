@@ -157,7 +157,7 @@ failure). On AWS the lambda `aws/audit/job` runs it once per invocation on an Ev
 schedule (deploy it with "📜 Audit-log job lambda" in Manage Application). There `AUDIT_ARCHIVE` is a GitHub
 environment variable, meant for a private bucket (the deployment's `S3_BUCKET` is publicly readable). The
 deploy passes it to the job and to the API lambda (which serves the archived files to the superadmin) and
-grants the shared lambda role GetObject/PutObject on its prefix. Each run, idempotently:
+grants the job's role GetObject/PutObject and the API's GetObject on its prefix (docs/AWS_IAM.md). Each run, idempotently:
 
 1. creates the current and the next 2 months' partitions (entries also create theirs on demand);
 2. purges deleted organizations' entries after `AUDIT_DELETED_ORG_DAYS` (default 90);
