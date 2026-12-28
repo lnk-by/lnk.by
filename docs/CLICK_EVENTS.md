@@ -53,7 +53,7 @@ Decisions (December 2026):
   rollup can be put behind it later without changing the API or the UI (designed, deferred: see "Hourly
   rollup (deferred)").
 * **B. Lifetime totals survive retention.** Before a month's partition is dropped, its clicks are added to
-  `shorturl.archived_clicks`. Lifetime totals and total limits are `archived_clicks + count(*)`. The
+  `shorturl.archived_clicks`. Lifetime totals are `archived_clicks + count(*)`; total limits are `archived_clicks + count(*) FILTER (NOT bot)` (see "Click limits and bots"). The
   redirect still writes one `INSERT`.
 * **C. Retention per plan, enforced on read.** Months are kept as long as the longest finite plan needs
   (`statsHistoryDays` + 30 days grace, at least 30). A shorter plan is enforced when stats are read:
@@ -71,7 +71,7 @@ Schema (`shared/db/migrations/0045_click_events.sql`, mirrored in `create.sql`):
 | `ts` | partition key (monthly partitions `click_event_yYYYYmMM`) |
 | `key` | the short link (the `shorturl` primary key) |
 | `org_id` | the link's organization, read from `shorturl` at insert time |
-| `bot` | bots are stored too: they count for limits and are shown separately |
+| `bot` | bots are stored too: they are shown separately and don't count against click limits |
 | `country`, `referrer`, `device`, `os`, `browser` | normalized as before (`ClickOf`); the referrer is a host |
 | `qr` | a QR scan's ref; a ref not registered on the link is stored as `(unknown)`; NULL = not a QR scan |
 | `ref`, `utm_source`, `utm_medium`, `utm_campaign` | visitor-supplied tags, sanitized and bounded to 64 characters |
@@ -93,9 +93,35 @@ Differences from the proposal:
   clicks, not with distinct values, and the summary still folds the long tail into `(other)` past the top
   100 values.
 * **Limits.** `RetrieveValidSQL` counts rows only for the limits that are set. An unset limit is
-  `2147483647`, so a common redirect reads no click rows. The day and hour are UTC.
+  `2147483647`, so a common redirect reads no click rows. The day and hour are UTC. Only human rows
+  count (see "Click limits and bots").
 * **Partitions on demand.** The click job keeps two months ahead. If an insert still finds no partition
   (on AWS, where the job doesn't run), `Process` creates it and retries.
+
+### Click limits and bots
+
+A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored as `2147483647`) count
+**human clicks only** (`NOT bot`), so a limit agrees with what Analytics shows (Analytics excludes bots).
+
+* **Bots never use up a limit**, but **once humans have used a limit up, the link stops for everyone**,
+  bots included: the redirect answers 429 whatever the user agent. A bot on a link with one click left
+  is let through and doesn't fire `link.limit_reached` (`notifyStmts` publishes nothing for a bot click).
+* **The 429 text** comes in the visitor's language (Accept-Language; en/ru/he, `limitMessages` in
+  `shorturl`, the same pick as the password page until server i18n lands). The longest wait wins: total
+  (no `Retry-After`), then day (until UTC midnight), then hour.
+* **`archived_clicks` includes bots.** When retention drops a month it folds `count(*)` of the month into
+  `archived_clicks`, bots and humans together. The total limit of a link older than the retention window
+  therefore counts the dropped months' bots too, which can only make it stop earlier, never later. Months
+  are kept for the longest plan history + 30 days, so this only touches long-lived links with a lifetime
+  limit. Splitting it (an `archived_human_clicks` column) needs a migration and isn't worth it now; add
+  it with the next migration that touches `shorturl` if anyone notices.
+* **Cost.** `NOT bot` isn't in the `(key, ts)` index, so the count reads the heap rows of the period (it
+  mostly did already: recent partitions aren't all-visible). A partial index `(key, ts) WHERE NOT bot`
+  would restore index-only scans if a limit check ever shows up in latency; not needed at today's volume.
+* **Usage in the UI.** `GET /stats/totals` returns `limits: {key: {total?, day?, hour?: {used, limit}}}`
+  for the links of the scope that have a limit, counted the same way (`stats.LimitUsages`, one query). The
+  Links list shows a "Limit reached" badge and the editor "312 of 1,000 clicks used". It is the link's own
+  setting, not a statistic, so every plan gets it, whatever its `statsLevel`.
 
 Operations:
 

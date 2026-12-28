@@ -28,8 +28,8 @@ type Stats struct {
 	ByCountry  map[string]int   `json:"byCountry"`  // ISO country / "UNKNOWN" -> clicks
 }
 
-// Retrieve returns the lifetime click statistics of a short-URL key, every click counted (bots too, as
-// the click limits count them), from click_event. Days and hours are UTC; byHour is the hour-of-day
+// Retrieve returns the lifetime click statistics of a short-URL key, every click counted (bots too; the
+// click limits count humans only, see LimitUsages), from click_event. Days and hours are UTC; byHour is the hour-of-day
 // histogram summed across days. Total is lifetime: it adds the clicks of months already dropped
 // (archived_clicks). The series and breakdowns count clicks from since on (the plan's history; zero = all
 // that are kept); Total counts the earlier ones too. A key that isn't a link is ErrNotFound.

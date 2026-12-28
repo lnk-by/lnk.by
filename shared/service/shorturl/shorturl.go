@@ -202,6 +202,9 @@ func (u *ShortURL) Validate() error {
 		return fmt.Errorf("the target URL is longer than %d characters", MaxTargetLen)
 	}
 
+	if u.TotalLimit < 0 || u.DailyLimit < 0 || u.HourlyLimit < 0 {
+		return errors.New("a click limit can't be negative (0 = no limit)")
+	}
 	// A zero limit means "unset"; treat it as unlimited. Applied here (rather than
 	// only on create) so an update that omits a limit does not zero it out.
 	if u.TotalLimit == 0 {
@@ -300,19 +303,20 @@ var (
 	// the default).
 	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int)")
 	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
-	// The limits come back as what is left: the limit minus the clicks counted in click_event (the
-	// lifetime total adds the clicks of dropped months, archived_clicks). Days and hours are UTC. A limit
-	// that isn't set (noLimit) is not counted, so the common redirect reads no click rows at all.
+	// The limits come back as what is left: the limit minus the human clicks counted in click_event (bots
+	// never use up a limit, so a limit matches what Analytics shows; the lifetime total adds the clicks of
+	// dropped months, archived_clicks, which include bots: see docs/CLICK_EVENTS.md). Days and hours are
+	// UTC. A limit that isn't set (noLimit) is not counted, so the common redirect reads no click rows.
 	RetrieveValidSQL = service.RetrieveSQL[*ShortURL](`
 		SELECT
 			u.key, is_custom, target, u.valid_from, u.valid_until, campaign_id, organization_id, customer_id, status,
 			u.total_limit - CASE WHEN u.total_limit = ` + noLimit + ` THEN 0
-				ELSE u.archived_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key) END AS total_limit,
+				ELSE u.archived_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot) END AS total_limit,
 			u.daily_limit - CASE WHEN u.daily_limit = ` + noLimit + ` THEN 0
-				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key
+				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
 				      AND c.ts >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS daily_limit,
 			u.hourly_limit - CASE WHEN u.hourly_limit = ` + noLimit + ` THEN 0
-				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key
+				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
 				      AND c.ts >= date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS hourly_limit,
 			u.landing_page_id,
 			u.router_id,
@@ -709,39 +713,66 @@ func insert(ctx context.Context, url *ShortURL) (*ShortURL, error) {
 	return service.CreateRecord(ctx, CreateSQL, url, 0)
 }
 
-func GetLimitExceededMessage(url *ShortURL) (string, int) {
-	t := time.Now()
+// limitMessages are the visitor-facing texts of a refused click (429), in the languages the web app ships.
+// Like the password page (linkpassword), they pick a language from Accept-Language until server-side i18n
+// (docs/I18N.md, phase I8) lands.
+var limitMessages = map[string]map[string]string{
+	"en": {
+		LimitTotal: "Total limit of this URL is exceeded",
+		LimitDay:   "Daily limit of this URL is exceeded. Try again tomorrow",
+		LimitHour:  "Hourly limit of this URL is exceeded. Try again at the beginning of the next hour",
+	},
+	"ru": {
+		LimitTotal: "Лимит переходов по этой ссылке исчерпан",
+		LimitDay:   "Дневной лимит переходов по этой ссылке исчерпан. Попробуйте завтра",
+		LimitHour:  "Часовой лимит переходов по этой ссылке исчерпан. Попробуйте в начале следующего часа",
+	},
+	"he": {
+		LimitTotal: "מכסת הכניסות לקישור זה נוצלה",
+		LimitDay:   "המכסה היומית של קישור זה נוצלה. נסו שוב מחר",
+		LimitHour:  "המכסה השעתית של קישור זה נוצלה. נסו שוב בתחילת השעה הבאה",
+	},
+}
 
-	limitExceeded := ""
-	var retryAfter int
-	if url.TotalLimit <= 0 {
-		limitExceeded = "Total limit of this URL is exceeded"
-		retryAfter = -1
+// Limit periods, as LimitsUsedUp reports them and limitMessages keys them.
+const (
+	LimitTotal = "total"
+	LimitDay   = "day"
+	LimitHour  = "hour"
+)
+
+// GetLimitExceededMessage says why the redirect refuses a click whose link (as RetrieveValidSQL reads it:
+// limits are what is left) has a limit used up, in the visitor's language (an Accept-Language header),
+// and the seconds until it may succeed (-1: never, the lifetime total). "" = not refused. The longest wait
+// wins: total, then day, then hour. Days and hours are UTC, as the limits count them.
+func GetLimitExceededMessage(url *ShortURL, acceptLanguage string) (string, int) {
+	t := time.Now().UTC()
+	msgs := limitMessages[linkpassword.PickLanguage(acceptLanguage)]
+	switch {
+	case url.TotalLimit <= 0:
+		return msgs[LimitTotal], -1
+	case url.DailyLimit <= 0:
+		return msgs[LimitDay], seconds(time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC))
+	case url.HourlyLimit <= 0:
+		return msgs[LimitHour], seconds(t.Truncate(time.Hour).Add(time.Hour))
 	}
-	if url.DailyLimit <= 0 {
-		limitExceeded = "Daily limit of this URL is exceeded. Try again tomorrow"
-		retryAfter = seconds(time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location()))
-	}
-	if url.HourlyLimit <= 0 {
-		limitExceeded = "Daily limit of this URL is exceeded. Try again at the beginning of the next hour"
-		retryAfter = seconds(t.Truncate(time.Hour).Add(time.Hour))
-	}
-	return limitExceeded, retryAfter
+	return "", 0
 }
 
 // LimitsUsedUp lists the click limits ("total", "day", "hour") that the click being redirected uses up:
 // the link, as read by the redirect (limits are what is left), has exactly one click left in them. It
-// is how link.limit_reached is published once per period instead of on every refused click.
+// is how link.limit_reached is published once per period instead of on every refused click. Only a human
+// click uses a limit up: stats skips the report for a bot (bots don't count against limits).
 func LimitsUsedUp(url *ShortURL) []string {
 	var out []string
 	if url.TotalLimit == 1 {
-		out = append(out, "total")
+		out = append(out, LimitTotal)
 	}
 	if url.DailyLimit == 1 {
-		out = append(out, "day")
+		out = append(out, LimitDay)
 	}
 	if url.HourlyLimit == 1 {
-		out = append(out, "hour")
+		out = append(out, LimitHour)
 	}
 	return out
 }

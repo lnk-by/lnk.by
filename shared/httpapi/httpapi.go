@@ -1778,25 +1778,33 @@ func statsScope(c *gin.Context, org *uuid.UUID) (stats.Scope, bool) {
 
 // statsTotals returns {"totals": {key: lifetime clicks}} for every link of the scope (as /stats/summary's),
 // what GET /shorturls/:id/stats reports as total, in one call: for link lists. A plan below statsLevel 1
-// sees no totals (an empty map), as the per-link endpoint reports 0.
+// sees no totals (an empty map), as the per-link endpoint reports 0. "limits" holds the click-limit use of
+// the links that have a limit (human clicks, as the redirect counts them): it is the link's own setting, not
+// a statistic, so every plan gets it.
 func statsTotals(c *gin.Context, org *uuid.UUID) {
 	scope, ok := statsScope(c, org)
 	if !ok {
 		return
 	}
+	ctx := c.Request.Context()
+	limits, err := stats.LimitUsages(ctx, scope)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
 	if org != nil && !authzOf(c).IsSuperadmin() {
-		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
+		ent, err := entitlement.ForOrg(ctx, *org)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
 		if ent.StatsLevel < 1 {
-			respond(c, http.StatusOK, gin.H{"totals": map[string]int{}}, nil)
+			respond(c, http.StatusOK, gin.H{"totals": map[string]int{}, "limits": limits}, nil)
 			return
 		}
 	}
-	totals, err := stats.Totals(c.Request.Context(), scope)
-	respond(c, http.StatusOK, gin.H{"totals": totals}, err)
+	totals, err := stats.Totals(ctx, scope)
+	respond(c, http.StatusOK, gin.H{"totals": totals, "limits": limits}, err)
 }
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {
@@ -3382,8 +3390,10 @@ func redirect(c *gin.Context) {
 		return
 	}
 
-	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url); limitExceeded != "" {
-		c.Header(retryAfterHeader, strconv.Itoa(retryAfter))
+	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url, c.GetHeader("Accept-Language")); limitExceeded != "" {
+		if retryAfter > 0 { // the lifetime total never resets: no Retry-After
+			c.Header(retryAfterHeader, strconv.Itoa(retryAfter))
+		}
 		c.JSON(http.StatusTooManyRequests, gin.H{"error": limitExceeded})
 		return
 	}

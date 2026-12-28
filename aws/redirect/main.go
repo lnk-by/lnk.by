@@ -58,7 +58,7 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 			Body:       body,
 		}, nil
 	}
-	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url); limitExceeded != "" {
+	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url, req.Headers["accept-language"]); limitExceeded != "" {
 		headers := map[string]string{"Content-Type": "application/json"}
 		if retryAfter > 0 {
 			headers["Retry-After"] = strconv.Itoa(retryAfter)

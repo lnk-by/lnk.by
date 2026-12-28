@@ -16,8 +16,9 @@ const (
 	LimitHour  = "hour"
 )
 
-// notifyStmts are the notification events of a click (link.clicked for a human, link.limit_reached for
-// each limit the click used up), as statements for the same round trip as the counters. Each writes
+// notifyStmts are the notification events of a human click (link.clicked, and link.limit_reached for each
+// limit the click used up), as statements for the same round trip as the counters. A bot click has none:
+// bots don't count against limits (shorturl.RetrieveValidSQL), so a bot never uses one up. Each writes
 // nothing unless a subscription of the organization listens to it, so a click costs no extra round
 // trip and no row when nobody subscribed. A failure to build one only skips it.
 func notifyStmts(e Event) []db.Stmt {
@@ -39,26 +40,28 @@ func notifyStmts(e Event) []db.Stmt {
 	link := notify.Link{Key: e.Key, ShortURL: e.ShortURL, Target: e.Target}
 	source := "/shorturls/" + e.Key
 
-	if ua := useragent.Parse(e.UserAgent); !ua.Bot {
-		ref := NormalizeReferrer(e.Referer, e.Host)
-		if ref == ValueDirect || ref == ValueOther {
-			ref = ""
-		}
-		c := notify.Click{
-			Key: e.Key, ShortURL: e.ShortURL, Target: e.Target, Time: ts,
-			Country: strings.ToUpper(strings.TrimSpace(e.Country)), Device: deviceOf(ua), OS: osOf(ua), Browser: browserOf(ua),
-			Referrer: ref, Ref: Sanitize(e.Ref), UTMSource: Sanitize(e.UTMSource), UTMMedium: Sanitize(e.UTMMedium), UTMCampaign: Sanitize(e.UTMCampaign),
-		}
-		if c.Country == "UNKNOWN" {
-			c.Country = ""
-		}
-		if e.QR != nil {
-			qr := Sanitize(*e.QR)
-			c.QR = &qr
-		}
-		ev, err := notify.NewEvent(notify.TypeLinkClicked, *e.OrgID, source, c)
-		add(ev, err)
+	ua := useragent.Parse(e.UserAgent)
+	if ua.Bot {
+		return nil
 	}
+	ref := NormalizeReferrer(e.Referer, e.Host)
+	if ref == ValueDirect || ref == ValueOther {
+		ref = ""
+	}
+	c := notify.Click{
+		Key: e.Key, ShortURL: e.ShortURL, Target: e.Target, Time: ts,
+		Country: strings.ToUpper(strings.TrimSpace(e.Country)), Device: deviceOf(ua), OS: osOf(ua), Browser: browserOf(ua),
+		Referrer: ref, Ref: Sanitize(e.Ref), UTMSource: Sanitize(e.UTMSource), UTMMedium: Sanitize(e.UTMMedium), UTMCampaign: Sanitize(e.UTMCampaign),
+	}
+	if c.Country == "UNKNOWN" {
+		c.Country = ""
+	}
+	if e.QR != nil {
+		qr := Sanitize(*e.QR)
+		c.QR = &qr
+	}
+	ev, err := notify.NewEvent(notify.TypeLinkClicked, *e.OrgID, source, c)
+	add(ev, err)
 
 	for _, period := range e.LimitsReached {
 		bucket := ""

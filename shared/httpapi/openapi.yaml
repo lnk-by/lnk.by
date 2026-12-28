@@ -1505,6 +1505,12 @@ paths:
         Each link's total as GET /shorturls/{id}/stats reports it: the months already dropped by retention
         plus the kept clicks, bots included, all time (no range). Links without clicks are listed as 0. A plan
         below statsLevel 1 gets an empty map. A superadmin must send X-Org-Id or platform=1.
+
+        `limits` lists the links that have a click limit set, with how much of each limit is used, counted as
+        the redirect counts it: human clicks only (bots never use up a limit), the lifetime total including
+        the months already dropped by retention (whose archived count includes bots), and today / this hour
+        in UTC. A limit that isn't set is omitted. A limit is used up (the link answers 429) when `used >=
+        limit`. Every plan gets `limits`, whatever its statsLevel.
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
         - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
@@ -1519,6 +1525,7 @@ paths:
                 type: object
                 properties:
                   totals: { type: object, additionalProperties: { type: integer } }
+                  limits: { type: object, additionalProperties: { $ref: "#/components/schemas/LimitUsage" } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -3219,9 +3226,9 @@ components:
               landingPageId: { type: string, format: uuid, nullable: true, description: Resolve this short URL to a landing page }
               validFrom: { type: string, format: date-time }
               validUntil: { type: string, format: date-time }
-              totalLimit: { type: integer }
-              dailyLimit: { type: integer }
-              hourlyLimit: { type: integer }
+              totalLimit: { type: integer, minimum: 0, description: Lifetime click limit; 0 or omitted = none }
+              dailyLimit: { type: integer, minimum: 0, description: Click limit per UTC day; 0 or omitted = none }
+              hourlyLimit: { type: integer, minimum: 0, description: Click limit per UTC hour; 0 or omitted = none }
     LandingPageCreate:
       required: true
       content:
@@ -3952,9 +3959,9 @@ components:
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
-        totalLimit: { type: integer }
-        dailyLimit: { type: integer }
-        hourlyLimit: { type: integer }
+        totalLimit: { type: integer, description: "Lifetime click limit (human clicks; bots don't count). 2147483647 = none" }
+        dailyLimit: { type: integer, description: "Click limit per UTC day (human clicks). 2147483647 = none" }
+        hourlyLimit: { type: integer, description: "Click limit per UTC hour (human clicks). 2147483647 = none" }
         utmPassthrough:
           type: string
           enum: [inherit, "on", "off"]
@@ -4179,6 +4186,20 @@ components:
         ref: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: Create only; derived from the name when omitted }
         name: { type: string, maxLength: 128 }
         config: { type: object }
+    LimitUse:
+      type: object
+      description: How much of one click limit is used (human clicks counted against it).
+      required: [used, limit]
+      properties:
+        used: { type: integer }
+        limit: { type: integer }
+    LimitUsage:
+      type: object
+      description: The use of a link's click limits; a limit that isn't set is omitted.
+      properties:
+        total: { $ref: "#/components/schemas/LimitUse" }
+        day: { $ref: "#/components/schemas/LimitUse", description: Today (UTC) }
+        hour: { $ref: "#/components/schemas/LimitUse", description: This hour (UTC) }
     StatsSummary:
       type: object
       properties:
