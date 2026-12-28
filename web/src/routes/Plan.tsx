@@ -6,10 +6,12 @@ import { useConfirm } from "../components/Confirm";
 import { BillingControls, QuoteDialog, TestBadge } from "../components/BillingQuote";
 import FakeProviderControls from "../components/FakeProviderControls";
 import { checkoutChoice, ensureOrg, perPeriod, periodName, statsLabel } from "../lib/plans";
-import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Payment, Subscription } from "../api/types";
+import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Entitlements, Payment, Subscription } from "../api/types";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
 import { paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, termText } from "../lib/billing";
+import { session } from "../lib/session";
+import { BonusNote } from "../components/BonusNote";
 
 function statusText(s: Subscription): string {
   switch (s.status) {
@@ -163,6 +165,7 @@ export default function Plan() {
   const [catalog, setCatalog] = useState<BillingCatalog | null>(null);
   const [state, setState] = useState<BillingState | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [ent, setEnt] = useState<Entitlements | null>(null); // the org's effective limits, for its bonus only
   const [superadmin, setSuperadmin] = useState(false);
   const [currency, setCurrency] = useState<string | undefined>(undefined);
   const [period, setPeriod] = useState<BillingPeriod>("month");
@@ -194,6 +197,7 @@ export default function Plan() {
         const [st, me] = await Promise.all([api.billingState(), api.me()]);
         setState(st);
         setSuperadmin(me.superadmin);
+        if (session.orgId) api.entitlements(session.orgId).then(setEnt, () => setEnt(null));
         if (st.subscription && (st.subscription.status === "active" || st.subscription.status === "past_due")) {
           setPeriod((p) => (currency === undefined ? st.subscription!.period : p));
         }
@@ -377,6 +381,7 @@ export default function Plan() {
 
       {error && <div className="err">{error}</div>}
       {notice && <div className="ok-note">{notice}</div>}
+      <BonusNote ent={ent} onPlans />
       {catalog?.lockedCurrency && catalog.currencies.length > 1 && (
         <div className="muted" style={{ marginBottom: 12 }}>
           {t("Billed in {currency} · contact support to change", { currency: catalog.lockedCurrency })}

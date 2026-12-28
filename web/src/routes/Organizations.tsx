@@ -12,6 +12,7 @@ import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
 import { CountrySelect } from "../components/CountrySelect";
 import { DeleteOrgDialog } from "../components/DeleteOrgDialog";
+import { GrantsDialog } from "../components/GrantsDialog";
 import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 
@@ -55,6 +56,7 @@ export default function Organizations() {
   const [limitMember, setLimitMember] = useState<Member | null>(null);
   const [limitOrgId, setLimitOrgId] = useState<string | null>(null); // org whose limits are open (any org, superadmin)
   const [delTarget, setDelTarget] = useState<Organization | null>(null); // org whose delete dialog is open
+  const [grantsOrg, setGrantsOrg] = useState<Organization | null>(null); // org whose grants are open (superadmin)
   const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -353,6 +355,7 @@ export default function Organizations() {
                             />
                           )}
                           {superadmin && <button className="iconbtn" title={t("Override this organization's limits")} onClick={() => void openOrgLimits(o.id)}>⚡ {t("Limits")}</button>}
+                          {superadmin && <button className="iconbtn" title={t("Capacity added on top of the plan: Referral bonus and comps")} onClick={() => setGrantsOrg(o)}>🎁 {t("Grants")}</button>}
                           {superadmin && <button className="iconbtn" title={t("This organization's subscription and payments")} onClick={() => navigate(`/admin/payments?org=${o.id}`)}>💳 {t("Payments")}</button>}
                           {superadmin && (o.status === "active"
                             ? <button className="iconbtn danger" title={t("Block this organization")} onClick={() => void setOrgBlocked(o, true)}>{t("Block")}</button>
@@ -528,6 +531,7 @@ export default function Organizations() {
           onClose={() => { setLimitOrgId(null); setEff(null); }}
         />
       )}
+      {grantsOrg && <GrantsDialog orgId={grantsOrg.id} orgName={grantsOrg.name} onClose={() => setGrantsOrg(null)} />}
       {delTarget && (
         <DeleteOrgDialog
           org={{ id: delTarget.id, name: delTarget.name }}

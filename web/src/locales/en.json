@@ -79,6 +79,10 @@
     "one": "Reactivate {count} selected?",
     "other": "Reactivate {count} selected?"
   },
+  "Referral job done: {count} referrals changed.": {
+    "one": "Referral job done: {count} referral changed.",
+    "other": "Referral job done: {count} referrals changed."
+  },
   "Select at most {count} links to narrow the statistics.": {
     "one": "Select at most {count} link to narrow the statistics.",
     "other": "Select at most {count} links to narrow the statistics."
@@ -91,9 +95,21 @@
     "one": "Show all {count}",
     "other": "Show all {count}"
   },
+  "The bonus starts {count} days after their first payment and lasts while they pay.": {
+    "one": "The bonus starts {count} day after their first payment and lasts while they pay.",
+    "other": "The bonus starts {count} days after their first payment and lasts while they pay."
+  },
+  "Up to {count} friends at once.": {
+    "one": "Up to {count} friend at once.",
+    "other": "Up to {count} friends at once."
+  },
   "Used by {count} links:": {
     "one": "Used by {count} link:",
     "other": "Used by {count} links:"
+  },
+  "With {count} active friends: {feature}.": {
+    "one": "With {count} active friend: {feature}.",
+    "other": "With {count} active friends: {feature}."
   },
   "Your current plan allows {count} campaigns. Upgrade to add more.": {
     "one": "Your current plan allows {count} campaign. Upgrade to add more.",
@@ -143,6 +159,10 @@
     "one": "{count} hour",
     "other": "{count} hours"
   },
+  "{count} landing pages": {
+    "one": "{count} landing page",
+    "other": "{count} landing pages"
+  },
   "{count} links": {
     "one": "{count} link",
     "other": "{count} links"
@@ -159,6 +179,10 @@
     "one": "{count} link selected",
     "other": "{count} links selected"
   },
+  "{count} members": {
+    "one": "{count} member",
+    "other": "{count} members"
+  },
   "{count} members will lose access:": {
     "one": "{count} member will lose access:",
     "other": "{count} members will lose access:"
@@ -166,6 +190,10 @@
   "{count} minutes": {
     "one": "{count} minute",
     "other": "{count} minutes"
+  },
+  "{count} notification subscriptions": {
+    "one": "{count} notification subscription",
+    "other": "{count} notification subscriptions"
   },
   "{count} notifications": {
     "one": "{count} notification",
@@ -190,6 +218,10 @@
   "{count} pages couldn't be deleted.": {
     "one": "{count} page couldn't be deleted.",
     "other": "{count} pages couldn't be deleted."
+  },
+  "{count} routers": {
+    "one": "{count} router",
+    "other": "{count} routers"
   },
   "{count} scans": {
     "one": "{count} scan",

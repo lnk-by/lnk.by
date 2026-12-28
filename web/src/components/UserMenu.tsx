@@ -6,7 +6,7 @@ import { t } from "../lib/i18n";
 
 // The top-right account menu: an initials avatar that opens a dropdown (identity + navigation +
 // sign out), the way most "standard" web apps present the signed-in user.
-export function UserMenu({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
+export function UserMenu({ me, referrals = false, onSignOut }: { me: Me; referrals?: boolean; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
   const ref = useRef<HTMLDivElement>(null);
@@ -49,6 +49,9 @@ export function UserMenu({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           </div>
           <button className="usermenu-item" role="menuitem" onClick={() => go("/settings")}><span className="g">⚙️</span> {t("Settings")}</button>
           <button className="usermenu-item" role="menuitem" onClick={() => go("/organizations")}><span className="g">🏢</span> {t("Organizations")}</button>
+          {referrals && (
+            <button className="usermenu-item" role="menuitem" onClick={() => go("/referrals")}><span className="g">🎁</span> {t("Referral bonus")}</button>
+          )}
           {me.superadmin && (
             <button className="usermenu-item" role="menuitem" onClick={() => go("/admin/settings")}><span className="g">🛡️</span> {t("System settings")}</button>
           )}

@@ -471,6 +471,29 @@ Superadmin:
   note?}` · `DELETE /organizations/:id/grants/:gid` — additive comps (referral grants end with their
   referral).
 
+## UI
+
+- **Referral bonus** (`/referrals`; avatar menu item while `enabled`): the terms rendered from the rates
+  ("10 short links, 0.5 landing pages per $1 a month …", minimum, counted cap, hold, cap, milestones), the
+  standing ("Slots used: 3 of 10 · +300 short links …", waiting count), the referral link (short link
+  preferred) with Copy and Rotate, the bonus-organization selector (orgs the user admins), the email invite
+  form, and the referrals table (friend, source, date, status chip with plain reason, bonus; Withdraw for
+  unaccepted invitations).
+- **`/join?invite=…|ref=…`** (public): remembers the token/code (`web/src/lib/referral.ts`; an invite beats a
+  ref; 30 days), shows "<referrer> invites you to lnk.by" for invitations, links to sign up / sign in. The app
+  shell claims once signed in (`POST /referrals/claim`) and forgets it (kept on 403 / network errors).
+- **Limits**: effective values show "1,000 + 300 bonus" (the ⚡ Limits grids, Campaigns usage, Settings →
+  Plan note, Plans page "your bonus stays on any plan"); plan cards and prices ignore bonuses. The label says
+  "bonus", not "Referral bonus", because `bonus` also contains superadmin comps.
+- **Superadmin → Referral bonus** (`/admin/referrals`): the formula editor (switch, cap, hold, max value %,
+  rates per currency × feature entered per 1 unit, minimum and counted cap per currency, milestones,
+  ceiling) with the **live value check** (per currency: total % vs the limit in green/red, rate and
+  milestone shares, "at most $X per referral", examples, notes and problems); a **Referrals** tab (filters
+  incl. the review queue, Approve, Revoke, "End hold now (test)", "Run referral job now").
+- **Superadmin → Organizations → 🎁 Grants**: an organization's grants (referral, milestone, comps), add a
+  comp, end a comp.
+- Not built: a QR code for the referral link and a "need more links?" hint on limit errors.
+
 ## Notifications and audit
 
 Referrer notifications (email via the mailer, later the in-app inbox): friend signed up, bonus on hold

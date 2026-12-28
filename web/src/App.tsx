@@ -32,11 +32,14 @@ import ExtensionConnect from "./routes/ExtensionConnect";
 import FakeCheckout from "./routes/FakeCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import Notifications from "./routes/Notifications";
+import Referrals from "./routes/Referrals";
+import Join from "./routes/Join";
+import AdminReferrals from "./routes/AdminReferrals";
 import { BlockedOverlay } from "./components/BlockedOverlay";
 import { LanguageSelect } from "./components/LanguageSelect";
 
 // Pages outside the app shell that still need a language switch (sign-in and invitation pages).
-const STANDALONE = /^\/(login|signup|forgot|reset|verify|auth\/|invite\/|superadmin-invite\/)/;
+const STANDALONE = /^\/(login|signup|forgot|reset|verify|join|auth\/|invite\/|superadmin-invite\/)/;
 
 // RenamedTo redirects an old path to its new name, keeping the query (e.g. /admin/billing?org=… →
 // /admin/payments?org=…).
@@ -61,6 +64,7 @@ export default function App() {
       {/* full-screen pages outside the app shell */}
       <Route path="/pages/:id" element={<PageEditor />} />
       <Route path="/invite/:token" element={<AcceptInvite />} />
+      <Route path="/join" element={<Join />} />
       <Route path="/superadmin-invite/:token" element={<SuperadminAccept />} />
       <Route path="/extension/connect" element={<ExtensionConnect />} />
       <Route path="/billing/fake/checkout/:id" element={<FakeCheckout />} />
@@ -79,6 +83,7 @@ export default function App() {
         <Route path="/settings/notifications" element={<Notifications />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
+        <Route path="/referrals" element={<Referrals />} />
         <Route path="/plan/compose" element={<PlanComposer />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
         <Route path="/admin/users" element={<AdminUsers />} />
@@ -87,6 +92,7 @@ export default function App() {
         <Route path="/admin/audit" element={<AdminAudit />} />
         <Route path="/admin/payments" element={<AdminPayments />} />
         <Route path="/admin/billing" element={<RenamedTo path="/admin/payments" />} />
+        <Route path="/admin/referrals" element={<AdminReferrals />} />
         <Route path="/audit" element={<OrgAudit />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

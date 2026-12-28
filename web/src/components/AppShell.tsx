@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
+import { claimSettled, clearReferral, pendingClaim } from "../lib/referral";
 import { session } from "../lib/session";
 import { useSession } from "../lib/useSession";
 import { useTheme } from "../lib/useTheme";
@@ -10,6 +11,24 @@ import { UserMenu } from "./UserMenu";
 import { LanguageSelect } from "./LanguageSelect";
 import { PastDueBanner } from "./PastDueBanner";
 import type { Me, Organization } from "../api/types";
+
+// The account a pending referral claim was last tried for: once per session (per page load and account).
+let claimTriedFor: string | null = null;
+
+// After sign-up (or any sign-in), link the account to the invitation or referral link the visitor came
+// through (/join stored it). Forgotten once settled; kept on a network error or while the program is off.
+function claimPendingReferral(email: string) {
+  if (claimTriedFor === email) return;
+  const p = pendingClaim();
+  if (!p) return;
+  claimTriedFor = email;
+  api.claimReferral(p).then(
+    () => clearReferral(),
+    (e) => {
+      if (claimSettled(e instanceof ApiError ? e.status : undefined)) clearReferral();
+    },
+  );
+}
 
 function switchActiveOrg(id: string) {
   if (id === session.orgId) return;
@@ -88,6 +107,7 @@ export default function AppShell() {
   const { isLoggedIn, email } = useSession();
   const navigate = useNavigate();
   const [me, setMe] = useState<Me | null>(null);
+  const [referrals, setReferrals] = useState(false); // the Referral bonus is on (menu entry)
   const [toast, setToast] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("lnkby.navCollapsed") === "1");
   // Full-window mode: let the app fill the browser window's width instead of the centered max-width.
@@ -122,7 +142,12 @@ export default function AppShell() {
       return;
     }
     api.me().then(setMe).catch(() => setMe(null));
+    api.referralTerms().then((r) => setReferrals(r.enabled), () => setReferrals(false));
   }, [isLoggedIn]);
+
+  useEffect(() => {
+    if (isLoggedIn && email) claimPendingReferral(email);
+  }, [isLoggedIn, email]);
 
   return (
     <div className={"app" + (wide ? " app-wide" : "")}>
@@ -147,7 +172,7 @@ export default function AppShell() {
               <OrgSwitcher />
               <PlanBadge />
               {me ? (
-                <UserMenu me={me} onSignOut={() => { session.signOut(); navigate("/"); }} />
+                <UserMenu me={me} referrals={referrals} onSignOut={() => { session.signOut(); navigate("/"); }} />
               ) : (
                 // /me not loaded (still loading, or the API is unreachable): never strand the user
                 // without a way out, so keep Sign out next to the email.
@@ -192,6 +217,7 @@ export default function AppShell() {
                 <span className="navlabel">{t("Administration")}</span>
                 <SideLink to="/admin/plans" icon="🛠️" label={t("Plan catalog")} />
                 <SideLink to="/admin/payments" icon="💳" label={t("Payments")} />
+                <SideLink to="/admin/referrals" icon="🎁" label={t("Referral bonus")} />
                 <SideLink to="/admin/users" icon="⚖️" label={t("Moderation")} />
                 <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
                 <SideLink to="/admin/settings" icon="⚙️" label={t("System settings")} />

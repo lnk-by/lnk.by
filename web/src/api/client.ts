@@ -89,6 +89,13 @@ import type {
   QRCode,
   Status,
   Superadmin,
+  AdminReferralQuery,
+  Grant,
+  Referral,
+  ReferralConfigBody,
+  ReferralEvaluation,
+  ReferralLink,
+  ReferralTerms,
 } from "./types";
 
 // Where the SPA reaches the API. Runtime config (window.__ENV__.apiBase, injected by env-config.js)
@@ -100,10 +107,13 @@ export const BASE = (runtimeApiBase ?? import.meta.env.VITE_API_BASE ?? "/api").
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  /** the parsed error body, for endpoints that explain a refusal (e.g. PUT /admin/referral-bonus) */
+  data?: unknown;
+  constructor(status: number, message: string, data?: unknown) {
     super(message);
     this.status = status;
     this.name = "ApiError";
+    this.data = data;
   }
 }
 
@@ -153,7 +163,7 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     if (res.status === 403 && token && !opts.anonymous && typeof message === "string" && message.startsWith("account ")) {
       window.dispatchEvent(new CustomEvent("account-blocked", { detail: { message, note: errObj?.note ?? "" } }));
     }
-    throw new ApiError(res.status, message);
+    throw new ApiError(res.status, message, data);
   }
   return data as T;
 }
@@ -687,6 +697,39 @@ export const api = {
     const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
     return { blob: await res.blob(), name: m?.[1] ?? "lnkby-audit.csv" };
   },
+  // ---- Referral bonus (docs/REFERRALS.md) ----
+  referralTerms: (orgId?: string) =>
+    request<ReferralTerms>(`/referral-bonus${orgId ? `?orgId=${encodeURIComponent(orgId)}` : ""}`, { orgScoped: true }),
+  referralLink: () => request<ReferralLink>("/me/referral-link", { orgScoped: true }),
+  setReferralLinkOrg: (bonusOrgId: string) =>
+    request<ReferralLink>("/me/referral-link", { method: "PUT", body: { bonusOrgId }, orgScoped: true }),
+  rotateReferralLink: () => request<ReferralLink>("/me/referral-link/rotate", { method: "POST", orgScoped: true }),
+  listReferrals: (orgId?: string) =>
+    request<Referral[]>(`/referrals${orgId ? `?orgId=${encodeURIComponent(orgId)}` : ""}`, { orgScoped: true }),
+  inviteReferral: (email: string, bonusOrgId?: string) =>
+    request<{ referral: Referral; sent: boolean }>("/referrals", { method: "POST", body: { email, bonusOrgId }, orgScoped: true }),
+  withdrawReferral: (id: string) => request<unknown>(`/referrals/${encodeURIComponent(id)}`, { method: "DELETE", orgScoped: true }),
+  claimReferral: (body: { invite: string } | { ref: string }) =>
+    request<{ referral: Referral | null }>("/referrals/claim", { method: "POST", body }),
+  describeReferralInvite: (token: string) =>
+    request<{ referrer: string; email: string; expired: boolean }>(`/referral-invites/${encodeURIComponent(token)}`, { anonymous: true }),
+  // superadmin
+  adminReferralBonus: () => request<ReferralEvaluation>("/admin/referral-bonus"),
+  checkReferralBonus: (body: ReferralConfigBody) =>
+    request<ReferralEvaluation>("/admin/referral-bonus/check", { method: "POST", body }),
+  saveReferralBonus: (body: ReferralConfigBody) => request<ReferralEvaluation>("/admin/referral-bonus", { method: "PUT", body }),
+  adminReferrals: (q: AdminReferralQuery) =>
+    request<{ referrals: Referral[] | null; total: number }>(`/admin/referrals?${auditParams(q)}`),
+  approveReferral: (id: string) => request<Referral>(`/admin/referrals/${encodeURIComponent(id)}/approve`, { method: "POST" }),
+  revokeReferral: (id: string) => request<Referral>(`/admin/referrals/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
+  releaseReferralHold: (id: string) => request<Referral>(`/admin/referrals/${encodeURIComponent(id)}/release-hold`, { method: "POST" }),
+  runReferralJob: () => request<{ changed: number }>("/admin/referrals/run", { method: "POST" }),
+  orgGrants: (orgId: string) => request<Grant[] | null>(`/organizations/${encodeURIComponent(orgId)}/grants`),
+  addOrgGrant: (orgId: string, body: { feature: string; delta?: number; flag?: boolean; validUntil?: string; note?: string }) =>
+    request<Grant>(`/organizations/${encodeURIComponent(orgId)}/grants`, { method: "POST", body }),
+  endOrgGrant: (orgId: string, gid: string) =>
+    request<unknown>(`/organizations/${encodeURIComponent(orgId)}/grants/${encodeURIComponent(gid)}`, { method: "DELETE" }),
+
   // ---- superadmin billing manager ----
   adminPayments: (q: AdminPaymentQuery) => request<AdminPaymentPage>(`/admin/payments?${auditParams(q)}`),
   adminPaymentsExport: async (q: AdminPaymentQuery): Promise<{ blob: Blob; name: string }> => {
@@ -869,7 +912,7 @@ function addFilters(q: URLSearchParams, f?: StatsFilters) {
   if (f) for (const p of encodeFilters(f)) q.append("filter", p);
 }
 
-function auditParams(q: AuditQuery | AdminPaymentQuery): string {
+function auditParams(q: AuditQuery | AdminPaymentQuery | AdminReferralQuery): string {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(q)) {
     if (v !== undefined && v !== null && v !== "") p.set(k, String(v));

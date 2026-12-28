@@ -6,6 +6,7 @@ import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { loadEntitlements } from "../lib/entitlements";
+import { limitParts, limitText } from "../lib/bonus";
 import { UpgradeButton } from "../components/Upgrade";
 import type { Campaign, Entitlements } from "../api/types";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
@@ -193,6 +194,7 @@ export default function Campaigns() {
           <div className="sub">
             {t("Group links to track them together.")}{" "}
             {max >= 0 ? t("{used} / {max} used", { used: campaigns.length, max }) : t("{count} active", { count: campaigns.length })}
+            {ent && limitParts(ent, "maxCampaigns").bonus > 0 && <span className="muted"> ({limitText(ent, "maxCampaigns")})</span>}
           </div>
         </div>
       </div>
