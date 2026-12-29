@@ -52,6 +52,9 @@ type Config struct {
 	// have in total (entitlement resolution clamps to it; rates, per-referral steps and the step bonus
 	// together).
 	Ceiling map[string]int `json:"ceiling"`
+	// Contests: the monthly / yearly referral contests (docs/REFERRAL_CONTESTS.md); nil = the defaults,
+	// switched off (ContestRules).
+	Contests *ContestConfig `json:"contests,omitempty"`
 }
 
 // StepBonus is the "on the house" step: +Percent on an organization's whole rate-based Referral bonus for
@@ -305,14 +308,18 @@ type CurrencyValue struct {
 	// BoostSteps / BoostPercent: the most step-bonus steps an organization can reach (the cap of active
 	// referrals, MaxSteps) and what they add to the rate share in the worst case (RatePercent × steps ×
 	// percent / 100).
-	BoostSteps   int     `json:"boostSteps"`
-	BoostPercent float64 `json:"boostPercent"`
-	TotalPercent     float64          `json:"totalPercent"`
-	MaxValueMinor    *int64           `json:"maxValueMinor"` // the most one referral may be worth (at MaxCounted, step bonus included)
-	Examples         []Example        `json:"examples"`
-	OK               bool             `json:"ok"`
-	Problems         []string         `json:"problems"` // refuse the config
-	Notes            []string         `json:"notes"`    // shown, not refused
+	BoostSteps    int       `json:"boostSteps"`
+	BoostPercent  float64   `json:"boostPercent"`
+	TotalPercent  float64   `json:"totalPercent"`
+	MaxValueMinor *int64    `json:"maxValueMinor"` // the most one referral may be worth (at MaxCounted, step bonus included)
+	Examples      []Example `json:"examples"`
+	// Prizes: the contest prizes' value check per place (while contests are on); PrizeStacked: a monthly and
+	// a yearly prize held at once (shown, not refused).
+	Prizes       []PrizeValue `json:"prizes"`
+	PrizeStacked *PrizeValue  `json:"prizeStacked"`
+	OK           bool         `json:"ok"`
+	Problems     []string     `json:"problems"` // refuse the config
+	Notes        []string     `json:"notes"`    // shown, not refused
 }
 
 // Evaluation is the config with its live value check.
@@ -426,7 +433,7 @@ func evaluate(ctx context.Context, q querier, c Config, s Settings) (Evaluation,
 	ev := Evaluation{Config: c, Settings: s, OK: true, Currencies: []CurrencyValue{}}
 	for _, cur := range list {
 		cv := CurrencyValue{Currency: cur, Earns: c.Earns(cur), OK: true, Features: []FeatureValue{}, Milestones: []MilestoneValue{}, Steps: []StepValue{},
-			Examples: []Example{}, Problems: []string{}, Notes: []string{}}
+			Examples: []Example{}, Problems: []string{}, Notes: []string{}, Prizes: []PrizeValue{}}
 		if m, ok := s.MinPayment[cur]; ok {
 			cv.MinPaymentMinor = &m
 		}
@@ -540,6 +547,7 @@ func evaluate(ctx context.Context, q querier, c Config, s Settings) (Evaluation,
 				cv.Examples = append(cv.Examples, ex)
 			}
 		}
+		contestCheck(c, &cv, units[cur], s.MaxValuePercent)
 		cv.OK = len(cv.Problems) == 0
 		ev.OK = ev.OK && cv.OK
 		ev.Currencies = append(ev.Currencies, cv)
@@ -611,6 +619,9 @@ func (c Config) validate() error {
 			return fmt.Errorf("%w: the %s ceiling must be >= 0", service.ErrValidation, f)
 		}
 	}
+	if c.Contests != nil {
+		return c.Contests.validate()
+	}
 	return nil
 }
 
@@ -642,6 +653,7 @@ func SaveConfig(ctx context.Context, c Config, by uuid.UUID) (Evaluation, error)
 	if err != nil {
 		return Evaluation{}, err
 	}
+	c.Contests = contestsSince(before.Contests, c.Contests, time.Now())
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return Evaluation{}, err
@@ -766,4 +778,25 @@ func SaveAll(ctx context.Context, c Config, in *SettingsInput, by uuid.UUID) (Ev
 		}
 	}
 	return SaveConfig(ctx, c, by)
+}
+
+// contestsSince keeps the server-owned Since of the contest rules: set when contests are switched on, kept
+// while they stay on (whatever the editor sent), irrelevant while off.
+func contestsSince(before, after *ContestConfig, now time.Time) *ContestConfig {
+	if after == nil {
+		return nil
+	}
+	out := *after
+	switch {
+	case !out.Enabled:
+		if before != nil {
+			out.Since = before.Since
+		}
+	case before != nil && before.Enabled && before.Since != nil:
+		out.Since = before.Since
+	default:
+		t := now.UTC().Truncate(time.Second)
+		out.Since = &t
+	}
+	return &out
 }

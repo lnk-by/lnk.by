@@ -411,6 +411,12 @@ func activate(ctx context.Context, tx pgx.Tx, r *Referral, c Config, now time.Ti
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM organization WHERE id = $1 FOR UPDATE", *r.BonusOrgID); err != nil {
 		return err
 	}
+	// a confirmed paying friend from now on (active or waiting): it counts in the contest period of this
+	// moment, with the bonus organization's country as of now (docs/REFERRAL_CONTESTS.md, "What counts")
+	if _, err := tx.Exec(ctx, `UPDATE referral SET confirmed_at = COALESCE(confirmed_at, $2),
+		confirmed_country = COALESCE(confirmed_country, (SELECT expected_country FROM organization WHERE id = $3)) WHERE id = $1`, r.ID, now, *r.BonusOrgID); err != nil {
+		return err
+	}
 	var active int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM referral WHERE bonus_org_id = $1 AND status = 'active' AND id <> $2", *r.BonusOrgID, r.ID).Scan(&active); err != nil {
 		return err
@@ -534,6 +540,11 @@ func suspend(ctx context.Context, tx pgx.Tx, r *Referral, c Config, status strin
 	if err := record(ctx, tx, r, "referral."+status, systemActor, changes); err != nil {
 		return err
 	}
+	if status == StatusRevoked {
+		if err := contestOnRevokedTx(ctx, tx, r, now); err != nil {
+			return err
+		}
+	}
 	if r.BonusOrgID == nil || !wasActive {
 		return nil
 	}
@@ -610,7 +621,10 @@ func syncOrgBonus(ctx context.Context, tx pgx.Tx, org uuid.UUID, c Config) error
 			return err
 		}
 	}
-	return syncOrgDeltas(ctx, tx, org, "referral_boost", boost, active)
+	if err := syncOrgDeltas(ctx, tx, org, "referral_boost", boost, active); err != nil {
+		return err
+	}
+	return syncContestGrants(ctx, tx, org, c, time.Now())
 }
 
 // syncOrgDeltas makes an organization's grants of kind (one row per feature) equal deltas: rows of features
@@ -783,6 +797,8 @@ func RunDue(ctx context.Context, now time.Time) (int, error) {
 	if _, err := conn.Exec(ctx, "UPDATE entitlement_grant SET status = 'ended', updated_at = now() WHERE status = 'active' AND valid_until IS NOT NULL AND valid_until <= $1", now); err != nil {
 		return n, err
 	}
+	// 6. contests: close ended periods, re-sync prizes, notices (docs/REFERRAL_CONTESTS.md, "Jobs")
+	runContests(ctx, now)
 	FlushNotices(ctx)
 	return n, nil
 }

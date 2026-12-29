@@ -1185,7 +1185,7 @@ CREATE TABLE IF NOT EXISTS entitlement_grant (
 	feature     VARCHAR(64) NOT NULL,     -- entitlement column: max_short_urls, custom_keys, …
 	delta       INT,                      -- numeric capabilities: the added amount (> 0)
 	flag        BOOLEAN,                  -- boolean capabilities: true = granted
-	source_kind VARCHAR(20) NOT NULL CHECK (source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'superadmin')),
+	source_kind VARCHAR(20) NOT NULL CHECK (source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'referral_contest', 'superadmin')),
 	source_id   UUID,                     -- referral.id; NULL for milestones, steps, the step bonus and superadmin grants
 	status      VARCHAR(10) NOT NULL CHECK (status IN ('active', 'suspended', 'ended', 'revoked')),
 	valid_until TIMESTAMPTZ,              -- NULL = while the source holds (superadmin grants may expire)
@@ -1271,3 +1271,58 @@ INSERT INTO referral_config (id, config) VALUES ('default', '{
 	            "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5}
 }') ON CONFLICT (id) DO NOTHING;
 
+
+-- 6. contests (0060, docs/REFERRAL_CONTESTS.md): confirmed_at/country on referrals, announcement consent,
+-- the 'referral_contest' prize grant, closed contests and their ranking.
+ALTER TABLE referral ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
+ALTER TABLE referral ADD COLUMN IF NOT EXISTS confirmed_country CHAR(2);
+CREATE INDEX IF NOT EXISTS idx_referral_confirmed ON referral (confirmed_at) WHERE confirmed_at IS NOT NULL;
+
+ALTER TABLE organization ADD COLUMN IF NOT EXISTS contest_announce VARCHAR(12);
+ALTER TABLE organization ADD COLUMN IF NOT EXISTS contest_person_name VARCHAR(100);
+ALTER TABLE organization ADD COLUMN IF NOT EXISTS contest_display_name VARCHAR(40);
+ALTER TABLE organization DROP CONSTRAINT IF EXISTS organization_contest_announce_check;
+ALTER TABLE organization ADD CONSTRAINT organization_contest_announce_check
+	CHECK (contest_announce IN ('person', 'organization', 'nickname', 'anonymous'));
+
+ALTER TABLE entitlement_grant DROP CONSTRAINT IF EXISTS entitlement_grant_source_kind_check;
+ALTER TABLE entitlement_grant ADD CONSTRAINT entitlement_grant_source_kind_check
+	CHECK (source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'referral_contest', 'superadmin'));
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entitlement_grant_contest ON entitlement_grant (org_id, feature) WHERE source_kind = 'referral_contest';
+
+CREATE TABLE IF NOT EXISTS referral_contest (
+	id          UUID PRIMARY KEY,
+	period      VARCHAR(5) NOT NULL CHECK (period IN ('month', 'year')),
+	starts_at   TIMESTAMPTZ NOT NULL,
+	ends_at     TIMESTAMPTZ NOT NULL,
+	scope       VARCHAR(8) NOT NULL CHECK (scope IN ('overall', 'country')),
+	country     CHAR(2) NOT NULL DEFAULT '',     -- '' for scope = overall
+	status      VARCHAR(10) NOT NULL CHECK (status IN ('proposed', 'approved', 'rejected')),
+	config      JSONB NOT NULL,                   -- the rules applied at the close (frozen)
+	currency    VARCHAR(3) NOT NULL DEFAULT '',   -- tie-break 2 compares amounts paid in it
+	test        BOOLEAN NOT NULL DEFAULT false,   -- closed early by "close period now (test)"
+	closed_at   TIMESTAMPTZ NOT NULL,
+	decided_by  UUID,
+	decided_at  TIMESTAMPTZ,
+	notified_at TIMESTAMPTZ,                      -- superadmins told the results are ready
+	UNIQUE (period, starts_at, scope, country)
+);
+
+CREATE TABLE IF NOT EXISTS referral_contest_entry (
+	contest_id       UUID NOT NULL REFERENCES referral_contest(id) ON DELETE CASCADE,
+	org_id           UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	country          CHAR(2) NOT NULL DEFAULT '',  -- frozen: the country of the first confirmed referral in the period
+	qualified        INT NOT NULL,
+	amount_minor     BIGINT NOT NULL DEFAULT 0,    -- paid in the contest currency only
+	mixed            BOOLEAN NOT NULL DEFAULT false, -- some referrals paid in another currency
+	last_at          TIMESTAMPTZ,
+	rank             INT NOT NULL,
+	flags            TEXT[] NOT NULL DEFAULT '{}',
+	prize_multiplier NUMERIC(4,2),
+	prize_status     VARCHAR(10) CHECK (prize_status IN ('pending', 'active', 'revoked', 'rejected')),
+	prize_from       TIMESTAMPTZ,
+	prize_until      TIMESTAMPTZ,
+	notified_at      TIMESTAMPTZ,                  -- the winner email was sent
+	PRIMARY KEY (contest_id, org_id)
+);
+CREATE INDEX IF NOT EXISTS idx_referral_contest_entry_org ON referral_contest_entry (org_id);

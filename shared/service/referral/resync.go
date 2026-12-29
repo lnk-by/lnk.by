@@ -26,7 +26,7 @@ type ResyncResult struct {
 // resyncOrgsSQL: every organization a formula change can affect — it holds referral grants (active or
 // suspended), or earns through a live referral (on hold, active, waiting).
 const resyncOrgsSQL = `SELECT org_id FROM entitlement_grant
-	WHERE source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost') AND status IN ('active', 'suspended')
+	WHERE source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'referral_contest') AND status IN ('active', 'suspended')
 	UNION
 	SELECT bonus_org_id FROM referral WHERE bonus_org_id IS NOT NULL AND status = ANY($1)
 	ORDER BY 1`
@@ -157,7 +157,7 @@ func recomputeFromPayment(ctx context.Context, tx pgx.Tx, r *Referral, c Config)
 // grantSnapshot is a canonical text form of an organization's referral grants (to tell whether they changed).
 func grantSnapshot(ctx context.Context, tx pgx.Tx, org uuid.UUID) (string, error) {
 	rows, err := tx.Query(ctx, `SELECT source_kind, COALESCE(source_id::text, ''), feature, COALESCE(delta, 0), COALESCE(flag, false), status
-		FROM entitlement_grant WHERE org_id = $1 AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost')
+		FROM entitlement_grant WHERE org_id = $1 AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'referral_contest')
 		ORDER BY source_kind, source_id, feature`, org)
 	if err != nil {
 		return "", err

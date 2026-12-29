@@ -742,7 +742,7 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `SELECT feature, COALESCE(SUM(delta), 0), COALESCE(bool_or(flag), false) FROM entitlement_grant
-		WHERE org_id = $1 AND status = 'active' AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost') GROUP BY feature`, *org)
+		WHERE org_id = $1 AND status = 'active' AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'referral_contest') GROUP BY feature`, *org)
 	if err != nil {
 		return nil, err
 	}
