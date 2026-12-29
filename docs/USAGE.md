@@ -38,7 +38,8 @@ free by inviting friends** (the Referral bonus).
 - **One round trip** for the counts (one `pgx.Batch`, next to the usual entitlement resolution), except
   notification subscriptions: the `notify` schema belongs to the notify module (its boundary test forbids
   other packages from querying it), so they come from `notify.CountSubscriptions`, one more small query.
-- `isAdmin`: the caller administers the organization (superadmins who aren't members get `false`).
+- `isAdmin`: the caller administers the organization; **superadmins always count as admins** (member of it
+  or not), so they get Upgrade / Invite, never "Ask an admin".
 
 ## The threshold
 

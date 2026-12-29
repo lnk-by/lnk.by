@@ -2445,8 +2445,9 @@ func orgUsage(c *gin.Context, orgID uuid.UUID) {
 	}
 	u, err := usage.ForOrg(c.Request.Context(), orgID, campaign)
 	if u != nil {
+		// a superadmin administers every organization, member of it or not (no "Ask an admin" for them)
 		role, _ := orgRoleOf(c, orgID)
-		u.IsAdmin = role == membership.RoleAdmin
+		u.IsAdmin = authzOf(c).IsSuperadmin() || role == membership.RoleAdmin
 	}
 	respond(c, http.StatusOK, u, err)
 }

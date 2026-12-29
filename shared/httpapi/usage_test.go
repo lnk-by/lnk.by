@@ -93,8 +93,9 @@ func TestOrgUsage(t *testing.T) {
 		carolOrg := createOrg(t, carol, "Carol Co")
 		status, _ = do(t, http.MethodGet, "/organizations/"+org+"/usage", carol, carolOrg, nil)
 		assert.Equal(t, http.StatusForbidden, status)
-		status, _ = do(t, http.MethodGet, "/organizations/"+org+"/usage", root, "", nil)
+		status, u = do(t, http.MethodGet, "/organizations/"+org+"/usage", root, "", nil)
 		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, true, u["isAdmin"], "a superadmin who isn't a member counts as an admin")
 		// another organization's campaign is not found
 		status, cc := do(t, http.MethodPost, "/campaigns", carol, carolOrg, map[string]string{"name": "Other"})
 		require.Equal(t, http.StatusCreated, status)

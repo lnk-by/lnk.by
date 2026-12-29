@@ -3979,7 +3979,7 @@ components:
           additionalProperties: { $ref: "#/components/schemas/UsageMeter" }
         campaign: { allOf: [ { $ref: "#/components/schemas/UsageMeter" } ], description: "Links in the ?campaign= campaign against maxUrlsPerCampaign." }
         nudgeThresholdPct: { type: integer, minimum: 0, maximum: 100, description: "usage.nudge_threshold_pct: the meters show Upgrade / Invite a friend from this share used; 0 = always." }
-        isAdmin: { type: boolean, description: "The caller administers the organization (may upgrade and earn the bonus)." }
+        isAdmin: { type: boolean, description: "The caller administers the organization (may upgrade and earn the bonus); always true for a superadmin, member or not." }
     Member:
       type: object
       properties:
