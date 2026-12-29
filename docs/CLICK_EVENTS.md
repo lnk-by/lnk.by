@@ -53,7 +53,9 @@ Decisions (December 2026):
   rollup can be put behind it later without changing the API or the UI (designed, deferred: see "Hourly
   rollup (deferred)").
 * **B. Lifetime totals survive retention.** Before a month's partition is dropped, its clicks are added to
-  `shorturl.archived_clicks`. Lifetime totals are `archived_clicks + count(*)`; total limits are `archived_clicks + count(*) FILTER (NOT bot)` (see "Click limits and bots"). The
+  `shorturl.archived_clicks` (its bot clicks to `archived_bot_clicks` too). Lifetime totals and total limits
+  both count humans: `archived_clicks - archived_bot_clicks + count(*) FILTER (NOT bot)` (see "Click limits
+  and bots"). The
   redirect still writes one `INSERT`.
 * **C. Retention per plan, enforced on read.** Months are kept as long as the longest finite plan needs
   (`statsHistoryDays` + 30 days grace, at least 30). A shorter plan is enforced when stats are read:
@@ -138,12 +140,13 @@ A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored
 * **The 429 text** comes in the visitor's language (Accept-Language; en/ru/he, `limitMessages` in
   `shorturl`, the same pick as the password page until server i18n lands). The longest wait wins: total
   (no `Retry-After`), then day (until UTC midnight), then hour.
-* **`archived_clicks` includes bots.** When retention drops a month it folds `count(*)` of the month into
-  `archived_clicks`, bots and humans together. The total limit of a link older than the retention window
-  therefore counts the dropped months' bots too, which can only make it stop earlier, never later. Months
-  are kept for the longest plan history + 30 days, so this only touches long-lived links with a lifetime
-  limit. Splitting it (an `archived_human_clicks` column) needs a migration and isn't worth it now; add
-  it with the next migration that touches `shorturl` if anyone notices.
+* **Dropped months keep bots apart.** When retention drops a month it adds `count(*)` of the month to
+  `shorturl.archived_clicks` and `count(*) FILTER (WHERE bot)` to `archived_bot_clicks` (migration 0058).
+  Total limits, their usage (`LimitUsages`) and lifetime totals (`Totals`, the per-link stats' `total`)
+  count `archived_clicks - archived_bot_clicks` plus the kept `NOT bot` rows, so a link's numbers don't
+  jump when a month is archived and agree with Analytics. Months dropped **before** 0058 can't be split
+  (their rows are gone): their bots stay counted as human, which can only make a total limit stop earlier,
+  never later.
 * **Cost.** `NOT bot` isn't in the `(key, ts)` index, so the count reads the heap rows of the period (it
   mostly did already: recent partitions aren't all-visible). A partial index `(key, ts) WHERE NOT bot`
   would restore index-only scans if a limit check ever shows up in latency; not needed at today's volume.

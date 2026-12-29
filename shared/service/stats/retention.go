@@ -29,7 +29,8 @@ import (
 // Retention of click_event (docs/CLICK_EVENTS.md). Clicks are kept in monthly partitions for as long as the
 // longest finite plan history needs (statsHistoryDays + PurgeGraceDays); a shorter plan is enforced when
 // stats are read (ClampHistory, Retrieve's since). A month past that is dropped whole, after:
-//   - its clicks are added to each link's archived_clicks, so lifetime totals and total limits keep counting;
+//   - its clicks are added to each link's archived_clicks (its bot clicks to archived_bot_clicks too), so
+//     lifetime totals and total limits keep counting (humans only);
 //   - the clicks of organizations whose plan keeps stats without limit are written to CLICK_ARCHIVE (gzip
 //     JSON Lines, one file per organization), read back and verified, and recorded in click_archive.
 //
@@ -313,8 +314,11 @@ func dropMonth(ctx context.Context, store audit.Store, p Partition, unlimited ma
 			return 0, fmt.Errorf("failed to record archive file: %w", err)
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE shorturl s SET archived_clicks = s.archived_clicks + m.n
-		FROM (SELECT key, count(*) AS n FROM `+ident+` GROUP BY key) m WHERE s.key = m.key`); err != nil {
+	// bots apart, so total limits and lifetime totals keep counting humans only
+	if _, err := tx.Exec(ctx, `UPDATE shorturl s SET archived_clicks = s.archived_clicks + m.n,
+			archived_bot_clicks = s.archived_bot_clicks + m.bots
+		FROM (SELECT key, count(*) AS n, count(*) FILTER (WHERE bot) AS bots FROM `+ident+` GROUP BY key) m
+		WHERE s.key = m.key`); err != nil {
 		return 0, fmt.Errorf("failed to fold the month's clicks: %w", err)
 	}
 	if _, err := tx.Exec(ctx, "DROP TABLE "+locked); err != nil {

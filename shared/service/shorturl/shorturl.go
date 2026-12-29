@@ -305,13 +305,13 @@ var (
 	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// The limits come back as what is left: the limit minus the human clicks counted in click_event (bots
 	// never use up a limit, so a limit matches what Analytics shows; the lifetime total adds the clicks of
-	// dropped months, archived_clicks, which include bots: see docs/CLICK_EVENTS.md). Days and hours are
+	// dropped months' human clicks, archived_clicks - archived_bot_clicks: see docs/CLICK_EVENTS.md). Days and hours are
 	// UTC. A limit that isn't set (noLimit) is not counted, so the common redirect reads no click rows.
 	RetrieveValidSQL = service.RetrieveSQL[*ShortURL](`
 		SELECT
 			u.key, is_custom, target, u.valid_from, u.valid_until, campaign_id, organization_id, customer_id, status,
 			u.total_limit - CASE WHEN u.total_limit = ` + noLimit + ` THEN 0
-				ELSE u.archived_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot) END AS total_limit,
+				ELSE u.archived_clicks - u.archived_bot_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot) END AS total_limit,
 			u.daily_limit - CASE WHEN u.daily_limit = ` + noLimit + ` THEN 0
 				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
 				      AND c.ts >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS daily_limit,

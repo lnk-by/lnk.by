@@ -335,7 +335,8 @@ func TestValidForRedirect(t *testing.T) {
 		conn, err := sdb.Get(context.Background())
 		require.NoError(t, err)
 		defer conn.Release()
-		_, err = conn.Exec(context.Background(), "UPDATE shorturl SET archived_clicks = 3 WHERE key = $1", limited.Key)
+		// 5 archived clicks, 2 of them bots: only the 3 humans use up the total
+		_, err = conn.Exec(context.Background(), "UPDATE shorturl SET archived_clicks = 5, archived_bot_clicks = 2 WHERE key = $1", limited.Key)
 		require.NoError(t, err)
 		for i := 0; i < 2; i++ {
 			_, err = conn.Exec(context.Background(), `INSERT INTO click_event (ts, key, country, referrer, device, os, browser)

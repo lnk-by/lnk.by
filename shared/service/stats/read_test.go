@@ -16,7 +16,8 @@ func TestRetrieveAndCSV(t *testing.T) {
 	testdb.WithTables(t, []string{"shorturl", "click_event"}, func() {
 		ctx := context.Background()
 		const key = "abc123"
-		exec(t, "INSERT INTO shorturl (key, target, archived_clicks) VALUES ($1, 'https://example.com', 7)", key)
+		// 7 archived clicks, 2 of them bots
+		exec(t, "INSERT INTO shorturl (key, target, archived_clicks, archived_bot_clicks) VALUES ($1, 'https://example.com', 7, 2)", key)
 		old := time.Now().UTC().AddDate(0, 0, -40)
 		require.NoError(t, Process(ctx, Event{Key: key, UserAgent: botUA, Timestamp: old}))
 
@@ -27,7 +28,7 @@ func TestRetrieveAndCSV(t *testing.T) {
 
 		s, err := Retrieve(ctx, key, time.Time{})
 		require.NoError(t, err)
-		assert.Equal(t, 10, s.Total) // 7 archived + the old bot click + 2
+		assert.Equal(t, 7, s.Total) // 5 archived humans + 2; bots (archived and the old one) never count
 		assert.Equal(t, 1, s.ByDay[old.Format("2006-01-02")])
 		assert.Equal(t, 1, s.ByAgent["device_bot"])
 		assert.Equal(t, 3, s.ByAgent["os_other"])
@@ -35,7 +36,7 @@ func TestRetrieveAndCSV(t *testing.T) {
 		// from a history limit on: the series drop the old click, the lifetime total keeps it
 		s, err = Retrieve(ctx, key, time.Now().UTC().AddDate(0, 0, -30))
 		require.NoError(t, err)
-		assert.Equal(t, 10, s.Total)
+		assert.Equal(t, 7, s.Total)
 		assert.Len(t, s.ByDay, 1)
 		assert.Zero(t, s.ByAgent["device_bot"])
 		assert.Equal(t, 2, s.ByDay[now.Format("2006-01-02")])                  // calendar-date series
@@ -46,7 +47,7 @@ func TestRetrieveAndCSV(t *testing.T) {
 		out, err := CSV(s)
 		require.NoError(t, err)
 		assert.Contains(t, out, "dimension,bucket,count")
-		assert.Contains(t, out, "total,,10")
+		assert.Contains(t, out, "total,,7")
 		assert.Contains(t, out, fmt.Sprintf("hourdate,%s %02d,2", now.Format("2006-01-02"), now.Hour())) // date-resolved hourly in CSV
 
 		_, err = Retrieve(ctx, "no-such-key", time.Time{})

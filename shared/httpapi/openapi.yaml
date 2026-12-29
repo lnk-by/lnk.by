@@ -1502,13 +1502,13 @@ paths:
       tags: [shorturls]
       summary: Lifetime clicks of every link in the scope of /stats/summary, in one call (for link lists)
       description: |
-        Each link's total as GET /shorturls/{id}/stats reports it: the months already dropped by retention
-        plus the kept clicks, bots included, all time (no range). Links without clicks are listed as 0. A plan
+        Each link's total as GET /shorturls/{id}/stats reports it: human clicks (bots excluded, as in
+        Analytics) of the months already dropped by retention plus the kept clicks, all time (no range). Links without clicks are listed as 0. A plan
         below statsLevel 1 gets an empty map. A superadmin must send X-Org-Id or platform=1.
 
         `limits` lists the links that have a click limit set, with how much of each limit is used, counted as
         the redirect counts it: human clicks only (bots never use up a limit), the lifetime total including
-        the months already dropped by retention (whose archived count includes bots), and today / this hour
+        the months already dropped by retention (their human clicks too), and today / this hour
         in UTC. A limit that isn't set is omitted. A limit is used up (the link answers 429) when `used >=
         limit`. Every plan gets `limits`, whatever its statsLevel.
       parameters:
@@ -4254,7 +4254,7 @@ components:
       description: Click statistics for a short URL; each "by*" map is bucket -> clicks.
       properties:
         key: { type: string }
-        total: { type: integer }
+        total: { type: integer, description: "Lifetime human clicks (bots excluded), months already dropped by retention included. The by* maps count bots too (device_bot)." }
         byDay: { type: object, additionalProperties: { type: integer } }
         byHour: { type: object, additionalProperties: { type: integer } }
         byHourDate:

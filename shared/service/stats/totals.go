@@ -8,9 +8,9 @@ import (
 	"github.com/lnk.by/shared/db"
 )
 
-// Totals returns the lifetime clicks of every link in the scope (links without clicks included, as 0):
-// the months already dropped (shorturl.archived_clicks) plus the kept click_event rows, bots included,
-// as Retrieve's Total counts them. One query for a whole list of links, instead of one Retrieve each.
+// Totals returns the lifetime human clicks of every link in the scope (links without clicks included, as
+// 0): the months already dropped (shorturl.archived_clicks - archived_bot_clicks) plus the kept click_event
+// rows that aren't bots, as Retrieve's Total counts them (and as Analytics, which excludes bots). One query for a whole list of links, instead of one Retrieve each.
 func Totals(ctx context.Context, s Scope) (map[string]int, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -28,10 +28,10 @@ func Totals(ctx context.Context, s Scope) (map[string]int, error) {
 	}
 	rows, err := conn.Query(ctx, `WITH `+scopeCTE+`, n AS (
 	SELECT e.key, count(*) AS n FROM click_event e
-	WHERE ($1::uuid IS NULL OR e.org_id = $1)`+narrow+`
+	WHERE ($1::uuid IS NULL OR e.org_id = $1) AND NOT e.bot`+narrow+`
 	GROUP BY e.key
 )
-SELECT s.key, (s.archived_clicks + COALESCE(n.n, 0))::bigint
+SELECT s.key, (s.archived_clicks - s.archived_bot_clicks + COALESCE(n.n, 0))::bigint
 FROM shorturl s JOIN k ON k.key = s.key LEFT JOIN n ON n.key = s.key`, s.OrgID, s.CampaignID, s.NoCampaign, keys)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query click totals: %w", err)
@@ -67,8 +67,8 @@ type LimitUsage struct {
 
 // LimitUsages returns the click-limit use of every link in the scope that has a limit set (links without
 // limits are left out), counted as the redirect counts them (shorturl.RetrieveValidSQL): human clicks only,
-// the lifetime total with the dropped months' archived_clicks (which include bots), today and this hour in
-// UTC. One query for a whole list; only the limits that are set read click rows.
+// the lifetime total with the dropped months' human clicks (archived_clicks - archived_bot_clicks), today
+// and this hour in UTC. One query for a whole list; only the limits that are set read click rows.
 func LimitUsages(ctx context.Context, s Scope) (map[string]LimitUsage, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -83,7 +83,7 @@ func LimitUsages(ctx context.Context, s Scope) (map[string]LimitUsage, error) {
 	rows, err := conn.Query(ctx, `WITH `+scopeCTE+`
 SELECT s.key, s.total_limit, s.daily_limit, s.hourly_limit,
 	CASE WHEN s.total_limit = $5 THEN 0
-		ELSE s.archived_clicks + (SELECT count(*) FROM click_event c WHERE c.key = s.key AND NOT c.bot) END,
+		ELSE s.archived_clicks - s.archived_bot_clicks + (SELECT count(*) FROM click_event c WHERE c.key = s.key AND NOT c.bot) END,
 	CASE WHEN s.daily_limit = $5 THEN 0
 		ELSE (SELECT count(*) FROM click_event c WHERE c.key = s.key AND NOT c.bot
 		      AND c.ts >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END,

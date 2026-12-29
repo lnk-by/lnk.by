@@ -10,8 +10,8 @@ import (
 	testdb "github.com/lnk.by/shared/test/db"
 )
 
-// GET /stats/totals: every link of the scope with its lifetime clicks, as the per-link stats endpoint
-// counts them (archived months + kept clicks, bots included), narrowed like /stats/summary.
+// GET /stats/totals: every link of the scope with its lifetime human clicks, as the per-link stats endpoint
+// counts them (archived months + kept clicks, bots excluded as in Analytics), narrowed like /stats/summary.
 func TestStatsTotals(t *testing.T) {
 	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "click_event"}
 	testdb.WithTables(t, tables, func() {
@@ -42,10 +42,10 @@ func TestStatsTotals(t *testing.T) {
 		chrome := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
 		click(busy, chrome)
 		click(busy, chrome)
-		click(busy, "Googlebot/2.1") // bots count in the lifetime total, as on the link's own stats
+		click(busy, "Googlebot/2.1") // bots never count in the lifetime total, here and on the link's own stats
 		click(archived, chrome)
-		// months already dropped by retention live on in archived_clicks
-		require.Equal(t, 1, testdb.ScanInt(t, `WITH u AS (UPDATE shorturl SET archived_clicks = 40 WHERE key = $1 RETURNING 1) SELECT count(*) FROM u`, archived))
+		// months already dropped by retention live on in archived_clicks, their bots in archived_bot_clicks
+		require.Equal(t, 1, testdb.ScanInt(t, `WITH u AS (UPDATE shorturl SET archived_clicks = 45, archived_bot_clicks = 5 WHERE key = $1 RETURNING 1) SELECT count(*) FROM u`, archived))
 
 		totals := func(path, token, orgID string) map[string]any {
 			t.Helper()
@@ -54,7 +54,7 @@ func TestStatsTotals(t *testing.T) {
 			return body["totals"].(map[string]any)
 		}
 		all := totals("/stats/totals", alice, org)
-		assert.Equal(t, map[string]any{busy: float64(3), archived: float64(41), idle: float64(0)}, all)
+		assert.Equal(t, map[string]any{busy: float64(2), archived: float64(41), idle: float64(0)}, all)
 
 		// the same numbers as the per-link endpoint
 		for key, n := range all {
@@ -64,7 +64,7 @@ func TestStatsTotals(t *testing.T) {
 		}
 
 		// narrowed like /stats/summary
-		assert.Equal(t, map[string]any{busy: float64(3)}, totals("/stats/totals?campaign="+camp["id"].(string), alice, org))
+		assert.Equal(t, map[string]any{busy: float64(2)}, totals("/stats/totals?campaign="+camp["id"].(string), alice, org))
 		assert.Equal(t, map[string]any{archived: float64(41), idle: float64(0)}, totals("/stats/totals?campaign=none", alice, org))
 		assert.Equal(t, map[string]any{idle: float64(0)}, totals("/stats/totals?keys="+idle, alice, org))
 		status, _ = do(t, http.MethodGet, "/stats/totals?campaign=nope", alice, org, nil)

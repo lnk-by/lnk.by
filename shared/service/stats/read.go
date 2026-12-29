@@ -28,10 +28,11 @@ type Stats struct {
 	ByCountry  map[string]int   `json:"byCountry"`  // ISO country / "UNKNOWN" -> clicks
 }
 
-// Retrieve returns the lifetime click statistics of a short-URL key, every click counted (bots too; the
-// click limits count humans only, see LimitUsages), from click_event. Days and hours are UTC; byHour is the hour-of-day
-// histogram summed across days. Total is lifetime: it adds the clicks of months already dropped
-// (archived_clicks). The series and breakdowns count clicks from since on (the plan's history; zero = all
+// Retrieve returns the lifetime click statistics of a short-URL key from click_event. Total counts human
+// clicks only, as Totals, the click limits (LimitUsages) and Analytics do; the series and breakdowns count
+// every click, bots in the device_bot bucket. Days and hours are UTC; byHour is the hour-of-day histogram
+// summed across days. Total is lifetime: it adds the human clicks of months already dropped
+// (archived_clicks - archived_bot_clicks). The series and breakdowns count clicks from since on (the plan's history; zero = all
 // that are kept); Total counts the earlier ones too. A key that isn't a link is ErrNotFound.
 func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) {
 	conn, err := db.Get(ctx)
@@ -43,7 +44,7 @@ func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) 
 	s := &Stats{Key: key, ByDay: map[string]int{}, ByHour: map[string]int{}, ByHourDate: map[string][]int{},
 		ByAgent: map[string]int{}, ByCountry: map[string]int{}}
 	var archived int64
-	switch err := conn.QueryRow(ctx, "SELECT archived_clicks FROM shorturl WHERE key = $1", key).Scan(&archived); {
+	switch err := conn.QueryRow(ctx, "SELECT archived_clicks - archived_bot_clicks FROM shorturl WHERE key = $1", key).Scan(&archived); {
 	case errors.Is(err, pgx.ErrNoRows):
 		return nil, fmt.Errorf("%w: no statistics for %q", service.ErrNotFound, key)
 	case err != nil:
@@ -51,12 +52,12 @@ func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) 
 	}
 	s.Total = int(archived)
 
-	// one pass over the link's clicks: the (UTC hour, country, device, OS, browser) cells, summed in Go;
-	// clicks before since only count in Total (one row, hour NULL)
+	// one pass over the link's clicks: the (UTC hour, country, device, OS, browser, bot) cells, summed in
+	// Go; clicks before since only count in Total (hour NULL), bots never do
 	rows, err := conn.Query(ctx, `SELECT CASE WHEN ts >= $2 THEN date_trunc('hour', ts AT TIME ZONE 'UTC') END AS h,
 		CASE WHEN ts >= $2 THEN country END, CASE WHEN ts >= $2 THEN CASE WHEN bot THEN 'bot' ELSE device END END,
-		CASE WHEN ts >= $2 THEN os END, CASE WHEN ts >= $2 THEN browser END, count(*)::int
-		FROM click_event WHERE key = $1 GROUP BY 1, 2, 3, 4, 5`, key, since)
+		CASE WHEN ts >= $2 THEN os END, CASE WHEN ts >= $2 THEN browser END, bot, count(*)::int
+		FROM click_event WHERE key = $1 GROUP BY 1, 2, 3, 4, 5, 6`, key, since)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query clicks: %w", err)
 	}
@@ -64,11 +65,14 @@ func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) 
 	for rows.Next() {
 		var at *time.Time
 		var country, device, os, browser *string
+		var bot bool
 		var n int
-		if err := rows.Scan(&at, &country, &device, &os, &browser, &n); err != nil {
+		if err := rows.Scan(&at, &country, &device, &os, &browser, &bot, &n); err != nil {
 			return nil, fmt.Errorf("failed to read clicks: %w", err)
 		}
-		s.Total += n
+		if !bot {
+			s.Total += n
+		}
 		if at == nil {
 			continue // before since
 		}
