@@ -11,6 +11,7 @@ import { UserMenu } from "./UserMenu";
 import { LanguageSelect } from "./LanguageSelect";
 import { PastDueBanner } from "./PastDueBanner";
 import type { Me, Organization } from "../api/types";
+import { BONUS_ICON } from "../lib/bonus";
 
 // The account a pending referral claim was last tried for: once per session (per page load and account).
 let claimTriedFor: string | null = null;
@@ -232,7 +233,7 @@ export default function AppShell() {
                 <span className="navlabel">{t("Administration")}</span>
                 <SideLink to="/admin/plans" icon="🛠️" label={t("Plan catalog")} />
                 <SideLink to="/admin/payments" icon="💳" label={t("Payments")} />
-                <SideLink to="/admin/referrals" icon="🎁" label={t("Referral bonus")} />
+                <SideLink to="/admin/referrals" icon={BONUS_ICON} label={t("Referral bonus")} />
                 <SideLink to="/admin/users" icon="⚖️" label={t("Moderation")} />
                 <SideLink to="/admin/safety" icon="🚦" label={t("Safety review")} />
                 <SideLink to="/admin/settings" icon="⚙️" label={t("System settings")} />

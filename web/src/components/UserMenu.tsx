@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { avatarColor, initials } from "../lib/avatar";
 import type { Me } from "../api/types";
 import { t } from "../lib/i18n";
+import { BONUS_ICON } from "../lib/bonus";
 
 // The top-right account menu: an initials avatar that opens a dropdown (identity + navigation +
 // sign out), the way most "standard" web apps present the signed-in user.
@@ -50,7 +51,7 @@ export function UserMenu({ me, referrals = false, onSignOut }: { me: Me; referra
           <button className="usermenu-item" role="menuitem" onClick={() => go("/settings")}><span className="g">⚙️</span> {t("Settings")}</button>
           <button className="usermenu-item" role="menuitem" onClick={() => go("/organizations")}><span className="g">🏢</span> {t("Organizations")}</button>
           {referrals && (
-            <button className="usermenu-item" role="menuitem" onClick={() => go("/referrals")}><span className="g">🎁</span> {t("Referral bonus")}</button>
+            <button className="usermenu-item" role="menuitem" onClick={() => go("/referrals")}><span className="g" aria-hidden="true">{BONUS_ICON}</span> {t("Referral bonus")}</button>
           )}
           {me.superadmin && (
             <button className="usermenu-item" role="menuitem" onClick={() => go("/admin/settings")}><span className="g">🛡️</span> {t("System settings")}</button>

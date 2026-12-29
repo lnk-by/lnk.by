@@ -83,6 +83,7 @@ import type {
   PreviewSettings,
   VisitorSettings,
   StorageUsage,
+  OrgUsage,
   Stats,
   StatsSummary,
   LiveStats,
@@ -312,6 +313,9 @@ export const api = {
     request<{ sent: boolean; to: string }>(`/superadmin-invites/${token}/send`, { method: "POST" }),
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+  /** How much of its plan the organization has used (docs/USAGE.md); campaign adds "links in this campaign". */
+  orgUsage: (orgId: string, campaign?: string) =>
+    request<OrgUsage>(`/organizations/${orgId}/usage${campaign ? `?campaign=${encodeURIComponent(campaign)}` : ""}`, { orgScoped: true }),
   storageUsage: (orgId: string) => request<StorageUsage>(`/organizations/${orgId}/storage`, { orgScoped: true }),
 
   // --- effective entitlements + capability overrides (the entitlement tree) ---

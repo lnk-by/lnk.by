@@ -327,6 +327,39 @@ export interface Entitlements {
 }
 
 // An organization's storage use and its plan's upload limits (GET /organizations/:id/storage).
+/** One countable limit (GET /organizations/:id/usage, docs/USAGE.md). limit = plan + bonus; -1 = unlimited. */
+export interface UsageMeter {
+  used: number;
+  plan: number;
+  bonus: number;
+  limit: number;
+  /** storageMb only: the exact stored size (used is MB, rounded up) */
+  usedBytes?: number;
+}
+
+/** The fields usage meters are reported for (entitlement field names). */
+export type UsageField =
+  | "maxShortURLs"
+  | "maxCampaigns"
+  | "maxLandingPages"
+  | "maxRouters"
+  | "maxApiTokens"
+  | "maxSeats"
+  | "maxNotificationSubscriptions"
+  | "maxBrandProtections"
+  | "storageMb";
+
+export interface OrgUsage {
+  orgId: string;
+  meters: Partial<Record<UsageField, UsageMeter>>;
+  /** links in the ?campaign= campaign against maxUrlsPerCampaign */
+  campaign?: UsageMeter;
+  /** the meters show Upgrade / Invite a friend from this share used; 0 = always */
+  nudgeThresholdPct: number;
+  /** the caller administers the organization (may upgrade and earn the bonus) */
+  isAdmin: boolean;
+}
+
 export interface StorageUsage {
   usedBytes: number;
   storageMb: number; // -1 = unlimited

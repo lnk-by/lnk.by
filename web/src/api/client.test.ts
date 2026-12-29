@@ -125,3 +125,18 @@ describe("statsTotals", () => {
     expect(await api.statsTotals()).toEqual({ totals: {}, limits: {} });
   });
 });
+
+describe("orgUsage", () => {
+  it("asks for the organization's usage, with the campaign when given", async () => {
+    const urls: string[] = [];
+    const body = { orgId: "o1", meters: { maxCampaigns: { used: 2, plan: 5, bonus: 0, limit: 5 } }, nudgeThresholdPct: 0, isAdmin: true };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    expect(await api.orgUsage("o1")).toEqual(body);
+    await api.orgUsage("o1", "c 1");
+    expect(urls[0]).toMatch(/\/organizations\/o1\/usage$/);
+    expect(urls[1]).toMatch(/\/organizations\/o1\/usage\?campaign=c%201$/);
+  });
+});
