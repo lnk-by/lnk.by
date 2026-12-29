@@ -51,9 +51,10 @@ func TestForLimit(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, r.Status)
 	assert.Equal(t, "2400", r.Headers["Retry-After"])
 	assert.Contains(t, r.Body, `<time datetime="2026-12-29T15:00:00Z">2026-12-29 15:00 UTC</time>`)
+	assert.Contains(t, r.Body, "This link has reached its hourly click limit")
 
 	r, _ = ForLimit(&shorturl.ShortURL{TotalLimit: 3, DailyLimit: 0, HourlyLimit: 0}, browser, now)
-	assert.Contains(t, r.Body, "This link is resting")
+	assert.Contains(t, r.Body, "This link has reached its daily click limit", "the longest wait wins")
 	assert.Contains(t, r.Body, `datetime="2026-12-30T00:00:00Z"`, "the daily limit resets at UTC midnight")
 
 	r, _ = ForLimit(&shorturl.ShortURL{TotalLimit: 0, DailyLimit: 0, HourlyLimit: 0}, browser, now)
@@ -82,7 +83,7 @@ func TestRenderEscapes(t *testing.T) {
 func TestRenderEveryReasonEveryLanguage(t *testing.T) {
 	at := time.Date(2027, 1, 2, 3, 4, 0, 0, time.UTC)
 	for lang, c := range catalog {
-		for _, reason := range []Reason{NotFound, Expired, NotYet, Disabled, Resting, Exhausted, ServerError} {
+		for _, reason := range []Reason{NotFound, Expired, NotYet, Disabled, HourLimit, DayLimit, Exhausted, ServerError} {
 			txt, ok := c.reasons[reason]
 			assert.True(t, ok, "%s: %s", lang, reason)
 			assert.NotEmpty(t, txt.Title, "%s: %s", lang, reason)

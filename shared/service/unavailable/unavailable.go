@@ -32,13 +32,14 @@ type Reason string
 
 // The reasons the visitor page tells apart.
 const (
-	NotFound    Reason = "not_found" // no such code (or a deleted one)
-	Expired     Reason = "expired"   // past its valid_until
-	NotYet      Reason = "not_yet"   // before its valid_from (the page shows when it starts)
-	Disabled    Reason = "disabled"  // turned off: status cancelled (or blocked, should links ever get that state); worded neutrally
-	Resting     Reason = "resting"   // the hourly or daily click limit is used up (the page shows when it resets)
-	Exhausted   Reason = "exhausted" // the lifetime click limit is used up
-	ServerError Reason = "error"     // something failed on our side
+	NotFound    Reason = "not_found"  // no such code (or a deleted one)
+	Expired     Reason = "expired"    // past its valid_until
+	NotYet      Reason = "not_yet"    // before its valid_from (the page shows when it starts)
+	Disabled    Reason = "disabled"   // turned off: status cancelled (or blocked, should links ever get that state); worded neutrally
+	HourLimit   Reason = "hour_limit" // the hourly click limit is used up (the page shows when it resets)
+	DayLimit    Reason = "day_limit"  // the daily click limit is used up (the page shows when it resets)
+	Exhausted   Reason = "exhausted"  // the lifetime click limit is used up
+	ServerError Reason = "error"      // something failed on our side
 )
 
 // Visitor is what of the request the answer depends on.
@@ -104,9 +105,12 @@ func ForLimit(url *shorturl.ShortURL, v Visitor, now time.Time) (Response, bool)
 	}
 	var resp Response
 	if v.WantsHTML() {
-		reason := Resting
-		if period == shorturl.LimitTotal {
+		reason := HourLimit
+		switch period {
+		case shorturl.LimitTotal:
 			reason = Exhausted
+		case shorturl.LimitDay:
+			reason = DayLimit
 		}
 		resp = htmlResponse(http.StatusTooManyRequests, reason, reset, v)
 	} else {

@@ -203,7 +203,7 @@ always got. The status is the same either way:
 | expired (past `validUntil`) | 404 | This link has expired | same |
 | not active yet (before `validFrom`) | 404 | This link isn't active yet — It will start working at *time* | same |
 | turned off (status `cancelled`) | 404 | This link is unavailable | same |
-| hourly / daily limit used up | 429 + `Retry-After` | This link is resting — It will work again at *time* (= the `Retry-After` instant) | the 429 text above |
+| hourly / daily limit used up | 429 + `Retry-After` | This link has reached its hourly (daily) click limit — It will work again at *time* (= the `Retry-After` instant) | the 429 text above |
 | lifetime limit used up | 429 | This link has reached its click limit | the 429 text above |
 | server error | 500 | Something went wrong on our side. Please try again. | `{"error":"…"}` |
 

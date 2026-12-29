@@ -28,7 +28,8 @@ var catalog = map[string]strs{
 			Expired:     {Title: "This link has expired", Lead: "It is no longer available."},
 			NotYet:      {Title: "This link isn't active yet", Before: "It will start working at ", After: "."},
 			Disabled:    {Title: "This link is unavailable", Lead: "It has been turned off and can't be opened."},
-			Resting:     {Title: "This link is resting", Before: "It will work again at ", After: "."},
+			HourLimit:   {Title: "This link has reached its hourly click limit", Before: "It will work again at ", After: "."},
+			DayLimit:    {Title: "This link has reached its daily click limit", Before: "It will work again at ", After: "."},
 			Exhausted:   {Title: "This link has reached its click limit", Lead: "It can't be opened any more."},
 			ServerError: {Title: "Something went wrong", Lead: "Something went wrong on our side. Please try again."},
 		},
@@ -40,7 +41,8 @@ var catalog = map[string]strs{
 			Expired:     {Title: "Срок действия ссылки истёк", Lead: "Она больше недоступна."},
 			NotYet:      {Title: "Ссылка ещё не активна", Before: "Начнёт работать: ", After: ""},
 			Disabled:    {Title: "Ссылка недоступна", Lead: "Она отключена и не может быть открыта."},
-			Resting:     {Title: "Ссылка отдыхает", Before: "Снова заработает: ", After: ""},
+			HourLimit:   {Title: "Лимит переходов по ссылке на этот час исчерпан", Before: "Снова заработает: ", After: ""},
+			DayLimit:    {Title: "Лимит переходов по ссылке на сегодня исчерпан", Before: "Снова заработает: ", After: ""},
 			Exhausted:   {Title: "Лимит переходов по ссылке исчерпан", Lead: "Её больше нельзя открыть."},
 			ServerError: {Title: "Что-то пошло не так", Lead: "Что-то пошло не так на нашей стороне. Попробуйте ещё раз."},
 		},
@@ -52,7 +54,8 @@ var catalog = map[string]strs{
 			Expired:     {Title: "תוקף הקישור פג", Lead: "הוא כבר אינו זמין."},
 			NotYet:      {Title: "הקישור עדיין לא פעיל", Before: "יתחיל לפעול: ", After: ""},
 			Disabled:    {Title: "הקישור אינו זמין", Lead: "הקישור הושבת ולא ניתן לפתוח אותו."},
-			Resting:     {Title: "הקישור במנוחה", Before: "יחזור לפעול: ", After: ""},
+			HourLimit:   {Title: "הקישור הגיע למכסת הכניסות השעתית", Before: "יחזור לפעול: ", After: ""},
+			DayLimit:    {Title: "הקישור הגיע למכסת הכניסות היומית", Before: "יחזור לפעול: ", After: ""},
 			Exhausted:   {Title: "הקישור הגיע למכסת הכניסות", Lead: "לא ניתן לפתוח אותו יותר."},
 			ServerError: {Title: "משהו השתבש", Lead: "משהו השתבש אצלנו. נסו שוב."},
 		},
@@ -61,7 +64,7 @@ var catalog = map[string]strs{
 }
 
 var icons = map[Reason]string{
-	NotFound: "🔍", Expired: "⌛", NotYet: "🕒", Disabled: "🚫", Resting: "⏳", Exhausted: "🔚", ServerError: "⚠️",
+	NotFound: "🔍", Expired: "⌛", NotYet: "🕒", Disabled: "🚫", HourLimit: "⏳", DayLimit: "⏳", Exhausted: "🔚", ServerError: "⚠️",
 }
 
 // brand is the footer link's text.
@@ -123,7 +126,7 @@ var pageTmpl = template.Must(template.New("unavailable").Parse(`<!doctype html>
 `))
 
 // Render is the visitor page for reason in lang (a visitorlang.Pick result; unknown → en). at is the
-// instant the reason names (when a not-yet-active link starts, when a resting one resets); it is shown
+// instant the reason names (when a not-yet-active link starts, when an hourly or daily limit resets); it is shown
 // only for those reasons. appBase is the footer's link ("" = no footer). Everything is HTML-escaped.
 func Render(reason Reason, at time.Time, lang, appBase string) string {
 	c, ok := catalog[lang]

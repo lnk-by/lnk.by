@@ -114,11 +114,11 @@ func TestRedirectVisitorPage(t *testing.T) {
 			assertVisitorPage(t, unavailableVisit(t, key, browserAccept, ""), http.StatusNotFound, "This link is unavailable")
 		})
 
-		t.Run("hourly limit: resting until the next hour", func(t *testing.T) {
+		t.Run("hourly limit: until the next hour", func(t *testing.T) {
 			key := create(map[string]any{"target": "https://example.com/h", "hourlyLimit": 1})
 			require.Equal(t, http.StatusFound, unavailableVisit(t, key, browserAccept, "").status, "a working redirect is unchanged")
 			r := unavailableVisit(t, key, browserAccept, "")
-			assertVisitorPage(t, r, http.StatusTooManyRequests, "This link is resting")
+			assertVisitorPage(t, r, http.StatusTooManyRequests, "This link has reached its hourly click limit")
 			assert.NotEmpty(t, r.header.Get("Retry-After"))
 			reset := time.Now().UTC().Truncate(time.Hour).Add(time.Hour)
 			assert.Contains(t, r.body, `It will work again at <time datetime="`+reset.Format(time.RFC3339)+`">`)
