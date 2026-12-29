@@ -146,10 +146,14 @@ func routerAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 				Title: title, Body: body, Link: link, Params: params}
 		}
 		if dead := deadTargets(r, now); len(dead) > 0 {
+			texts := make([]string, len(dead))
+			for i, d := range dead {
+				texts[i] = d.text()
+			}
 			out = append(out, base(KeyRouterDeadTarget, notify.SeverityProblem,
 				fmt.Sprintf("“%s” points to a link that no longer works", r.label()),
-				fmt.Sprintf("%s; the redirect skips %s.", strings.Join(dead, ", "), plural(len(dead), "it", "them")),
-				map[string]any{"links": strings.Join(dead, ", "), "count": len(dead)}))
+				fmt.Sprintf("%s; the redirect skips %s.", strings.Join(texts, ", "), plural(len(dead), "it", "them")),
+				map[string]any{"links": strings.Join(texts, ", "), "dead": dead, "count": len(dead)}))
 		}
 		if rules := unreachableRules(r); len(rules) > 0 {
 			out = append(out, base(KeyRouterUnreachable, notify.SeverityWarning,
@@ -174,16 +178,30 @@ func routerAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 	return out, nil
 }
 
-// deadTargets lists the rules (and the fallback) whose link the redirect can't use, as "key (why)".
-func deadTargets(r *routerRow, now time.Time) []string {
-	var out []string
+// deadLink is a rule's (or the fallback's) link the redirect can't use: Key "" = the link was deleted
+// outright; Why is deleted | cancelled | expired.
+type deadLink struct {
+	Key string `json:"key"`
+	Why string `json:"why"`
+}
+
+func (d deadLink) text() string {
+	if d.Key == "" {
+		return "a deleted link"
+	}
+	return fmt.Sprintf("%s (%s)", d.Key, d.Why)
+}
+
+// deadTargets lists the rules' (and the fallback's) links the redirect can't use.
+func deadTargets(r *routerRow, now time.Time) []deadLink {
+	var out []deadLink
 	add := func(t target) {
 		if why := t.problem(now); why != "" {
-			key := "a deleted link"
+			d := deadLink{Why: why}
 			if t.Key != nil {
-				key = *t.Key
+				d.Key = *t.Key
 			}
-			out = append(out, fmt.Sprintf("%s (%s)", key, why))
+			out = append(out, d)
 		}
 	}
 	for _, b := range r.Branches {

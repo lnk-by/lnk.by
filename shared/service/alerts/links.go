@@ -60,7 +60,7 @@ func linkAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 			return err
 		}
 		a := notify.Alert{OrgID: org, Key: KeyLinksExpiring, Severity: notify.SeverityInfo, Audience: notify.AudienceMembers, Link: "/",
-			Params: map[string]any{"count": n, "keys": sample(keys), "days": days(now, first)}}
+			Params: map[string]any{"count": n, "keys": sample(keys), "days": days(now, first), "date": first.UTC().Format(time.RFC3339)}}
 		if n == 1 {
 			a.Title = fmt.Sprintf("Link %s expires %s", keys[0], inDays(days(now, first)))
 			a.Link = focusLink(keys[0])
@@ -130,7 +130,7 @@ func tokenAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 			Audience: notify.AudienceUser, UserID: &owner,
 			Title:    fmt.Sprintf("API token “%s” expires %s", name, inDays(d)),
 			Body:     "Create a new token and switch your integration to it before then.",
-			Link:     "/api-tokens", Params: map[string]any{"name": name, "prefix": prefix, "days": d}})
+			Link:     "/api-tokens", Params: map[string]any{"name": name, "prefix": prefix, "days": d, "date": expires.UTC().Format(time.RFC3339)}})
 		return nil
 	})
 	if err != nil {
