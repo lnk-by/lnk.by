@@ -240,7 +240,7 @@ export default function Analytics() {
       ) : (
         <>
           <div data-tour="analytics-dashboard">
-            <StatsDashboard scope={scope} items={items} level={access.level} onSummary={onSummary} />
+            <StatsDashboard scope={scope} items={items} level={access.level} cityStats={access.cityStats} onSummary={onSummary} />
           </div>
 
           {platform ? (

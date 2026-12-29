@@ -11,7 +11,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays" | "maxVisitorPeriodDays" | "maxUploadMb" | "storageMb" | "assistantQuestionsMonthly";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays" | "maxVisitorPeriodDays" | "maxUploadMb" | "storageMb" | "assistantQuestionsMonthly" | "cityStats";
   label: string;
   kind: "int" | "bool" | "text";
   unlimited?: number;
@@ -48,6 +48,7 @@ const fields = (): Field[] => [
   { key: "brandProtection", label: t("Brand protection"), kind: "bool" },
   { key: "customQRRefs", label: t("Custom QR refs"), kind: "bool" },
   { key: "qrStats", label: t("QR statistics"), kind: "bool", help: t("QR scans vs link clicks and per QR code, on any stats level") },
+  { key: "cityStats", label: t("City statistics"), kind: "bool", help: t("The Cities breakdown (approximate), on any stats level") },
   { key: "previewRefreshMinDays", label: t("Fastest link-preview refresh, days"), kind: "int", help: t("≥ 1; lower = more often") },
   { key: "linkPasswords", label: t("Password-protected links"), kind: "bool" },
 ];

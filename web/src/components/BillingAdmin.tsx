@@ -182,6 +182,7 @@ export function featureName(f: string): string {
     stats_level: t("Stats level  (0–3)"),
     stats_history_days: t("Stats history, days"),
     qr_stats: t("QR statistics"),
+    city_stats: t("City statistics"),
     smart_routing: t("Smart routing (conditions / transparent)"),
     max_seats: t("Members per organization"),
     max_landing_pages: t("Landing pages"),

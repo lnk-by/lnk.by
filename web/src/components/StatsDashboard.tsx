@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { StatsSummary, SummaryParams } from "../api/types";
+import type { GeoStatus, StatsSummary, SummaryParams } from "../api/types";
 import { ExportMenu } from "./ExportMenu";
 import { Gated } from "./Gated";
 import { LockOverlay, UpgradeOrInvite } from "./Upgrade";
@@ -14,6 +14,7 @@ import {
 } from "../lib/period";
 import { fmtDate, fmtNum, t } from "../lib/i18n";
 import { perVisitorPeriod } from "../lib/visitors";
+import { cityText, geoAttribution, parseCity } from "../lib/cities";
 import { filtersFromSearch, filtersKey, hasFilter, toggleFilter, withFilters, type FilterDim, type StatsFilters } from "../lib/statsFilters";
 import { DecayCard, FilterBar, LiveChart, TrendCard, WeekHourHeatmap, sourceLabel, special, techLabel, useLive } from "./StatsMore";
 
@@ -90,6 +91,14 @@ const SAMPLE_ROWS: RankedRow[] = [
   { key: "c", label: "poster", value: 12 },
 ];
 
+// stand-in rows of the locked Cities card (blurred)
+const SAMPLE_CITIES: RankedRow[] = [
+  { key: "a", label: "Berlin", value: 38 },
+  { key: "b", label: "Tel Aviv", value: 24 },
+  { key: "c", label: "Lyon", value: 11 },
+];
+const cityLabel = (v: string) => <>{flagEmoji(parseCity(v).country)} {cityText(v)}</>;
+
 // The time charts show all clicks and, picked by the viewer, values of the breakdowns above. A line keeps
 // its colour slot while it is shown; at most one line per slot.
 const SLOTS = [1, 2, 3, 4, 5];
@@ -134,12 +143,15 @@ function Card({ title, sub, children, tools }: { title: string; sub?: ReactNode;
 export function StatsDashboard({
   scope,
   level,
+  cityStats = false,
   items,
   onSummary,
   extraTiles,
 }: {
   scope: Scope;
   level: number;
+  /** the plan shows the Cities breakdown (cityStats); without it the card is an upsell */
+  cityStats?: boolean;
   items?: CompareItem[];
   /** called with each loaded summary of the main scope (e.g. per-link clicks for a table) */
   onSummary?: (s: StatsSummary | null) => void;
@@ -206,6 +218,14 @@ export function StatsDashboard({
       });
     // keyed by value (scopeKey, itemsKey, cmpKey), not by object identity
   }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi, fKey]);
+
+  // the GeoIP database: whether this server collects cities, and whose data it is (the attribution)
+  const [geo, setGeo] = useState<GeoStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.statsGeo().then((g) => alive && setGeo(g)).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const gran = granularityOf(range);
   const { live, paused: livePaused } = useLive(scope, filters, level >= 3);
@@ -393,6 +413,44 @@ export function StatsDashboard({
       )}
     </Card>
   );
+
+  // the Cities card: approximate by nature (a mobile network or VPN shows its provider's city); an upsell
+  // without the plan's cityStats; a note when this server collects no cities at all
+  const noCities = geo?.resolver && !geo.city
+    ? geo.cityDisabled
+      ? t("City lookup is turned off on this server.")
+      : t("This server's GeoIP database has no cities. An administrator can install a City database.")
+    : null;
+  const cityCard = (
+    <Card
+      title={t("Cities")}
+      sub={
+        <span title={t("Cities are approximate: mobile networks and VPNs often show the provider's city, not the visitor's.")} tabIndex={0}>
+          {t("approximate")} ⓘ
+        </span>
+      }
+    >
+      {cityStats ? (
+        <>
+          {noCities && !sum(dims?.city) && <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>{noCities}</div>}
+          <RankedCompare
+            rows={rowsOf(dims?.city, pdims?.city, cityLabel)}
+            total={sum(dims?.country)}
+            top={12}
+            emptyText={t("No cities recorded in this period")}
+            onPick={pickOf("city")}
+            picked={pickedOf("city")}
+          />
+        </>
+      ) : (
+        <div className="locked-wrap">
+          <div className="locked-content" aria-hidden="true"><RankedCompare rows={SAMPLE_CITIES} /></div>
+          <LockOverlay note={t("See which cities your clicks come from on a higher plan")} field="cityStats" />
+        </div>
+      )}
+    </Card>
+  );
+  const attribution = geoAttribution(geo && (geo.loaded || !geo.resolver) ? geo.vendor : undefined);
 
   const teaser = !multi && Object.keys(lines).some(lineLocked);
 
@@ -618,7 +676,7 @@ export function StatsDashboard({
         {card(t("Weekday and hour"), <>{t("summed over the period")} · <span dir="ltr">{tz}</span></>, null, <WeekHourHeatmap byHourDate={cur?.byHourDate} />)}
       </Gated>
 
-      {level < 3 && !multi && <div className="dash-grid">{breakdownCard}</div>}
+      {level < 3 && !multi && <div className="dash-grid">{breakdownCard}{cityStats && cityCard}</div>}
       <Gated need={3} level={level}>
         <>
           <div className="dash-grid">
@@ -635,6 +693,7 @@ export function StatsDashboard({
                 picked={pickedOf("country")}
               />
             </Card>
+            {cityCard}
             <Card
               title={t("Technology")}
               tools={<Seg label={t("Breakdown")} value={techDim} onChange={setTechDim} options={[["device", t("Device")], ["os", t("OS")], ["browser", t("Browser")]]} />}
@@ -648,7 +707,7 @@ export function StatsDashboard({
 
       {!multi && (
         <Gated need={3} level={level}>
-          <TrendCard scope={scope} filters={filters} range={range} tz={tz} gran={gran} enabled={level >= 3} codeNames={codeNames} card={card} />
+          <TrendCard scope={scope} filters={filters} range={range} tz={tz} gran={gran} enabled={level >= 3} cityStats={cityStats} codeNames={codeNames} card={card} />
         </Gated>
       )}
 
@@ -661,6 +720,13 @@ export function StatsDashboard({
       <Gated need={3} level={level}>
         {card(t("Live"), <>{t("clicks per minute, last 60 minutes")} · <span dir="ltr">{tz}</span></>, null, <LiveChart live={live} tz={tz} />)}
       </Gated>
+
+      {/* the GeoIP database's licence asks for this notice wherever its data is shown (kept in English: licence wording) */}
+      {attribution && (
+        <div className="muted" style={{ fontSize: 12, marginTop: 8 }} dir="ltr">
+          <a href={attribution.href} target="_blank" rel="noopener noreferrer">{attribution.text}</a>
+        </div>
+      )}
     </>
   );
 }

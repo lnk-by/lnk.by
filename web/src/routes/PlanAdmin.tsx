@@ -33,6 +33,7 @@ const EMPTY: Plan = {
   statsHistoryDays: 30,
   customQRRefs: false,
   qrStats: false,
+  cityStats: false,
   linkPasswords: false,
   maxApiTokens: 0,
   apiTokenTtls: "30d,90d,365d",
@@ -165,6 +166,7 @@ const flags = (): { key: keyof Plan; label: string }[] => [
   { key: "brandProtection", label: t("Brand protection") },
   { key: "customQRRefs", label: t("Custom QR refs") },
   { key: "qrStats", label: t("QR statistics") },
+  { key: "cityStats", label: t("City statistics") },
   { key: "linkPasswords", label: t("Password-protected links") },
 ];
 

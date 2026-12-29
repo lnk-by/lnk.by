@@ -321,6 +321,7 @@ export interface Entitlements {
   maxUploadMb: number; // the largest file a member may upload, MB (1..100)
   storageMb: number; // total size of the organization's stored uploads, MB; -1 = unlimited
   assistantQuestionsMonthly: number; // AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited
+  cityStats: boolean; // the Cities breakdown of click statistics, at any statsLevel
   // Effective entitlements only (an org's / member's): what additive grants (Referral bonus, superadmin
   // comps) add, by field name — the fields already include it (base = field - bonus[field]).
   bonus?: Record<string, number>;
@@ -425,6 +426,7 @@ export interface EntitlementBundle {
   maxUploadMb: number | null;
   storageMb: number | null;
   assistantQuestionsMonthly: number | null;
+  cityStats: boolean | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -580,6 +582,20 @@ export interface Stats {
   byHourDate: Record<string, number[]>; // "YYYY-MM-DD" -> 24 clicks-per-hour (UTC)
   byAgent: Record<string, number>;
   byCountry: Record<string, number>;
+  byCity?: Record<string, number>; // "country|region|city" -> human clicks; only with the plan's cityStats
+}
+
+// GET /stats/geo: the GeoIP database behind country and city statistics.
+export interface GeoStatus {
+  resolver: boolean; // this server resolves click locations itself (false: another process does, e.g. on AWS)
+  loaded: boolean;
+  path?: string; // superadmin only
+  type?: string; // e.g. GeoLite2-City, DBIP-City-Lite
+  vendor?: "maxmind" | "dbip";
+  built?: string;
+  hasCities: boolean;
+  city: boolean; // cities are collected
+  cityDisabled?: boolean; // GEO_CITY=off
 }
 
 export interface LoginResult {

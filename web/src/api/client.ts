@@ -103,6 +103,7 @@ import type {
   OrgUsage,
   Stats,
   StatsSummary,
+  GeoStatus,
   LiveStats,
   DecayStats,
   SummaryParams,
@@ -680,6 +681,9 @@ export const api = {
     addFilters(q, p.filters);
     return request<StatsSummary>(`/stats/summary?${q}`, { orgScoped: !p.platform, orgId: p.orgId });
   },
+
+  // the GeoIP database behind country and city statistics (whether cities are collected; whose data)
+  statsGeo: () => request<GeoStatus>("/stats/geo"),
 
   // the scope's clicks of the last hour, per minute (live view; statsLevel 2)
   statsLive: (p: Omit<SummaryParams, "from" | "to" | "tz" | "top">) => {

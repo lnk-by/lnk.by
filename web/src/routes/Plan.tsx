@@ -361,6 +361,7 @@ export default function Plan() {
           </li>
           <li className={p.customKeys ? "" : "off"}>{p.customKeys ? t("Custom short codes") : t("Random short codes only")}</li>
           <li>{statsLabel(p.statsLevel)}</li>
+          <li className={p.cityStats ? "" : "off"}>{p.cityStats ? t("City-level analytics") : t("No city-level analytics")}</li>
         </ul>
         {buttonFor(p)}
         <div className="plan-card-links">

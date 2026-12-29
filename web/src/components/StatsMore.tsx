@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import type { DecayStats, LiveStats, StatsSummary, SummaryParams } from "../api/types";
 import { Heatmap, SeriesChart, type Series } from "./svgcharts";
 import { countryName, flagEmoji } from "./CountryBreakdown";
+import { cityText, parseCity } from "../lib/cities";
 import { FILTER_DIMS, encodeFilters, filtersKey, toggleFilter, type FilterDim, type StatsFilters } from "../lib/statsFilters";
 import { heatStep, rowDays, weekHourGrid, weekStartFor } from "../lib/heatmap";
 import { cumulativeShare, halfLife } from "../lib/decay";
@@ -57,6 +58,8 @@ export function filterDimName(d: FilterDim): string {
       return t("QR code");
     case "country":
       return t("Country");
+    case "city":
+      return t("City");
     case "device":
       return t("Device");
     case "os":
@@ -78,6 +81,8 @@ export function dimValueText(d: FilterDim, v: string, codeNames: Record<string, 
       return codeNames[v] ?? special(v);
     case "country":
       return countryName(v);
+    case "city":
+      return cityText(v);
     case "device":
     case "os":
     case "browser":
@@ -104,7 +109,7 @@ export function FilterBar({ filters, onChange, codeNames }: { filters: StatsFilt
               {j > 0 && <span className="muted">{t("or")}</span>}
               <span className="filter-chip">
                 <span className="filter-dim">{filterDimName(d)}:</span>
-                <bdi>{d === "country" ? `${flagEmoji(v)} ` : ""}{dimValueText(d, v, codeNames)}</bdi>
+                <bdi>{d === "country" ? `${flagEmoji(v)} ` : d === "city" ? `${flagEmoji(parseCity(v).country)} ` : ""}{dimValueText(d, v, codeNames)}</bdi>
                 <button type="button" onClick={() => onChange(toggleFilter(filters, d, v))}
                   aria-label={t("Remove filter {name}", { name: `${filterDimName(d)}: ${dimValueText(d, v, codeNames)}` })}>×</button>
               </span>
@@ -123,17 +128,20 @@ const TREND_TOP = 5;
 const TREND_STACK_KEY = "lnk.trend.stacked";
 
 /** The top values of one dimension over the range, as lines (the rest as a dashed grey "Other"). */
-export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames, card }: {
+export function TrendCard({ scope, filters, range, tz, gran, enabled, cityStats, codeNames, card }: {
   scope: Scope;
   filters: StatsFilters;
   range: Range;
   tz: string;
   gran: Granularity;
   enabled: boolean;
+  /** the plan shows cities (cityStats): only then is City offered */
+  cityStats: boolean;
   codeNames: Record<string, string>;
   card: (title: string, sub: ReactNode, tools: ReactNode, body: ReactNode) => ReactNode;
 }) {
   const [dim, setDim] = useState<FilterDim>("country");
+  const dims = FILTER_DIMS.filter((d) => d !== "city" || cityStats);
   // lines compare the values; stacked areas show how they add up to the total (remembered on this device)
   const [stack, setStack] = useState(() => localStorage.getItem(TREND_STACK_KEY) === "1");
   const pickStack = (on: boolean) => {
@@ -172,7 +180,7 @@ export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames,
   const tools = (
     <>
       <select className="dim-select" aria-label={t("Breakdown")} value={dim} onChange={(e) => setDim(e.target.value as FilterDim)}>
-        {FILTER_DIMS.map((d) => <option key={d} value={d}>{filterDimName(d)}</option>)}
+        {dims.map((d) => <option key={d} value={d}>{filterDimName(d)}</option>)}
       </select>
       <select className="dim-select" aria-label={t("Chart style")} value={stack ? "stacked" : "lines"} onChange={(e) => pickStack(e.target.value === "stacked")}>
         <option value="lines">{t("Lines")}</option>

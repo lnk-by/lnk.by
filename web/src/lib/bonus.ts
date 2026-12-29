@@ -19,6 +19,7 @@ const COLUMN_TO_FIELD: Record<string, string> = {
   custom_keys: "customKeys",
   custom_qr: "customQR",
   qr_stats: "qrStats",
+  city_stats: "cityStats",
   link_passwords: "linkPasswords",
   smart_routing: "smartRouting",
   custom_qr_refs: "customQRRefs",
@@ -31,14 +32,14 @@ export const fieldOf = (key: string): string => COLUMN_TO_FIELD[key] ?? key;
 export const RATE_FEATURES = ["max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
   "storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly"];
 /** On/off features a milestone may grant, as columns. */
-export const MILESTONE_FEATURES = ["custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"];
+export const MILESTONE_FEATURES = ["custom_keys", "custom_qr", "qr_stats", "city_stats", "link_passwords", "smart_routing", "custom_qr_refs"];
 
 /** The bonus icon, the same everywhere the bonus shows (menu, meters, promos); see components/BonusIcon. */
 export const BONUS_ICON = "🎁";
 /** Everything a superadmin grant may add to, as columns (entitlement.GrantFeatures). */
 export const GRANT_FEATURES: { column: string; bool: boolean }[] = Object.keys(COLUMN_TO_FIELD).map((c) => ({
   column: c,
-  bool: ["custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"].includes(c),
+  bool: MILESTONE_FEATURES.includes(c),
 }));
 
 /** A feature's display name (column or field name). A function: labels are translated at call time. */
@@ -57,6 +58,7 @@ export function featureName(key: string): string {
     case "customKeys": return t("Custom short codes");
     case "customQR": return t("Branded QR (logo)");
     case "qrStats": return t("QR statistics");
+    case "cityStats": return t("City statistics");
     case "linkPasswords": return t("Password-protected links");
     case "smartRouting": return t("Smart routing");
     case "customQRRefs": return t("Custom QR refs");

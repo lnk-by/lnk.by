@@ -251,6 +251,7 @@ export function limitErrorField(message: string | null | undefined): string | nu
     [/custom short code is not available/, "customKeys"],
     [/branded qr .*not available/, "customQR"],
     [/password.*not available/, "linkPasswords"],
+    [/city statistics are not available/, "cityStats"],
   ];
   for (const [re, field] of rules) if (re.test(m)) return field;
   return null;

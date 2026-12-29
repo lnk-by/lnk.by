@@ -5,7 +5,7 @@
 
 /** The dimensions a view can be filtered by (the server's whitelist). */
 export const FILTER_DIMS = [
-  "referrer", "source", "qr", "ref", "utm_source", "utm_medium", "utm_campaign", "country", "device", "os", "browser",
+  "referrer", "source", "qr", "ref", "utm_source", "utm_medium", "utm_campaign", "country", "city", "device", "os", "browser",
 ] as const;
 export type FilterDim = (typeof FILTER_DIMS)[number];
 
