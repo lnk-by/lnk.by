@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { useConfirm, usePrompt } from "../components/Confirm";
@@ -12,8 +12,10 @@ import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
 import { CountrySelect } from "../components/CountrySelect";
 import { DeleteOrgDialog } from "../components/DeleteOrgDialog";
+import { GrantsDialog } from "../components/GrantsDialog";
 import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
+import { rich } from "../lib/rich";
 
 // Display names for API enum values (the values themselves are sent to the API untranslated).
 function roleLabel(role: string): string {
@@ -55,6 +57,7 @@ export default function Organizations() {
   const [limitMember, setLimitMember] = useState<Member | null>(null);
   const [limitOrgId, setLimitOrgId] = useState<string | null>(null); // org whose limits are open (any org, superadmin)
   const [delTarget, setDelTarget] = useState<Organization | null>(null); // org whose delete dialog is open
+  const [grantsOrg, setGrantsOrg] = useState<Organization | null>(null); // org whose grants are open (superadmin)
   const [eff, setEff] = useState<Entitlements | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +71,7 @@ export default function Organizations() {
   const [inviteRole, setInviteRole] = useState<OrgRole>("member");
   const [invite, setInvite] = useState<{ token: string; email: string } | null>(null);
   const [invites, setInvites] = useState<PendingInvitation[]>([]);
+  const [referrals, setReferrals] = useState(false); // the Referral bonus is on: point friends there
   const [mailEnabled, setMailEnabled] = useState(false);
 
   const activeId = session.orgId;
@@ -162,6 +166,13 @@ export default function Organizations() {
     }
     setOrgs((prev) => prev.filter((x) => x.id !== deletedId));
   }
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let alive = true;
+    api.referralTerms().then((r) => alive && setReferrals(r.enabled), () => {});
+    return () => { alive = false; };
+  }, [isLoggedIn]);
 
   async function sendInvite(e: FormEvent) {
     e.preventDefault();
@@ -353,6 +364,7 @@ export default function Organizations() {
                             />
                           )}
                           {superadmin && <button className="iconbtn" title={t("Override this organization's limits")} onClick={() => void openOrgLimits(o.id)}>⚡ {t("Limits")}</button>}
+                          {superadmin && <button className="iconbtn" title={t("Capacity added on top of the plan: Referral bonus and comps")} onClick={() => setGrantsOrg(o)}>🎁 {t("Grants")}</button>}
                           {superadmin && <button className="iconbtn" title={t("This organization's subscription and payments")} onClick={() => navigate(`/admin/payments?org=${o.id}`)}>💳 {t("Payments")}</button>}
                           {superadmin && (o.status === "active"
                             ? <button className="iconbtn danger" title={t("Block this organization")} onClick={() => void setOrgBlocked(o, true)}>{t("Block")}</button>
@@ -407,6 +419,11 @@ export default function Organizations() {
                   <option value="admin">{roleLabel("admin")}</option>
                 </select>
                 <button className="btn btn-primary">{t("Invite")}</button>
+              </div>
+              <div className="sched-hint">
+                {rich(t("Adds a teammate to {org}: they see and edit its links, and its plan covers them."), { org: <strong>{orgName}</strong> })}
+                {referrals && <> {rich(t("To invite a friend to their own lnk.by account and earn a bonus, use {page}."),
+                  { page: <Link to="/referrals">{t("Referral bonus")}</Link> })}</>}
               </div>
               {invite && (
                 <div className="invite-result">
@@ -528,6 +545,7 @@ export default function Organizations() {
           onClose={() => { setLimitOrgId(null); setEff(null); }}
         />
       )}
+      {grantsOrg && <GrantsDialog orgId={grantsOrg.id} orgName={grantsOrg.name} onClose={() => setGrantsOrg(null)} />}
       {delTarget && (
         <DeleteOrgDialog
           org={{ id: delTarget.id, name: delTarget.name }}

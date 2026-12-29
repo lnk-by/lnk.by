@@ -15,13 +15,15 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/referral"
 )
 
 // RetryDays: after a failed renewal the charge is tried again this many days after the renewal date;
 // when the last retry fails too, the organization moves to the Free plan (its data is kept).
 var RetryDays = []int{1, 3, 7}
 
-// RunRenewalLoop runs RenewDue now and then every interval until ctx is done. Errors are logged.
+// RunRenewalLoop runs RenewDue now and then every interval until ctx is done, followed by the Referral
+// bonus job (holds, waiting slots, resume windows; docs/REFERRALS.md). Errors are logged.
 func RunRenewalLoop(ctx context.Context, interval time.Duration) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -30,6 +32,11 @@ func RunRenewalLoop(ctx context.Context, interval time.Duration) {
 			slog.Warn("billing renewals failed", "error", err, "processed", n)
 		} else if n > 0 {
 			slog.Info("billing renewals", "processed", n)
+		}
+		if n, err := referral.RunDue(ctx, time.Now()); err != nil {
+			slog.Warn("referral job failed", "error", err, "changed", n)
+		} else if n > 0 {
+			slog.Info("referral job", "changed", n)
 		}
 		select {
 		case <-ctx.Done():
@@ -130,7 +137,7 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 		}
 	}
 	if q.AmountMinor == 0 {
-		return renewed(ctx, tx, sub, q)
+		return renewed(ctx, tx, sub, q, nil, now)
 	}
 
 	// 3. charge it
@@ -159,7 +166,7 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 		if err := finishPayment(ctx, tx, pid, "succeeded", r.ProviderRef, ""); err != nil {
 			return err
 		}
-		return renewed(ctx, tx, sub, q)
+		return renewed(ctx, tx, sub, q, &pid, now)
 	case payment.StatusPending:
 		// the outcome arrives later as an event (e.g. an invoice paid by bank transfer); look again tomorrow
 		_, err := tx.Exec(ctx, "UPDATE subscription SET status = 'past_due', next_retry_at = $2 WHERE id = $1", sub.ID, now.Add(24*time.Hour))
@@ -176,7 +183,7 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 const renewalComponent = "billing.renewal"
 
 // renewed starts the next period at the old renewal date with the quote that was paid.
-func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote) error {
+func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote, pid *uuid.UUID, now time.Time) error {
 	raw, err := json.Marshal(q)
 	if err != nil {
 		return err
@@ -184,6 +191,9 @@ func renewed(ctx context.Context, tx pgx.Tx, sub *Subscription, q Quote) error {
 	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'active', quote = $2, period_start = period_end, period_end = $3,
 		retry_count = 0, next_retry_at = NULL, periods_billed = periods_billed + 1 WHERE id = $1`, sub.ID, raw, sub.Period.AddTo(sub.PeriodEnd)); err != nil {
 		return fmt.Errorf("failed to renew the subscription: %w", err)
+	}
+	if err := referralPaid(ctx, tx, sub.OrgID, pid, q, now); err != nil {
+		return err
 	}
 	return audit.Record(ctx, tx, audit.Entry{
 		Action: "subscription.renewed", OrgID: &sub.OrgID, ObjectType: "subscription", ObjectID: sub.ID.String(),
@@ -241,6 +251,10 @@ func endWith(ctx context.Context, tx pgx.Tx, sub *Subscription, plan int, reason
 	if _, err := tx.Exec(ctx, `UPDATE subscription SET status = 'canceled', cancel_at_end = false, pending_plan = NULL,
 		pending_period = NULL, next_retry_at = NULL WHERE id = $1`, sub.ID); err != nil {
 		return fmt.Errorf("failed to end the subscription: %w", err)
+	}
+	// the Referral bonus this organization's payment earned someone is paused
+	if err := referral.OnSubscriptionEndedTx(ctx, tx, sub.OrgID, time.Now()); err != nil {
+		return err
 	}
 	err := setPlan(ctx, tx, sub.OrgID, plan, renewalComponent, reason)
 	if errors.Is(err, service.ErrNotFound) {

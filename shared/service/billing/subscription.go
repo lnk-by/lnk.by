@@ -16,6 +16,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/referral"
 )
 
 // FreePlan is where an organization goes when it cancels or its payments keep failing.
@@ -533,7 +534,7 @@ func Checkout(ctx context.Context, in CheckoutInput, now time.Time) (CheckoutRes
 
 	case ChangeUpgrade:
 		if pv.Change.ChargeMinor == 0 {
-			err := withTx(ctx, func(tx pgx.Tx) error { return applyUpgrade(ctx, tx, sub.ID, pv.Quote, now) })
+			err := withTx(ctx, func(tx pgx.Tx) error { return applyUpgrade(ctx, tx, sub.ID, pv.Quote, nil, now) })
 			res.Status = "applied"
 			return res, err
 		}
@@ -603,7 +604,7 @@ func withTx(ctx context.Context, f func(tx pgx.Tx) error) error {
 
 // applyUpgrade moves a subscription to the plan and period of q now and locks q. A change of period
 // (monthly → annual) starts a new period today.
-func applyUpgrade(ctx context.Context, tx pgx.Tx, subID uuid.UUID, q Quote, now time.Time) error {
+func applyUpgrade(ctx context.Context, tx pgx.Tx, subID uuid.UUID, q Quote, pid *uuid.UUID, now time.Time) error {
 	raw, err := json.Marshal(q)
 	if err != nil {
 		return err
@@ -617,12 +618,22 @@ func applyUpgrade(ctx context.Context, tx pgx.Tx, subID uuid.UUID, q Quote, now 
 		subID, q.Plan, string(q.Period), raw, now, q.Period.AddTo(now)).Scan(&orgID); err != nil {
 		return fmt.Errorf("failed to upgrade the subscription: %w", err)
 	}
-	return setPlan(ctx, tx, orgID, q.Plan, "billing", "upgrade paid")
+	if err := setPlan(ctx, tx, orgID, q.Plan, "billing", "upgrade paid"); err != nil {
+		return err
+	}
+	return referralPaid(ctx, tx, orgID, pid, q, now)
+}
+
+// referralPaid tells the Referral bonus that an organization's subscription is (re)priced by a succeeded
+// payment: the bonus follows what the invitee pays (docs/REFERRALS.md).
+func referralPaid(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, pid *uuid.UUID, q Quote, now time.Time) error {
+	return referral.OnPaidTx(ctx, tx, referral.Paid{OrgID: orgID, PaymentID: pid, AmountMinor: q.AmountMinor, Currency: q.Currency, Yearly: q.Period == Year}, now)
 }
 
 // HandleEvent applies a provider's report about one of our payments. It is idempotent: a payment that
 // is no longer pending is left alone.
 func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
+	defer referral.FlushNotices(ctx)
 	return withTx(ctx, func(tx pgx.Tx) error {
 		p, err := scanPayment(tx.QueryRow(ctx, "SELECT "+paymentCols+" FROM payment WHERE id = $1 FOR UPDATE", ev.PaymentID))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -687,12 +698,15 @@ func paid(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time
 		if _, err := tx.Exec(ctx, "UPDATE payment SET subscription = $2 WHERE id = $1", p.ID, subID); err != nil {
 			return err
 		}
-		return setPlan(ctx, tx, p.OrgID, p.Quote.Plan, "billing", "payment succeeded")
+		if err := setPlan(ctx, tx, p.OrgID, p.Quote.Plan, "billing", "payment succeeded"); err != nil {
+			return err
+		}
+		return referralPaid(ctx, tx, p.OrgID, &p.ID, p.Quote, now)
 	case KindProration:
 		if p.Subscription == nil {
 			return fmt.Errorf("proration payment %v has no subscription", p.ID)
 		}
-		return applyUpgrade(ctx, tx, *p.Subscription, p.Quote, now)
+		return applyUpgrade(ctx, tx, *p.Subscription, p.Quote, &p.ID, now)
 	case KindRenewal:
 		if p.Subscription == nil {
 			return fmt.Errorf("renewal payment %v has no subscription", p.ID)
@@ -701,7 +715,7 @@ func paid(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time
 		if err != nil || sub == nil {
 			return err
 		}
-		return renewed(ctx, tx, sub, p.Quote)
+		return renewed(ctx, tx, sub, p.Quote, &p.ID, now)
 	}
 	return nil
 }

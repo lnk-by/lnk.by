@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/referral"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -88,6 +90,12 @@ func SetStatus(ctx context.Context, id uuid.UUID, status utils.Status, note stri
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("%w: customer %v", service.ErrNotFound, id)
+	}
+	if status != utils.StatusActive {
+		// a blocked or deleted invitee's referral is revoked (docs/REFERRALS.md, "Abuse")
+		if err := referral.OnInviteeBlocked(ctx, id, time.Now()); err != nil {
+			slog.Warn("failed to revoke the referral of a blocked user", "customer", id, "error", err)
+		}
 	}
 	return nil
 }

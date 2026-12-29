@@ -28,7 +28,8 @@ func TestJob(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, rep.Archived, "without AUDIT_ARCHIVE nothing is dropped")
 
-	ahead := time.Now().UTC().AddDate(0, 2, 0)
+	now := time.Now().UTC() // from the 1st: AddDate on Dec 29-31 skips February
+	ahead := time.Date(now.Year(), now.Month()+2, 1, 0, 0, 0, 0, time.UTC)
 	part := fmt.Sprintf("audit_log_y%04dm%02d", ahead.Year(), ahead.Month())
 	assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1", part), "two months ahead")
 

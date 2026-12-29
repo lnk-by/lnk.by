@@ -579,6 +579,13 @@ Where it differs from the design above, and why:
 - **Superadmins in the composer** change only their active organization's plans; published plans are edited
   in place in the Plan catalog (limits at once, price at renewal), as before.
 
+## Referral bonus hooks
+
+Billing tells the Referral bonus (`docs/REFERRALS.md`) about every succeeded payment that (re)prices a
+subscription — first payment, upgrade, renewal: `referral.OnPaidTx` in the same transaction — and about a
+subscription that ends (`referral.OnSubscriptionEndedTx` in `end`). The renewal loop also runs the referral
+job (`referral.RunDue`). Billing never reads bonuses: plans, quotes and the composer use plan bundles only.
+
 ## Billing manager (superadmin)
 
 The screen is called **Payments** in the UI. One screen for every payment across organizations — for development and QA with the fake provider today,
@@ -657,6 +664,11 @@ Superadmin only (the API answers 403 to everyone else). Migration `0054_payment_
   `refund:<payment id>:<key>`. The same key for the same payment returns the first refund with
   `replayed: true` and moves no money. The web dialog makes one key per attempt (a new one after an error),
   so a double click never refunds twice. Without a key there is no protection across requests.
+- **Referral bonus.** In the same transaction that marks the refund `succeeded`, `referral.OnRefundedTx`
+  adjusts a Referral bonus that the refunded payment funds (only the organization's latest succeeded
+  subscription payment counts): fully refunded or below the referral minimum → a held referral doesn't
+  qualify, an active one is revoked; partially refunded → the bonus is recomputed from what is left. See
+  `REFERRALS.md`, "Refunds". A failed or replayed refund changes nothing.
 - **Notifications:** none yet. The notification service has no billing event types and billing sends no
   emails (renewal failures don't either); a "payment refunded" email to the organization's admins belongs
   with those (not built).

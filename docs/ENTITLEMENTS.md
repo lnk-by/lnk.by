@@ -288,6 +288,14 @@ Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pric
 `stats_level` is now enforced **server-side** (`gateStats` and `stats.Summarize` strip detail above the plan: 1 totals, 2 +days, 3 +hours and breakdowns), closing
 the earlier UI-only (fail-open) gate. `max_ttl_seconds` is still carried but unenforced.
 
+## Additive grants
+
+Overrides **replace** values; `entitlement_grant` rows **add** to whatever the chain resolves to and survive
+plan changes (Referral bonus, referral milestones, superadmin comps). Only `ForOrg` / `ForMember` apply them
+(a member's explicit override wins); `For(plan)`, the catalog and billing never see them. The resolved
+`Entitlements` carries `bonus` / `bonusFlags` for display. Unlimited stays unlimited. See `REFERRALS.md`,
+"The additive grant layer"; code `shared/service/entitlement/grants.go`.
+
 ## Status
 
 Implemented on branch `feature/entitlement-hierarchy`: schema/migrations (0020, 0021) → the

@@ -82,6 +82,13 @@ type Entitlements struct {
 	MaxUploadMB int `json:"maxUploadMb"`
 	// StorageMB: the total size of the organization's stored uploads, in MB; -1 = unlimited
 	StorageMB int `json:"storageMb"`
+
+	// Bonus is what additive grants (Referral bonus, superadmin comps) add to the numeric fields above, by
+	// JSON field name; the fields already include it, so base = field - bonus. Only ForOrg / ForMember
+	// fill it (docs/REFERRALS.md).
+	Bonus map[string]int `json:"bonus,omitempty"`
+	// BonusFlags are the on/off fields a grant turned on (JSON field names).
+	BonusFlags []string `json:"bonusFlags,omitempty"`
 }
 
 // MaxUploadCeilingMB is the platform's largest upload whatever the plan says: an upload is read into
@@ -228,7 +235,14 @@ func ForOrg(ctx context.Context, orgID uuid.UUID) (Entitlements, error) {
 	if err != nil {
 		return Entitlements{}, fmt.Errorf("failed to load organization %v: %w", orgID, err)
 	}
-	return resolve(ctx, conn, fallbackStart(ctx, conn, eid, plan, false), plan)
+	e, err := resolve(ctx, conn, fallbackStart(ctx, conn, eid, plan, false), plan)
+	if err != nil {
+		return Entitlements{}, err
+	}
+	if err := applyGrants(ctx, conn, orgID, &e, nil); err != nil {
+		return Entitlements{}, err
+	}
+	return e, nil
 }
 
 // ForMember resolves a member's EFFECTIVE entitlements within an org: member override, else org
@@ -257,7 +271,19 @@ func ForMember(ctx context.Context, orgID, customerID uuid.UUID) (Entitlements, 
 	if start == nil {
 		start = orgEID
 	}
-	return resolve(ctx, conn, fallbackStart(ctx, conn, start, plan, false), plan)
+	e, err := resolve(ctx, conn, fallbackStart(ctx, conn, start, plan, false), plan)
+	if err != nil {
+		return Entitlements{}, err
+	}
+	// grants add to the organization's value only: a member's own explicit override wins
+	skip, err := memberExplicit(ctx, conn, memEID)
+	if err != nil {
+		return Entitlements{}, err
+	}
+	if err := applyGrants(ctx, conn, orgID, &e, skip); err != nil {
+		return Entitlements{}, err
+	}
+	return e, nil
 }
 
 // ForCustomer resolves an independent (org-less) user's EFFECTIVE entitlements: personal

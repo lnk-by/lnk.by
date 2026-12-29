@@ -320,6 +320,10 @@ export interface Entitlements {
   maxVisitorPeriodDays: number; // longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
   maxUploadMb: number; // the largest file a member may upload, MB (1..100)
   storageMb: number; // total size of the organization's stored uploads, MB; -1 = unlimited
+  // Effective entitlements only (an org's / member's): what additive grants (Referral bonus, superadmin
+  // comps) add, by field name — the fields already include it (base = field - bonus[field]).
+  bonus?: Record<string, number>;
+  bonusFlags?: string[]; // on/off fields a grant turned on
 }
 
 // An organization's storage use and its plan's upload limits (GET /organizations/:id/storage).
@@ -1070,4 +1074,131 @@ export interface AdminPaymentQuery {
 export interface AdminSubscription extends Subscription {
   providerRef: string | null;
   amount: string;
+}
+
+// ---- Referral bonus (docs/REFERRALS.md) ----
+
+export type ReferralStatus =
+  | "invited" | "signed_up" | "on_hold" | "active" | "waiting" | "suspended" | "ended"
+  | "not_eligible" | "revoked" | "expired" | "canceled";
+
+// One invitation-to-payment record. Customers see the invitee as typed (invitations) or masked (links);
+// superadmins also see referrerEmail, inviteeId and payingOrgId.
+export interface Referral {
+  id: string;
+  referrerId: string | null;
+  referrerEmail?: string;
+  bonusOrgId: string | null;
+  bonusOrgName?: string;
+  source: "invite" | "link";
+  invitee: string;
+  inviteeId?: string;
+  status: ReferralStatus;
+  reason: string | null;
+  payingOrgId?: string;
+  currency: string | null;
+  countedMinor: number | null;
+  bonus: Record<string, number> | null; // grants by entitlement field name
+  createdAt: string;
+  signedUpAt: string | null;
+  qualifiedAt: string | null;
+  holdUntil: string | null;
+  activatedAt: string | null;
+  suspendedAt: string | null;
+  endedAt: string | null;
+}
+
+// GET /referral-bonus: the global formula and, for an organization, its standing. Keys are entitlement
+// field names (maxShortURLs, customKeys…); rates are units per 100 major units of the monthly payment.
+export interface ReferralTerms {
+  enabled: boolean;
+  maxReferrals: number;
+  holdDays: number;
+  rates: Record<string, Record<string, number>>;
+  maxCounted: Record<string, number> | null;
+  minPayment: Record<string, number> | null;
+  milestones: Record<string, number>;
+  resumeDays: number;
+  active: number;
+  waiting: number;
+  bonus: Record<string, number>;
+  flags: string[];
+}
+
+export interface ReferralLink {
+  code: string;
+  bonusOrgId: string | null;
+  shortKey: string | null;
+  url: string;
+  shortUrl: string;
+}
+
+// The bonus formula (superadmin). Keys are entitlement columns (max_short_urls, custom_keys…).
+export interface ReferralConfig {
+  maxReferrals: number;
+  holdDays: number;
+  rates: Record<string, Record<string, number>>; // currency -> column -> units per 100 major units
+  maxCounted: Record<string, number>; // currency -> minor units of monthly payment counted at most
+  milestones: Record<string, number>; // column -> active referrals needed
+  ceiling: Record<string, number>; // column -> the most referral bonus an organization may have
+}
+
+export interface ReferralSettings {
+  enabled: boolean;
+  minPayment: Record<string, number>; // currency -> minor units, monthly equivalent
+  maxValuePercent: number;
+}
+
+export interface ReferralConfigBody {
+  config: ReferralConfig;
+  settings?: Partial<ReferralSettings>;
+}
+
+export interface ReferralCurrencyValue {
+  currency: string;
+  earns: boolean;
+  minPaymentMinor: number | null;
+  maxCountedMinor: number | null;
+  features: { feature: string; ratePer100: number; unitMinor: number; percent: number; priced: boolean }[] | null;
+  milestones: { feature: string; at: number; priceMinor: number; percent: number; priced: boolean }[] | null;
+  ratePercent: number;
+  milestonePercent: number;
+  totalPercent: number;
+  maxValueMinor: number | null;
+  examples: { monthlyMinor: number; deltas: Record<string, number> | null; valueMinor: number }[] | null;
+  ok: boolean;
+  problems: string[] | null;
+  notes: string[] | null;
+}
+
+export interface ReferralEvaluation {
+  config: ReferralConfig;
+  settings: ReferralSettings & Record<string, unknown>;
+  currencies: ReferralCurrencyValue[] | null;
+  ok: boolean;
+}
+
+export interface AdminReferralQuery {
+  status?: string;
+  reason?: string;
+  org?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
+}
+
+// An additive grant on an organization: a referral bonus, a milestone or a superadmin comp.
+export interface Grant {
+  id: string;
+  orgId: string;
+  feature: string; // entitlement column
+  field: string; // entitlement field name
+  delta: number | null;
+  flag: boolean | null;
+  sourceKind: "referral" | "referral_milestone" | "superadmin";
+  sourceId: string | null;
+  status: "active" | "suspended" | "ended" | "revoked";
+  validUntil: string | null;
+  note?: string;
+  createdAt: string;
 }

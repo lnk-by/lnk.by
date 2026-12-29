@@ -11,10 +11,11 @@ import { useTheme } from "../lib/useTheme";
 import { setTheme, themes, type ThemeChoice } from "../lib/theme";
 import { fmtDate, t } from "../lib/i18n";
 import { avatarColor, initials } from "../lib/avatar";
-import type { Me, Organization, PreviewSettings, StorageUsage, VisitorSettings } from "../api/types";
+import type { Entitlements, Me, Organization, PreviewSettings, StorageUsage, VisitorSettings } from "../api/types";
 import { formatBytes, formatQuotaMb } from "../lib/storage";
 import { VISITOR_PERIODS, VISITOR_PERIOD_DAYS, visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
 import { rich } from "../lib/rich";
+import { BonusNote } from "../components/BonusNote";
 
 // User-level settings: profile, appearance (theme), plan and organizations. Admin/platform
 // configuration lives separately under System settings.
@@ -26,6 +27,7 @@ export default function Settings() {
   const [me, setMe] = useState<Me | null>(null);
   const [orgs, setOrgs] = useState<Organization[]>([]);
   const [planName, setPlanName] = useState<string | null>(null);
+  const [ent, setEnt] = useState<Entitlements | null>(null);
   const [storage, setStorage] = useState<StorageUsage | null>(null);
   // The active org's geo hint, shown only when the signed-in user may edit it (org admin or
   // superadmin). null = not loaded / not manageable, so the card stays hidden.
@@ -57,7 +59,11 @@ export default function Settings() {
 
       const oid = session.orgId;
       if (!oid) return;
-      api.entitlements(oid).then((e) => active && setPlanName(e.name)).catch(() => {});
+      api.entitlements(oid).then((e) => {
+        if (!active) return;
+        setPlanName(e.name);
+        setEnt(e);
+      }).catch(() => {});
       api.storageUsage(oid).then((s) => active && setStorage(s)).catch(() => {});
       // Gate the geo-hint card on edit rights: a superadmin, or an 'admin' member of the active org.
       Promise.all([
@@ -187,6 +193,7 @@ export default function Settings() {
         <div className="card pad">
           <div className="chart-head"><h2>{t("Plan")}</h2></div>
           <div className="muted" style={{ marginBottom: 12 }}>{rich(t("Current: {plan}"), { plan: <strong style={{ color: "var(--ink)" }}>{planName ?? t("Free")}</strong> })}</div>
+          <BonusNote ent={ent} />
           {storage && (
             <div className="muted" style={{ marginBottom: 12, fontSize: 13 }}>
               {storage.storageMb < 0
