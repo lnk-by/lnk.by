@@ -86,9 +86,35 @@ func TestStatsTotals(t *testing.T) {
 		root := login(t, "root@test.io")
 		assert.Len(t, totals("/stats/totals?platform=1", root, ""), 4)
 
-		// a plan without stats sees no totals
-		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"statsLevel": 0})
+		// today and this hour (UTC, the click-limit windows), humans only, for every link — the clicks above
+		// are all from just now
+		status, body := do(t, http.MethodGet, "/stats/totals", root, org, nil)
 		require.Equal(t, http.StatusOK, status)
-		assert.Empty(t, totals("/stats/totals", alice, org))
+		assert.Equal(t, map[string]any{busy: float64(2), archived: float64(1), idle: float64(0)}, body["today"])
+		assert.Equal(t, map[string]any{busy: float64(2), archived: float64(1), idle: float64(0)}, body["hour"])
+
+		// gated by the plan's statsLevel like Analytics: today needs daily stats (2), this hour hourly (3)
+		level := func(n int) map[string]any {
+			t.Helper()
+			status, _ := do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"statsLevel": n})
+			require.Equal(t, http.StatusOK, status)
+			status, body := do(t, http.MethodGet, "/stats/totals", alice, org, nil)
+			require.Equal(t, http.StatusOK, status)
+			return body
+		}
+		body = level(3)
+		assert.Equal(t, body["today"], body["hour"])
+		assert.Contains(t, body, "hour")
+		body = level(2)
+		assert.Equal(t, map[string]any{busy: float64(2), archived: float64(1), idle: float64(0)}, body["today"])
+		assert.NotContains(t, body, "hour")
+		body = level(1)
+		assert.Len(t, body["totals"], 3)
+		assert.NotContains(t, body, "today")
+		assert.NotContains(t, body, "hour")
+		// a plan without stats sees no totals
+		body = level(0)
+		assert.Empty(t, body["totals"])
+		assert.NotContains(t, body, "today")
 	})
 }

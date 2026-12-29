@@ -105,3 +105,23 @@ describe("stats filters", () => {
     expect(new URL(urls[0], "http://x").searchParams.get("since")).toBe("created");
   });
 });
+
+describe("statsTotals", () => {
+  function answer(body: unknown) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
+  }
+
+  it("passes today's and this hour's counts through when the plan gives them", async () => {
+    answer({ totals: { a: 9 }, today: { a: 3 }, hour: { a: 1 }, limits: { a: { day: { used: 3, limit: 5 } } } });
+    expect(await api.statsTotals()).toEqual({ totals: { a: 9 }, today: { a: 3 }, hour: { a: 1 }, limits: { a: { day: { used: 3, limit: 5 } } } });
+  });
+
+  it("leaves out the periods the plan doesn't give, and fills missing maps", async () => {
+    answer({ totals: { a: 9 }, today: { a: 3 } }); // statsLevel 2: no hour
+    const r = await api.statsTotals();
+    expect(r).toEqual({ totals: { a: 9 }, today: { a: 3 }, limits: {} });
+    expect("hour" in r).toBe(false);
+    answer({});
+    expect(await api.statsTotals()).toEqual({ totals: {}, limits: {} });
+  });
+});

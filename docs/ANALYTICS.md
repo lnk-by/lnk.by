@@ -193,6 +193,12 @@ lifetime human clicks as `/shorturls/:id/stats` reports `total` (dropped months 
 archived_bot_clicks` plus the kept `NOT bot` clicks; bots excluded, as everywhere in Analytics), links without
 clicks as 0. The Links list uses it instead of one stats call per link.
 A plan below statsLevel 1 gets an empty map.
+The same call (one query, `stats.Counts`) also returns `today` and `hour`: every link's human clicks since the
+start of the current UTC day / hour, the windows of the daily / hourly click limits. They follow the plan like
+the series: `today` only from statsLevel 2, `hour` only from statsLevel 3 (a superadmin gets both); below that
+the key is absent. `limits` (each set click limit with its use) comes on every plan, so a limited period's use
+shows even when the plan has no such statistic. The Links list's Clicks column switches between Total, Today
+and This hour with them (docs/CLICK_EVENTS.md "Usage in the UI").
 
 QR endpoints: `GET /shorturls/:id/qrcodes`, `POST` (create, enforces `max_qr_codes_per_link` and the existing
 branded-QR gate), `PUT /shorturls/:id/qrcodes/:ref` (rename/design), `DELETE`. The old single-QR endpoints keep

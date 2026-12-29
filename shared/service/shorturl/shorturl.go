@@ -314,10 +314,10 @@ var (
 				ELSE u.archived_clicks - u.archived_bot_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot) END AS total_limit,
 			u.daily_limit - CASE WHEN u.daily_limit = ` + noLimit + ` THEN 0
 				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
-				      AND c.ts >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS daily_limit,
+				      AND c.ts >= ` + db.DayStartUTC + `) END AS daily_limit,
 			u.hourly_limit - CASE WHEN u.hourly_limit = ` + noLimit + ` THEN 0
 				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
-				      AND c.ts >= date_trunc('hour', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') END AS hourly_limit,
+				      AND c.ts >= ` + db.HourStartUTC + `) END AS hourly_limit,
 			u.landing_page_id,
 			u.router_id,
 			` + fmt.Sprintf(utmColumns, "u") + `,

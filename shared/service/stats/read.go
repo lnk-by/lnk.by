@@ -30,7 +30,7 @@ type Stats struct {
 }
 
 // Retrieve returns the lifetime click statistics of a short-URL key from click_event. Bots are excluded
-// everywhere, as in Totals, the click limits (LimitUsages) and Analytics: Total and every series and
+// everywhere, as in Counts (the links list and its click limits) and Analytics: Total and every series and
 // breakdown count human clicks only, so the series sum to Total for the clicks they cover. Bots are counted
 // apart, in Bots (lifetime) and in the device_bot bucket of ByAgent (within the series' window). Days and
 // hours are UTC; byHour is the hour-of-day histogram summed across days. Total and Bots are lifetime: they

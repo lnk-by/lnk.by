@@ -1776,35 +1776,59 @@ func statsScope(c *gin.Context, org *uuid.UUID) (stats.Scope, bool) {
 	return s, true
 }
 
-// statsTotals returns {"totals": {key: lifetime clicks}} for every link of the scope (as /stats/summary's),
-// what GET /shorturls/:id/stats reports as total, in one call: for link lists. A plan below statsLevel 1
-// sees no totals (an empty map), as the per-link endpoint reports 0. "limits" holds the click-limit use of
-// the links that have a limit (human clicks, as the redirect counts them): it is the link's own setting, not
-// a statistic, so every plan gets it.
+// statsTotals returns every link of the scope (as /stats/summary's) with its human clicks, in one call
+// (stats.Counts, one query): for link lists. "totals" is the lifetime count GET /shorturls/:id/stats reports
+// as total (plan statsLevel 1; below it an empty map, as the per-link endpoint reports 0); "today" and
+// "hour" are the clicks since the start of the UTC day / hour, the click-limit windows, sent only to a plan
+// with daily (statsLevel 2) / hourly (3) stats, like the Analytics series (gateStats). "limits" holds the
+// click-limit use of the links that have a limit: it is the link's own setting, not a statistic, so every
+// plan gets it for every period with a limit. A superadmin (and the platform view) sees everything.
 func statsTotals(c *gin.Context, org *uuid.UUID) {
 	scope, ok := statsScope(c, org)
 	if !ok {
 		return
 	}
 	ctx := c.Request.Context()
-	limits, err := stats.LimitUsages(ctx, scope)
-	if err != nil {
-		respond(c, http.StatusOK, nil, err)
-		return
-	}
+	level := 3
 	if org != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(ctx, *org)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
-		if ent.StatsLevel < 1 {
-			respond(c, http.StatusOK, gin.H{"totals": map[string]int{}, "limits": limits}, nil)
-			return
+		level = ent.StatsLevel
+	}
+	counts, err := stats.Counts(ctx, scope)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	totals, limits := map[string]int{}, map[string]stats.LimitUsage{}
+	out := gin.H{"totals": totals, "limits": limits}
+	var today, hour map[string]int
+	if level >= 2 {
+		today = map[string]int{}
+		out["today"] = today
+	}
+	if level >= 3 {
+		hour = map[string]int{}
+		out["hour"] = hour
+	}
+	for key, n := range counts {
+		if level >= 1 {
+			totals[key] = n.Total
+		}
+		if today != nil {
+			today[key] = n.Today
+		}
+		if hour != nil {
+			hour[key] = n.Hour
+		}
+		if n.Limits.Any() {
+			limits[key] = n.Limits
 		}
 	}
-	totals, err := stats.Totals(ctx, scope)
-	respond(c, http.StatusOK, gin.H{"totals": totals, "limits": limits}, err)
+	respond(c, http.StatusOK, out, nil)
 }
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {

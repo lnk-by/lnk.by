@@ -89,6 +89,8 @@ func TestClickLimits(t *testing.T) {
 		status, body := do(t, http.MethodGet, "/stats/totals", alice, org, nil)
 		require.Equal(t, http.StatusOK, status)
 		assert.Empty(t, body["totals"])
-		assert.Contains(t, body["limits"], key)
+		assert.NotContains(t, body, "hour", "no hourly stats on this plan…")
+		assert.Equal(t, map[string]any{"used": float64(2), "limit": float64(5)}, body["limits"].(map[string]any)[key].(map[string]any)["hour"],
+			"…but the hourly limit's use is still there")
 	})
 }

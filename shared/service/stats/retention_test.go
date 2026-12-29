@@ -54,12 +54,10 @@ func TestRetention(t *testing.T) {
 		assert.Equal(t, []string{old.Format("2006-01")}, rep.Kept)
 		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT count(*) FROM "+oldName))
 		fKeys := Scope{Keys: []string{"f"}}
-		before, err := Totals(ctx, fKeys)
+		before, err := Counts(ctx, fKeys)
 		require.NoError(t, err)
-		usesBefore, err := LimitUsages(ctx, fKeys)
-		require.NoError(t, err)
-		assert.Equal(t, 7, before["f"]) // 4 archived + 2 + 1 humans; the bot isn't counted
-		assert.Equal(t, 7, usesBefore["f"].Total.Used)
+		assert.Equal(t, 7, before["f"].Total) // 4 archived + 2 + 1 humans; the bot isn't counted
+		assert.Equal(t, 7, before["f"].Limits.Total.Used)
 
 		dir := t.TempDir()
 		store := audit.NewFileStore(dir)
@@ -81,12 +79,9 @@ func TestRetention(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 7, s.Total)
 		// dropping the month changes neither the lifetime total nor the total limit's use: the bot stays out
-		after, err := Totals(ctx, fKeys)
-		require.NoError(t, err)
-		usesAfter, err := LimitUsages(ctx, fKeys)
+		after, err := Counts(ctx, fKeys)
 		require.NoError(t, err)
 		assert.Equal(t, before, after)
-		assert.Equal(t, usesBefore, usesAfter)
 		// the unlimited plan's clicks are in the archive, recorded and verified
 		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT clicks FROM click_archive WHERE org_id = $1 AND month = $2::date", unlimited, month.AddDate(0, -4, 0).Format(time.DateOnly)))
 		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT exits FROM click_archive WHERE org_id = $1", unlimited))

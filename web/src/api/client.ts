@@ -6,7 +6,7 @@ import { t } from "../lib/i18n";
 import { localZone } from "../lib/period";
 import type { VisitorPeriod } from "../lib/visitors";
 import { encodeFilters, type StatsFilters } from "../lib/statsFilters";
-import type { LimitUsage } from "../lib/clickLimits";
+import type { ClickCounts } from "../lib/clickLimits";
 import type {
   FlowKind,
   FlowReport,
@@ -564,11 +564,14 @@ export const api = {
     request<ShortURL>(`/shorturls/${encodeURIComponent(key)}`, { method: "PUT", body, orgScoped: true }),
 
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
-  // lifetime clicks of every link of the active org (what stats(key).total reports), and the click-limit use
-  // of the links that have a limit (human clicks, as the redirect counts them), in one call
+  // lifetime clicks of every link of the active org (what stats(key).total reports), today's and this hour's
+  // (UTC; only when the plan has daily / hourly stats, else left out), and the click-limit use of the links
+  // that have a limit (human clicks, as the redirect counts them), in one call
   statsTotals: () =>
-    request<{ totals: Record<string, number>; limits?: Record<string, LimitUsage> }>(`/stats/totals`, { orgScoped: true }).then((r) => ({
+    request<Partial<ClickCounts>>(`/stats/totals`, { orgScoped: true }).then((r): ClickCounts => ({
       totals: r.totals ?? {},
+      ...(r.today ? { today: r.today } : {}),
+      ...(r.hour ? { hour: r.hour } : {}),
       limits: r.limits ?? {},
     })),
 

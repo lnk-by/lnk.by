@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
@@ -22,7 +23,26 @@ import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 import type { ShareContent } from "../lib/share";
 import { choosesPasswordPage, passwordPageChoice, passwordPages } from "../lib/passwordPage";
-import { inputsOf, parseLimitInput, parseLimits, reachedPeriods, usageWithLimits, type LimitInputs, type LimitPeriod, type LimitUsage } from "../lib/clickLimits";
+import {
+  availablePeriods,
+  cellText,
+  clicksCell,
+  inputsOf,
+  linkClicks,
+  parseLimitInput,
+  parseLimits,
+  pickPeriod,
+  reachedPeriods,
+  sortValue,
+  tooltipPeriods,
+  usageWithLimits,
+  warnPeriods,
+  type ClickCounts,
+  type LimitInputs,
+  type LimitPeriod,
+  type LimitUsage,
+  type LinkClicks,
+} from "../lib/clickLimits";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 
 interface Row {
@@ -153,10 +173,6 @@ function RouteThumbs({ targets }: { targets: { key: string; image?: string; host
 
 const YEAR_SEC = 365 * 24 * 3600;
 
-function clickRank(c: number | null | undefined): number {
-  return typeof c === "number" ? c : -1;
-}
-
 // datetime-local inputs use local wall-clock, "YYYY-MM-DDTHH:MM".
 function toLocalInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -184,6 +200,7 @@ function capMessage(plan: string | undefined, capSec: number): string {
 const LS_CAMPAIGN = "links.filter.campaign";
 const LS_STATUS = "links.filter.status";
 const LS_PAGESIZE = "links.pageSize";
+const LS_CLICKS_PERIOD = "links.clicksPeriod"; // the Clicks column's period: total | day | hour
 const PAGE_SIZES = [100, 200, 300, 400, 500];
 const DEFAULT_PAGE_SIZE = 100;
 const lsGet = (k: string) => {
@@ -279,6 +296,8 @@ export default function Links() {
   } | null>(null);
   const [newLimits, setNewLimits] = useState<LimitInputs>(NO_LIMITS); // the create form's click limits
   const [limitUse, setLimitUse] = useState<Record<string, LimitUsage>>({}); // click-limit use by key (GET /stats/totals)
+  const [counts, setCounts] = useState<ClickCounts | null>(null); // every link's clicks: total / today / this hour
+  const [periodPref, setPeriodPref] = useState(() => lsGet(LS_CLICKS_PERIOD)); // the remembered Clicks period
   const [rememberDefault, setRememberDefault] = useState(43200); // the platform default, seconds (GET /config)
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
@@ -402,9 +421,11 @@ export default function Links() {
 
       // fill click totals: every link's lifetime clicks in one call (a link missing from the answer shows 0)
       // and the click-limit use of the links that have a limit (human clicks), from the same call
-      const { totals, limits } = await api.statsTotals().catch(() => ({ totals: {} as Record<string, number>, limits: {} as Record<string, LimitUsage> }));
-      setRows((prev) => prev.map((r) => ({ ...r, clicks: totals[r.key] ?? 0 })));
-      setLimitUse(limits);
+      // and today's / this hour's when the plan gives them (the Clicks column's period switch)
+      const c = await api.statsTotals().catch((): ClickCounts => ({ totals: {}, limits: {} }));
+      setRows((prev) => prev.map((r) => ({ ...r, clicks: c.totals[r.key] ?? 0 })));
+      setCounts(c);
+      setLimitUse(c.limits);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Failed to load links."));
       setLoading(false);
@@ -663,6 +684,15 @@ export default function Links() {
     );
   }
 
+  // The Clicks column shows one period for every row: the remembered one if the plan gives it, else total.
+  const periods = availablePeriods(counts);
+  const period = pickPeriod(periodPref, periods);
+  const choosePeriod = (p: LimitPeriod) => {
+    setPeriodPref(p);
+    lsSet(LS_CLICKS_PERIOD, p);
+  };
+  const clicksOf = (r: Row): LinkClicks | undefined => (typeof r.clicks === "number" ? linkClicks(counts, r.key, limitUse[r.key]) : undefined);
+
   const campaignName = new Map(campaigns.map((c) => [c.id, c.name]));
   const pageName = new Map(pages.map((p) => [p.id, p.name]));
   const rowByKey = new Map(rows.map((r) => [r.key, r]));
@@ -690,7 +720,7 @@ export default function Links() {
         case "campaign":
           return nameOf(a.campaignId).localeCompare(nameOf(b.campaignId)) * dir;
         case "clicks":
-          return (clickRank(a.clicks) - clickRank(b.clicks)) * dir;
+          return (sortValue(clicksOf(a), period) - sortValue(clicksOf(b), period)) * dir;
         case "created":
           return (a.created - b.created) * dir;
         case "expires": {
@@ -877,7 +907,7 @@ export default function Links() {
       ? capMessage(ent?.name, capSec)
       : t("Links can stay active indefinitely on your plan.");
 
-  function Th({ col, label }: { col: SortCol; label: string }) {
+  function Th({ col, label, children }: { col: SortCol; label: string; children?: ReactNode }) {
     const active = sort.col === col;
     return (
       <th>
@@ -885,6 +915,7 @@ export default function Links() {
           {label}
           {active && <span className="th-arrow">{sort.dir === "asc" ? "▲" : "▼"}</span>}
         </button>
+        {children}
       </th>
     );
   }
@@ -1069,7 +1100,23 @@ export default function Links() {
                     <Th col="short" label={t("Short link")} />
                     <Th col="target" label={t("Points to")} />
                     <Th col="campaign" label={t("Campaign")} />
-                    <Th col="clicks" label={t("Clicks")} />
+                    <Th col="clicks" label={t("Clicks")}>
+                      {periods.length > 1 && (
+                        <select
+                          className="th-filter th-period"
+                          aria-label={t("Clicks period")}
+                          title={t("Clicks period")}
+                          value={period}
+                          onChange={(e) => choosePeriod(e.target.value as LimitPeriod)}
+                        >
+                          {periods.map((p) => (
+                            <option key={p} value={p}>
+                              {periodLabel(p)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </Th>
                     <Th col="created" label={t("Created")} />
                     <Th col="expires" label={t("Expires")} />
                     <th />
@@ -1139,7 +1186,7 @@ export default function Links() {
                           ) : r.clicks === undefined ? (
                             <span className="pending">…</span>
                           ) : (
-                            <span className="clicks">{fmtNum(r.clicks)}</span>
+                            <ClicksCellView lc={clicksOf(r) ?? {}} period={period} periods={periods} />
                           )}
                           <LimitBadge usage={limitUse[r.key]} />
                         </td>
@@ -1393,6 +1440,84 @@ export default function Links() {
       )}
     </>
   );
+}
+
+// periodLabel names a Clicks period (the header switch, the cell's tooltip).
+function periodLabel(p: LimitPeriod): string {
+  switch (p) {
+    case "total": return t("Total");
+    case "day": return t("Today");
+    case "hour": return t("This hour");
+  }
+}
+
+// ClicksCellView is one link's Clicks cell for the chosen period: the count, "used / limit" with a thin bar
+// (amber from 80%, red when used up) when the link has a limit for that period, and ⚠ when another period's
+// limit is at 80% or more. Hover or keyboard focus shows every period's count and limit in a popover (in a
+// portal, fixed, so the table's overflow doesn't clip it; Escape hides it); the same text is the cell's
+// accessible description, so nothing rests on color alone. Days and hours are UTC.
+function ClicksCellView({ lc, period, periods }: { lc: LinkClicks; period: LimitPeriod; periods: LimitPeriod[] }) {
+  const id = useId();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [rect, setRect] = useState<DOMRect | null>(null);
+  const cell = clicksCell(lc, period);
+  const warn = warnPeriods(lc.usage, period);
+  const parts = tooltipPeriods(lc, periods).map(({ p, cell: c }) => `${periodLabel(p)} \u2066${cellText(c, fmtNum)}\u2069${c.limit === undefined ? " " + t("(no limit)") : ""}`);
+  const warnings = warn.map((p) => warnText(p, lc.usage?.[p]?.used ?? 0, lc.usage?.[p]?.limit ?? 0));
+  const show = () => ref.current && setRect(ref.current.getBoundingClientRect());
+  const hide = () => setRect(null);
+  let style: CSSProperties | undefined;
+  if (rect) {
+    const top = rect.bottom + 6 + 80 <= window.innerHeight ? rect.bottom + 6 : Math.max(8, rect.top - 6 - 80);
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 328));
+    style = { top, left };
+  }
+  return (
+    <span
+      ref={ref}
+      className="clicks-cell"
+      tabIndex={0}
+      aria-describedby={id}
+      onMouseEnter={show}
+      onMouseLeave={hide}
+      onFocus={show}
+      onBlur={hide}
+      onKeyDown={(e) => e.key === "Escape" && hide()}
+    >
+      <span className="clicks-line">
+        <span className="clicks" dir="ltr">{cellText(cell, fmtNum)}</span>
+        {warn.length > 0 && <span className="clicks-warn" aria-hidden="true">⚠</span>}
+      </span>
+      {cell.fill !== undefined && (
+        <span className={"clicks-bar " + cell.state} aria-hidden="true">
+          <span style={{ width: `${Math.round(cell.fill * 100)}%` }} />
+        </span>
+      )}
+      <span id={id} hidden>
+        {[parts.join(" · "), ...warnings].join(". ")}
+      </span>
+      {rect &&
+        createPortal(
+          <div className="clicks-tip" style={style} aria-hidden="true">
+            <div className="clicks-tip-row">{parts.join(" · ")}</div>
+            {warnings.map((w) => (
+              <div key={w} className="clicks-tip-warn">⚠ {w}</div>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+// warnText says which other limit is nearly (or fully) used.
+function warnText(p: LimitPeriod, used: number, limit: number): string {
+  const vars = { pct: fmtNum(Math.min(100, Math.floor((used / limit) * 100))) };
+  switch (p) {
+    case "total": return t("The total limit is {pct}% used.", vars);
+    case "day": return t("Today's limit is {pct}% used.", vars);
+    case "hour": return t("This hour's limit is {pct}% used.", vars);
+  }
 }
 
 // LimitBadge marks a link whose click limit is used up (the redirect refuses its clicks); the tooltip

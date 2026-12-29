@@ -142,7 +142,7 @@ A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored
   (no `Retry-After`), then day (until UTC midnight), then hour.
 * **Dropped months keep bots apart.** When retention drops a month it adds `count(*)` of the month to
   `shorturl.archived_clicks` and `count(*) FILTER (WHERE bot)` to `archived_bot_clicks` (migration 0058).
-  Total limits, their usage (`LimitUsages`) and lifetime totals (`Totals`, the per-link stats' `total`)
+  Total limits, their usage and lifetime totals (`Counts`, the per-link stats' `total`)
   count `archived_clicks - archived_bot_clicks` plus the kept `NOT bot` rows, so a link's numbers don't
   jump when a month is archived and agree with Analytics. Months dropped **before** 0058 can't be split
   (their rows are gone): their bots stay counted as human, which can only make a total limit stop earlier,
@@ -157,9 +157,21 @@ A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored
   mostly did already: recent partitions aren't all-visible). A partial index `(key, ts) WHERE NOT bot`
   would restore index-only scans if a limit check ever shows up in latency; not needed at today's volume.
 * **Usage in the UI.** `GET /stats/totals` returns `limits: {key: {total?, day?, hour?: {used, limit}}}`
-  for the links of the scope that have a limit, counted the same way (`stats.LimitUsages`, one query). The
-  Links list shows a "Limit reached" badge and the editor "312 of 1,000 clicks used". It is the link's own
-  setting, not a statistic, so every plan gets it, whatever its `statsLevel`.
+  for the links of the scope that have a limit, counted the same way. It is the link's own setting, not a
+  statistic, so every plan gets it, whatever its `statsLevel`. Next to it, `today` and `hour` hold every
+  link's human clicks since the start of the UTC day / hour (with or without a limit), but only for a plan
+  with daily (`statsLevel` 2) / hourly (3) stats, like the Analytics series; a superadmin gets both. All of
+  it comes from one query (`stats.Counts`), and the windows are the redirect's own: `db.DayStartUTC` /
+  `db.HourStartUTC`, shared with `shorturl.RetrieveValidSQL`, so the list shows exactly what is enforced.
+  The editor shows "312 of 1,000 clicks used"; the Links list's **Clicks** column has a period switch in its
+  header — Total | Today | This hour (only the periods the answer carries; remembered in localStorage,
+  `links.clicksPeriod`, falling back to Total when the plan no longer gives it). Sorting by Clicks sorts by
+  the chosen period. A cell is the period's count, or `37 / 100` with a thin bar under it when the link has
+  a limit for that period (amber from 80 %, red when used up; the "Limit reached" badge stays). ⚠ marks a
+  cell when another period's limit is at 80 % or more. Hover or keyboard focus shows all periods —
+  `Total 1,240 / 5,000 · Today 37 / 100 · This hour 3 (no limit)` — leaving out a period the plan doesn't
+  give unless the link has a limit for it; the same text is the cell's accessible description. The logic
+  is in `web/src/lib/clickLimits.ts` (`availablePeriods`, `linkClicks`, `clicksCell`, `warnPeriods`, …).
 
 Operations:
 

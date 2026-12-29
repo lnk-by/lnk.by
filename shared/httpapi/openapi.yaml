@@ -1511,6 +1511,12 @@ paths:
         the months already dropped by retention (their human clicks too), and today / this hour
         in UTC. A limit that isn't set is omitted. A limit is used up (the link answers 429) when `used >=
         limit`. Every plan gets `limits`, whatever its statsLevel.
+
+        `today` and `hour` are each link's human clicks since the start of the current UTC day / hour — the
+        windows the daily / hourly click limits count — for every link (not only those with a limit), from the
+        same query. Like the Analytics series they follow the plan: `today` is sent only from statsLevel 2
+        (daily stats), `hour` only from statsLevel 3 (hourly); a plan below gets no such key (the period's
+        use still shows in `limits` for links that have a limit for it). A superadmin gets both.
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
         - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
@@ -1525,6 +1531,8 @@ paths:
                 type: object
                 properties:
                   totals: { type: object, additionalProperties: { type: integer } }
+                  today: { type: object, additionalProperties: { type: integer }, description: "Human clicks since 00:00 UTC (statsLevel 2+; absent below)" }
+                  hour: { type: object, additionalProperties: { type: integer }, description: "Human clicks since the start of the UTC hour (statsLevel 3; absent below)" }
                   limits: { type: object, additionalProperties: { $ref: "#/components/schemas/LimitUsage" } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
