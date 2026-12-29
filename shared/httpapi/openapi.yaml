@@ -4873,12 +4873,13 @@ components:
         link.updated / link.deleted {link, previous?, actor?}; link.limit_reached {link, period, bucket};
         link.clicked {count, clicks[]} (batched); system.alert {alertId, key, subject?, severity, audience, userId?,
         title, body?, link?, url?, params?} (docs/INBOX.md); request.created / request.commented / request.decided
-        {request {id, type, status, title, link, url?}, actor, comment?} (docs/REQUESTS.md); notification.test
-        {message, subscription}.
+        {request {id, type, status, title, link, url?}, actor, comment?} (docs/REQUESTS.md); org.activity {action,
+        result, actorKind, actor?, object?, changes?} (team, access and plan changes from the audit log);
+        notification.test {message, subscription}.
       required: [id, type, specVersion, time, orgId, source, data]
       properties:
         id: { type: string, format: uuid, description: "Unique per event: dedupe on it" }
-        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, system.alert, request.created, request.commented, request.decided, notification.test] }
+        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, system.alert, request.created, request.commented, request.decided, org.activity, notification.test] }
         specVersion: { type: string, example: "1.0" }
         time: { type: string, format: date-time }
         orgId: { type: string, format: uuid }

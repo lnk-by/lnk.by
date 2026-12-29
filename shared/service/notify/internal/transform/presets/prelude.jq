@@ -12,6 +12,19 @@ def lnk_slack: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
 # lnk_period: the words for a limit period
 def lnk_period: {"total": "total", "day": "daily", "hour": "hourly"}[.] // .;
 
+# lnk_action: the words for an org.activity action ("member.role_changed" → "Member role changed")
+def lnk_action:
+  { "member.added": "Member added", "member.removed": "Member removed", "member.left": "Member left",
+    "member.role_changed": "Member role changed", "member.invited": "Member invited",
+    "member.invite_sent": "Invitation sent", "member.invite_canceled": "Invitation canceled",
+    "member.entitlements_changed": "Member limits changed",
+    "api_token.created": "API token created", "api_token.revoked": "API token revoked",
+    "org.status_changed": "Organization status changed", "org.settings_changed": "Organization settings changed",
+    "org.entitlements_changed": "Organization limits changed", "org.content_moved": "Content moved",
+    "plan.changed": "Plan changed", "subscription.canceled": "Subscription canceled",
+    "subscription.resumed": "Subscription resumed", "subscription.renewal_failed": "Renewal failed" }[.]
+  // (gsub("[._]"; " ") | (.[:1] | ascii_upcase) + .[1:]);
+
 # lnk_click: one click as a short line
 def lnk_click:
   [ (.shortUrl // .key),
@@ -75,6 +88,15 @@ def lnk_message:
       url: .data.request.url,
       fields: ( [ {name: "Type", value: .data.request.type},
                   if (.data.actor.email // "") != "" then {name: "By", value: .data.actor.email} else empty end ] ) }
+  elif .type == "org.activity" then
+    { icon: (if .data.result == "failure" then "⛔" elif (.data.action | startswith("member.")) then "👤"
+             elif (.data.action | startswith("api_token.")) then "🔑" else "🏢" end),
+      title: ((.data.action | lnk_action) + (if (.data.object.label // "") != "" then ": \(.data.object.label)" else "" end)
+              + (if .data.result == "failure" then " (failed)" else "" end)),
+      fields: ( [ (.data.changes // {} | to_entries[]
+                   | {name: .key, value: (if (.value.note // "") != "" then .value.note
+                                          else "\(.value.before | lnk_text) → \(.value.after | lnk_text)" end)}),
+                  if (.data.actor.email // .data.actor.name // "") != "" then {name: "By", value: (.data.actor.email // .data.actor.name)} else empty end ] ) }
   elif .type == "notification.test" then
     { icon: "✅",
       title: "Test notification from lnk.by",

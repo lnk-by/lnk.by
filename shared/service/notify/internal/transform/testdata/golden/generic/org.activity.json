@@ -1,0 +1,28 @@
+{
+  "data": {
+    "action": "member.role_changed",
+    "actor": {
+      "email": "maria@example.com",
+      "id": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a"
+    },
+    "actorKind": "user",
+    "changes": {
+      "role": {
+        "after": "admin",
+        "before": "member"
+      }
+    },
+    "object": {
+      "id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+      "label": "ada@example.com",
+      "type": "member"
+    },
+    "result": "success"
+  },
+  "id": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/audit/0193d6a4-2c3d-7e4f-8a50-6b7c8d9e0f1a",
+  "specVersion": "1.0",
+  "time": "2026-12-20T16:20:00Z",
+  "type": "org.activity"
+}

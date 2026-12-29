@@ -329,12 +329,24 @@ interest under GDPR art. 6(1)(f)); it holds no passwords, tokens or form content
 only their organization's entries, without support staff identities. Unknown emails of failed sign-ins
 are stored only hashed.
 
+## Notifications
+
+`audit.Record` also publishes an organization's team, access and plan changes as `org.activity`
+notification events (docs/NOTIFICATIONS.md), in the same statement batch, so an event exists only if its
+entry does (inside a transaction: only if the change commits). Nothing is written unless a subscription of
+the organization listens to `org.activity`. Actions (`activityActions` in `shared/service/audit/notify.go`):
+`member.*`, `api_token.*`, `org.status_changed`, `org.settings_changed`, `org.entitlements_changed`,
+`org.content_moved`, `plan.changed`, `subscription.canceled`, `subscription.resumed`,
+`subscription.renewal_failed`; failures too (`result: "failure"`). The event carries the action, result,
+actor, object and changes (redacted as in the log), never the client IP or user agent. Platform entries
+(no organization, e.g. `auth.*`, `superadmin.*`) are not published.
+
 ## Deferred
 
 - **Restoring an archived month** into the database for querying (today: download the files; they are
   JSON Lines, so `zcat | jq` or loading them into a scratch table works).
 - **Tamper evidence**: a hash chain (each entry carries the hash of the previous one, per month) or
   signed monthly manifests, on top of append-only + Object Lock.
-- **Notifications**: feeding selected actions (sign-in failures, role changes, superadmin grants) into the
-  notification service (`feature/notifications`) as events; the dotted action names were chosen to match.
+- **Notifications of platform actions** (sign-in failures, superadmin grants): subscriptions belong to an
+  organization, so these need a platform-level destination (superadmins' inbox or email) first.
 - Archive listing per organization for its own admins (today superadmins only).

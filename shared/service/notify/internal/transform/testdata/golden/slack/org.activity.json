@@ -1,0 +1,25 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "👤 *Member role changed: ada@example.com*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*role*\nmember → admin",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*By*\nmaria@example.com",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    }
+  ],
+  "text": "👤 Member role changed: ada@example.com"
+}

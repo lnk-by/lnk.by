@@ -31,8 +31,9 @@ const (
 	TypeLinkDeleted      = "link.deleted"
 	TypeLinkLimitReached = "link.limit_reached"
 	TypeLinkClicked      = "link.clicked"
+	TypeOrgActivity      = "org.activity"
 	TypeTest             = "notification.test"
-	TypeSystemAlert      = "system.alert" // a rule-based alert (docs/INBOX.md); always delivered to the inbox too
+	TypeSystemAlert      = "system.alert"      // a rule-based alert (docs/INBOX.md); always delivered to the inbox too
 	TypeRequestCreated   = "request.created"   // a request needs a decision (docs/REQUESTS.md)
 	TypeRequestCommented = "request.commented" // a comment in a request's thread
 	TypeRequestDecided   = "request.decided"   // a request was approved, rejected or withdrawn
@@ -40,7 +41,7 @@ const (
 
 // EventTypes lists the types a subscription may choose, in display order.
 var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeSystemAlert,
-	TypeRequestCreated, TypeRequestCommented, TypeRequestDecided, TypeTest}
+	TypeRequestCreated, TypeRequestCommented, TypeRequestDecided, TypeOrgActivity, TypeTest}
 
 // IsEventType reports whether t is a known event type.
 func IsEventType(t string) bool {
@@ -191,6 +192,32 @@ type Submission struct {
 type FormData struct {
 	Page       Page       `json:"page"`
 	Submission Submission `json:"submission"`
+}
+
+// ActivityData is the data of org.activity: a team, access or plan change from the organization's audit
+// log (docs/AUDIT.md lists the actions). Changes are as the audit log records them: secrets show only
+// whether they were set.
+type ActivityData struct {
+	Action    string                    `json:"action"` // e.g. "member.role_changed", "api_token.created"
+	Result    string                    `json:"result"` // success | failure
+	ActorKind string                    `json:"actorKind"`
+	Actor     *Actor                    `json:"actor,omitempty"`
+	Object    *ActivityObject           `json:"object,omitempty"`
+	Changes   map[string]ActivityChange `json:"changes,omitempty"`
+}
+
+// ActivityObject is what an org.activity action was done to.
+type ActivityObject struct {
+	Type  string `json:"type"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+}
+
+// ActivityChange is one field's before and after (Note "redacted" for a secret, "omitted" for a bulky one).
+type ActivityChange struct {
+	Before any    `json:"before,omitempty"`
+	After  any    `json:"after,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // TestData is the data of notification.test.

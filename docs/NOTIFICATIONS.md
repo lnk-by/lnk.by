@@ -108,6 +108,7 @@ Every event, and the body a generic webhook receives:
 | `link.clicked` | clicks, batched | `{count, clicks: [click…]}` |
 | `system.alert` | a rule raised an alert (a problem, a limit nearly or fully used, billing; docs/INBOX.md) — once per alert, not on every check | `{alertId, key, subject?, severity: "info"\|"warning"\|"problem", audience: "admins"\|"members"\|"user"\|"user_admins", userId?, title, body?, link?, url?, params?}` |
 | `request.created`, `request.commented`, `request.decided` | a request needs a decision, got a comment, or was approved / rejected / withdrawn (docs/REQUESTS.md); their inbox items are written by the requests module directly, these events only reach subscriptions | `{request: {id, type, status, title, link, url?}, actor, comment?}` (a superadmin actor is shown as "lnk.by") |
+| `org.activity` | a team, access or plan change of the organization, from its audit log (docs/AUDIT.md, "Notifications") | `{action, result, actorKind, actor?, object?: {type, id, label}, changes?}`; `changes` as the audit log records them (secrets: only `note: "redacted"`); no client IP |
 | `notification.test` | **Send test** | `{message, subscription: {id, name}}` |
 
 `link`: `{key, shortUrl, target, campaignId?, campaignName?, landingPageId?, routerId?, validFrom?,
@@ -300,9 +301,9 @@ existing ones keep working.
 
 * WhatsApp (see Presets), e-mail as a destination.
 * At-rest encryption of secrets.
-* More events: router decisions, QR scans as their own type, member/plan events, page published,
-  protection decisions. (Billing problems, router configuration problems and limits arrive as
-  `system.alert`.)
+* More events: router decisions, QR scans as their own type, page published, protection decisions.
+  (Billing problems, router configuration problems and limits arrive as `system.alert`; team, access and
+  plan changes as `org.activity`.)
 * An `inbox` preset, to route other events into the inbox.
 * Server-side i18n of chat messages (they are English).
 * A UI for the raw outbox; per-subscription rate limits; ordering guarantees.

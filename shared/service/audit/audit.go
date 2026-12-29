@@ -188,6 +188,9 @@ func Record(ctx context.Context, q Execer, e Entry) error {
 	if _, err := q.Exec(ctx, insertSQL, insertArgs(&e)...); err != nil {
 		return fmt.Errorf("failed to write audit entry %q: %w", e.Action, err)
 	}
+	if err := publishActivity(ctx, q, &e); err != nil {
+		return fmt.Errorf("failed to publish audit entry %q: %w", e.Action, err)
+	}
 	if r := RequestFrom(ctx); r != nil && !e.Automatic {
 		r.MarkExplicit()
 	}

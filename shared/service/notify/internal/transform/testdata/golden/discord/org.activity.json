@@ -1,0 +1,25 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "role",
+          "value": "member → admin"
+        },
+        {
+          "inline": false,
+          "name": "By",
+          "value": "maria@example.com"
+        }
+      ],
+      "timestamp": "2026-12-20T16:20:00Z",
+      "title": "👤 Member role changed: ada@example.com"
+    }
+  ],
+  "username": "lnk.by"
+}
