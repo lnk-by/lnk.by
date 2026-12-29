@@ -13,6 +13,8 @@ import { LanguageSelect } from "./LanguageSelect";
 import { PastDueBanner } from "./PastDueBanner";
 import type { Me, Organization } from "../api/types";
 import { BONUS_ICON } from "../lib/bonus";
+import { POLL_MS, badgeText } from "../lib/inbox";
+import { REQUESTS_CHANGED } from "../lib/requests";
 
 // The account a pending referral claim was last tried for: once per session (per page load and account).
 let claimTriedFor: string | null = null;
@@ -223,6 +225,7 @@ export default function AppShell() {
             <SideLink to="/plan" icon="⭐" label={t("Plan")} />
             <SideLink to="/api-tokens" icon="🔑" label={t("API tokens")} />
             <SideLink to="/settings/notifications" icon="🔔" label={t("Notifications")} />
+            {isLoggedIn && <RequestsLink />}
             {isLoggedIn && <SideLink to="/audit" icon="📜" label={t("Audit log")} />}
             <span className="navlabel">{t("Grow")}</span>
             <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
@@ -255,11 +258,36 @@ export default function AppShell() {
   );
 }
 
-function SideLink({ to, icon, label, end }: { to: string; icon: string; label: string; end?: boolean }) {
+function SideLink({ to, icon, label, end, badge, badgeLabel }: { to: string; icon: string; label: string; end?: boolean; badge?: string; badgeLabel?: string }) {
   return (
-    <NavLink to={to} end={end} title={label} className={({ isActive }) => (isActive ? "on" : undefined)}>
+    <NavLink to={to} end={end} title={badgeLabel ?? label} className={({ isActive }) => (isActive ? "on" : undefined)}>
       <span className="g">{icon}</span> <span className="navtext">{label}</span>
+      {badge && <span className="side-badge" aria-label={badgeLabel}>{badge}</span>}
     </NavLink>
+  );
+}
+
+// Requests (docs/REQUESTS.md), with the number of pending requests waiting for the caller's decision.
+function RequestsLink() {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "visible") api.requestSummary().then((s) => setN(s.toDecide), () => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, POLL_MS);
+    window.addEventListener(REQUESTS_CHANGED, refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(REQUESTS_CHANGED, refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+  const label = t("Requests");
+  return (
+    <SideLink to="/requests" icon="📨" label={label} badge={badgeText(n)}
+      badgeLabel={n ? t("Requests: {n} waiting for your decision", { n }) : undefined} />
   );
 }
 

@@ -46,6 +46,13 @@ import type {
   InboxItem,
   InboxPage,
   InboxQuery,
+  Request as LnkRequest,
+  RequestDecision,
+  RequestPage,
+  RequestPayload,
+  RequestQuery,
+  RequestThread,
+  RequestType,
   NotificationEventType,
   NotificationList,
   NotificationPresetInfo,
@@ -344,6 +351,29 @@ export const api = {
   muteInbox: (key: string) => request<void>("/inbox/mute", { method: "POST", body: { key } }),
   unmuteInbox: (key: string) => request<void>("/inbox/unmute", { method: "POST", body: { key } }),
   postAnnouncement: (a: InboxAnnouncement) => request<InboxItem>("/inbox/announcements", { method: "POST", body: a }),
+
+  // Requests with threads (docs/REQUESTS.md): a new request belongs to the active organization.
+  requests: (q: RequestQuery = {}) => {
+    const p = new URLSearchParams();
+    if (q.box) p.set("box", q.box);
+    if (q.status) p.set("status", q.status);
+    if (q.type) p.set("type", q.type);
+    if (q.limit) p.set("limit", String(q.limit));
+    if (q.offset) p.set("offset", String(q.offset));
+    const qs = p.toString();
+    return request<RequestPage>(`/requests${qs ? `?${qs}` : ""}`);
+  },
+  requestSummary: () => request<{ toDecide: number; mineOpen: number }>("/requests/summary"),
+  request: (id: string) => request<RequestThread>(`/requests/${encodeURIComponent(id)}`),
+  createRequest: (type: RequestType, payload: RequestPayload, opts: { noOrg?: boolean } = {}) =>
+    request<LnkRequest>("/requests", { method: "POST", body: { type, payload }, orgScoped: !opts.noOrg }),
+  commentRequest: (id: string, body: string) =>
+    request<RequestThread>(`/requests/${encodeURIComponent(id)}/comments`, { method: "POST", body: { body } }),
+  withdrawRequest: (id: string) => request<RequestThread>(`/requests/${encodeURIComponent(id)}/withdraw`, { method: "POST" }),
+  approveRequest: (id: string, d: RequestDecision = {}) =>
+    request<RequestThread>(`/requests/${encodeURIComponent(id)}/approve`, { method: "POST", body: d }),
+  rejectRequest: (id: string, comment?: string) =>
+    request<RequestThread>(`/requests/${encodeURIComponent(id)}/reject`, { method: "POST", body: { comment } }),
   orgUsage: (orgId: string, campaign?: string) =>
     request<OrgUsage>(`/organizations/${orgId}/usage${campaign ? `?campaign=${encodeURIComponent(campaign)}` : ""}`, { orgScoped: true }),
   storageUsage: (orgId: string) => request<StorageUsage>(`/organizations/${orgId}/storage`, { orgScoped: true }),

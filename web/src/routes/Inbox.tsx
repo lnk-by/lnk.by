@@ -132,7 +132,7 @@ export default function Inbox() {
                   <span className="inbox-actions">
                     {target && (
                       <button className="btn btn-primary btn-sm" onClick={() => void openInboxItem(it, navigate)}>
-                        {it.source.startsWith("usage.") ? t("Upgrade") : it.source === "announcement" ? t("Open") : t("Fix")}
+                        {it.source.startsWith("usage.") ? t("Upgrade") : it.source === "announcement" || it.source.startsWith("request.") ? t("Open") : t("Fix")}
                       </button>
                     )}
                     {invite && (

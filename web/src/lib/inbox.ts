@@ -6,6 +6,7 @@
 import type { InboxItem, InboxSeverity, UsageField } from "../api/types";
 import { fieldOf } from "./bonus";
 import { fmtDate, fmtRelative, t } from "./i18n";
+import { requestInboxText } from "./requests";
 import { meterLabel } from "./usage";
 
 /** How often the bell asks for the unread count while the tab is visible. */
@@ -43,6 +44,10 @@ export function alertTypeName(source: string): string {
     case "billing.cancel_at_end": return t("Subscription ending");
     case "billing.term_ending": return t("Fixed term ending");
     case "announcement": return t("Announcements");
+    case "request.created": return t("New requests");
+    case "request.commented": return t("Comments on requests");
+    case "request.decided": return t("Decisions on requests");
+    case "request.expired": return t("Expired requests");
     default: return source;
   }
 }
@@ -113,7 +118,7 @@ export function itemText(item: InboxItem, now = Date.now()): { title: string; bo
     case "billing.term_ending":
       return { title: t("Your fixed-term plan ends {when}", { when: when(p.date, now) }), body: t("The last paid period of the term is running. Choose how to continue on the Plan page.") };
     default:
-      return fallback;
+      return requestInboxText(item) ?? fallback;
   }
 }
 

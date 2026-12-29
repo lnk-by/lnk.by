@@ -8,6 +8,7 @@ import { t } from "../lib/i18n";
 import { lockedActions, meterActions, meterLabel, meterLevel, rewardHint, rewardLine, rewardableFields, usedPct, type MeterActions } from "../lib/usage";
 import type { UsageState } from "../lib/useUsage";
 import { BonusIcon } from "./BonusIcon";
+import { isRequestMeter, newRequestPath } from "../lib/requests";
 
 /** "Get more free — invite a friend" → the Referral bonus page, with the real reward as its tooltip. */
 export function InviteButton({ field, terms, small = true, label }: { field?: string | null; terms: ReferralTerms | null; small?: boolean; label?: string }) {
@@ -55,6 +56,14 @@ export function NudgeActions({
     return (
       <span className="usage-ask">
         {orgName ? t("Ask an admin of {org} to upgrade", { org: orgName }) : t("Ask an admin of your organization to upgrade")}
+        {isRequestMeter(field) && (
+          <>
+            {" "}
+            <Link className={"btn btn-ghost" + (small ? " btn-sm" : "")} to={newRequestPath({ type: "more_capacity", meter: field })}>
+              {t("Request more")}
+            </Link>
+          </>
+        )}
       </span>
     );
   }

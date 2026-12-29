@@ -45,6 +45,9 @@ const eventLabel = (type: string) =>
     "link.limit_reached": t("A link reaches its click limit"),
     "link.clicked": t("A link is clicked (batched)"),
     "system.alert": t("A system alert: a problem, a limit nearly reached, billing (also in the inbox)"),
+    "request.created": t("A new request needs a decision (more capacity, a custom plan, an appeal)"),
+    "request.commented": t("A comment on a request"),
+    "request.decided": t("A request was approved, rejected or withdrawn"),
     "notification.test": t("Test"),
   } as Record<string, string>)[type] ?? type;
 

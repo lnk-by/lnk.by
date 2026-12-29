@@ -1513,3 +1513,89 @@ export interface InboxAnnouncement {
   body?: string;
   link?: string;
 }
+
+// Requests with threads (docs/REQUESTS.md).
+export type RequestType = "more_capacity" | "custom_plan" | "blocked_appeal";
+export type RequestStatus = "pending" | "approved" | "rejected" | "withdrawn" | "expired";
+export type AppealKind = "target" | "shortcode" | "account" | "organization";
+export interface MoreCapacityPayload {
+  meter: UsageField;
+  amount: number;
+  reason?: string;
+}
+export interface CustomPlanPayload {
+  limits?: Partial<Record<UsageField, number>>;
+  budget?: string;
+  message?: string;
+}
+export interface BlockedAppealPayload {
+  kind: AppealKind;
+  value?: string;
+  explanation: string;
+  attemptId?: string;
+}
+export type RequestPayload = MoreCapacityPayload | CustomPlanPayload | BlockedAppealPayload;
+export interface Request {
+  id: string;
+  orgId?: string;
+  orgName?: string;
+  type: RequestType;
+  decider: "org_admins" | "superadmins";
+  status: RequestStatus;
+  requesterId?: string;
+  requesterEmail?: string;
+  requesterName?: string;
+  title: string;
+  payload: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  parentId?: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  expiresAt?: string;
+  closedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+  comments: number;
+}
+export interface RequestComment {
+  id: string;
+  authorId?: string;
+  authorEmail?: string;
+  authorName?: string;
+  authorRole: "requester" | "decider" | "system";
+  kind: "comment" | "decision" | "system";
+  body: string;
+  createdAt: string;
+}
+export interface RequestThread extends Request {
+  thread: RequestComment[];
+  forwardedTo?: string;
+  canComment: boolean;
+  canWithdraw: boolean;
+  canDecide: boolean;
+  isRequester: boolean;
+}
+export interface RequestPage {
+  requests: Request[];
+  total: number;
+}
+export interface RequestQuery {
+  box?: "mine" | "decide";
+  status?: RequestStatus | "closed" | "";
+  type?: RequestType | "";
+  limit?: number;
+  offset?: number;
+}
+export interface RequestGrant {
+  feature: string;
+  delta?: number;
+  flag?: boolean;
+  validUntil?: string;
+  note?: string;
+}
+export interface RequestDecision {
+  comment?: string;
+  forward?: boolean; // more_capacity: false = approve without forwarding to lnk.by
+  grants?: RequestGrant[]; // custom_plan: superadmin comps
+  plan?: number; // custom_plan: move the organization to this plan
+}

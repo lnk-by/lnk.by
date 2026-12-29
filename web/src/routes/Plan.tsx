@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { newRequestPath } from "../lib/requests";
 import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
 import { useConfirm } from "../components/Confirm";
@@ -463,6 +464,18 @@ export default function Plan() {
               {t("Build your own plan")}
             </Link>
           </section>
+
+          {isAdmin && (
+            <section className="plan-section plan-build">
+              <div>
+                <h2>{t("Need something else?")}</h2>
+                <div className="muted">{t("Ask lnk.by for a custom plan: higher limits, a special price or a plan made for you. You'll get the answer in Requests.")}</div>
+              </div>
+              <Link className="btn btn-ghost" to={newRequestPath({ type: "custom_plan" })}>
+                {t("Ask for a custom plan")}
+              </Link>
+            </section>
+          )}
         </>
       )}
 

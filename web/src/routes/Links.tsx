@@ -258,6 +258,7 @@ export default function Links() {
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [customKey, setCustomKey] = useState("");
+  const [attempted, setAttempted] = useState(""); // the target of the last create, for an appeal of a refusal
   const [creating, setCreating] = useState(false);
   const [ent, setEnt] = useState<Entitlements | null>(null);
   const [qr, setQr] = useState<{ url: string; key: string } | null>(null);
@@ -502,6 +503,7 @@ export default function Links() {
 
     setCreating(true);
     setError(null);
+    setAttempted(target);
     try {
       const body = {
         target,
@@ -1044,7 +1046,7 @@ export default function Links() {
       )}
 
       {error && <div className="err">{error}</div>}
-      {isLoggedIn && <LimitNudge error={error} />}
+      {isLoggedIn && <LimitNudge error={error} target={attempted} />}
 
       <div className="card">
         {loading ? (
