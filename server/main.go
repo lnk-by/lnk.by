@@ -24,6 +24,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
+	_ "github.com/lnk.by/shared/payment/paddle" // registers the Paddle provider (PADDLE_* env)
 	"github.com/lnk.by/shared/service/alerts"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/billing"
@@ -156,16 +157,15 @@ func run() error {
 		return fmt.Errorf("failed to configure authenticator: %w", err)
 	}
 
-	// The payment provider (PAYMENT_PROVIDER, empty = the fake one). A test provider refuses to start
-	// when BILLING_LIVE=true, so a production deployment without a real provider fails here.
-	provider, err := payment.FromEnv()
+	// The payment providers: every one whose configuration is present (docs/BILLING.md, "Payment
+	// providers"); PAYMENT_PROVIDER names the default (empty = the fake one). With BILLING_LIVE=true a test
+	// provider refuses to start, so a production deployment without a live real provider fails here.
+	providers, err := payment.BuildRegistry()
 	if err != nil {
-		return fmt.Errorf("failed to configure the payment provider: %w", err)
+		return fmt.Errorf("failed to configure the payment providers: %w", err)
 	}
-	billing.UseProvider(provider)
-	if provider.Test() {
-		slog.Warn("payment provider moves no real money (test payments)", "provider", provider.Name())
-	}
+	billing.UseRegistry(providers)
+	billing.LogProviderSetup(context.Background())
 
 	router := httpapi.BuildRouter(authenticator)
 

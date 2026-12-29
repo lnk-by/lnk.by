@@ -19,7 +19,7 @@ func TestBillingCheckoutWithFakeProvider(t *testing.T) {
 		assert.Equal(t, "USD", cat["currency"])
 		assert.Equal(t, []any{"USD"}, cat["currencies"])
 		assert.Equal(t, float64(17), cat["annualDiscountPercent"])
-		assert.Equal(t, map[string]any{"name": "fake", "test": true}, cat["provider"])
+		assert.Equal(t, map[string]any{"name": "fake", "displayName": "Test payments", "test": true}, cat["provider"])
 		plans := cat["plans"].([]any)
 		require.Len(t, plans, 4)
 		starter := plans[1].(map[string]any)

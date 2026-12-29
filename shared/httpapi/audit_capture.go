@@ -293,6 +293,9 @@ func memberRemovedAction(c *gin.Context, _ map[string]any) string {
 
 var orgPlanSkip = []audit.DiffOption{audit.Skip("blockedAttempts")}
 
+// providerRulesOpts: the rules change; the providers' status and the live flag are context.
+var providerRulesOpts = []audit.DiffOption{audit.Skip("providers"), audit.Skip("live")}
+
 // auditSpecs: the actions recorded explicitly, by "METHOD route".
 var auditSpecs = map[string]auditSpec{
 	// organizations
@@ -341,6 +344,7 @@ var auditSpecs = map[string]auditSpec{
 	"DELETE /billing/plans/:plan":            {action: "plan.deleted", objectType: "plan", idParam: "plan", kind: kindDelete, twin: "/billing/plans/:plan/composition"},
 	"PUT /billing/features/:feature/options": {action: "billing.feature_prices_changed", objectType: "feature", idParam: "feature", twin: "/billing/features", pick: byField("feature", "feature"), platform: true},
 	"PUT /billing/settings":                  {action: "billing.settings_changed", objectType: "billing_settings", idParam: "-", twin: "/billing/settings", platform: true},
+	"PUT /billing/provider-rules":            {action: "billing.provider_rules_changed", objectType: "billing_settings", idParam: "-", twin: "/billing/provider-rules", platform: true, opts: providerRulesOpts},
 	"POST /billing/checkout":                 {action: "subscription.checkout", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription", body: []string{"plan", "currency", "period"}},
 	"POST /billing/subscription/cancel":      {action: "subscription.canceled", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription"},
 	"POST /billing/subscription/resume":      {action: "subscription.resumed", objectType: "subscription", idParam: "-", kind: kindAct, twin: "/billing/subscription"},

@@ -971,12 +971,56 @@ paths:
     parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
     post:
       tags: [billing]
-      summary: Payment provider events. No auth; the provider's signature is checked. The fake provider has none (400).
+      summary: "Payment provider events, one route per configured provider (e.g. /billing/webhook/paddle). No auth; the provider's signature is checked. 200 = applied or ignored (a verified event lnk.by doesn't use); 400 = failed verification; 404 = unknown provider or payment not found yet; 5xx = transient (the provider retries). The fake provider has none (400)."
       security: []
       responses:
-        "200": { description: Applied }
+        "200": { description: Applied or ignored, content: { application/json: { schema: { type: object, properties: { ok: { type: boolean }, ignored: { type: boolean } } } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
-        "404": { description: Not the active provider }
+        "404": { description: Not a configured provider, or the payment is not known (yet) }
+  /billing/payment-options:
+    get:
+      tags: [billing]
+      summary: The payment providers offered for a billing country (any member of the active org). Without country (or an invalid one) the country is pre-filled from the request's geo country, else the org's expected country, else the browser language; country is "" and options empty when none is known.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: country, in: query, required: false, schema: { type: string, example: IL }, description: ISO-3166 alpha-2 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  country: { type: string }
+                  options: { type: array, items: { $ref: "#/components/schemas/PaymentOption" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /billing/providers/{provider}/client-config:
+    parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
+    get:
+      tags: [billing]
+      summary: A provider's public browser settings for its checkout page (signed-in users), e.g. Paddle's client-side token and environment. Never a secret.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /billing/provider-rules:
+    get:
+      tags: [billing]
+      summary: The geo rules choosing payment providers at checkout, and every known provider's status (superadmin).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderRulesView" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [billing]
+      summary: Save the geo rules (superadmin; audited as billing.provider_rules_changed). Countries are ISO-3166 alpha-2, each once; provider names must be known.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderRules" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderRulesView" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /billing/fake/checkouts/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -4441,6 +4485,44 @@ components:
         period: { type: string, enum: [month, year] }
         choices: { type: object, additionalProperties: { type: string } }
         name: { type: string }
+        billingCountry: { type: string, example: IL, description: "Checkout of a first paid plan: the billing country (ISO-3166 alpha-2); defaults to the org's expected country." }
+        provider: { type: string, example: paddle, description: Checkout of a first paid plan — the provider chosen among those offered for the billing country (default the first). }
+    PaymentOption:
+      type: object
+      properties:
+        name: { type: string, example: paddle }
+        displayName: { type: string, example: Paddle }
+        methods: { type: array, items: { type: string }, example: [Card, PayPal, Apple Pay, Google Pay] }
+        test: { type: boolean }
+    ProviderRules:
+      type: object
+      properties:
+        rules:
+          type: array
+          items:
+            type: object
+            properties:
+              country: { type: string, example: IL }
+              providers: { type: array, items: { type: string }, example: [cardcom, tranzila, paypal] }
+        default: { type: array, items: { type: string }, example: [paddle] }
+    ProviderRulesView:
+      allOf:
+        - { $ref: "#/components/schemas/ProviderRules" }
+        - type: object
+          properties:
+            live: { type: boolean, description: BILLING_LIVE }
+            providers:
+              type: array
+              items:
+                type: object
+                properties:
+                  name: { type: string }
+                  displayName: { type: string }
+                  methods: { type: array, items: { type: string } }
+                  configured: { type: boolean }
+                  test: { type: boolean }
+                  default: { type: boolean, description: PAYMENT_PROVIDER }
+                  note: { type: string, description: "Why it is not available: not configured, not built into this server, …" }
     QuoteLine:
       type: object
       properties:
@@ -4517,6 +4599,7 @@ components:
         termThenPlan: { type: integer, nullable: true, description: The plan after the term (null = Free). }
         termThenPlanName: { type: string, nullable: true }
         termEndsAt: { type: string, format: date-time, nullable: true, description: When the fixed term ends (no renewal after it). }
+        billingCountry: { type: string, nullable: true, description: The billing country chosen at checkout (null before it was recorded). }
     Payment:
       type: object
       properties:
