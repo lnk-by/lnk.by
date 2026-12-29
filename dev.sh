@@ -61,6 +61,9 @@ if port_busy 8080; then
   exit 1
 fi
 
+# A database behind the checkout's migrations fails in confusing ways; say so up front (never fatal).
+./db-migrate.sh check || true
+
 case "$mode" in
   split)
     if port_busy 5173; then

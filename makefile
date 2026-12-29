@@ -7,6 +7,9 @@
 #   make run_split     run locally: Go API :8080 + vite :5173 with hot reload (./dev.sh split)
 #   make run_unified   run locally: build UI, one Go process serves API + UI on :8080 (./dev.sh unified)
 #   make stop          stop what run_split / run_unified started, e.g. from another terminal (./dev.sh stop)
+#   make db_migrate    apply pending shared/db/migrations to the local DB from server/.env (./db-migrate.sh)
+#   make db_status     list applied and pending migrations of the local DB
+#   make db_baseline   once per existing DB: record migrations up to UPTO=00NN as applied without running them
 #   make lint          golangci-lint per module, as the CI lint job runs it
 #   make ci            what GitHub runs: lint, tests (uncached), artifacts, web + local-state warnings
 #   make build         compile every package
@@ -26,7 +29,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci run_split run_unified stop build vet test coverage artifacts extension clean
+.PHONY: help all backend web lint ci run_split run_unified stop db_migrate db_status db_baseline build vet test coverage artifacts extension clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -79,6 +82,17 @@ run_unified:
 
 stop:
 	./dev.sh stop
+
+# Local DB migrations (not for production). Applied files are recorded in schema_migration; a
+# database that predates it needs `make db_baseline UPTO=<last migration it has>` once.
+db_migrate:
+	./db-migrate.sh up
+
+db_status:
+	./db-migrate.sh status
+
+db_baseline:
+	./db-migrate.sh baseline $(UPTO)
 
 build:
 	go build $(MODULES)
