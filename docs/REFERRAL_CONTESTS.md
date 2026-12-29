@@ -1,7 +1,15 @@
-# Referral contests (design only)
+# Referral contests
 
-Status: **design, not built.** A continuation of the Referral bonus (`REFERRALS.md`): same referrals, same
-grants, same editor — built as its own phase / branch.
+Status: **implemented, switched off by default** (branch `feature/referral-contests`, migration
+`0060_referral_contests.sql`). A continuation of the Referral bonus (`REFERRALS.md`): same referrals, same
+grants, same editor. *Implementation notes* at the end list what was built, where it differs from the
+design below and what is deferred.
+
+> **Legal review needed before launch.** The rules page (`/referrals/contest-rules`) is generated from the
+> config, but its wording, the prize terms and the excluded countries have not been reviewed by a lawyer.
+> That is why the contests switch (`referral_config.config.contests.enabled`) is **off** by default: a
+> superadmin turns it on in the Referral bonus editor after the review. (This note is for us; it is not on
+> the page.)
 
 Periodic competitions among referrers: the top referrer(s) of a **month** or a **year** — **overall** and
 **per country** — get a **temporary multiplier** on their Referral bonus for the next period (e.g. 2× for
@@ -217,6 +225,107 @@ results ready for review". Via the existing referral notices (email now, in-app 
 2. Monthly overall contest with review and prize grants; the rules page.
 3. Per-country scope, yearly contest, opt-in public top-10.
 4. Weekly (if volumes allow), more places, auto-approve.
+
+Built (feature/referral-contests): phases 1–3 together, plus more places and auto-approve from phase 4.
+**Deferred**: weekly contests, the "N more to take #1" email near a period's end, a scheduled AWS job (see
+*Implementation notes*).
+
+## Implementation notes
+
+What was built (all phases 1–3 of the plan above, and part of 4):
+
+- **Data** (`0060`, idempotent, `TestMigration0060`): `referral.confirmed_at` / `confirmed_country` — set
+  when a referral leaves the hold (active, or waiting for a slot), never changed afterwards; backfilled from
+  `activated_at` / `hold_until` and today's expected country. A friend counts in the period of
+  `confirmed_at` ("the day the 30-day hold completes"; *not* `activated_at`, which a waiting referral gets
+  only when a slot frees up — possibly months later). `organization.contest_announce` / `contest_person_name`
+  / `contest_display_name` (consent + opt-in nickname), `entitlement_grant.source_kind 'referral_contest'`,
+  `referral_contest` + `referral_contest_entry`.
+- **Config** in the formula: `config.contests` (`ContestConfig`; absent = the defaults, off). `since` is set
+  by the server when the switch goes on: the first contest is the **first full period that starts at or
+  after it** (switching on on 29 December → the first monthly contest is January, the first yearly 2027), so
+  there is never a partial contest; periods missed while off are not closed.
+- **Counting**: statuses `active`, `waiting`, `suspended` and `ended` count once confirmed (open question 2:
+  yes); only `revoked` takes a friend away. Excluded: organizations not active, organizations a superadmin
+  admins (`platform_role`; the `SUPERADMIN_EMAILS` genesis account is not seen), organizations with a
+  referral revoked by a superadmin (`reason = 'superadmin'`) in the 12 months before the period's end, and
+  organizations of `excludedCountries` (they don't compete at all, not only per country).
+- **Ranking** (`Rank`, `TestRankTiesAndMinimum`): as designed. Rule 2 is applied per tie group: when anyone
+  in a group of equal counts was paid (partly) in another currency, the whole group skips to rule 3 —
+  pairwise "fall back when currencies differ" isn't transitive. Shared places use standard competition
+  ranking (1, 1, 3); each tied winner gets the place's multiplier.
+- **Close** (`CloseDue`, in `referral.RunDue` — so wherever the referral job runs: the server's hourly
+  renewal loop and `POST /admin/referrals/run`; AWS still has no scheduled job, see `REFERRALS.md`, "Where it
+  runs"): every ended period from `since` on, catching up missed ones, one transaction per period under an
+  advisory lock; a period with a `referral_contest` row is never closed again (`TestContestCloseAndPrizes`
+  runs it twice). The **overall contest row is always written** (it marks the period closed); it awards
+  prizes only while the overall scope is on. One country contest per country with entries. A contest
+  without winners (nobody reached the minimum) is `approved` at once — nothing to review.
+- **Review**: `proposed` → Approve (prizes start now, until the end of the period after the contest period) /
+  Reject (nobody wins). `autoApprove` approves at the close unless a winner is **flagged**
+  (`friends_elsewhere`: a country winner none of whose friends' paying organizations is in that country).
+  Revoke a single prize any time.
+- **Prize grants** (`syncContestGrants`): one `referral_contest` row per organization and feature,
+  `delta = floor(Σ active 'referral' deltas × (M − 1))`, `M` = the best running monthly prize × the best
+  running yearly prize (overall and country don't stack), capped at `maxMultiplier`; `valid_until` = the
+  earliest end among the running prizes. Re-synced in `syncOrgBonus` (so it follows the bonus) and by the
+  job for every prize holder (a monthly prize ending under a yearly one carries on within the hour). The
+  ceiling clamps it with the rest of the referral bonus (no change to entitlement resolution needed).
+  *Deviation*: no `grant_ids` on entries — the grant is per organization, entries keep `prize_status`,
+  `prize_from`, `prize_until`.
+- **Value check**: per currency and place, a prize is priced for an organization at the cap whose friends all
+  pay the minimum (floored deltas per friend, clamped by what the ceiling leaves above the rate bonus and the
+  step bonus) and refused above `referral.max_value_percent`; defaults: monthly 2× = 9.42 %, yearly 4× =
+  28.25 % (35 % limit). Monthly × yearly stacked (8×, ≈ 66 %) is shown as a note, not refused — rare and
+  bounded by `maxMultiplier` and the ceilings (`TestContestValueCheck`).
+- **Revocations after the close** (`contestOnRevokedTx`, from `suspend(…, revoked)` — refunds, chargebacks,
+  blocked invitees, superadmin): every non-rejected contest closed within **60 days** whose period contains
+  the friend's `confirmed_at` and that has an entry of the organization is **re-ranked** with its frozen
+  rules. A winner who no longer wins loses the prize (`revoked`); the new winner gets it (pending while the
+  results are proposed, running at once when approved). A prize a superadmin revoked or rejected stays so.
+- **Consent / announcement** (`PublicName`, `TestPublicNameNeverAnEmail`): `person` (the answering admin's
+  profile name, refused when it looks like an email), `organization`, `nickname`, `anonymous`; not answered =
+  the opt-in nickname if set, else anonymous ("an organization from Israel", rendered by the client). A name
+  containing "@" is never shown. Asked on the contest card of `/referrals` while the organization holds a
+  pending or running prize and hasn't answered; changeable there any time.
+- **Notifications**: the winner email (to the organization's admins, via the app mailer / log mailer) when a
+  prize starts — it points to the Referral bonus page for the announcement question (never asked by email);
+  superadmins get one email per closed period with results to review. The in-app notice is the contest card
+  (no inbox yet).
+- **API** (`openapi.yaml`): public `GET /referral-contests/rules`, `GET /referral-contests/leaderboard`
+  (top 10 of the running period + the latest winners of approved, non-test contests; counts only, no
+  amounts, never emails); member `GET /referral-contests/me`; admin `PUT /referral-contests/consent`;
+  superadmin `GET /admin/referral-contests`, `GET /admin/referral-contests/standings`,
+  `POST /admin/referral-contests/{id}/approve|reject`, `POST /admin/referral-contests/{id}/entries/{org}/revoke`,
+  `POST /admin/referral-contests/close-now` (test payment provider only).
+- **Web**: 🏆 for contests (🎁 stays the bonus). The contest card on `/referrals` ("You're #3 this month (5
+  paying friends) · #1 in Israel · 4 more to reach #2 · 12 days left", prizes, the consent question); the
+  public `/referrals/contest-rules` (rules from the config, top 10, past winners); contest rules in the
+  Referral bonus editor with the prizes' value check; Superadmin → Referral bonus → **Contests** (live
+  standings, results with Approve / Reject / Revoke prize, "Close period now (test)").
+- The gap "N more to reach #2" is the count that **surely** passes the place above (difference + 1): a tie
+  could still lose on the tie-breaks.
+
+Deferred:
+
+- **Weekly** contests (phase 4) — the code takes `month | year` only.
+- The **"2 more paying friends to take #1"** email near a period's end (needs an opt-out setting).
+- A scheduled AWS job (the referral job itself isn't scheduled there yet).
+- Billing-country source (open question 3); per-country exclusion of only the country scope.
+- An in-app inbox for the winner notice (the card on `/referrals` stands in).
+
+### Trying it locally (fake payment provider)
+
+1. Superadmin → Referral bonus → Bonus formula → **Contests**: tick "Contests are on", e.g. month 1 place,
+   multiplier 2, at least 1 paying friend; Save.
+2. As Alice (an admin of "Alice Co", country set on Organizations), copy the referral link; as Bob, sign up
+   through it, create an organization and pay a plan with the fake checkout; as superadmin, Referral bonus →
+   Referrals → **Release hold** on Bob's referral.
+3. Alice's `/referrals` shows the contest card: "You're #1 this month (1 paying friend) · #1 in Israel".
+4. Superadmin → Referral bonus → **Contests** → **Close period now (test)** (month), then **Approve** the
+   overall result: Alice's link limit grows by the friend's bonus again (2×), her card shows the prize and
+   asks how to announce her; the answer shows on `/referrals/contest-rules` (test closes are left out of
+   past winners; the live top 10 shows the name).
 
 ## Open questions
 
