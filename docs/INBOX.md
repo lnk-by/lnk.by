@@ -48,7 +48,8 @@ Slack/Teams subscriptions are not affected (those are the admins' choice, by fil
   `POST /inbox/{id}/read`, `POST /inbox/read-all`.
 * A **resolved** alert stays in the list marked "Resolved" and no longer counts as unread.
 * Items are kept **90 days**, then deleted by the notify worker's hourly purge (the same pass that trims the
-  delivery log). Resolved alert state older than that goes too.
+  delivery log) — except the item of an alert that is still open, which stays as long as the problem does.
+  Resolved alert state older than 90 days goes too.
 
 ## How it plugs into notify
 

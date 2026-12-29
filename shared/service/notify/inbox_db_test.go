@@ -277,7 +277,7 @@ func TestInboxPagingAndValidation(t *testing.T) {
 	}
 }
 
-// Items older than the retention go, with resolved alerts; recent ones and open alerts stay.
+// Items older than the retention go, with resolved alerts; an open alert and its item stay.
 func TestInboxRetentionPurge(t *testing.T) {
 	clean(t)
 	org := uuid.Must(uuid.NewV4())
@@ -291,8 +291,15 @@ func TestInboxRetentionPurge(t *testing.T) {
 	c.Add(91 * 24 * time.Hour)
 	_, err := inboxWorker(c).RunOnce(context.Background()) // the hourly purge runs on the first round
 	require.NoError(t, err)
-	assert.Zero(t, countRows(t, `SELECT count(*) FROM notify.inbox_item`))
+	assert.Equal(t, 1, countRows(t, `SELECT count(*) FROM notify.inbox_item`), "the open alert's item stays while the problem does")
 	assert.Equal(t, 1, countRows(t, `SELECT count(*) FROM notify.alert`), "the open alert is kept")
+	_, err = PostAnnouncement(context.Background(), Announcement{Title: "old news"})
+	require.NoError(t, err)
+	syncAlerts(t, c.Now(), "usage.full") // resolved now
+	c.Add(91 * 24 * time.Hour)
+	_, err = inboxWorker(c).RunOnce(context.Background())
+	require.NoError(t, err)
+	assert.Zero(t, countRows(t, `SELECT count(*) FROM notify.inbox_item`), "resolved items and announcements past the retention go")
 }
 
 // Migration 0063 creates the inbox schema and can be run again.

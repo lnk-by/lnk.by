@@ -274,11 +274,14 @@ func SetMute(ctx context.Context, userID uuid.UUID, key string, on bool) error {
 	return err
 }
 
-// PurgeInbox deletes inbox items created before `before` and alerts resolved before it.
+// PurgeInbox deletes inbox items created before `before` — except the item of an alert still open, which
+// stays as long as the problem does — and alerts resolved before it.
 func PurgeInbox(ctx context.Context, before time.Time) (int64, error) {
 	var n int64
 	err := InTx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM notify.inbox_item WHERE created_at < $1`, before)
+		tag, err := tx.Exec(ctx, `DELETE FROM notify.inbox_item i WHERE i.created_at < $1
+			AND (i.resolved_at IS NOT NULL OR i.alert_id IS NULL
+				OR NOT EXISTS (SELECT 1 FROM notify.alert a WHERE a.id = i.alert_id AND a.resolved_at IS NULL))`, before)
 		if err != nil {
 			return err
 		}
