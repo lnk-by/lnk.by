@@ -197,8 +197,15 @@ func run() error {
 	landingpage.InitStoreFromEnv(context.Background())
 	// Pages behind a password live in private storage (docs/LINK_PASSWORD.md): move any left behind.
 	go httpapi.SyncPagePlacement(context.Background())
+	// The GeoIP database (docs/ANALYTICS.md, "Cities"): missing is not fatal, and a new version (from
+	// scripts/geoip-download.sh) is picked up while running, every GEOIP_RELOAD (default 5m).
 	if err := maxmind.Init(); err != nil {
-		slog.Error("Failed to intialize mixmind", "error", err)
+		slog.Warn("no GeoIP database: clicks are stored without country and city until one is installed (scripts/geoip-download.sh)", "error", err)
+	}
+	if every, err := maxmind.ReloadInterval(); err != nil {
+		return err
+	} else if every > 0 {
+		go maxmind.Watch(context.Background(), every)
 	}
 
 	// The click job, daily: click_event partitions ahead, and months past the longest plan history dropped
