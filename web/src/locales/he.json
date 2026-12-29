@@ -21,6 +21,11 @@
   "+ New notification": "+ התראה חדשה",
   "+ New page": "+ דף חדש",
   "+ rule": "+ כלל",
+  "+1 MB for every {amount} a friend pays a month": "+1 MB על כל {amount} שחבר משלם בחודש",
+  "+1 for every {amount} a friend pays a month": "+1 על כל {amount} שחבר משלם בחודש",
+  "+{count} MB for each {unit} a friend pays a month": "+{count} MB על כל {unit} שחבר משלם בחודש",
+  "+{count} bonus": "+{count} בונוס",
+  "+{count} for each {unit} a friend pays a month": "+{count} על כל {unit} שחבר משלם בחודש",
   "+{price}/mo": "‎+{price} לחודש",
   "0 = no API access": "0 = ללא גישה ל־API",
   "0 = no audit log view": "0 = ללא יומן ביקורת",
@@ -121,6 +126,7 @@
   "Add option": "הוספת אפשרות",
   "Add or replace the picture": "הוספה או החלפה של התמונה",
   "Add the suggested categories": "הוספת הקטגוריות המוצעות",
+  "Added by the Referral bonus or a comp, on top of the plan": "נוסף מבונוס ההפניות או כמתנה, מעבר לתוכנית",
   "Adds": "מוסיף",
   "Adds a code with the current design": "הוספת קוד עם העיצוב הנוכחי",
   "Adds a teammate to {org}: they see and edit its links, and its plan covers them.": "מוסיף חבר צוות ל-{org}: הוא רואה ועורך את הקישורים שלו, והתוכנית של הארגון חלה עליו.",
@@ -173,6 +179,8 @@
   "Approve brand/short-code protections, and override false-positive blocks.": "אישור הגנות על מותגים וקודי קישור, וביטול חסימות שגויות.",
   "Approved": "אושר",
   "Archived months": "חודשים בארכיון",
+  "Ask an admin of your organization to upgrade": "בקשו ממנהל הארגון שלכם לשדרג",
+  "Ask an admin of {org} to upgrade": "בקשו ממנהל של {org} לשדרג",
   "At least {count} characters": {
     "one": "לפחות תו אחד",
     "two": "לפחות שני תווים",
@@ -599,6 +607,7 @@
   "Each button has a text (what visitors see) and a URL (where it goes).": "לכל כפתור יש טקסט (מה שהמבקרים רואים) וכתובת URL (לאן הוא מוביל).",
   "Each button points at one of your short links.": "כל כפתור מוביל לאחד מהקישורים המקוצרים שלך.",
   "Each button points at one of your short links. Add a condition to show it only to some visitors.": "כל כפתור מוביל לאחד מהקישורים המקוצרים שלך. אפשר להוסיף תנאי כדי להציג אותו רק לחלק מהמבקרים.",
+  "Each friend who subscribes adds {rates}.": "כל חבר שנרשם למנוי מוסיף {rates}.",
   "Each friend who subscribes earns you capacity based on what they pay (annual plans count as a twelfth a month):": "כל חבר שנרשם למינוי מזכה אותך בקיבולת לפי מה שהוא משלם (מסלול שנתי נחשב כשתים־עשרה ממנו בחודש):",
   "Each link with its target, campaign and clicks in the period": "כל קישור עם היעד, הקמפיין והקליקים שלו בתקופה",
   "Each visitor gets one random number per route, kept between visits, so the shares are exact: a rule with a share takes that part of the matching visitors, in order.": "כל מבקר מקבל מספר אקראי אחד לכל מסלול, שנשמר בין ביקורים, ולכן החלוקה מדויקת: כלל עם נתח מקבל את החלק הזה מהמבקרים המתאימים, לפי הסדר.",
@@ -720,9 +729,12 @@
   "Friend pays a month": "החבר משלם בחודש",
   "Friend's email": "האימייל של החבר",
   "Friends counted at once (slots)": "חברים שנספרים בו־זמנית (מקומות)",
+  "Friends paying from {amount} a month count, up to {count} at once.": "נספרים חברים שמשלמים מ-{amount} בחודש, עד {count} בו-זמנית.",
   "From": "מתאריך",
   "Full refund: {amount}": "החזר מלא: {amount}",
   "Get a message in Slack, Teams, Telegram or Discord, or call your own webhook, when something happens.": "קבלו הודעה ב-Slack, ב-Teams, ב-Telegram או ב-Discord, או הפעילו webhook משלכם, כשמשהו קורה.",
+  "Get more for free: invite friends": "קבלו יותר בחינם: הזמינו חברים",
+  "Get more free — invite a friend": "עוד בחינם — הזמינו חבר",
   "Give every button a label.": "יש לתת תווית לכל כפתור.",
   "Go to {site}": "מעבר אל {site}",
   "Goes into the code as ?qr=<ref>, e.g. poster. Leave it empty to make it from the name.": "נכנס לקוד בתור ?qr=<ref>, למשל poster. השאירו ריק כדי ליצור אותו מהשם.",
@@ -798,6 +810,8 @@
   "Invitation sent": "ההזמנה נשלחה",
   "Invitation sent to {email}.": "ההזמנה נשלחה אל {email}.",
   "Invite": "הזמנה",
+  "Invite a friend and get more for free →": "הזמינו חבר וקבלו יותר בחינם ←",
+  "Invite a friend →": "הזמנת חבר ←",
   "Invite by email": "הזמנה באימייל",
   "Invite created for {email}. Send it however you like — they accept by opening the link and signing in.": "נוצרה הזמנה עבור {email}. אפשר לשלוח אותה בכל דרך — כדי לקבל אותה יש לפתוח את הקישור ולהתחבר.",
   "Invite email": "מייל המוזמן",
@@ -824,6 +838,7 @@
   "Keep this preview (don't refresh automatically)": "לשמור את התצוגה המקדימה הזו (בלי רענון אוטומטי)",
   "Kept for 30 days. Failed deliveries are retried after 1m, 5m, 30m, 2h, 6h and 12h.": "נשמר 30 יום. מסירות שנכשלו נשלחות שוב אחרי דקה, 5 דק', 30 דק', שעתיים, 6 שעות ו-12 שעות.",
   "Kind": "סוג",
+  "Know someone who'd use lnk.by?": "מכירים מישהו שישתמש ב-lnk.by?",
   "Label": "תווית",
   "Landing & visit-card pages — a short link can point at one.": "דפי נחיתה וכרטיסי ביקור — קישור מקוצר יכול להוביל לאחד מהם.",
   "Landing page": "דף נחיתה",
@@ -1124,6 +1139,7 @@
   "Operators: {eq} equals, {ne} not, {in} one of a list ({example}); combine with {and} / {or} / {not}; {hour} also takes {cmp}. Strings need quotes.": "אופרטורים: {eq} שווה, {ne} לא שווה, {in} אחד מתוך רשימה ({example}); אפשר לשלב עם {and} / {or} / {not}; עבור {hour} אפשר גם {cmp}. מחרוזות יש לכתוב במירכאות.",
   "Optional label, e.g. Mobile / Work": "תווית (לא חובה), למשל: נייד / עבודה",
   "Optional — visitors must enter it": "אופציונלי — המבקרים יצטרכו להזין אותה",
+  "Or get some of this free: invite friends →": "או קבלו חלק מזה בחינם: הזמינו חברים ←",
   "Order": "סדר",
   "Org": "ארגון",
   "Org default · {name}": "ברירת מחדל לארגון · {name}",
@@ -1634,6 +1650,7 @@
     "two": "הבונוס מתחיל יומיים אחרי התשלום הראשון שלהם ונמשך כל עוד הם משלמים.",
     "other": "הבונוס מתחיל {count} ימים אחרי התשלום הראשון שלהם ונמשך כל עוד הם משלמים."
   },
+  "The bonus stays on any plan.": "הבונוס נשאר בכל תוכנית.",
   "The change is scheduled for the end of the current period.": "השינוי מתוזמן לסוף התקופה הנוכחית.",
   "The change takes effect on {date}. Until then you keep your current plan.": "השינוי ייכנס לתוקף ב-{date}. עד אז התוכנית הנוכחית נשארת.",
   "The chosen events have different data: write a CEL expression.": "לאירועים שנבחרו יש נתונים שונים: כתבו ביטוי CEL.",
@@ -1785,6 +1802,7 @@
   "Upload failed.": "ההעלאה נכשלה.",
   "Upload image": "העלאת תמונה",
   "Uploading… {n}%": "מעלים… {n}%",
+  "Usage": "שימוש",
   "Use automatic image": "שימוש בתמונה האוטומטית",
   "Use password instead": "התחברות עם סיסמה",
   "Use the standard message": "שימוש בהודעה הרגילה",
@@ -1967,6 +1985,7 @@
   "automatic renewal": "חידוש אוטומטי",
   "before": "לפני",
   "blocked": "חסום",
+  "bonus included": "כולל בונוס",
   "calls": "קריאות",
   "came back on another day": "חזרו ביום אחר",
   "cancelled": "בוטל",
@@ -2019,6 +2038,11 @@
   "expired": "פג תוקף",
   "fewer": "פחות",
   "fields": "שדות",
+  "free with {count} paying friends": {
+    "one": "בחינם עם חבר משלם אחד",
+    "two": "בחינם עם שני חברים משלמים",
+    "other": "בחינם עם {count} חברים משלמים"
+  },
   "friend@example.com": "friend@example.com",
   "from {amount} a month": "החל מ־{amount} בחודש",
   "half of these clicks came on the day the link was created": "מחצית מהקליקים האלה הגיעו ביום יצירת הקישור",
@@ -2131,11 +2155,17 @@
   "your email — opens a Teams chat": "כתובת האימייל שלך — פותחת צ׳אט ב־Teams",
   "{action} — {note}": "{action} — {note}",
   "{base} + {bonus} bonus": "{base} + {bonus} בונוס",
-  "{count} active": {
-    "one": "אחד פעיל",
-    "two": "שניים פעילים",
-    "other": "{count} פעילים"
+  "{count} API tokens": {
+    "one": "אסימון API אחד",
+    "two": "שני אסימוני API",
+    "other": "{count} אסימוני API"
   },
+  "{count} API tokens · unlimited": {
+    "one": "אסימון API אחד · ללא הגבלה",
+    "two": "שני אסימוני API · ללא הגבלה",
+    "other": "{count} אסימוני API · ללא הגבלה"
+  },
+  "{count} MB of storage": "{count} MB אחסון",
   "{count} answers": {
     "one": "תשובה אחת",
     "two": "שתי תשובות",
@@ -2146,10 +2176,25 @@
     "two": "שני ניסיונות",
     "other": "{count} ניסיונות"
   },
+  "{count} brand protections": {
+    "one": "הגנת מותג אחת",
+    "two": "שתי הגנות מותג",
+    "other": "{count} הגנות מותג"
+  },
+  "{count} brand protections · unlimited": {
+    "one": "הגנת מותג אחת · ללא הגבלה",
+    "two": "שתי הגנות מותג · ללא הגבלה",
+    "other": "{count} הגנות מותג · ללא הגבלה"
+  },
   "{count} campaigns": {
     "one": "קמפיין אחד",
     "two": "שני קמפיינים",
     "other": "{count} קמפיינים"
+  },
+  "{count} campaigns · unlimited": {
+    "one": "קמפיין אחד · ללא הגבלה",
+    "two": "שני קמפיינים · ללא הגבלה",
+    "other": "{count} קמפיינים · ללא הגבלה"
   },
   "{count} days": {
     "one": "יום אחד",
@@ -2171,6 +2216,11 @@
     "two": "שני דפי נחיתה",
     "other": "{count} דפי נחיתה"
   },
+  "{count} landing pages · unlimited": {
+    "one": "דף נחיתה אחד · ללא הגבלה",
+    "two": "שני דפי נחיתה · ללא הגבלה",
+    "other": "{count} דפי נחיתה · ללא הגבלה"
+  },
   "{count} links": {
     "one": "קישור אחד",
     "two": "שני קישורים",
@@ -2185,6 +2235,11 @@
     "one": "בקישור אחד היו קליקים בתקופה זו",
     "two": "בשני קישורים היו קליקים בתקופה זו",
     "other": "ב־{count} קישורים היו קליקים בתקופה זו"
+  },
+  "{count} links in this campaign · unlimited": {
+    "one": "קישור אחד בקמפיין הזה · ללא הגבלה",
+    "two": "שני קישורים בקמפיין הזה · ללא הגבלה",
+    "other": "{count} קישורים בקמפיין הזה · ללא הגבלה"
   },
   "{count} links selected": {
     "one": "נבחר קישור אחד",
@@ -2201,6 +2256,11 @@
     "two": "שני משתמשים יאבדו גישה:",
     "other": "{count} משתמשים יאבדו גישה:"
   },
+  "{count} members · unlimited": {
+    "one": "חבר צוות אחד · ללא הגבלה",
+    "two": "שני חברי צוות · ללא הגבלה",
+    "other": "{count} חברי צוות · ללא הגבלה"
+  },
   "{count} minutes": {
     "one": "דקה אחת",
     "two": "שתי דקות",
@@ -2210,6 +2270,11 @@
     "one": "מינוי התראות אחד",
     "two": "שני מינויי התראות",
     "other": "{count} מינויי התראות"
+  },
+  "{count} notification subscriptions · unlimited": {
+    "one": "מינוי התראות אחד · ללא הגבלה",
+    "two": "שני מינויי התראות · ללא הגבלה",
+    "other": "{count} מינויי התראות · ללא הגבלה"
   },
   "{count} notifications": {
     "one": "התראה אחת",
@@ -2246,6 +2311,11 @@
     "two": "שני נתבים",
     "other": "{count} נתבים"
   },
+  "{count} routers · unlimited": {
+    "one": "נתב אחד · ללא הגבלה",
+    "two": "שני נתבים · ללא הגבלה",
+    "other": "{count} נתבים · ללא הגבלה"
+  },
   "{count} scans": {
     "one": "סריקה אחת",
     "two": "שתי סריקות",
@@ -2261,6 +2331,11 @@
     "one": "קישור מקוצר אחד",
     "two": "שני קישורים מקוצרים",
     "other": "{count} קישורים מקוצרים"
+  },
+  "{count} short links · unlimited": {
+    "one": "קישור מקוצר אחד · ללא הגבלה",
+    "two": "שני קישורים מקוצרים · ללא הגבלה",
+    "other": "{count} קישורים מקוצרים · ללא הגבלה"
   },
   "{count} texts to translate": {
     "one": "טקסט אחד לתרגום",
@@ -2287,6 +2362,7 @@
   "{email} will lose access to this organization.": "ל־{email} לא תהיה יותר גישה לארגון הזה.",
   "{email} will lose superadmin access.": "ההרשאות של {email} כמנהל־על יוסרו.",
   "{feature} — coming soon": "{feature} — בקרוב",
+  "{feature}: not on your plan": "{feature}: לא כלול בתוכנית שלכם",
   "{field} operators": "אופרטורים של {field}",
   "{field} values": "ערכים של {field}",
   "{from}–{to} of {total}": "{from}–{to} מתוך {total}",
@@ -2324,8 +2400,18 @@
   "{shown} of {total}": "{shown} מתוך {total}",
   "{total}% split; the remaining {rest}% go to the next rules or the fallback.": "{total}% מפוצלים; {rest}% הנותרים עוברים לכללים הבאים או לברירת המחדל.",
   "{unit} by weekday and hour; use the Table button for values": "{unit} לפי יום בשבוע ושעה; לערכים השתמשו בכפתור „טבלה”",
-  "{used} / {max} used": "בשימוש: {used} / {max}",
+  "{used} of storage · unlimited": "אחסון: {used} · ללא הגבלה",
+  "{used} of {limit} API tokens": "אסימוני API: {used} מתוך {limit}",
+  "{used} of {limit} brand protections": "הגנות מותג: {used} מתוך {limit}",
+  "{used} of {limit} campaigns": "קמפיינים: {used} מתוך {limit}",
   "{used} of {limit} clicks used": "נוצלו {used} מתוך {limit} קליקים",
+  "{used} of {limit} landing pages": "דפי נחיתה: {used} מתוך {limit}",
+  "{used} of {limit} links in this campaign": "קישורים בקמפיין הזה: {used} מתוך {limit}",
+  "{used} of {limit} members (incl. pending invitations)": "חברי צוות: {used} מתוך {limit} (כולל הזמנות ממתינות)",
+  "{used} of {limit} notification subscriptions": "מינויי התראות: {used} מתוך {limit}",
+  "{used} of {limit} routers": "נתבים: {used} מתוך {limit}",
+  "{used} of {limit} short links": "קישורים מקוצרים: {used} מתוך {limit}",
+  "{used} of {limit} storage": "אחסון: {used} מתוך {limit}",
   "{used} of {max}": "{used} מתוך {max}",
   "{value} = unlimited": "{value} = ללא הגבלה",
   "{zone} (yours)": "{zone} (שלך)",

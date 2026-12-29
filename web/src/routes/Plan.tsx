@@ -12,6 +12,15 @@ import { formatMoney } from "../lib/money";
 import { paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, termText } from "../lib/billing";
 import { session } from "../lib/session";
 import { BonusNote } from "../components/BonusNote";
+import { UsageList } from "../components/UsageMeter";
+import { AfterPaymentLine, ReferralPromoCard } from "../components/ReferralPromo";
+import { BonusIcon } from "../components/BonusIcon";
+import { useUsage } from "../lib/useUsage";
+import type { UsageField } from "../api/types";
+
+/** The Plan screen's Usage card, in this order. */
+const USAGE_FIELDS: UsageField[] = ["maxShortURLs", "maxCampaigns", "maxLandingPages", "maxRouters", "maxApiTokens", "maxSeats",
+  "maxNotificationSubscriptions", "maxBrandProtections", "storageMb"];
 
 function statusText(s: Subscription): string {
   switch (s.status) {
@@ -175,6 +184,8 @@ export default function Plan() {
   const [quoting, setQuoting] = useState<number | null>(null);
   const [preview, setPreview] = useState<BillingPreview | null>(null);
   const [busy, setBusy] = useState(false);
+  const [paid, setPaid] = useState(false); // a payment just went through: suggest inviting a friend
+  const usage = useUsage();
 
   // The result of a return from the payment page, or a note from the composer.
   useEffect(() => {
@@ -182,6 +193,7 @@ export default function Plan() {
     const n = params.get("notice");
     if (!r && !n) return;
     if (r) setNotice(r === "success" ? t("Payment received. Your plan is active.") : t("Payment canceled. Nothing was charged."));
+    if (r === "success") setPaid(true);
     else if (n === "saved") setNotice(t("Your plan is saved. Choose it below when you are ready."));
     else if (n) setNotice(n);
     setParams({}, { replace: true });
@@ -258,6 +270,7 @@ export default function Plan() {
       setPreview(null);
       if (note === null) return;
       setNotice(note);
+      setPaid(true);
       await load();
     } catch (e) {
       setPreview(null);
@@ -381,6 +394,7 @@ export default function Plan() {
 
       {error && <div className="err">{error}</div>}
       {notice && <div className="ok-note">{notice}</div>}
+      {paid && <AfterPaymentLine terms={usage.terms} />}
       <BonusNote ent={ent} onPlans />
       {catalog?.lockedCurrency && catalog.currencies.length > 1 && (
         <div className="muted" style={{ marginBottom: 12 }}>
@@ -391,6 +405,21 @@ export default function Plan() {
       {state && (
         <SubscriptionCard state={state} payments={payments} superadmin={superadmin} onChanged={() => void load()} setError={setError} />
       )}
+
+      {isLoggedIn && usage.usage && (
+        <div className="card pad" style={{ marginBottom: 16 }}>
+          <h2 style={{ margin: "0 0 8px", fontSize: 16 }}>
+            {t("Usage")}
+            {Object.values(usage.usage.meters).some((m) => m && m.bonus > 0) && (
+              <span className="usage-bonus" style={{ fontSize: 13, marginInlineStart: 10 }}>
+                <BonusIcon /> {t("bonus included")}
+              </span>
+            )}
+          </h2>
+          <UsageList state={usage} fields={USAGE_FIELDS} />
+        </div>
+      )}
+      {isLoggedIn && <ReferralPromoCard terms={usage.terms} />}
 
       {loading || !catalog ? (
         <div className="card">

@@ -21,6 +21,11 @@
   "+ New notification": "+ Новое уведомление",
   "+ New page": "+ Новая страница",
   "+ rule": "+ правило",
+  "+1 MB for every {amount} a friend pays a month": "+1 МБ за каждые {amount}, которые друг платит в месяц",
+  "+1 for every {amount} a friend pays a month": "+1 за каждые {amount}, которые друг платит в месяц",
+  "+{count} MB for each {unit} a friend pays a month": "+{count} МБ за каждый {unit}, который друг платит в месяц",
+  "+{count} bonus": "+{count} бонус",
+  "+{count} for each {unit} a friend pays a month": "+{count} за каждый {unit}, который друг платит в месяц",
   "+{price}/mo": "+{price}/мес.",
   "0 = no API access": "0 = без доступа к API",
   "0 = no audit log view": "0 = без журнала аудита",
@@ -121,6 +126,7 @@
   "Add option": "Добавить вариант",
   "Add or replace the picture": "Добавить или заменить картинку",
   "Add the suggested categories": "Добавить предложенные категории",
+  "Added by the Referral bonus or a comp, on top of the plan": "Добавлено бонусом за друзей или подарком, сверх тарифа",
   "Adds": "Добавляет",
   "Adds a code with the current design": "Добавляет код с текущим дизайном",
   "Adds a teammate to {org}: they see and edit its links, and its plan covers them.": "Добавляет коллегу в {org}: он видит и редактирует её ссылки, и на него распространяется её тариф.",
@@ -173,6 +179,8 @@
   "Approve brand/short-code protections, and override false-positive blocks.": "Одобряйте защиту брендов и кодов ссылок и снимайте ошибочные блокировки.",
   "Approved": "Одобрено",
   "Archived months": "Архивные месяцы",
+  "Ask an admin of your organization to upgrade": "Попросите администратора вашей организации повысить тариф",
+  "Ask an admin of {org} to upgrade": "Попросите администратора {org} повысить тариф",
   "At least {count} characters": {
     "one": "Не менее {count} символа",
     "few": "Не менее {count} символов",
@@ -611,6 +619,7 @@
   "Each button has a text (what visitors see) and a URL (where it goes).": "У каждой кнопки есть текст (что видят посетители) и адрес (куда она ведёт).",
   "Each button points at one of your short links.": "Каждая кнопка ведёт на одну из ваших коротких ссылок.",
   "Each button points at one of your short links. Add a condition to show it only to some visitors.": "Каждая кнопка ведёт на одну из ваших коротких ссылок. Добавьте условие, чтобы показывать её только части посетителей.",
+  "Each friend who subscribes adds {rates}.": "Каждый друг, оформивший подписку, добавляет {rates}.",
   "Each friend who subscribes earns you capacity based on what they pay (annual plans count as a twelfth a month):": "Каждый друг, оформивший подписку, приносит вам дополнительные возможности в зависимости от того, сколько он платит (годовой тариф считается как двенадцатая часть в месяц):",
   "Each link with its target, campaign and clicks in the period": "Каждая ссылка с адресом назначения, кампанией и кликами за период",
   "Each visitor gets one random number per route, kept between visits, so the shares are exact: a rule with a share takes that part of the matching visitors, in order.": "Каждый посетитель получает одно случайное число на маршрут, которое сохраняется между визитами, поэтому доли точные: правило с долей забирает эту часть подходящих посетителей, по порядку.",
@@ -732,9 +741,12 @@
   "Friend pays a month": "Друг платит в месяц",
   "Friend's email": "Email друга",
   "Friends counted at once (slots)": "Друзей учитывается одновременно (места)",
+  "Friends paying from {amount} a month count, up to {count} at once.": "Засчитываются друзья, платящие от {amount} в месяц, — до {count} одновременно.",
   "From": "С",
   "Full refund: {amount}": "Полный возврат: {amount}",
   "Get a message in Slack, Teams, Telegram or Discord, or call your own webhook, when something happens.": "Получайте сообщение в Slack, Teams, Telegram или Discord либо вызывайте свой вебхук, когда что-то происходит.",
+  "Get more for free: invite friends": "Получите больше бесплатно: пригласите друзей",
+  "Get more free — invite a friend": "Больше бесплатно — пригласите друга",
   "Give every button a label.": "Укажите подпись для каждой кнопки.",
   "Go to {site}": "Перейти на {site}",
   "Goes into the code as ?qr=<ref>, e.g. poster. Leave it empty to make it from the name.": "Попадает в код как ?qr=<ref>, например poster. Оставьте пустым, чтобы получить его из названия.",
@@ -813,6 +825,8 @@
   "Invitation sent": "Приглашение отправлено",
   "Invitation sent to {email}.": "Приглашение отправлено на {email}.",
   "Invite": "Пригласить",
+  "Invite a friend and get more for free →": "Пригласите друга и получите больше бесплатно →",
+  "Invite a friend →": "Пригласить друга →",
   "Invite by email": "Пригласить по email",
   "Invite created for {email}. Send it however you like — they accept by opening the link and signing in.": "Приглашение для {email} создано. Отправьте его любым удобным способом — чтобы принять его, нужно открыть ссылку и войти.",
   "Invite email": "Почта приглашаемого",
@@ -839,6 +853,7 @@
   "Keep this preview (don't refresh automatically)": "Сохранить это превью (не обновлять автоматически)",
   "Kept for 30 days. Failed deliveries are retried after 1m, 5m, 30m, 2h, 6h and 12h.": "Хранится 30 дней. Неудачные доставки повторяются через 1 мин, 5 мин, 30 мин, 2 ч, 6 ч и 12 ч.",
   "Kind": "Тип",
+  "Know someone who'd use lnk.by?": "Знаете кого-то, кому пригодится lnk.by?",
   "Label": "Подпись",
   "Landing & visit-card pages — a short link can point at one.": "Посадочные страницы и визитки — короткая ссылка может вести на любую из них.",
   "Landing page": "Посадочная страница",
@@ -1141,6 +1156,7 @@
   "Operators: {eq} equals, {ne} not, {in} one of a list ({example}); combine with {and} / {or} / {not}; {hour} also takes {cmp}. Strings need quotes.": "Операторы: {eq} — равно, {ne} — не равно, {in} — входит в список ({example}); объединяйте с помощью {and} / {or} / {not}; для {hour} доступны также {cmp}. Строки нужно брать в кавычки.",
   "Optional label, e.g. Mobile / Work": "Подпись (необязательно), например: Мобильный / Рабочий",
   "Optional — visitors must enter it": "Необязательно — посетителям нужно будет его ввести",
+  "Or get some of this free: invite friends →": "Или получите часть этого бесплатно: пригласите друзей →",
   "Order": "Порядок",
   "Org": "Организация",
   "Org default · {name}": "По умолчанию для организации · {name}",
@@ -1652,6 +1668,7 @@
     "many": "Бонус начинает действовать через {count} дней после их первого платежа и действует, пока они платят.",
     "other": "Бонус начинает действовать через {count} дня после их первого платежа и действует, пока они платят."
   },
+  "The bonus stays on any plan.": "Бонус сохраняется на любом тарифе.",
   "The change is scheduled for the end of the current period.": "Изменение запланировано на конец текущего периода.",
   "The change takes effect on {date}. Until then you keep your current plan.": "Изменение вступит в силу {date}. До тех пор у вас остаётся текущий тариф.",
   "The chosen events have different data: write a CEL expression.": "У выбранных событий разные данные: напишите выражение CEL.",
@@ -1804,6 +1821,7 @@
   "Upload failed.": "Не удалось загрузить файл.",
   "Upload image": "Загрузить изображение",
   "Uploading… {n}%": "Загрузка… {n}%",
+  "Usage": "Использование",
   "Use automatic image": "Автоматическое изображение",
   "Use password instead": "Войти с паролем",
   "Use the standard message": "Стандартное сообщение",
@@ -1992,6 +2010,7 @@
   "automatic renewal": "автоматическое продление",
   "before": "до",
   "blocked": "заблокирован",
+  "bonus included": "с учётом бонуса",
   "calls": "вызовов",
   "came back on another day": "вернулись в другой день",
   "cancelled": "отменён",
@@ -2045,6 +2064,12 @@
   "expired": "истёк",
   "fewer": "меньше",
   "fields": "поля",
+  "free with {count} paying friends": {
+    "one": "бесплатно с {count} платящим другом",
+    "few": "бесплатно с {count} платящими друзьями",
+    "many": "бесплатно с {count} платящими друзьями",
+    "other": "бесплатно с {count} платящими друзьями"
+  },
   "friend@example.com": "friend@example.com",
   "from {amount} a month": "от {amount} в месяц",
   "half of these clicks came on the day the link was created": "половина этих кликов пришлась на день создания ссылки",
@@ -2157,12 +2182,19 @@
   "your email — opens a Teams chat": "ваш email — открывает чат в Teams",
   "{action} — {note}": "{action} — {note}",
   "{base} + {bonus} bonus": "{base} + {bonus} бонус",
-  "{count} active": {
-    "one": "{count} активная",
-    "few": "{count} активные",
-    "many": "{count} активных",
-    "other": "{count} активные"
+  "{count} API tokens": {
+    "one": "{count} API-токен",
+    "few": "{count} API-токена",
+    "many": "{count} API-токенов",
+    "other": "{count} API-токена"
   },
+  "{count} API tokens · unlimited": {
+    "one": "{count} API-токен · без ограничений",
+    "few": "{count} API-токена · без ограничений",
+    "many": "{count} API-токенов · без ограничений",
+    "other": "{count} API-токена · без ограничений"
+  },
+  "{count} MB of storage": "{count} МБ хранилища",
   "{count} answers": {
     "one": "{count} ответ",
     "few": "{count} ответа",
@@ -2175,11 +2207,29 @@
     "many": "{count} попыток",
     "other": "{count} попытки"
   },
+  "{count} brand protections": {
+    "one": "{count} защита бренда",
+    "few": "{count} защиты бренда",
+    "many": "{count} защит бренда",
+    "other": "{count} защиты бренда"
+  },
+  "{count} brand protections · unlimited": {
+    "one": "{count} защита бренда · без ограничений",
+    "few": "{count} защиты бренда · без ограничений",
+    "many": "{count} защит бренда · без ограничений",
+    "other": "{count} защиты бренда · без ограничений"
+  },
   "{count} campaigns": {
     "one": "{count} кампания",
     "few": "{count} кампании",
     "many": "{count} кампаний",
     "other": "{count} кампании"
+  },
+  "{count} campaigns · unlimited": {
+    "one": "{count} кампания · без ограничений",
+    "few": "{count} кампании · без ограничений",
+    "many": "{count} кампаний · без ограничений",
+    "other": "{count} кампании · без ограничений"
   },
   "{count} days": {
     "one": "{count} день",
@@ -2205,6 +2255,12 @@
     "many": "{count} целевых страниц",
     "other": "{count} целевой страницы"
   },
+  "{count} landing pages · unlimited": {
+    "one": "{count} целевая страница · без ограничений",
+    "few": "{count} целевые страницы · без ограничений",
+    "many": "{count} целевых страниц · без ограничений",
+    "other": "{count} целевые страницы · без ограничений"
+  },
   "{count} links": {
     "one": "{count} ссылка",
     "few": "{count} ссылки",
@@ -2222,6 +2278,12 @@
     "few": "За этот период были переходы по {count} ссылкам",
     "many": "За этот период были переходы по {count} ссылкам",
     "other": "За этот период были переходы по {count} ссылкам"
+  },
+  "{count} links in this campaign · unlimited": {
+    "one": "{count} ссылка в этой кампании · без ограничений",
+    "few": "{count} ссылки в этой кампании · без ограничений",
+    "many": "{count} ссылок в этой кампании · без ограничений",
+    "other": "{count} ссылки в этой кампании · без ограничений"
   },
   "{count} links selected": {
     "one": "Выбрана {count} ссылка",
@@ -2241,6 +2303,12 @@
     "many": "{count} участников потеряют доступ:",
     "other": "{count} участника потеряют доступ:"
   },
+  "{count} members · unlimited": {
+    "one": "{count} участник · без ограничений",
+    "few": "{count} участника · без ограничений",
+    "many": "{count} участников · без ограничений",
+    "other": "{count} участника · без ограничений"
+  },
   "{count} minutes": {
     "one": "{count} минута",
     "few": "{count} минуты",
@@ -2252,6 +2320,12 @@
     "few": "{count} подписки на уведомления",
     "many": "{count} подписок на уведомления",
     "other": "{count} подписки на уведомления"
+  },
+  "{count} notification subscriptions · unlimited": {
+    "one": "{count} подписка на уведомления · без ограничений",
+    "few": "{count} подписки на уведомления · без ограничений",
+    "many": "{count} подписок на уведомления · без ограничений",
+    "other": "{count} подписки на уведомления · без ограничений"
   },
   "{count} notifications": {
     "one": "{count} уведомление",
@@ -2295,6 +2369,12 @@
     "many": "{count} маршрутизаторов",
     "other": "{count} маршрутизатора"
   },
+  "{count} routers · unlimited": {
+    "one": "{count} маршрутизатор · без ограничений",
+    "few": "{count} маршрутизатора · без ограничений",
+    "many": "{count} маршрутизаторов · без ограничений",
+    "other": "{count} маршрутизатора · без ограничений"
+  },
   "{count} scans": {
     "one": "{count} сканирование",
     "few": "{count} сканирования",
@@ -2313,6 +2393,12 @@
     "few": "{count} короткие ссылки",
     "many": "{count} коротких ссылок",
     "other": "{count} короткой ссылки"
+  },
+  "{count} short links · unlimited": {
+    "one": "{count} короткая ссылка · без ограничений",
+    "few": "{count} короткие ссылки · без ограничений",
+    "many": "{count} коротких ссылок · без ограничений",
+    "other": "{count} короткие ссылки · без ограничений"
   },
   "{count} texts to translate": {
     "one": "{count} текст для перевода",
@@ -2342,6 +2428,7 @@
   "{email} will lose access to this organization.": "{email} потеряет доступ к этой организации.",
   "{email} will lose superadmin access.": "{email} потеряет права суперадминистратора.",
   "{feature} — coming soon": "{feature} — скоро",
+  "{feature}: not on your plan": "{feature}: нет в вашем тарифе",
   "{field} operators": "Операторы для {field}",
   "{field} values": "Значения {field}",
   "{from}–{to} of {total}": "{from}–{to} из {total}",
@@ -2380,8 +2467,18 @@
   "{shown} of {total}": "{shown} из {total}",
   "{total}% split; the remaining {rest}% go to the next rules or the fallback.": "разделено {total}%; остальные {rest}% идут к следующим правилам или к запасному варианту.",
   "{unit} by weekday and hour; use the Table button for values": "{unit} по дням недели и часам; значения — по кнопке «Таблица»",
-  "{used} / {max} used": "Использовано: {used} / {max}",
+  "{used} of storage · unlimited": "Хранилище: {used} · без ограничений",
+  "{used} of {limit} API tokens": "API-токены: {used} из {limit}",
+  "{used} of {limit} brand protections": "Защиты бренда: {used} из {limit}",
+  "{used} of {limit} campaigns": "Кампании: {used} из {limit}",
   "{used} of {limit} clicks used": "Кликов использовано: {used} из {limit}",
+  "{used} of {limit} landing pages": "Целевые страницы: {used} из {limit}",
+  "{used} of {limit} links in this campaign": "Ссылки в этой кампании: {used} из {limit}",
+  "{used} of {limit} members (incl. pending invitations)": "Участники: {used} из {limit} (включая ожидающие приглашения)",
+  "{used} of {limit} notification subscriptions": "Подписки на уведомления: {used} из {limit}",
+  "{used} of {limit} routers": "Маршрутизаторы: {used} из {limit}",
+  "{used} of {limit} short links": "Короткие ссылки: {used} из {limit}",
+  "{used} of {limit} storage": "Хранилище: {used} из {limit}",
   "{used} of {max}": "{used} из {max}",
   "{value} = unlimited": "{value} = без ограничений",
   "{zone} (yours)": "{zone} (ваш)",
