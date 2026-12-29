@@ -999,10 +999,10 @@ paths:
     parameters: [ { name: provider, in: path, required: true, schema: { type: string } } ]
     get:
       tags: [billing]
-      summary: A provider's public browser settings for its checkout page (signed-in users), e.g. Paddle's client-side token and environment. Never a secret.
+      summary: A provider's public browser settings for its checkout page (open), e.g. Paddle's client-side token and environment. Never a secret.
+      security: []
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: { type: string } } } } }
-        "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
   /billing/provider-rules:
     get:

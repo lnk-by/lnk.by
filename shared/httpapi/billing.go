@@ -102,11 +102,9 @@ func registerBillingRoutes(router *gin.Engine) {
 			billingPaymentOptions(c, org)
 		}
 	})
-	router.GET("/billing/providers/:provider/client-config", func(c *gin.Context) {
-		if requireUser(c) {
-			billingClientConfig(c)
-		}
-	})
+	// open: Paddle's emails link to its checkout page (payment method updates) without a lnk.by session,
+	// and the settings are public by design
+	router.GET("/billing/providers/:provider/client-config", billingClientConfig)
 	// Superadmin: the geo rules (billing country → providers) and every provider's status.
 	router.GET("/billing/provider-rules", func(c *gin.Context) {
 		if requireSuperadmin(c) {
