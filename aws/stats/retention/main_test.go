@@ -32,7 +32,8 @@ func TestRetention(t *testing.T) {
 		_, err := retention(context.Background())
 		require.NoError(t, err)
 
-		ahead := time.Now().UTC().AddDate(0, 2, 0)
+		now := time.Now().UTC() // from the 1st: AddDate on Dec 29-31 skips February
+		ahead := time.Date(now.Year(), now.Month()+2, 1, 0, 0, 0, 0, time.UTC)
 		part := fmt.Sprintf("click_event_y%04dm%02d", ahead.Year(), ahead.Month())
 		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1", part), "two months ahead")
 		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM visitor_secret WHERE secret IS NOT NULL"), "expired secret wiped")

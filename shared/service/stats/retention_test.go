@@ -98,7 +98,7 @@ func TestRetention(t *testing.T) {
 		assert.Equal(t, "flyer", *lines[0].QR)
 		// partitions are kept two months ahead
 		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM pg_class WHERE relname = $1",
-			"click_event_y"+time.Now().UTC().AddDate(0, 2, 0).Format("2006m01")))
+			"click_event_y"+month.AddDate(0, 2, 0).Format("2006m01")))
 
 		// a second run has nothing left to do
 		rep, err = RunRetention(ctx, RetentionConfig{Store: store, AheadMonths: 2}, now)
