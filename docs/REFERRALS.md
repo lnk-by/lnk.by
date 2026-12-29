@@ -3,7 +3,7 @@
 Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`; the richer default formula
 and usage meters on `feature/usage-promo`, migration `0057_referral_default_more.sql`, see `USAGE.md`; per-friends
 steps, the step bonus and "every limit earnable" on `feature/usage-promo-2`, migration
-`0059_referral_formula_round2.sql`; periodic contests are designed in `REFERRAL_CONTESTS.md`) behind the
+`0059_referral_formula_round2.sql`; periodic contests in `REFERRAL_CONTESTS.md`, migration `0060`, off by default) behind the
 `referral.enabled` setting, default **on** (a superadmin can switch it off in System settings or the
 bonus editor). *Implementation notes* at the end list what was built and where
 it differs from the first design; *Open questions* what remains.
@@ -406,7 +406,7 @@ everyone at once:
 - A lowered cap still takes no active slot away (see *Edge cases*).
 
 Periodic **contests** (top referrers of the month/year get a temporary multiplier, overall and per country)
-are a design for later: `REFERRAL_CONTESTS.md`.
+are in `REFERRAL_CONTESTS.md` (migration 0060, switched off by default; a superadmin switches them on after confirming the rules were reviewed for the countries where we operate).
 
 ### Rewardable capabilities
 

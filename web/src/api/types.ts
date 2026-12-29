@@ -1233,6 +1233,178 @@ export interface ReferralConfig {
   perReferrals: Record<string, number>; // column -> +1 for every N active referrals
   stepBonus: ReferralStepBonus;
   ceiling: Record<string, number>; // column -> the most referral bonus an organization may have
+  /** referral contests (docs/REFERRAL_CONTESTS.md); absent = the defaults, switched off */
+  contests?: ContestConfig;
+}
+
+// ---- Referral contests (docs/REFERRAL_CONTESTS.md) ----
+
+export type ContestPeriod = "month" | "year";
+export type ContestScope = "overall" | "country";
+
+export interface ContestPeriodRules {
+  winners: number; // 0 = no contest in this period
+  multipliers: number[]; // per place; a place past the list gets the last one
+  minQualified: number;
+}
+
+export interface ContestConfig {
+  enabled: boolean;
+  periods: { month: ContestPeriodRules; year: ContestPeriodRules };
+  scopes: ContestScope[];
+  maxMultiplier: number;
+  autoApprove: boolean;
+  excludedCountries: string[];
+  /** a prize a revocation after the close takes away passes to the next entry (true, the default) or the place stays vacant */
+  reawardOnRevocation?: boolean | null;
+  /** input only: the superadmin confirms the rules were reviewed — required to switch contests on */
+  confirmRulesReviewed?: boolean;
+  rulesReviewedBy?: string | null; // set by the server at the last switch-on
+  rulesReviewedAt?: string | null;
+  since?: string; // set by the server when contests are switched on
+}
+
+/** GET /referral-contests/rules (public). */
+export interface ContestRules {
+  enabled: boolean;
+  periods: { period: ContestPeriod; winners: number; multipliers: number[]; minQualified: number }[];
+  scopes: ContestScope[];
+  maxMultiplier: number;
+  excludedCountries: string[];
+  holdDays: number;
+  autoApprove: boolean;
+  revocationDays: number;
+  reawardOnRevocation: boolean;
+  startsAt: string | null;
+}
+
+export interface ContestGap {
+  toNext: number;
+  nextRank: number;
+  toQualify: number;
+}
+
+export interface ContestRank {
+  country?: string;
+  rank: number; // 0 = no confirmed friends in the period yet
+  entries: number;
+  qualified: number;
+  gap: ContestGap;
+}
+
+export interface ContestPeriodStanding {
+  period: ContestPeriod;
+  startsAt: string;
+  endsAt: string;
+  minQualified: number;
+  winners: number;
+  overall: ContestRank | null;
+  country: ContestRank | null;
+}
+
+export type ContestPrizeStatus = "pending" | "active" | "ended" | "revoked" | "rejected";
+
+export interface ContestPrize {
+  contestId: string;
+  period: ContestPeriod;
+  startsAt: string;
+  scope: ContestScope;
+  country?: string;
+  rank: number;
+  qualified: number;
+  multiplier: number;
+  status: ContestPrizeStatus;
+  from: string | null;
+  until: string | null;
+}
+
+export type ContestAnnounce = "" | "person" | "organization" | "nickname" | "anonymous";
+
+export interface ContestConsent {
+  announce: ContestAnnounce;
+  personName: string;
+  displayName: string;
+  publicName: string; // "" = anonymous
+  country: string;
+  ask: boolean;
+}
+
+/** GET /referral-contests/me: the contest card of the Referral bonus page. */
+export interface MyContest {
+  enabled: boolean;
+  periods: ContestPeriodStanding[];
+  prizes: ContestPrize[];
+  multiplier: number;
+  consent: ContestConsent;
+}
+
+export interface ContestPublicEntry {
+  rank: number;
+  name: string; // "" = anonymous
+  country: string;
+  qualified: number;
+}
+
+export interface ContestLeaderboard {
+  enabled: boolean;
+  period: ContestPeriod;
+  country?: string;
+  startsAt: string;
+  endsAt: string;
+  top: ContestPublicEntry[];
+  pastWinners: (ContestPublicEntry & { period: ContestPeriod; startsAt: string; scope: ContestScope })[];
+}
+
+export interface AdminContestEntry {
+  orgId: string;
+  orgName: string;
+  publicName: string;
+  country: string;
+  qualified: number;
+  amountMinor: number;
+  mixed: boolean;
+  lastAt: string;
+  rank: number;
+  flags: string[] | null;
+  prizeMultiplier: number | null;
+  prizeStatus: "pending" | "active" | "revoked" | "rejected" | null;
+  prizeFrom: string | null;
+  prizeUntil: string | null;
+}
+
+export interface AdminContest {
+  id: string;
+  period: ContestPeriod;
+  startsAt: string;
+  endsAt: string;
+  scope: ContestScope;
+  country: string;
+  status: "proposed" | "approved" | "rejected";
+  currency: string;
+  test: boolean;
+  closedAt: string;
+  decidedAt: string | null;
+  /** places whose prize a revocation after the close took away and nobody got */
+  vacantPlaces: number[] | null;
+  entries: AdminContestEntry[];
+}
+
+export interface AdminContestStandings {
+  period: ContestPeriod;
+  startsAt: string;
+  endsAt: string;
+  currency: string;
+  rules: ContestPeriodRules;
+  entries: AdminContestEntry[];
+}
+
+/** The value check of one contest prize (a place's multiplier, or monthly × yearly stacked). */
+export interface ContestPrizeValue {
+  period: ContestPeriod | "stacked";
+  place: number;
+  multiplier: number;
+  percent: number;
+  ok: boolean;
 }
 
 export interface ReferralSettings {
@@ -1262,6 +1434,8 @@ export interface ReferralCurrencyValue {
   totalPercent: number;
   maxValueMinor: number | null;
   examples: { monthlyMinor: number; deltas: Record<string, number> | null; valueMinor: number }[] | null;
+  prizes?: ContestPrizeValue[] | null;
+  prizeStacked?: ContestPrizeValue | null;
   ok: boolean;
   problems: string[] | null;
   notes: string[] | null;

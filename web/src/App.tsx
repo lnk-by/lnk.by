@@ -33,6 +33,7 @@ import FakeCheckout from "./routes/FakeCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import Notifications from "./routes/Notifications";
 import Referrals from "./routes/Referrals";
+import ContestRules from "./routes/ContestRules";
 import Join from "./routes/Join";
 import AdminReferrals from "./routes/AdminReferrals";
 import { BlockedOverlay } from "./components/BlockedOverlay";
@@ -84,6 +85,7 @@ export default function App() {
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/referrals" element={<Referrals />} />
+        <Route path="/referrals/contest-rules" element={<ContestRules />} />
         <Route path="/plan/compose" element={<PlanComposer />} />
         <Route path="/admin/plans" element={<PlanAdmin />} />
         <Route path="/admin/users" element={<AdminUsers />} />

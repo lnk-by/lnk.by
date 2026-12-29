@@ -3185,6 +3185,173 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { description: Not a test provider, or no such referral }
         "409": { description: Not on hold }
+  /referral-contests/rules:
+    get:
+      tags: [referrals]
+      security: []
+      summary: The referral contest rules the public rules page is generated from (periods, places and multipliers, minimums, scopes, exclusions)
+      description: Public. `enabled` is false while contests (referral_config.config.contests.enabled, off by default) or the Referral bonus are off.
+      responses:
+        "200":
+          description: The rules
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  periods: { type: array, items: { type: object, properties: { period: { type: string, enum: [month, year] }, winners: { type: integer }, multipliers: { type: array, items: { type: number } }, minQualified: { type: integer } } } }
+                  scopes: { type: array, items: { type: string, enum: [overall, country] } }
+                  maxMultiplier: { type: number }
+                  excludedCountries: { type: array, items: { type: string } }
+                  holdDays: { type: integer }
+                  autoApprove: { type: boolean }
+                  revocationDays: { type: integer }
+                  reawardOnRevocation: { type: boolean, description: A prize a revocation takes away passes to the next organization (else the place stays vacant) }
+                  startsAt: { type: string, format: date-time, nullable: true, description: The first contest period's start }
+  /referral-contests/leaderboard:
+    get:
+      tags: [referrals]
+      security: []
+      summary: The public top 10 of the running period and the latest winners — names only with the organization's consent, counts only, never emails or amounts
+      parameters:
+        - { name: period, in: query, schema: { type: string, enum: [month, year], default: month } }
+        - { name: country, in: query, schema: { type: string }, description: ISO-3166 alpha-2; empty = overall }
+      responses:
+        "200":
+          description: The lists (empty while contests are off)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  period: { type: string }
+                  country: { type: string }
+                  startsAt: { type: string, format: date-time }
+                  endsAt: { type: string, format: date-time }
+                  top: { type: array, items: { $ref: "#/components/schemas/ContestPublicEntry" } }
+                  pastWinners:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/ContestPublicEntry" }
+                        - { type: object, properties: { period: { type: string }, startsAt: { type: string, format: date-time }, scope: { type: string } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /referral-contests/me:
+    get:
+      tags: [referrals]
+      summary: The organization's live contest ranks (overall and in its country, with the gap to the next place), its prizes, the multiplier it holds and its announcement consent
+      parameters:
+        - { name: orgId, in: query, schema: { type: string, format: uuid }, description: Default — the active organization; the caller must be a member }
+      responses:
+        "200": { description: The contest card, content: { application/json: { schema: { $ref: "#/components/schemas/MyContest" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /referral-contests/consent:
+    put:
+      tags: [referrals]
+      summary: How a winning organization may be announced (person / organization / nickname / anonymous) and its opt-in public nickname (an admin of the organization)
+      description: With `person` the answering admin's name is stored (refused when it looks like an email address). The answer is reused for later wins and can be changed any time.
+      parameters:
+        - { name: orgId, in: query, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                announce: { type: string, enum: [person, organization, nickname, anonymous] }
+                displayName: { type: string, maxLength: 40, description: '"" clears it' }
+      responses:
+        "200": { description: The contest card, content: { application/json: { schema: { $ref: "#/components/schemas/MyContest" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referral-contests:
+    get:
+      tags: [referrals]
+      summary: Closed contests with their ranking (top 50 entries each), newest first (superadmin)
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [proposed, approved, rejected] } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 200 } }
+      responses:
+        "200": { description: Contests, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminContest" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referral-contests/standings:
+    get:
+      tags: [referrals]
+      summary: The running period's live ranking — overall, with each entry's country, amounts and flags (superadmin)
+      parameters:
+        - { name: period, in: query, schema: { type: string, enum: [month, year], default: month } }
+      responses:
+        "200":
+          description: The standings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  period: { type: string }
+                  startsAt: { type: string, format: date-time }
+                  endsAt: { type: string, format: date-time }
+                  currency: { type: string }
+                  rules: { type: object }
+                  entries: { type: array, items: { $ref: "#/components/schemas/AdminContestEntry" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referral-contests/{id}/approve:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [referrals]
+      summary: Approve proposed results — the winners' prizes start now and last until the end of the next period (superadmin)
+      responses:
+        "204": { description: Approved }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Not proposed }
+  /admin/referral-contests/{id}/reject:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [referrals]
+      summary: Reject proposed results — nobody wins this contest (superadmin)
+      responses:
+        "204": { description: Rejected }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: Not proposed }
+  /admin/referral-contests/{id}/entries/{org}/revoke:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: org, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [referrals]
+      summary: Revoke one winner's prize, pending or running (superadmin)
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: No prize to revoke }
+  /admin/referral-contests/close-now:
+    post:
+      tags: [referrals]
+      summary: Development aid (superadmin, test payment provider only) — close the running period now with the referrals confirmed so far
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { period: { type: string, enum: [month, year], default: month } } }
+      responses:
+        "204": { description: Closed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: Not a test provider }
+        "409": { description: Contests are off, or the period is already closed }
   /organizations/{id}/grants:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -3319,6 +3486,97 @@ components:
               configuration: { type: object, additionalProperties: true }
 
   schemas:
+    ContestPublicEntry:
+      type: object
+      description: A public row — no emails, no amounts; name only with consent ("" = anonymous, shown as "an organization from <country>")
+      properties:
+        rank: { type: integer }
+        name: { type: string }
+        country: { type: string }
+        qualified: { type: integer, description: Confirmed paying friends }
+    ContestRank:
+      type: object
+      properties:
+        country: { type: string }
+        rank: { type: integer, description: 0 = no confirmed friends in the period yet }
+        entries: { type: integer }
+        qualified: { type: integer }
+        gap: { type: object, properties: { toNext: { type: integer }, nextRank: { type: integer }, toQualify: { type: integer } } }
+    MyContest:
+      type: object
+      properties:
+        enabled: { type: boolean }
+        multiplier: { type: number, description: The contest multiplier held now (1 = none) }
+        periods:
+          type: array
+          items:
+            type: object
+            properties:
+              period: { type: string, enum: [month, year] }
+              startsAt: { type: string, format: date-time }
+              endsAt: { type: string, format: date-time }
+              minQualified: { type: integer }
+              winners: { type: integer }
+              overall: { allOf: [ { $ref: "#/components/schemas/ContestRank" } ], nullable: true }
+              country: { allOf: [ { $ref: "#/components/schemas/ContestRank" } ], nullable: true }
+        prizes:
+          type: array
+          items:
+            type: object
+            properties:
+              contestId: { type: string, format: uuid }
+              period: { type: string }
+              startsAt: { type: string, format: date-time }
+              scope: { type: string, enum: [overall, country] }
+              country: { type: string }
+              rank: { type: integer }
+              qualified: { type: integer }
+              multiplier: { type: number }
+              status: { type: string, enum: [pending, active, ended, revoked, rejected] }
+              from: { type: string, format: date-time, nullable: true }
+              until: { type: string, format: date-time, nullable: true }
+        consent:
+          type: object
+          properties:
+            announce: { type: string, description: '"" = not asked yet' }
+            personName: { type: string }
+            displayName: { type: string }
+            publicName: { type: string, description: What public lists show ("" = anonymous) }
+            country: { type: string }
+            ask: { type: boolean, description: The organization won and hasn't answered }
+    AdminContestEntry:
+      type: object
+      properties:
+        orgId: { type: string, format: uuid }
+        orgName: { type: string }
+        publicName: { type: string }
+        country: { type: string }
+        qualified: { type: integer }
+        amountMinor: { type: integer }
+        mixed: { type: boolean }
+        lastAt: { type: string, format: date-time }
+        rank: { type: integer }
+        flags: { type: array, items: { type: string } }
+        prizeMultiplier: { type: number, nullable: true }
+        prizeStatus: { type: string, nullable: true }
+        prizeFrom: { type: string, format: date-time, nullable: true }
+        prizeUntil: { type: string, format: date-time, nullable: true }
+    AdminContest:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        period: { type: string, enum: [month, year] }
+        startsAt: { type: string, format: date-time }
+        endsAt: { type: string, format: date-time }
+        scope: { type: string, enum: [overall, country] }
+        country: { type: string }
+        status: { type: string, enum: [proposed, approved, rejected] }
+        currency: { type: string }
+        test: { type: boolean }
+        closedAt: { type: string, format: date-time }
+        decidedAt: { type: string, format: date-time, nullable: true }
+        vacantPlaces: { type: array, items: { type: integer }, description: Places a revocation after the close emptied and that were not re-awarded (reawardOnRevocation off) }
+        entries: { type: array, items: { $ref: "#/components/schemas/AdminContestEntry" } }
     Referral:
       type: object
       description: One invitation-to-payment record (docs/REFERRALS.md). Customers see the invitee as typed (invitations) or masked (links); superadmins also see referrerEmail, inviteeId and payingOrgId.
@@ -3388,6 +3646,32 @@ components:
         perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> +1 for every N active referrals (0 = off)" }
         stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         ceiling: { type: object, additionalProperties: { type: integer } }
+        contests: { $ref: "#/components/schemas/ReferralContestConfig" }
+    ReferralContestPeriodRules:
+      type: object
+      properties:
+        winners: { type: integer, description: Places that win; 0 = no contest in this period }
+        multipliers: { type: array, items: { type: number }, description: Per place; a place past the list gets the last one }
+        minQualified: { type: integer }
+    ReferralContestConfig:
+      type: object
+      description: The referral contest rules (docs/REFERRAL_CONTESTS.md); absent = the defaults, switched off.
+      properties:
+        enabled: { type: boolean, description: "Switching on (from off) needs confirmRulesReviewed: true, else 400" }
+        periods:
+          type: object
+          properties:
+            month: { $ref: "#/components/schemas/ReferralContestPeriodRules" }
+            year: { $ref: "#/components/schemas/ReferralContestPeriodRules" }
+        scopes: { type: array, items: { type: string, enum: [overall, country] } }
+        maxMultiplier: { type: number }
+        autoApprove: { type: boolean }
+        excludedCountries: { type: array, items: { type: string } }
+        reawardOnRevocation: { type: boolean, nullable: true, description: "A prize a revocation after the close takes away passes to the next entry (true, the default) or the place stays vacant (false)" }
+        confirmRulesReviewed: { type: boolean, description: "Input only, never stored: the superadmin confirms the contest rules (/referrals/contest-rules) were reviewed for the countries where we operate; required to switch contests on" }
+        rulesReviewedBy: { type: string, format: uuid, nullable: true, readOnly: true, description: Who confirmed the rules review at the last switch-on }
+        rulesReviewedAt: { type: string, format: date-time, nullable: true, readOnly: true }
+        since: { type: string, format: date-time, nullable: true, readOnly: true, description: When contests were last switched on }
     ReferralConfigBody:
       type: object
       required: [config]

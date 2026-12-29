@@ -468,6 +468,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	registerBillingRoutes(router)
 	registerBillingTermRoutes(router)
 	registerReferralRoutes(router)
+	registerReferralContestRoutes(router)
 
 	// Brand/short-code protections. An org admin requests + views its own; a superadmin
 	// reviews all and approves/rejects.

@@ -682,10 +682,10 @@ type Terms struct {
 	PerReferrals map[string]int            `json:"perReferrals"` // entitlement JSON name -> +1 for every N active referrals
 	StepBonus    StepBonus                 `json:"stepBonus"`    // +percent on the rate-based bonus for every N active referrals
 	ResumeDays   int                       `json:"resumeDays"`
-	Active       int                       `json:"active"`  // slots used
-	Waiting      int                       `json:"waiting"` // qualified, waiting for a slot
-	Bonus        map[string]int            `json:"bonus"`   // what referrals add now, by entitlement JSON name (ceiling not applied)
-	Flags        []string                  `json:"flags"`   // milestones granted now
+	Active       int                       `json:"active"`       // slots used
+	Waiting      int                       `json:"waiting"`      // qualified, waiting for a slot
+	Bonus        map[string]int            `json:"bonus"`        // what referrals add now, by entitlement JSON name (ceiling not applied)
+	Flags        []string                  `json:"flags"`        // milestones granted now
 	BoostPercent int                       `json:"boostPercent"` // the step bonus reached now (included in bonus)
 }
 
@@ -742,7 +742,7 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `SELECT feature, COALESCE(SUM(delta), 0), COALESCE(bool_or(flag), false) FROM entitlement_grant
-		WHERE org_id = $1 AND status = 'active' AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost') GROUP BY feature`, *org)
+		WHERE org_id = $1 AND status = 'active' AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'referral_contest') GROUP BY feature`, *org)
 	if err != nil {
 		return nil, err
 	}

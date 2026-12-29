@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"regexp"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -234,6 +236,7 @@ func TestMigration0059(t *testing.T) {
 	defer func() {
 		_, _ = conn.Exec(ctx, "DELETE FROM referral_config")
 		_, _ = conn.Exec(ctx, "INSERT INTO referral_config (id, config) VALUES ('default', $1)", mustJSON(t, DefaultConfig()))
+		restoreGrantKinds(t, conn.Exec)
 	}()
 
 	// fresh install (create.sql) already holds the new default
@@ -268,4 +271,20 @@ func TestMigration0059(t *testing.T) {
 	require.NoError(t, conn.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) LIKE '%referral_boost%' AND pg_get_constraintdef(oid) LIKE '%referral_step%'
 		FROM pg_constraint WHERE conname = 'entitlement_grant_source_kind_check'`).Scan(&ok))
 	assert.True(t, ok)
+}
+
+// grantKindsCheck is create.sql's last definition of the entitlement_grant source_kind CHECK.
+var grantKindsCheck = regexp.MustCompile(`(?s)ALTER TABLE entitlement_grant DROP CONSTRAINT IF EXISTS entitlement_grant_source_kind_check;\s*ALTER TABLE entitlement_grant ADD CONSTRAINT entitlement_grant_source_kind_check\s*CHECK \([^;]*\);`)
+
+// restoreGrantKinds puts back create.sql's source_kind CHECK after a test re-ran an older migration that
+// redefines it with fewer kinds (0059 has no 'referral_contest'); otherwise every later test in the same
+// database that grants a newer kind fails, depending on test order.
+func restoreGrantKinds(t *testing.T, exec func(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)) {
+	t.Helper()
+	b, err := os.ReadFile("../../db/create.sql")
+	require.NoError(t, err)
+	all := grantKindsCheck.FindAll(b, -1)
+	require.NotEmpty(t, all, "create.sql defines entitlement_grant_source_kind_check")
+	_, err = exec(context.Background(), string(all[len(all)-1]))
+	require.NoError(t, err)
 }

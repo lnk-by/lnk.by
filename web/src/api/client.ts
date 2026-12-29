@@ -102,6 +102,13 @@ import type {
   ReferralResyncResult,
   ReferralLink,
   ReferralTerms,
+  AdminContest,
+  AdminContestStandings,
+  ContestAnnounce,
+  ContestLeaderboard,
+  ContestPeriod,
+  ContestRules,
+  MyContest,
 } from "./types";
 
 // Where the SPA reaches the API. Runtime config (window.__ENV__.apiBase, injected by env-config.js)
@@ -753,6 +760,20 @@ export const api = {
   releaseReferralHold: (id: string) => request<Referral>(`/admin/referrals/${encodeURIComponent(id)}/release-hold`, { method: "POST" }),
   runReferralJob: () => request<{ changed: number }>("/admin/referrals/run", { method: "POST" }),
   resyncReferrals: () => request<ReferralResyncResult>("/admin/referrals/resync", { method: "POST" }),
+  // ---- Referral contests (docs/REFERRAL_CONTESTS.md) ----
+  contestRules: () => request<ContestRules>("/referral-contests/rules", { anonymous: true }),
+  contestLeaderboard: (period: ContestPeriod, country?: string) =>
+    request<ContestLeaderboard>(`/referral-contests/leaderboard?period=${period}${country ? `&country=${encodeURIComponent(country)}` : ""}`, { anonymous: true }),
+  myContest: (orgId: string) => request<MyContest>(`/referral-contests/me?orgId=${encodeURIComponent(orgId)}`, { orgScoped: true }),
+  setContestConsent: (orgId: string, body: { announce?: Exclude<ContestAnnounce, "">; displayName?: string }) =>
+    request<MyContest>(`/referral-contests/consent?orgId=${encodeURIComponent(orgId)}`, { method: "PUT", body, orgScoped: true }),
+  adminContests: (status?: string) => request<AdminContest[]>(`/admin/referral-contests${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  adminContestStandings: (period: ContestPeriod) => request<AdminContestStandings>(`/admin/referral-contests/standings?period=${period}`),
+  approveContest: (id: string) => request<unknown>(`/admin/referral-contests/${encodeURIComponent(id)}/approve`, { method: "POST" }),
+  rejectContest: (id: string) => request<unknown>(`/admin/referral-contests/${encodeURIComponent(id)}/reject`, { method: "POST" }),
+  revokeContestPrize: (id: string, orgId: string) =>
+    request<unknown>(`/admin/referral-contests/${encodeURIComponent(id)}/entries/${encodeURIComponent(orgId)}/revoke`, { method: "POST" }),
+  closeContestNow: (period: ContestPeriod) => request<unknown>("/admin/referral-contests/close-now", { method: "POST", body: { period } }),
   orgGrants: (orgId: string) => request<Grant[] | null>(`/organizations/${encodeURIComponent(orgId)}/grants`),
   addOrgGrant: (orgId: string, body: { feature: string; delta?: number; flag?: boolean; validUntil?: string; note?: string }) =>
     request<Grant>(`/organizations/${encodeURIComponent(orgId)}/grants`, { method: "POST", body }),
