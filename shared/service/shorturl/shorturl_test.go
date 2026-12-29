@@ -49,6 +49,12 @@ func TestValidate(t *testing.T) {
 	custom := &ShortURL{Target: "http://example.com", Key: "mykey"}
 	require.NoError(t, custom.Validate())
 	assert.True(t, custom.custom)
+
+	// a negative click limit is refused; 0 means none
+	assert.Error(t, (&ShortURL{Target: "http://example.com", DailyLimit: -1}).Validate())
+	none := &ShortURL{Target: "http://example.com"}
+	require.NoError(t, none.Validate())
+	assert.Equal(t, []int{math.MaxInt32, math.MaxInt32, math.MaxInt32}, []int{none.TotalLimit, none.DailyLimit, none.HourlyLimit})
 }
 
 func TestGenerate(t *testing.T) {
@@ -94,26 +100,46 @@ func TestParseIDAndWithID(t *testing.T) {
 
 func TestGetLimitExceededMessage(t *testing.T) {
 	// within limits
-	msg, retry := GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 5, HourlyLimit: 5})
+	msg, retry := GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 5, HourlyLimit: 5}, "")
 	assert.Empty(t, msg)
 	assert.Equal(t, 0, retry)
 
 	// total exceeded -> retry-after is -1 (never resets)
-	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 0, DailyLimit: 5, HourlyLimit: 5})
+	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 0, DailyLimit: 5, HourlyLimit: 5}, "")
 	assert.Contains(t, msg, "Total limit")
 	assert.Equal(t, -1, retry)
 
 	// daily exceeded -> positive retry-after, at most 24h (guards the seconds() fix)
-	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 0, HourlyLimit: 5})
+	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 0, HourlyLimit: 5}, "")
 	assert.Contains(t, msg, "tomorrow")
 	assert.Greater(t, retry, 0)
 	assert.LessOrEqual(t, retry, 24*3600)
 
 	// hourly exceeded -> positive retry-after, at most 1h
-	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 5, HourlyLimit: 0})
-	assert.Contains(t, msg, "next hour")
+	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 5, HourlyLimit: 0}, "")
+	assert.Equal(t, "Hourly limit of this URL is exceeded. Try again at the beginning of the next hour", msg)
 	assert.Greater(t, retry, 0)
 	assert.LessOrEqual(t, retry, 3600)
+
+	// the longest wait wins: a used-up total never resets, a used-up day outlasts the hour
+	msg, retry = GetLimitExceededMessage(&ShortURL{TotalLimit: 0, DailyLimit: 0, HourlyLimit: 0}, "")
+	assert.Contains(t, msg, "Total limit")
+	assert.Equal(t, -1, retry)
+	msg, _ = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 0, HourlyLimit: 0}, "")
+	assert.Contains(t, msg, "Daily limit")
+
+	// the visitor's language (Accept-Language), English when not shipped
+	msg, _ = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 5, HourlyLimit: 0}, "ru-RU,ru;q=0.9")
+	assert.Equal(t, limitMessages["ru"][LimitHour], msg)
+	msg, _ = GetLimitExceededMessage(&ShortURL{TotalLimit: 0, DailyLimit: 5, HourlyLimit: 5}, "he-IL")
+	assert.Equal(t, limitMessages["he"][LimitTotal], msg)
+	msg, _ = GetLimitExceededMessage(&ShortURL{TotalLimit: 5, DailyLimit: 0, HourlyLimit: 5}, "fr")
+	assert.Contains(t, msg, "Daily limit")
+	for lang, msgs := range limitMessages {
+		for _, period := range []string{LimitTotal, LimitDay, LimitHour} {
+			assert.NotEmpty(t, msgs[period], "%s %s", lang, period)
+		}
+	}
 }
 
 // ---- DB-backed ----
@@ -309,7 +335,8 @@ func TestValidForRedirect(t *testing.T) {
 		conn, err := sdb.Get(context.Background())
 		require.NoError(t, err)
 		defer conn.Release()
-		_, err = conn.Exec(context.Background(), "UPDATE shorturl SET archived_clicks = 3 WHERE key = $1", limited.Key)
+		// 5 archived clicks, 2 of them bots: only the 3 humans use up the total
+		_, err = conn.Exec(context.Background(), "UPDATE shorturl SET archived_clicks = 5, archived_bot_clicks = 2 WHERE key = $1", limited.Key)
 		require.NoError(t, err)
 		for i := 0; i < 2; i++ {
 			_, err = conn.Exec(context.Background(), `INSERT INTO click_event (ts, key, country, referrer, device, os, browser)
@@ -319,6 +346,50 @@ func TestValidForRedirect(t *testing.T) {
 		got, err = service.RetrieveValue(context.Background(), RetrieveValidSQL, limited.Key)
 		require.NoError(t, err)
 		assert.Equal(t, []int{5, 3, 2}, []int{got.TotalLimit, got.DailyLimit, got.HourlyLimit})
+	})
+}
+
+// TestBotsDontUseUpLimits: bot clicks are stored but never count against a limit (Analytics excludes them
+// too); human clicks do. Once humans used a limit up, the link is refused to everyone, bots included.
+func TestBotsDontUseUpLimits(t *testing.T) {
+	db.WithTables(t, statsTables, func() {
+		ctx := context.Background()
+		url, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","totalLimit":3,"dailyLimit":3,"hourlyLimit":3}`), nil, nil)
+		require.NoError(t, err)
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		defer conn.Release()
+		click := func(bot bool) {
+			_, err := conn.Exec(ctx, `INSERT INTO click_event (ts, key, bot, country, referrer, device, os, browser)
+				VALUES (now(), $1, $2, 'UNKNOWN', '(direct)', 'desktop', 'other', 'other')`, url.Key, bot)
+			require.NoError(t, err)
+		}
+		left := func() []int {
+			got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
+			require.NoError(t, err)
+			return []int{got.TotalLimit, got.DailyLimit, got.HourlyLimit}
+		}
+
+		for i := 0; i < 10; i++ {
+			click(true)
+		}
+		assert.Equal(t, []int{3, 3, 3}, left(), "bots use up nothing")
+
+		click(false)
+		click(false)
+		assert.Equal(t, []int{1, 1, 1}, left(), "humans do")
+		got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{LimitTotal, LimitDay, LimitHour}, LimitsUsedUp(got), "the next human click uses them up")
+		msg, _ := GetLimitExceededMessage(got, "")
+		assert.Empty(t, msg, "a bot is still let through with one left")
+
+		click(false)
+		assert.Equal(t, []int{0, 0, 0}, left())
+		got, err = service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
+		require.NoError(t, err)
+		msg, _ = GetLimitExceededMessage(got, "")
+		assert.Contains(t, msg, "Total limit", "used up by humans: refused to every visitor, bots too")
 	})
 }
 
@@ -346,7 +417,7 @@ func TestLimitIsolatedPerPeriod(t *testing.T) {
 		// today's limits are still full — yesterday's clicks are outside the current day and hour
 		got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
 		require.NoError(t, err)
-		msg, _ := GetLimitExceededMessage(got)
+		msg, _ := GetLimitExceededMessage(got, "")
 		assert.Empty(t, msg, "a different period's maxed counter must not block the current period")
 	})
 }

@@ -129,6 +129,9 @@ func TestProcessPublishesNotifications(t *testing.T) {
 		bot := click
 		bot.UserAgent = "Googlebot/2.1 (+http://www.google.com/bot.html)"
 		require.NoError(t, Process(ctx, bot))
+		botAtLimit := bot // a bot on a link with one click left doesn't use it up: no limit_reached
+		botAtLimit.LimitsReached = []string{LimitTotal}
+		require.NoError(t, Process(ctx, botAtLimit))
 		last := click
 		last.LimitsReached = []string{LimitDay}
 		require.NoError(t, Process(ctx, last))
@@ -137,7 +140,7 @@ func TestProcessPublishesNotifications(t *testing.T) {
 		pending, err = notify.Pending(ctx, org)
 		require.NoError(t, err)
 		assert.Equal(t, map[string]int{notify.TypeLinkClicked: 3, notify.TypeLinkLimitReached: 1}, pending)
-		assert.Equal(t, 5, db.ScanInt(t, "SELECT count(*) FROM click_event WHERE key=$1", key), "every click recorded")
+		assert.Equal(t, 6, db.ScanInt(t, "SELECT count(*) FROM click_event WHERE key=$1", key), "every click recorded")
 		require.NoError(t, notify.DeleteOrg(ctx, org))
 	})
 }

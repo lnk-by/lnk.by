@@ -53,7 +53,9 @@ Decisions (December 2026):
   rollup can be put behind it later without changing the API or the UI (designed, deferred: see "Hourly
   rollup (deferred)").
 * **B. Lifetime totals survive retention.** Before a month's partition is dropped, its clicks are added to
-  `shorturl.archived_clicks`. Lifetime totals and total limits are `archived_clicks + count(*)`. The
+  `shorturl.archived_clicks` (its bot clicks to `archived_bot_clicks` too). Lifetime totals and total limits
+  both count humans: `archived_clicks - archived_bot_clicks + count(*) FILTER (NOT bot)` (see "Click limits
+  and bots"). The
   redirect still writes one `INSERT`.
 * **C. Retention per plan, enforced on read.** Months are kept as long as the longest finite plan needs
   (`statsHistoryDays` + 30 days grace, at least 30). A shorter plan is enforced when stats are read:
@@ -71,7 +73,7 @@ Schema (`shared/db/migrations/0045_click_events.sql`, mirrored in `create.sql`):
 | `ts` | partition key (monthly partitions `click_event_yYYYYmMM`) |
 | `key` | the short link (the `shorturl` primary key) |
 | `org_id` | the link's organization, read from `shorturl` at insert time |
-| `bot` | bots are stored too: they count for limits and are shown separately |
+| `bot` | bots are stored too: they are shown separately and don't count against click limits |
 | `country`, `referrer`, `device`, `os`, `browser` | normalized as before (`ClickOf`); the referrer is a host |
 | `qr` | a QR scan's ref; a ref not registered on the link is stored as `(unknown)`; NULL = not a QR scan |
 | `ref`, `utm_source`, `utm_medium`, `utm_campaign` | visitor-supplied tags, sanitized and bounded to 64 characters |
@@ -93,9 +95,84 @@ Differences from the proposal:
   clicks, not with distinct values, and the summary still folds the long tail into `(other)` past the top
   100 values.
 * **Limits.** `RetrieveValidSQL` counts rows only for the limits that are set. An unset limit is
-  `2147483647`, so a common redirect reads no click rows. The day and hour are UTC.
+  `2147483647`, so a common redirect reads no click rows. The day and hour are UTC. Only human rows
+  count (see "Click limits and bots").
 * **Partitions on demand.** The click job keeps two months ahead. If an insert still finds no partition
   (on AWS, where the job doesn't run), `Process` creates it and retries.
+
+### How bots are detected
+
+One function decides it everywhere (`botua.IsBot` in `shared/service/botua`, wrapped by `stats.IsBot`):
+the click's `bot` column, click limits, click notifications (none for a bot), the page-exit beacon, and
+a router's `device == "bot"`. Only the User-Agent is looked at; a click is a bot when any of these
+says so:
+
+1. **The user-agent parser** (`github.com/mileusna/useragent`): named crawlers (Googlebot, Bingbot,
+   Applebot, YandexBot, …), any agent whose name contains "bot", and any agent carrying a URL
+   (`+https://example.com/bot.html`, which GPTBot, AhrefsBot and most crawlers send).
+2. **Link-preview fetchers** (`botua.IsPreviewCrawler`, the list `preview.IsCrawler` uses): WhatsApp,
+   Telegram, Viber, Discord, Slack, Facebook, LinkedIn, … They are served the OG-tag page when a preview
+   is cached, and redirected otherwise; either way they no longer count as a person.
+3. **Scripts and the empty agent**: a blank User-Agent; command-line tools and HTTP libraries (curl,
+   Wget, python-requests, Python-urllib, httpx, aiohttp, Go-http-client, okhttp, Java, Apache-HttpClient,
+   libwww-perl, node-fetch, axios, undici, PostmanRuntime, HTTPie, Guzzle, …); headless browsers
+   (HeadlessChrome, PhantomJS, Lighthouse); and a product token named like a crawler
+   (`SomethingBot/1.0`, `Baiduspider/2.0`). A bare substring "bot" is deliberately not used: it would
+   flag phone models such as "CUBOT X30"; the word must end a `name/version` token or stand alone.
+
+**Known gap:** a bot that sends an ordinary browser User-Agent (email link scanners such as Outlook Safe
+Links or Proofpoint, client-side previewers like iMessage and Signal, most scrapers that bother) is
+counted as a person. Telling those apart needs behaviour (timing, IP ranges, JS), not the agent string.
+
+### Click limits and bots
+
+A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored as `2147483647`) count
+**human clicks only** (`NOT bot`), so a limit agrees with what Analytics shows (Analytics excludes bots).
+
+* **Bots never use up a limit**, but **once humans have used a limit up, the link stops for everyone**,
+  bots included: the redirect answers 429 whatever the user agent. A bot on a link with one click left
+  is let through and doesn't fire `link.limit_reached` (`notifyStmts` publishes nothing for a bot click).
+* **Trade-off (this reverses the earlier "bots must count" rule in docs/ANALYTICS.md).** The bot flag is
+  a self-declared user agent, so a visitor who pretends to be a bot is redirected without using up the
+  limit while humans still have clicks left. Accepted: a redirect limit never hid the target (the first
+  redirect reveals it, and it can be bookmarked), while counting bots let messenger and search crawlers
+  eat a limit meant for people, and made "312 of 1,000 used" disagree with Analytics.
+* **The 429 text** comes in the visitor's language (Accept-Language; en/ru/he, `limitMessages` in
+  `shorturl`, picked by `visitorlang.Pick` like the password page until server i18n lands). The longest
+  wait wins: total (no `Retry-After`), then day (until UTC midnight), then hour. That JSON text is what an
+  API client gets; a browser gets the visitor page instead (below), with the same status and `Retry-After`.
+* **Dropped months keep bots apart.** When retention drops a month it adds `count(*)` of the month to
+  `shorturl.archived_clicks` and `count(*) FILTER (WHERE bot)` to `archived_bot_clicks` (migration 0058).
+  Total limits, their usage and lifetime totals (`Counts`, the per-link stats' `total`)
+  count `archived_clicks - archived_bot_clicks` plus the kept `NOT bot` rows, so a link's numbers don't
+  jump when a month is archived and agree with Analytics. Months dropped **before** 0058 can't be split
+  (their rows are gone): their bots stay counted as human, which can only make a total limit stop earlier,
+  never later.
+* **Per-link charts count humans too.** `GET /shorturls/:id/stats` (JSON and CSV, `stats.Retrieve`) counts
+  only human clicks in `total` and in every series and breakdown (`byDay`, `byHour`, `byHourDate`,
+  `byCountry`, the `os_*`/`browser_*` parts of `byAgent`), so the chart bars add up to `total` for the days
+  they cover. Bots are counted apart: `bots` is their lifetime count (`archived_bot_clicks` plus the kept
+  `bot` rows), and `byAgent["device_bot"]` their count within the series' window (the plan's history); the
+  CSV has a `bots` row next to `total`.
+* **Cost.** `NOT bot` isn't in the `(key, ts)` index, so the count reads the heap rows of the period (it
+  mostly did already: recent partitions aren't all-visible). A partial index `(key, ts) WHERE NOT bot`
+  would restore index-only scans if a limit check ever shows up in latency; not needed at today's volume.
+* **Usage in the UI.** `GET /stats/totals` returns `limits: {key: {total?, day?, hour?: {used, limit}}}`
+  for the links of the scope that have a limit, counted the same way. It is the link's own setting, not a
+  statistic, so every plan gets it, whatever its `statsLevel`. Next to it, `today` and `hour` hold every
+  link's human clicks since the start of the UTC day / hour (with or without a limit), but only for a plan
+  with daily (`statsLevel` 2) / hourly (3) stats, like the Analytics series; a superadmin gets both. All of
+  it comes from one query (`stats.Counts`), and the windows are the redirect's own: `db.DayStartUTC` /
+  `db.HourStartUTC`, shared with `shorturl.RetrieveValidSQL`, so the list shows exactly what is enforced.
+  The editor shows "312 of 1,000 clicks used"; the Links list's **Clicks** column has a period switch in its
+  header — Total | Today | This hour (only the periods the answer carries; remembered in localStorage,
+  `links.clicksPeriod`, falling back to Total when the plan no longer gives it). Sorting by Clicks sorts by
+  the chosen period. A cell is the period's count, or `37 / 100` with a thin bar under it when the link has
+  a limit for that period (amber from 80 %, red when used up; the "Limit reached" badge stays). ⚠ marks a
+  cell when another period's limit is at 80 % or more. Hover or keyboard focus shows all periods —
+  `Total 1,240 / 5,000 · Today 37 / 100 · This hour 3 (no limit)` — leaving out a period the plan doesn't
+  give unless the link has a limit for it; the same text is the cell's accessible description. The logic
+  is in `web/src/lib/clickLimits.ts` (`availablePeriods`, `linkClicks`, `clicksCell`, `warnPeriods`, …).
 
 Operations:
 
@@ -109,6 +186,45 @@ Operations:
   archive is the GitHub environment variable `CLICK_ARCHIVE` (`s3://bucket/prefix/`). Use a private
   bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda's own role
   GetObject/PutObject on that prefix (docs/AWS_IAM.md). Unset, the months of unlimited-history plans are kept.
+
+
+### When a link can't redirect (visitor page)
+
+`shared/service/unavailable` answers every visit that can't redirect, for both entry points (the
+server's `/go/:id` gin route and the AWS redirect lambda), so they behave the same.
+
+**Content negotiation.** A request whose `Accept` names `text/html` (a browser) gets a small
+self-contained HTML page; anything else (curl, API clients, integrations) gets exactly the JSON body it
+always got. The status is the same either way:
+
+| Case | Status | Page (en) | JSON body |
+|---|---|---|---|
+| unknown code (or a deleted link) | 404 | Link not found | `{"error":"no … found"}` |
+| expired (past `validUntil`) | 404 | This link has expired | same |
+| not active yet (before `validFrom`) | 404 | This link isn't active yet — It will start working at *time* | same |
+| turned off (status `cancelled`) | 404 | This link is unavailable | same |
+| hourly / daily limit used up | 429 + `Retry-After` | This link has reached its hourly (daily) click limit — It will work again at *time* (= the `Retry-After` instant) | the 429 text above |
+| lifetime limit used up | 429 | This link has reached its click limit | the 429 text above |
+| server error | 500 | Something went wrong on our side. Please try again. | `{"error":"…"}` |
+
+Links have no moderation state today (URL risk screening refuses an unsafe target when the link is
+created; the `shorturl.status` CHECK has no `blocked`); `Classify` would show a blocked one as "unavailable".
+
+* **One extra lookup, only on the failure path.** The redirect's query (`RetrieveValidSQL`) can't say why
+  it found nothing, so a browser's 404 runs one more query (`shorturl.LookupState`: status and validity
+  window, compared with the database clock). A working redirect and an API client never pay it. The
+  target and the owner are never read or shown.
+* **Times in the visitor's time zone.** The instant is a `<time datetime="…Z">` with a UTC fallback text;
+  a tiny inline script formats it with `Intl.DateTimeFormat` in the page language (time only when it is
+  today, else date and time). No template data goes into the script.
+* **The page.** One embedded `html/template` (everything escaped), inline CSS, light and dark
+  (`prefers-color-scheme`), mobile-friendly, `lang` + `dir` (`rtl` for he), `<meta name="robots"
+  content="noindex">`, `Cache-Control: no-store`. en/ru/he strings (`catalog` in `unavailable/page.go`),
+  language by `visitorlang.Pick` (shared with the password page and the 429 text).
+* **Footer growth hook.** "Make your own short links free — lnk.by", linking to the web app: the first
+  `APP_BASE_URL` entry, else the request's own origin. On every plan for now. **Future paid perk:** remove
+  the footer, or show an org-branded "unavailable" page (the org's own landing page, like a custom password
+  page) — not built.
 
 ## Flows (migration 0048)
 

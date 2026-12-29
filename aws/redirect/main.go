@@ -9,7 +9,6 @@ import (
 	"net/http"
 	neturl "net/url"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -22,7 +21,7 @@ import (
 	"github.com/lnk.by/shared/service/routing"
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
-	"github.com/lnk.by/shared/transport"
+	"github.com/lnk.by/shared/service/unavailable"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -51,24 +50,11 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		if preview.IsCrawler(req.Headers["user-agent"]) {
 			preview.CleanupExpired(key)
 		}
-		status, body := transport.Respond(http.StatusOK, nil, err)
-		return events.APIGatewayV2HTTPResponse{
-			StatusCode: status,
-			Headers:    map[string]string{"Content-Type": "application/json"},
-			Body:       body,
-		}, nil
+		// A browser gets a page saying why, the rest the JSON it always got (docs/CLICK_EVENTS.md).
+		return lambdaResponse(unavailable.ForLookupError(ctx, key, err, redirectVisitor(req))), nil
 	}
-	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url); limitExceeded != "" {
-		headers := map[string]string{"Content-Type": "application/json"}
-		if retryAfter > 0 {
-			headers["Retry-After"] = strconv.Itoa(retryAfter)
-		}
-
-		return events.APIGatewayV2HTTPResponse{
-			StatusCode: http.StatusTooManyRequests,
-			Headers:    headers,
-			Body:       string(mustJSON(map[string]string{"error": limitExceeded})),
-		}, nil
+	if resp, refused := unavailable.ForLimit(url, redirectVisitor(req), time.Now()); refused {
+		return lambdaResponse(resp), nil
 	}
 
 	// A password-protected link: a crawler gets a neutral card, a visitor the password form until they
@@ -171,8 +157,8 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 func gatePassword(ctx context.Context, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL) (linkpassword.Result, *events.APIGatewayV2HTTPResponse) {
 	lock, err := shorturl.PasswordLock(ctx, url.Key)
 	if err != nil {
-		status, body := transport.Respond(http.StatusOK, nil, err)
-		return linkpassword.Result{}, &events.APIGatewayV2HTTPResponse{StatusCode: status, Headers: map[string]string{"Content-Type": "application/json"}, Body: body}
+		resp := lambdaResponse(unavailable.ForError(err, redirectVisitor(req)))
+		return linkpassword.Result{}, &resp
 	}
 	method := req.RequestContext.HTTP.Method
 	password := ""
@@ -198,6 +184,24 @@ func gatePassword(ctx context.Context, req events.APIGatewayV2HTTPRequest, url *
 		return res, nil
 	}
 	return res, &events.APIGatewayV2HTTPResponse{StatusCode: res.Status, Headers: res.Headers, Body: res.Body}
+}
+
+// redirectVisitor is what of a redirect request its "can't redirect" answer depends on (unavailable).
+func redirectVisitor(req events.APIGatewayV2HTTPRequest) unavailable.Visitor {
+	host := req.Headers["host"]
+	if host == "" {
+		host = req.RequestContext.DomainName
+	}
+	return unavailable.Visitor{
+		Accept:         req.Headers["accept"],
+		AcceptLanguage: req.Headers["accept-language"],
+		AppBase:        unavailable.AppBase("https://" + host), // APP_BASE_URL's first entry, else this origin
+	}
+}
+
+// lambdaResponse turns a "can't redirect" answer into the API Gateway response.
+func lambdaResponse(r unavailable.Response) events.APIGatewayV2HTTPResponse {
+	return events.APIGatewayV2HTTPResponse{StatusCode: r.Status, Headers: r.Headers, Body: r.Body}
 }
 
 // requestCookie returns the value of the named cookie of an API Gateway v2 request ("" if absent).
@@ -227,14 +231,6 @@ func formPassword(req events.APIGatewayV2HTTPRequest) string {
 		return ""
 	}
 	return values.Get(linkpassword.FormField)
-}
-
-func mustJSON(v any) []byte {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic("failed to marshal JSON: " + err.Error())
-	}
-	return b
 }
 
 func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL, flow router.Resolution) error {

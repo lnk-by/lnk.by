@@ -18,15 +18,15 @@ import (
 	testdb "github.com/lnk.by/shared/test/db"
 )
 
-// TestRetention: a month past the longest finite plan history (+ grace) is folded into archived_clicks and
-// dropped; an unlimited plan's clicks are archived first, and without an archive the month is kept.
+// TestRetention: a month past the longest finite plan history (+ grace) is folded into archived_clicks (its
+// bots into archived_bot_clicks too, so totals and total limits keep counting humans only) and dropped; an unlimited plan's clicks are archived first, and without an archive the month is kept.
 func TestRetention(t *testing.T) {
 	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "exit_event", "click_archive"}, func() {
 		ctx := context.Background()
 		free, unlimited := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
 		exec(t, `INSERT INTO organization (id, name, plan, status) VALUES ($1, 'Free', 0, 'active'), ($2, 'Enterprise', 3, 'active')`, free, unlimited)
-		exec(t, `INSERT INTO shorturl (key, target, organization_id, archived_clicks) VALUES
-			('f', 'https://e.x', $1, 4), ('u', 'https://e.x', $2, 0)`, free, unlimited)
+		exec(t, `INSERT INTO shorturl (key, target, organization_id, archived_clicks, total_limit) VALUES
+			('f', 'https://e.x', $1, 4, 100), ('u', 'https://e.x', $2, 0, DEFAULT)`, free, unlimited)
 
 		// with 30 days of history + 30 of grace, a month that ended 3 months ago has expired; partitions are
 		// created relative to the real clock, so "now" is today
@@ -39,6 +39,7 @@ func TestRetention(t *testing.T) {
 		oldExits := "exit_event_y" + old.Format("2006m01")
 		defer exec(t, "DROP TABLE IF EXISTS "+oldName+", "+oldExits)
 		clicks(t, 2, "f", free, old, false, "x.com", "")
+		clicks(t, 1, "f", free, old, true, "x.com", "") // a bot: never a human click, before or after the drop
 		clicks(t, 3, "u", unlimited, old, false, "x.com", "flyer")
 		clicks(t, 1, "f", free, recent, false, "x.com", "")
 		// flows (docs/FLOWS.md): the month's exit rows go with it, archived in the same file
@@ -51,7 +52,12 @@ func TestRetention(t *testing.T) {
 		rep, err := RunRetention(ctx, RetentionConfig{AheadMonths: 2}, now)
 		require.NoError(t, err)
 		assert.Equal(t, []string{old.Format("2006-01")}, rep.Kept)
-		assert.Equal(t, 5, testdb.ScanInt(t, "SELECT count(*) FROM "+oldName))
+		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT count(*) FROM "+oldName))
+		fKeys := Scope{Keys: []string{"f"}}
+		before, err := Counts(ctx, fKeys)
+		require.NoError(t, err)
+		assert.Equal(t, 7, before["f"].Total) // 4 archived + 2 + 1 humans; the bot isn't counted
+		assert.Equal(t, 7, before["f"].Limits.Total.Used)
 
 		dir := t.TempDir()
 		store := audit.NewFileStore(dir)
@@ -65,11 +71,17 @@ func TestRetention(t *testing.T) {
 		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM exit_event"), "the recent exit is kept")
 		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM click_event"), "the recent click is kept")
 		// lifetime totals keep counting the dropped clicks
-		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT archived_clicks FROM shorturl WHERE key = 'f'"))
+		assert.Equal(t, 7, testdb.ScanInt(t, "SELECT archived_clicks FROM shorturl WHERE key = 'f'"))
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT archived_bot_clicks FROM shorturl WHERE key = 'f'"))
 		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT archived_clicks FROM shorturl WHERE key = 'u'"))
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT archived_bot_clicks FROM shorturl WHERE key = 'u'"))
 		s, err := Retrieve(ctx, "f", time.Time{})
 		require.NoError(t, err)
 		assert.Equal(t, 7, s.Total)
+		// dropping the month changes neither the lifetime total nor the total limit's use: the bot stays out
+		after, err := Counts(ctx, fKeys)
+		require.NoError(t, err)
+		assert.Equal(t, before, after)
 		// the unlimited plan's clicks are in the archive, recorded and verified
 		assert.Equal(t, 3, testdb.ScanInt(t, "SELECT clicks FROM click_archive WHERE org_id = $1 AND month = $2::date", unlimited, month.AddDate(0, -4, 0).Format(time.DateOnly)))
 		assert.Equal(t, 2, testdb.ScanInt(t, "SELECT exits FROM click_archive WHERE org_id = $1", unlimited))

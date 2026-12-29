@@ -39,7 +39,8 @@ SVG charts (no chart library).
   SQL with `$1` = key.
 - Limits (`shorturl.RetrieveValidSQL`) read `total_count`/`daily_count`/`hourly_count`. **Bots must keep counting
   toward limits**: the bot flag is a self-declared user agent, so excluding bots from limits would let anyone
-  bypass a limit.
+  bypass a limit. *(Superseded 2026-12: limits now count human clicks only, so they match what Analytics
+  shows; see docs/CLICK_EVENTS.md "Click limits and bots" for the decision and the bypass trade-off.)*
 - Reads: only `GET /shorturls/:id/stats` (one key, full history, no range). The Analytics and Campaign pages call it
   **once per link** and sum in the browser. For a superadmin `OrgScope()` is nil, so the Analytics page silently
   fans out over **every link on the platform**, ignoring the selected org.
@@ -138,7 +139,8 @@ Printed codes made before this change encode the plain URL and stay counted as `
 
 Both transports add to the event: `QR` (from `?qr=`), `Ref` (`?ref=` or `?via=`), `UTMSource`, `UTMMedium`,
 `UTMCampaign`. These query params are consumed by the shortener, not forwarded (the target is unchanged, as today).
-The receivers classify bot vs human with the user-agent parser already in use.
+The receivers classify bot vs human with `stats.IsBot` (the user-agent parser, link-preview fetchers, scripts and
+the empty agent; see docs/CLICK_EVENTS.md "How bots are detected").
 
 ### Read API
 
@@ -179,15 +181,24 @@ to 5 links/campaigns).
 Drill-down filters (`filter=dim:value`), one breakdown over time (`series=<dim>`), `GET /stats/live` and
 `GET /stats/decay`: see "More analytics" below.
 
-`GET /shorturls/:id/stats` stays (CSV export, compatibility).
+`GET /shorturls/:id/stats` stays (CSV export, compatibility). Like the rest of Analytics it counts humans only,
+in `total` and in every series and breakdown; bots are apart in `bots` (lifetime) and in the `device_bot`
+bucket of `byAgent` (see docs/CLICK_EVENTS.md "Click limits and bots").
 
 `GET /stats/flows/{router|page}/{id}` (same org/platform scope, range, zone, history clamp and level gating; no
 campaign/keys narrowing) reports where the visits of a router or a landing page went: see [FLOWS.md](FLOWS.md).
 
 `GET /stats/totals` (same scope and narrowing, no range) returns `{"totals": {key: clicks}}`: every link's
-lifetime clicks as `/shorturls/:id/stats` reports `total` (dropped months in `archived_clicks` plus the kept
-clicks, bots included), links without clicks as 0. The Links list uses it instead of one stats call per link.
+lifetime human clicks as `/shorturls/:id/stats` reports `total` (dropped months in `archived_clicks -
+archived_bot_clicks` plus the kept `NOT bot` clicks; bots excluded, as everywhere in Analytics), links without
+clicks as 0. The Links list uses it instead of one stats call per link.
 A plan below statsLevel 1 gets an empty map.
+The same call (one query, `stats.Counts`) also returns `today` and `hour`: every link's human clicks since the
+start of the current UTC day / hour, the windows of the daily / hourly click limits. They follow the plan like
+the series: `today` only from statsLevel 2, `hour` only from statsLevel 3 (a superadmin gets both); below that
+the key is absent. `limits` (each set click limit with its use) comes on every plan, so a limited period's use
+shows even when the plan has no such statistic. The Links list's Clicks column switches between Total, Today
+and This hour with them (docs/CLICK_EVENTS.md "Usage in the UI").
 
 QR endpoints: `GET /shorturls/:id/qrcodes`, `POST` (create, enforces `max_qr_codes_per_link` and the existing
 branded-QR gate), `PUT /shorturls/:id/qrcodes/:ref` (rename/design), `DELETE`. The old single-QR endpoints keep

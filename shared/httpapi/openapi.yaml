@@ -1502,9 +1502,21 @@ paths:
       tags: [shorturls]
       summary: Lifetime clicks of every link in the scope of /stats/summary, in one call (for link lists)
       description: |
-        Each link's total as GET /shorturls/{id}/stats reports it: the months already dropped by retention
-        plus the kept clicks, bots included, all time (no range). Links without clicks are listed as 0. A plan
+        Each link's total as GET /shorturls/{id}/stats reports it: human clicks (bots excluded, as in
+        Analytics) of the months already dropped by retention plus the kept clicks, all time (no range). Links without clicks are listed as 0. A plan
         below statsLevel 1 gets an empty map. A superadmin must send X-Org-Id or platform=1.
+
+        `limits` lists the links that have a click limit set, with how much of each limit is used, counted as
+        the redirect counts it: human clicks only (bots never use up a limit), the lifetime total including
+        the months already dropped by retention (their human clicks too), and today / this hour
+        in UTC. A limit that isn't set is omitted. A limit is used up (the link answers 429) when `used >=
+        limit`. Every plan gets `limits`, whatever its statsLevel.
+
+        `today` and `hour` are each link's human clicks since the start of the current UTC day / hour — the
+        windows the daily / hourly click limits count — for every link (not only those with a limit), from the
+        same query. Like the Analytics series they follow the plan: `today` is sent only from statsLevel 2
+        (daily stats), `hour` only from statsLevel 3 (hourly); a plan below gets no such key (the period's
+        use still shows in `limits` for links that have a limit for it). A superadmin gets both.
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
         - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
@@ -1519,6 +1531,9 @@ paths:
                 type: object
                 properties:
                   totals: { type: object, additionalProperties: { type: integer } }
+                  today: { type: object, additionalProperties: { type: integer }, description: "Human clicks since 00:00 UTC (statsLevel 2+; absent below)" }
+                  hour: { type: object, additionalProperties: { type: integer }, description: "Human clicks since the start of the UTC hour (statsLevel 3; absent below)" }
+                  limits: { type: object, additionalProperties: { $ref: "#/components/schemas/LimitUsage" } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -2707,6 +2722,9 @@ paths:
         A password-protected link (hasPassword) answers with an HTML password form (200) until the visitor unlocks
         it; social/messenger crawlers get a neutral "protected link" page without the target's preview. API
         clients that follow redirects therefore receive the form page, not the target. See docs/LINK_PASSWORD.md.
+        When the link can't redirect (404 unknown / expired / not active yet / turned off, 429 click limit, 500),
+        a request whose Accept names text/html (a browser) gets a small "link unavailable" HTML page in its
+        language saying why; any other client gets the JSON error, with the same status. See docs/CLICK_EVENTS.md.
       security: []
       responses:
         "200": { description: "Password-protected link: the password form (text/html), or the crawler card" }
@@ -2718,8 +2736,18 @@ paths:
             Query `from=p.<page id>` marks the click as an exit of that landing page (kept only when the page
             is active and in the link's organization); like `qr` and `ref` it is consumed, never forwarded to
             the target. See docs/FLOWS.md.
-        "404": { $ref: "#/components/responses/NotFound" }
-        "429": { description: Rate/usage limit exceeded }
+        "404":
+          description: "No such link, or expired / not active yet / turned off. JSON error, or the visitor page for Accept: text/html."
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+            text/html: { schema: { type: string } }
+        "429":
+          description: "A click limit is used up. Retry-After (seconds) unless it is the lifetime total. JSON error, or the visitor page for Accept: text/html."
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+            text/html: { schema: { type: string } }
     post:
       tags: [redirect]
       summary: Submit the password of a protected short link
@@ -3219,9 +3247,9 @@ components:
               landingPageId: { type: string, format: uuid, nullable: true, description: Resolve this short URL to a landing page }
               validFrom: { type: string, format: date-time }
               validUntil: { type: string, format: date-time }
-              totalLimit: { type: integer }
-              dailyLimit: { type: integer }
-              hourlyLimit: { type: integer }
+              totalLimit: { type: integer, minimum: 0, description: Lifetime click limit; 0 or omitted = none }
+              dailyLimit: { type: integer, minimum: 0, description: Click limit per UTC day; 0 or omitted = none }
+              hourlyLimit: { type: integer, minimum: 0, description: Click limit per UTC hour; 0 or omitted = none }
     LandingPageCreate:
       required: true
       content:
@@ -3952,9 +3980,9 @@ components:
         organizationId: { type: string, format: uuid, nullable: true }
         customerId: { type: string, format: uuid, nullable: true }
         status: { $ref: "#/components/schemas/Status" }
-        totalLimit: { type: integer }
-        dailyLimit: { type: integer }
-        hourlyLimit: { type: integer }
+        totalLimit: { type: integer, description: "Lifetime click limit (human clicks; bots don't count). 2147483647 = none" }
+        dailyLimit: { type: integer, description: "Click limit per UTC day (human clicks). 2147483647 = none" }
+        hourlyLimit: { type: integer, description: "Click limit per UTC hour (human clicks). 2147483647 = none" }
         utmPassthrough:
           type: string
           enum: [inherit, "on", "off"]
@@ -4179,6 +4207,20 @@ components:
         ref: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,31}$", description: Create only; derived from the name when omitted }
         name: { type: string, maxLength: 128 }
         config: { type: object }
+    LimitUse:
+      type: object
+      description: How much of one click limit is used (human clicks counted against it).
+      required: [used, limit]
+      properties:
+        used: { type: integer }
+        limit: { type: integer }
+    LimitUsage:
+      type: object
+      description: The use of a link's click limits; a limit that isn't set is omitted.
+      properties:
+        total: { $ref: "#/components/schemas/LimitUse" }
+        day: { $ref: "#/components/schemas/LimitUse", description: Today (UTC) }
+        hour: { $ref: "#/components/schemas/LimitUse", description: This hour (UTC) }
     StatsSummary:
       type: object
       properties:
@@ -4230,15 +4272,16 @@ components:
               additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } }
     Stats:
       type: object
-      description: Click statistics for a short URL; each "by*" map is bucket -> clicks.
+      description: "Click statistics for a short URL; each \"by*\" map is bucket -> human clicks (bots excluded, as everywhere in Analytics), from the plan's history on, so the series add up to `total` for the days they cover. Bots are counted apart in `bots` and in byAgent's device_bot."
       properties:
         key: { type: string }
-        total: { type: integer }
-        byDay: { type: object, additionalProperties: { type: integer } }
-        byHour: { type: object, additionalProperties: { type: integer } }
+        total: { type: integer, description: "Lifetime human clicks (bots excluded), months already dropped by retention included." }
+        bots: { type: integer, description: "Lifetime bot clicks, counted apart from total, months already dropped included; 0, like total, on a plan without stats." }
+        byDay: { type: object, additionalProperties: { type: integer }, description: UTC date -> human clicks }
+        byHour: { type: object, additionalProperties: { type: integer }, description: UTC hour of day "00".."23" -> human clicks }
         byHourDate:
           type: object
-          description: Calendar date -> 24-element array of clicks per hour (UTC); powers range-scoped hourly charts.
+          description: Calendar date -> 24-element array of human clicks per hour (UTC); powers range-scoped hourly charts.
           additionalProperties: { type: array, items: { type: integer } }
-        byAgent: { type: object, additionalProperties: { type: integer } }
-        byCountry: { type: object, additionalProperties: { type: integer } }
+        byAgent: { type: object, additionalProperties: { type: integer }, description: "device_*, os_*, browser_* -> human clicks; device_bot -> the bot clicks of the same window (the only bucket that counts bots)" }
+        byCountry: { type: object, additionalProperties: { type: integer }, description: Country code or UNKNOWN -> human clicks }

@@ -49,6 +49,7 @@ import (
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
+	"github.com/lnk.by/shared/service/unavailable"
 	"github.com/lnk.by/shared/transport"
 	"github.com/lnk.by/shared/utils"
 )
@@ -59,7 +60,6 @@ const (
 	accessControlAllowHeadersHeader = "Access-Control-Allow-Headers"
 	authorizationHeader             = "Authorization"
 	contentTypeHeader               = "Content-Type"
-	retryAfterHeader                = "Retry-After"
 )
 
 const contentTypeJSON = "application/json"
@@ -1776,27 +1776,59 @@ func statsScope(c *gin.Context, org *uuid.UUID) (stats.Scope, bool) {
 	return s, true
 }
 
-// statsTotals returns {"totals": {key: lifetime clicks}} for every link of the scope (as /stats/summary's),
-// what GET /shorturls/:id/stats reports as total, in one call: for link lists. A plan below statsLevel 1
-// sees no totals (an empty map), as the per-link endpoint reports 0.
+// statsTotals returns every link of the scope (as /stats/summary's) with its human clicks, in one call
+// (stats.Counts, one query): for link lists. "totals" is the lifetime count GET /shorturls/:id/stats reports
+// as total (plan statsLevel 1; below it an empty map, as the per-link endpoint reports 0); "today" and
+// "hour" are the clicks since the start of the UTC day / hour, the click-limit windows, sent only to a plan
+// with daily (statsLevel 2) / hourly (3) stats, like the Analytics series (gateStats). "limits" holds the
+// click-limit use of the links that have a limit: it is the link's own setting, not a statistic, so every
+// plan gets it for every period with a limit. A superadmin (and the platform view) sees everything.
 func statsTotals(c *gin.Context, org *uuid.UUID) {
 	scope, ok := statsScope(c, org)
 	if !ok {
 		return
 	}
+	ctx := c.Request.Context()
+	level := 3
 	if org != nil && !authzOf(c).IsSuperadmin() {
-		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
+		ent, err := entitlement.ForOrg(ctx, *org)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
-		if ent.StatsLevel < 1 {
-			respond(c, http.StatusOK, gin.H{"totals": map[string]int{}}, nil)
-			return
+		level = ent.StatsLevel
+	}
+	counts, err := stats.Counts(ctx, scope)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	totals, limits := map[string]int{}, map[string]stats.LimitUsage{}
+	out := gin.H{"totals": totals, "limits": limits}
+	var today, hour map[string]int
+	if level >= 2 {
+		today = map[string]int{}
+		out["today"] = today
+	}
+	if level >= 3 {
+		hour = map[string]int{}
+		out["hour"] = hour
+	}
+	for key, n := range counts {
+		if level >= 1 {
+			totals[key] = n.Total
+		}
+		if today != nil {
+			today[key] = n.Today
+		}
+		if hour != nil {
+			hour[key] = n.Hour
+		}
+		if n.Limits.Any() {
+			limits[key] = n.Limits
 		}
 	}
-	totals, err := stats.Totals(c.Request.Context(), scope)
-	respond(c, http.StatusOK, gin.H{"totals": totals}, err)
+	respond(c, http.StatusOK, out, nil)
 }
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {
@@ -1853,7 +1885,7 @@ func gateStats(st *stats.Stats, level int) {
 		st.ByDay = nil
 	}
 	if level < 1 {
-		st.Total = 0
+		st.Total, st.Bots = 0, 0 // a plan without stats sees no counts at all
 	}
 }
 
@@ -3378,13 +3410,15 @@ func redirect(c *gin.Context) {
 		if preview.IsCrawler(c.Request.UserAgent()) {
 			go preview.CleanupExpired(key)
 		}
-		respond(c, http.StatusOK, nil, err)
+		// A browser gets a page saying why (unknown, expired, not active yet, disabled), the rest the
+		// JSON it always got; the extra lookup that tells them apart runs only here (docs/CLICK_EVENTS.md).
+		slog.Warn("request failed", "error", err)
+		writeUnavailable(c, unavailable.ForLookupError(c.Request.Context(), key, err, redirectVisitor(c)))
 		return
 	}
 
-	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url); limitExceeded != "" {
-		c.Header(retryAfterHeader, strconv.Itoa(retryAfter))
-		c.JSON(http.StatusTooManyRequests, gin.H{"error": limitExceeded})
+	if resp, refused := unavailable.ForLimit(url, redirectVisitor(c), time.Now()); refused {
+		writeUnavailable(c, resp)
 		return
 	}
 
@@ -3457,6 +3491,24 @@ func redirect(c *gin.Context) {
 	c.Redirect(status, dest)
 }
 
+// redirectVisitor is what of a redirect request its "can't redirect" answer depends on (unavailable).
+func redirectVisitor(c *gin.Context) unavailable.Visitor {
+	return unavailable.Visitor{
+		Accept:         c.GetHeader("Accept"),
+		AcceptLanguage: c.GetHeader("Accept-Language"),
+		AppBase:        unavailable.AppBase(appBaseURL(c)), // APP_BASE_URL's first entry, else this origin
+	}
+}
+
+// writeUnavailable sends a redirect's "can't redirect" answer (a visitor page or the JSON error).
+func writeUnavailable(c *gin.Context, resp unavailable.Response) {
+	for k, v := range resp.Headers {
+		c.Header(k, v)
+	}
+	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+	c.String(resp.Status, resp.Body)
+}
+
 // visitorID returns the visitor id from the lnk_v cookie, or a fresh one (fresh=true) when there is none.
 func visitorID(c *gin.Context) (id string, fresh bool) {
 	if v, err := c.Cookie(routing.VisitorCookie); err == nil && routing.ValidVisitorID(v) {
@@ -3476,7 +3528,8 @@ func isHTTPS(c *gin.Context) bool {
 func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, bool) {
 	lock, err := shorturl.PasswordLock(c.Request.Context(), url.Key)
 	if err != nil {
-		respond(c, http.StatusOK, nil, err)
+		slog.Warn("request failed", "error", err)
+		writeUnavailable(c, unavailable.ForError(err, redirectVisitor(c)))
 		return linkpassword.Result{}, false
 	}
 	cookie, _ := c.Cookie(linkpassword.CookieName(url.Key))

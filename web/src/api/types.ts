@@ -533,9 +533,11 @@ export interface QRCode {
   updatedAt: string;
 }
 
+// GET /shorturls/{id}/stats: humans only everywhere; bots apart in bots and byAgent.device_bot.
 export interface Stats {
   key: string;
-  total: number;
+  total: number; // lifetime human clicks
+  bots: number; // lifetime bot clicks
   byDay: Record<string, number>;
   byHour: Record<string, number>;
   byHourDate: Record<string, number[]>; // "YYYY-MM-DD" -> 24 clicks-per-hour (UTC)

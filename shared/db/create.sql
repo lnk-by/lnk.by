@@ -756,8 +756,10 @@ $$ LANGUAGE plpgsql;
 
 SELECT click_ensure_partitions(2);
 
--- Clicks of months that were dropped: lifetime totals and total limits count them on top of click_event.
+-- Clicks of months that were dropped (bots included): lifetime totals and total limits count them on top of click_event.
 ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS archived_clicks BIGINT NOT NULL DEFAULT 0;
+-- The bot clicks among archived_clicks: total limits and lifetime totals count archived_clicks - archived_bot_clicks.
+ALTER TABLE shorturl ADD COLUMN IF NOT EXISTS archived_bot_clicks BIGINT NOT NULL DEFAULT 0;
 
 -- A deleted link takes its clicks with it (a custom key created again starts from zero); a link that moves
 -- to another organization (or a guest link that is claimed) takes them along.

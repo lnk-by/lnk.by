@@ -7,6 +7,8 @@ package preview
 import (
 	"html"
 	"strings"
+
+	"github.com/lnk.by/shared/service/botua"
 )
 
 // Meta is the cached preview of a short link's target. The json tags are the API contract the web
@@ -34,27 +36,11 @@ type Meta struct {
 
 func (m Meta) Empty() bool { return m.Title == "" && m.Description == "" && m.Image == "" }
 
-// crawlerUAs are case-insensitive substrings of the User-Agents messenger/social link-preview bots
-// send. Generic search crawlers (Googlebot/Bingbot) are deliberately excluded so they still follow
-// the redirect and index the real destination.
-var crawlerUAs = []string{
-	"facebookexternalhit", "facebookcatalog", "whatsapp", "telegrambot", "telegram", "slackbot",
-	"slack-imgproxy", "twitterbot", "discordbot", "linkedinbot", "pinterest", "redditbot",
-	"skypeuripreview", "vkshare", "viber", "line-podcast", "embedly", "iframely", "nuzzel",
-	"flipboard", "tumblr", "mastodon", "snapchat", "bitlybot", "whatsapp/2",
-}
-
-// IsCrawler reports whether a User-Agent belongs to a link-preview bot (so we serve OG tags, not a
-// redirect). Client-side fetchers that pose as a normal browser (iMessage, Signal) fall through.
-func IsCrawler(ua string) bool {
-	ua = strings.ToLower(ua)
-	for _, c := range crawlerUAs {
-		if strings.Contains(ua, c) {
-			return true
-		}
-	}
-	return false
-}
+// IsCrawler reports whether a User-Agent belongs to a messenger/social link-preview bot (so we serve
+// OG tags, not a redirect). Generic search crawlers (Googlebot/Bingbot) are deliberately excluded so
+// they still follow the redirect and index the real destination. The list lives in botua, the single
+// source of truth for bot detection, where every preview crawler also counts as a bot.
+func IsCrawler(ua string) bool { return botua.IsPreviewCrawler(ua) }
 
 // AbsoluteImage makes a re-hosted (root-relative) preview image absolute using the request base
 // (scheme://host), as crawlers require; an external image URL passes through unchanged.

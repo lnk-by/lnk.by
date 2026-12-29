@@ -111,7 +111,7 @@ func ClickOf(e Event) Click {
 		country = CountryUnknown
 	}
 	c := Click{
-		TS: e.Timestamp.UTC(), Key: e.Key, Bot: ua.Bot, Country: country,
+		TS: e.Timestamp.UTC(), Key: e.Key, Bot: IsBot(e.UserAgent), Country: country,
 		Referrer: NormalizeReferrer(e.Referer, e.Host), Device: deviceOf(ua), OS: osOf(ua), Browser: browserOf(ua),
 		Ref: Sanitize(e.Ref), UTMSource: Sanitize(e.UTMSource), UTMMedium: Sanitize(e.UTMMedium), UTMCampaign: Sanitize(e.UTMCampaign),
 		ToRouter: e.ToRouter, ToPage: e.ToPage, FromPage: e.FromPage,
