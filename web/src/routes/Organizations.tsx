@@ -16,6 +16,10 @@ import { GrantsDialog } from "../components/GrantsDialog";
 import type { Entitlements, Member, Organization, OrgRole, PendingInvitation } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 import { rich } from "../lib/rich";
+import { BonusIcon } from "../components/BonusIcon";
+import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 // Display names for API enum values (the values themselves are sent to the API untranslated).
 function roleLabel(role: string): string {
@@ -73,6 +77,12 @@ export default function Organizations() {
   const [invites, setInvites] = useState<PendingInvitation[]>([]);
   const [referrals, setReferrals] = useState(false); // the Referral bonus is on: point friends there
   const [mailEnabled, setMailEnabled] = useState(false);
+  const meters = useUsage();
+  const reloadMeters = meters.reload;
+  const seatsCount = invites.length + members.length;
+  useEffect(() => {
+    reloadMeters();
+  }, [seatsCount, reloadMeters]);
 
   const activeId = session.orgId;
   const activeOrg = orgs.find((o) => o.id === activeId) ?? null;
@@ -306,6 +316,7 @@ export default function Organizations() {
       </div>
 
       {error && <div className="err">{error}</div>}
+      <LimitNudge error={error} />
 
       {/* --- your organizations --- */}
       <form className="card create" onSubmit={createOrg}>
@@ -364,7 +375,7 @@ export default function Organizations() {
                             />
                           )}
                           {superadmin && <button className="iconbtn" title={t("Override this organization's limits")} onClick={() => void openOrgLimits(o.id)}>⚡ {t("Limits")}</button>}
-                          {superadmin && <button className="iconbtn" title={t("Capacity added on top of the plan: Referral bonus and comps")} onClick={() => setGrantsOrg(o)}>🎁 {t("Grants")}</button>}
+                          {superadmin && <button className="iconbtn" title={t("Capacity added on top of the plan: Referral bonus and comps")} onClick={() => setGrantsOrg(o)}><BonusIcon /> {t("Grants")}</button>}
                           {superadmin && <button className="iconbtn" title={t("This organization's subscription and payments")} onClick={() => navigate(`/admin/payments?org=${o.id}`)}>💳 {t("Payments")}</button>}
                           {superadmin && (o.status === "active"
                             ? <button className="iconbtn danger" title={t("Block this organization")} onClick={() => void setOrgBlocked(o, true)}>{t("Block")}</button>
@@ -406,6 +417,7 @@ export default function Organizations() {
               </button>
             )}
           </div>
+          <UsageMeter field="maxSeats" state={meters} />
 
           {isAdmin && (
             <form className="card create" onSubmit={sendInvite}>
@@ -418,12 +430,12 @@ export default function Organizations() {
                   <option value="member">{roleLabel("member")}</option>
                   <option value="admin">{roleLabel("admin")}</option>
                 </select>
-                <button className="btn btn-primary">{t("Invite")}</button>
+                {meterFull(meters, "maxSeats") ? <FullActions field="maxSeats" state={meters} /> : <button className="btn btn-primary">{t("Invite")}</button>}
               </div>
               <div className="sched-hint">
                 {rich(t("Adds a teammate to {org}: they see and edit its links, and its plan covers them."), { org: <strong>{orgName}</strong> })}
                 {referrals && <> {rich(t("To invite a friend to their own lnk.by account and earn a bonus, use {page}."),
-                  { page: <Link to="/referrals">{t("Referral bonus")}</Link> })}</>}
+                  { page: <Link to="/referrals"><BonusIcon /> {t("Referral bonus")}</Link> })}</>}
               </div>
               {invite && (
                 <div className="invite-result">

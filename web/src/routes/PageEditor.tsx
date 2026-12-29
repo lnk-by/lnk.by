@@ -19,6 +19,9 @@ import { PageLangOptions, langName } from "../components/PageLangOptions";
 import type { LandingPage, PageConfig, PageTemplate, TemplateField } from "../api/types";
 import { rich } from "../lib/rich";
 import { PASSWORD_TEMPLATE } from "../lib/passwordPage";
+import { UsageMeter } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 // A message from the preview's in-place editor (lib/previewEditor).
 type PreviewMsg = PreviewTarget & {
@@ -76,6 +79,8 @@ export default function PageEditor() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const meters = useUsage(); // upload storage
+  const reloadMeters = meters.reload;
   const [dirty, setDirty] = useState(false);
   const [linksOpen, setLinksOpen] = useState(false); // the link hub's Links (router) dialog
   const [editLang, setEditLang] = useState(""); // the page language being edited ("" = the default)
@@ -458,6 +463,7 @@ export default function PageEditor() {
     if (!file || !target) return;
     try {
       const { path } = await api.uploadImage(file);
+      reloadMeters();
       if (target.key) setField(target.key, path); // re-renders the preview with the new image
       else if (target.list !== undefined && target.index !== undefined && target.field) setItem(target.list, target.index, target.field, path);
     } catch (ex) {
@@ -481,6 +487,7 @@ export default function PageEditor() {
     try {
       const { document } = await api.uploadDocument(file, config.pdfDownload === "on", (f) => busy(f < 1 ? t("Uploading… {n}%", { n: Math.round(f * 100) }) : t("Rendering pages…")));
       setField(keyOf(key), document); // re-renders the preview with the pages
+      reloadMeters();
     } catch (ex) {
       busy(null);
       setError(ex instanceof Error ? ex.message : t("Upload failed."));
@@ -689,6 +696,8 @@ export default function PageEditor() {
       </header>
 
       {error && <div className="err" style={{ margin: "10px 16px 0" }}>{error}</div>}
+      {error && <div style={{ margin: "10px 16px 0" }}><LimitNudge error={error} /></div>}
+      <div style={{ margin: "6px 16px 0" }}><UsageMeter field="storageMb" state={meters} /></div>
       {page.template === PASSWORD_TEMPLATE && (
         <div className="hint-pill" style={{ margin: "10px 16px 0" }}>
           🔒 {t("Visitors of a password-protected link see this page when you choose it as the link's password page. To use it, open a link's Edit link → Password, set a password and choose this page. Visitors enter the password set on that link, so one page can serve many links with different passwords. The password field, the button and the error message are always there.")}

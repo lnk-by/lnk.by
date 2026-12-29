@@ -11,6 +11,7 @@ import { fmtDate, t } from "../lib/i18n";
 import { rich } from "../lib/rich";
 import { referralStatusPill, referralStatusText, standingText, termsSentences } from "../lib/referralText";
 import type { Referral, ReferralLink, ReferralTerms } from "../api/types";
+import { BonusIcon } from "../components/BonusIcon";
 
 interface OrgOption {
   id: string;
@@ -176,7 +177,7 @@ export default function Referrals() {
   const head = (
     <div className="page-head">
       <div>
-        <h1>{t("Referral bonus")}</h1>
+        <h1><BonusIcon /> {t("Referral bonus")}</h1>
         <div className="sub">{t("Invite friends to lnk.by and get more capacity while they pay.")}</div>
       </div>
     </div>

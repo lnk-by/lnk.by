@@ -12,6 +12,9 @@ import { dir as uiDir, t } from "../lib/i18n";
 import { serverLabel } from "../components/FieldControl";
 import { rich } from "../lib/rich";
 import { PASSWORD_TEMPLATE, showPagePreview, showsPasswordPage } from "../lib/passwordPage";
+import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 
 const TEMPLATE_ICON: Record<string, string> = {
@@ -66,6 +69,8 @@ export default function Pages() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const meters = useUsage();
+  const reloadMeters = meters.reload;
   const [creating, setCreating] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [shortBase, setShortBase] = useState("");
@@ -166,6 +171,7 @@ export default function Pages() {
         configuration: page.configuration,
       });
       setPages((prev) => [copy, ...prev]);
+      reloadMeters();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't duplicate the page."));
     }
@@ -201,6 +207,7 @@ export default function Pages() {
     try {
       await api.deletePage(page.id);
       setPages((prev) => prev.filter((p) => p.id !== page.id));
+      reloadMeters();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't delete the page."));
     }
@@ -271,6 +278,7 @@ export default function Pages() {
     const results = await Promise.allSettled(ids.map((id) => api.deletePage(id)));
     const failed = ids.filter((_, i) => results[i].status === "rejected").length;
     setSelected(new Set());
+    reloadMeters();
     if (failed) setError(t("{count} pages couldn't be deleted.", { count: failed }));
     void load();
   }
@@ -292,9 +300,14 @@ export default function Pages() {
           <div className="sub">{t("Landing & visit-card pages — a short link can point at one.")}</div>
         </div>
         <div className="right">
-          <button className="btn btn-primary" onClick={() => setPicking(true)}>{t("+ New page")}</button>
+          {meterFull(meters, "maxLandingPages") ? (
+            <FullActions field="maxLandingPages" state={meters} />
+          ) : (
+            <button className="btn btn-primary" onClick={() => setPicking(true)}>{t("+ New page")}</button>
+          )}
         </div>
       </div>
+      <UsageMeter field="maxLandingPages" state={meters} />
 
       {attachTo && (
         <div className="attach-banner">
@@ -306,6 +319,7 @@ export default function Pages() {
       )}
 
       {error && <div className="err">{error}</div>}
+      <LimitNudge error={error} />
 
       {loading ? (
         <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>

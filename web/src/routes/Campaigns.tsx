@@ -6,8 +6,9 @@ import { useConfirm } from "../components/Confirm";
 import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import { loadEntitlements } from "../lib/entitlements";
-import { limitParts, limitText } from "../lib/bonus";
-import { UpgradeButton } from "../components/Upgrade";
+import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 import type { Campaign, Entitlements } from "../api/types";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 
@@ -127,6 +128,8 @@ export default function Campaigns() {
   const [query, setQuery] = useState("");
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const usage = useUsage();
+  const reloadUsage = usage.reload;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -165,6 +168,7 @@ export default function Campaigns() {
       const c = await api.createCampaign(name);
       setCampaigns((prev) => [c, ...prev]);
       setNewName("");
+      reloadUsage();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't create the campaign."));
     } finally {
@@ -182,7 +186,7 @@ export default function Campaigns() {
   }
 
   const max = ent ? ent.maxCampaigns : -1;
-  const atCap = max >= 0 && campaigns.length >= max;
+  const atCap = usage.usage ? meterFull(usage, "maxCampaigns") : max >= 0 && campaigns.length >= max;
   const q = query.trim().toLowerCase();
   const visible = campaigns.filter((c) => !q || c.name.toLowerCase().includes(q));
 
@@ -191,13 +195,11 @@ export default function Campaigns() {
       <div className="page-head">
         <div>
           <h1>{t("Campaigns")}</h1>
-          <div className="sub">
-            {t("Group links to track them together.")}{" "}
-            {max >= 0 ? t("{used} / {max} used", { used: campaigns.length, max }) : t("{count} active", { count: campaigns.length })}
-            {ent && limitParts(ent, "maxCampaigns").bonus > 0 && <span className="muted"> ({limitText(ent, "maxCampaigns")})</span>}
-          </div>
+          <div className="sub">{t("Group links to track them together.")}</div>
         </div>
       </div>
+
+      <UsageMeter field="maxCampaigns" state={usage} />
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
@@ -212,7 +214,7 @@ export default function Campaigns() {
             />
           </label>
           {atCap ? (
-            <UpgradeButton label={t("Upgrade for more")} small={false} />
+            <FullActions field="maxCampaigns" state={usage} />
           ) : (
             <button className="btn btn-primary" disabled={creating}>
               {creating ? <span className="spinner" /> : t("Create")}
@@ -229,6 +231,7 @@ export default function Campaigns() {
       </form>
 
       {error && <div className="err">{error}</div>}
+      <LimitNudge error={error} />
 
       <div className="card">
         {loading ? (
@@ -259,7 +262,7 @@ export default function Campaigns() {
                       c={c}
                       links={counts[c.id] ?? 0}
                       onChanged={(u) => setCampaigns((prev) => prev.map((x) => (x.id === u.id ? u : x)))}
-                      onDeleted={(id) => setCampaigns((prev) => prev.filter((x) => x.id !== id))}
+                      onDeleted={(id) => { setCampaigns((prev) => prev.filter((x) => x.id !== id)); reloadUsage(); }}
                     />
                   ))}
                 </tbody>

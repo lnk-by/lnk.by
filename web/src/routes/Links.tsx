@@ -7,7 +7,10 @@ import { anonStore } from "../lib/anonStore";
 import { loadEntitlements } from "../lib/entitlements";
 import { getLinkPasswordRemember, getShortUrlBase, shortUrl } from "../lib/config";
 import { describeRemember, fromParts, REMEMBER_UNITS, toParts, UNIT_SECONDS, type RememberParts, type RememberUnit } from "../lib/remember";
-import { UpgradeButton } from "../components/Upgrade";
+import { UpgradeOrInvite } from "../components/Upgrade";
+import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
 import { UtmBuilder } from "../components/UtmBuilder";
@@ -322,6 +325,8 @@ export default function Links() {
   // rather than filtering — so the link is marked within the full list.
   const focusKey = searchParams.get("focus");
   const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? lsGet(LS_CAMPAIGN));
+  const usage = useUsage(isLoggedIn && campaignFilter && campaignFilter !== "none" ? campaignFilter : undefined);
+  const reloadUsage = usage.reload;
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
   const customAllowed = ent?.customKeys ?? false;
@@ -536,6 +541,7 @@ export default function Links() {
       setCustomKey("");
       setNewLimits(NO_LIMITS);
       resetSchedule(capSec);
+      if (isLoggedIn) reloadUsage();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't shorten that link."));
     } finally {
@@ -560,6 +566,7 @@ export default function Links() {
       if (isLoggedIn) await api.deleteShortURL(key);
       else anonStore.remove(key);
       setRows((prev) => prev.filter((r) => r.key !== key));
+      if (isLoggedIn) reloadUsage();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't delete that link."));
     }
@@ -813,6 +820,7 @@ export default function Links() {
     const deleted = new Set(keys.filter((_, i) => results[i].status === "fulfilled"));
     setRows((prev) => prev.filter((r) => !deleted.has(r.key)));
     setSelected(new Set());
+    if (isLoggedIn && deleted.size > 0) reloadUsage();
     if (deleted.size < keys.length) setError(t("Couldn't delete {failed} of {count} links.", { failed: keys.length - deleted.size, count: keys.length }));
   }
 
@@ -936,6 +944,9 @@ export default function Links() {
         )}
       </div>
 
+      {isLoggedIn && <UsageMeter field="maxShortURLs" state={usage} />}
+      {isLoggedIn && usage.usage?.campaign && <UsageMeter field="maxUrlsPerCampaign" state={usage} />}
+
       <form className="card create" onSubmit={create}>
         <div className="create-row">
           {isLoggedIn && campaigns.length > 0 && (
@@ -960,9 +971,13 @@ export default function Links() {
               onChange={(e) => setInput(e.target.value)}
             />
           </label>
-          <button className="btn btn-primary" disabled={creating}>
-            {creating ? <span className="spinner" /> : t("Shorten")}
-          </button>
+          {isLoggedIn && (meterFull(usage, "maxShortURLs") || meterFull(usage, "maxUrlsPerCampaign")) ? (
+            <FullActions field={meterFull(usage, "maxShortURLs") ? "maxShortURLs" : "maxUrlsPerCampaign"} state={usage} />
+          ) : (
+            <button className="btn btn-primary" disabled={creating}>
+              {creating ? <span className="spinner" /> : t("Shorten")}
+            </button>
+          )}
         </div>
         {isLoggedIn && campaignFilter && campaignFilter !== "none" && (
           <div className="create-campaign-hint">
@@ -993,7 +1008,7 @@ export default function Links() {
                 </span>
                 <input type="text" placeholder={t("Premium feature")} disabled />
               </label>
-              <UpgradeButton label={t("Upgrade")} />
+              <UpgradeOrInvite field="customKeys" label={t("Upgrade")} />
             </div>
           )}
 
@@ -1029,6 +1044,7 @@ export default function Links() {
       )}
 
       {error && <div className="err">{error}</div>}
+      {isLoggedIn && <LimitNudge error={error} />}
 
       <div className="card">
         {loading ? (
@@ -1675,7 +1691,7 @@ function PasswordControl({
       ) : (
         <div className="pw-row">
           <span className="muted">{t("Password-protected links are available on paid plans.")}</span>
-          <UpgradeButton label={t("Upgrade")} />
+          <UpgradeOrInvite field="linkPasswords" label={t("Upgrade")} />
         </div>
       )}
       {(allowed || hasPassword) && (

@@ -8,6 +8,9 @@ import { splitConditions, splitTotals } from "../lib/split";
 import { useEscape } from "../lib/useEscape";
 import type { ShortURL } from "../api/types";
 import { t } from "../lib/i18n";
+import { UsageMeter } from "./UsageMeter";
+import { LimitNudge } from "./LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 interface Row {
   label: string;
@@ -51,6 +54,7 @@ export function RouterEditor({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const meters = useUsage();
 
   useEffect(() => {
     let alive = true;
@@ -175,7 +179,9 @@ export function RouterEditor({
         </div>
 
         <div className="links-body">
+          {!routerId && <UsageMeter field="maxRouters" state={meters} />}
           {error && <div className="err">{error}</div>}
+          <LimitNudge error={error} />
           {loading ? (
             <div className="empty"><span className="spinner" /> {t("Loading…")}</div>
           ) : (
