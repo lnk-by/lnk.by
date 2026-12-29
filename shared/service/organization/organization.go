@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -285,5 +286,20 @@ func SetPlan(ctx context.Context, orgID uuid.UUID, plan int) (int, error) {
 	if tag.RowsAffected() == 0 {
 		return 0, fmt.Errorf("%w: organization %v", service.ErrNotFound, orgID)
 	}
+	orgchange.Changed(orgID) // other limits: re-check the organization's alerts (docs/INBOX.md)
 	return plan, nil
+}
+
+// ReactivateTx turns a blocked organization active again inside the caller's transaction (an approved
+// appeal, docs/REQUESTS.md) and resets its flagged-attempt counter. ErrNotFound when it isn't blocked.
+func ReactivateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	tag, err := tx.Exec(ctx, "UPDATE organization SET status = $2, status_note = '', blocked_attempts = 0 WHERE id = $1 AND status = $3",
+		id, utils.StatusActive, utils.StatusBlocked)
+	if err != nil {
+		return fmt.Errorf("failed to reactivate the organization: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: blocked organization %v", service.ErrNotFound, id)
+	}
+	return nil
 }

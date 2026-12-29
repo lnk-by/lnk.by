@@ -44,6 +44,10 @@ const eventLabel = (type: string) =>
     "link.deleted": t("A link is deleted"),
     "link.limit_reached": t("A link reaches its click limit"),
     "link.clicked": t("A link is clicked (batched)"),
+    "system.alert": t("A system alert: a problem, a limit nearly reached, billing (also in the inbox)"),
+    "request.created": t("A new request needs a decision (more capacity, a custom plan, an appeal)"),
+    "request.commented": t("A comment on a request"),
+    "request.decided": t("A request was approved, rejected or withdrawn"),
     "notification.test": t("Test"),
   } as Record<string, string>)[type] ?? type;
 
@@ -58,14 +62,16 @@ function StatusPill({ status, title }: { status: string; title?: string }) {
 
 // --- the simple filter: one condition over a field the chosen events share ---
 
-type Family = "form" | "link" | "click";
+type Family = "form" | "link" | "click" | "alert";
 const familyOf = (type: string): Family | null =>
-  type === "form.submitted" ? "form" : type === "link.clicked" ? "click" : type.startsWith("link.") ? "link" : null;
+  type === "form.submitted" ? "form" : type === "link.clicked" ? "click" : type.startsWith("link.") ? "link" : type === "system.alert" ? "alert" : null;
 
 const simpleFields = (f: Family): { path: string; label: string }[] =>
   f === "form"
     ? [{ path: "data.page.name", label: t("Page name") }]
-    : f === "link"
+    : f === "alert"
+      ? [{ path: "data.severity", label: t("Severity (info, warning, problem)") }, { path: "data.key", label: t("Alert type (e.g. usage.full)") }]
+      : f === "link"
       ? [{ path: "data.link.key", label: t("Short code") }, { path: "data.link.campaignName", label: t("Campaign") }, { path: "data.link.target", label: t("Destination URL") }]
       : [
         { path: "data.key", label: t("Short code") },

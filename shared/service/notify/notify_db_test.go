@@ -116,7 +116,7 @@ func clean(t *testing.T) {
 	conn, err := shareddb.Get(context.Background())
 	require.NoError(t, err)
 	defer conn.Release()
-	_, err = conn.Exec(context.Background(), `TRUNCATE notify.delivery, notify.outbox, notify.subscription`)
+	_, err = conn.Exec(context.Background(), `TRUNCATE notify.delivery, notify.outbox, notify.subscription, notify.inbox_read, notify.inbox_item, notify.alert, notify.inbox_mute`)
 	require.NoError(t, err)
 }
 

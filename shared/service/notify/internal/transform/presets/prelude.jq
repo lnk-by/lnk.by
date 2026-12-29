@@ -60,6 +60,21 @@ def lnk_message:
       title: (if .data.count == 1 then "1 new click" else "\(.data.count) new clicks" end),
       fields: ( [ .data.clicks[:10][] | {name: (.time | tostring | .[11:19]), value: lnk_click} ]
                 + if (.data.clicks | length) > 10 then [{name: "…", value: "and \((.data.clicks | length) - 10) more"}] else [] end ) }
+  elif .type == "system.alert" then
+    { icon: ({"problem": "🛑", "warning": "⚠️"}[.data.severity] // "ℹ️"),
+      title: .data.title,
+      text: .data.body,
+      url: .data.url,
+      fields: [ {name: "Severity", value: .data.severity} ] }
+  elif (.type | startswith("request.")) then
+    { icon: ({"request.created": "📨", "request.commented": "💬"}[.type] // ({"approved": "✅", "rejected": "⛔"}[.data.request.status] // "↩️")),
+      title: ( if .type == "request.created" then "New request: \(.data.request.title)"
+               elif .type == "request.commented" then "New comment on: \(.data.request.title)"
+               else "Request \(.data.request.status): \(.data.request.title)" end ),
+      text: (.data.comment // ""),
+      url: .data.request.url,
+      fields: ( [ {name: "Type", value: .data.request.type},
+                  if (.data.actor.email // "") != "" then {name: "By", value: .data.actor.email} else empty end ] ) }
   elif .type == "notification.test" then
     { icon: "✅",
       title: "Test notification from lnk.by",

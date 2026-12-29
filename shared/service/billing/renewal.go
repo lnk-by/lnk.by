@@ -15,6 +15,7 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/service/referral"
 )
 
@@ -88,6 +89,7 @@ func RenewDue(ctx context.Context, now time.Time) (int, error) {
 			slog.Warn("billing renewal commit failed", "subscription", sub.ID, "error", err)
 			continue
 		}
+		orgchange.Changed(sub.OrgID) // renewed, past due or ended: re-check its alerts (docs/INBOX.md)
 		n++
 	}
 }

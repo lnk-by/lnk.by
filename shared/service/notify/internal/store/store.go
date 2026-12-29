@@ -221,6 +221,8 @@ func DeleteOrg(ctx context.Context, orgID uuid.UUID) error {
 			`DELETE FROM notify.delivery WHERE org_id = $1`,
 			`DELETE FROM notify.outbox WHERE org_id = $1`,
 			`DELETE FROM notify.subscription WHERE org_id = $1`,
+			`DELETE FROM notify.inbox_item WHERE org_id = $1`,
+			`DELETE FROM notify.alert WHERE org_id = $1`,
 		} {
 			if _, err := tx.Exec(ctx, sql, orgID); err != nil {
 				return err
@@ -277,11 +279,16 @@ type OutboxRow struct {
 	CreatedAt time.Time // set by the database
 }
 
+// InboxEventType is delivered to the organization's inbox whether or not a subscription listens to it
+// (docs/INBOX.md).
+const InboxEventType = "system.alert"
+
 // insertOutboxSQL writes an event only when someone listens: an enabled subscription of the organization
-// to its type, or a page's own relay. A pending duplicate (same dedupe key) is dropped.
+// to its type, a page's own relay, or the inbox (system.alert). A pending duplicate (same dedupe key) is
+// dropped.
 const insertOutboxSQL = `INSERT INTO notify.outbox (id, org_id, type, payload, relay, dedupe_key)
 	SELECT $1::uuid, $2::uuid, $3::text, $4::jsonb, $5::jsonb, NULLIF($6::text, '')
-	WHERE $5::jsonb IS NOT NULL OR EXISTS (SELECT 1 FROM notify.subscription s WHERE s.org_id = $2::uuid AND s.enabled AND $3::text = ANY(s.event_types))
+	WHERE $5::jsonb IS NOT NULL OR $3::text = '` + InboxEventType + `' OR EXISTS (SELECT 1 FROM notify.subscription s WHERE s.org_id = $2::uuid AND s.enabled AND $3::text = ANY(s.event_types))
 	ON CONFLICT (dedupe_key) DO NOTHING`
 
 // OutboxStmt is the insert of r, to run in a caller's batch or transaction.

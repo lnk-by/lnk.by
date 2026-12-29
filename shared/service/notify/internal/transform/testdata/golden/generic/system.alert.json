@@ -1,0 +1,24 @@
+{
+  "data": {
+    "alertId": "9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f",
+    "audience": "admins",
+    "body": "Creating more is refused until you upgrade or free some up.",
+    "key": "usage.full",
+    "link": "/plan",
+    "params": {
+      "limit": 25,
+      "meter": "maxShortURLs",
+      "used": 25
+    },
+    "severity": "problem",
+    "subject": "maxShortURLs",
+    "title": "Short links: 25 of 25 used",
+    "url": "https://app.lnk.by/plan"
+  },
+  "id": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/alerts/usage.full",
+  "specVersion": "1.0",
+  "time": "2026-12-20T13:00:00Z",
+  "type": "system.alert"
+}

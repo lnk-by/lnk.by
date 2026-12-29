@@ -15,6 +15,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/membership"
 	"github.com/lnk.by/shared/service/organization"
+	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/service/sealedcontext"
 	"github.com/lnk.by/shared/service/settings"
 )
@@ -110,6 +111,7 @@ func Accept(ctx context.Context, token string, acceptor uuid.UUID, acceptorEmail
 	if err := tx.Commit(ctx); err != nil {
 		return uuid.Nil, fmt.Errorf("failed to commit invitation acceptance: %w", err)
 	}
+	orgchange.Changed(orgID) // a seat more: re-check the organization's alerts (docs/INBOX.md)
 	return orgID, nil
 }
 

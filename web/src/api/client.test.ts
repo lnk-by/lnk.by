@@ -126,6 +126,22 @@ describe("statsTotals", () => {
   });
 });
 
+describe("list scope", () => {
+  it("asks for every organization only when told to, on the lists and the Links totals", async () => {
+    const urls = stubFetch();
+    await api.listCampaigns();
+    await api.listCampaigns(true);
+    await api.listShortURLs(true);
+    await api.listPages(true);
+    await api.listRouters(true);
+    await api.statsTotals();
+    await api.statsTotals(true);
+    const want = ["/campaigns", "/campaigns?scope=all", "/shorturls?scope=all", "/landingpages?scope=all", "/routers?scope=all", "/stats/totals", "/stats/totals?platform=1"];
+    expect(urls).toHaveLength(want.length);
+    urls.forEach((u, i) => expect(u.endsWith(want[i]), `${u} ends with ${want[i]}`).toBe(true));
+  });
+});
+
 describe("resyncReferrals", () => {
   it("POSTs the re-sync and returns its counts", async () => {
     const calls: { url: string; method?: string }[] = [];

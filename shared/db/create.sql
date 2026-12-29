@@ -951,6 +951,76 @@ CREATE INDEX IF NOT EXISTS idx_notify_delivery_subscription ON notify.delivery (
 CREATE INDEX IF NOT EXISTS idx_notify_delivery_event ON notify.delivery (event_id);
 CREATE INDEX IF NOT EXISTS idx_notify_delivery_created ON notify.delivery (created_at);
 
+-- Inbox and system alerts (migration 0063, docs/INBOX.md): part of schema notify, owned by shared/service/notify.
+--   alert       one row per organization × alert key × subject: open or resolved (dedup, resolve, cool-down)
+--   inbox_item  what a user sees under the bell: from system.alert events (built-in "inbox" delivery) or a
+--               superadmin announcement; addressed to an organization's admins, members, one user, or everyone
+--   inbox_read  per-user read state
+--   inbox_mute  alert types a user muted for themselves
+CREATE TABLE IF NOT EXISTS notify.alert (
+	id          UUID PRIMARY KEY,
+	org_id      UUID         NOT NULL,              -- no FK (module boundary); notify.DeleteOrg cleans up
+	key         VARCHAR(64)  NOT NULL,              -- the rule, e.g. router.dead_target
+	subject     VARCHAR(128) NOT NULL DEFAULT '',   -- what it is about: a router id, a link key, a meter; '' = the organization
+	severity    VARCHAR(8)   NOT NULL,
+	audience    VARCHAR(16)  NOT NULL,
+	user_id     UUID,                               -- audience = user | user_admins
+	title       TEXT         NOT NULL,
+	body        TEXT         NOT NULL DEFAULT '',
+	link        TEXT         NOT NULL DEFAULT '',   -- an in-app route to the fix
+	params      JSONB        NOT NULL DEFAULT '{}', -- the message's parameters (the web translates from them)
+	raised_at   TIMESTAMPTZ  NOT NULL,              -- when it was (last) raised with a notification
+	seen_at     TIMESTAMPTZ  NOT NULL,              -- the last rule run that found the condition
+	resolved_at TIMESTAMPTZ,                        -- NULL = open
+	CONSTRAINT alert_severity_check CHECK (severity IN ('info', 'warning', 'problem')),
+	CONSTRAINT alert_audience_check CHECK (audience IN ('admins', 'members', 'user', 'user_admins')),
+	CONSTRAINT alert_user_check CHECK ((audience IN ('user', 'user_admins')) = (user_id IS NOT NULL)),
+	CONSTRAINT alert_unique UNIQUE (org_id, key, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_notify_alert_key ON notify.alert (key);
+
+CREATE TABLE IF NOT EXISTS notify.inbox_item (
+	id          UUID PRIMARY KEY,
+	org_id      UUID,                               -- NULL = platform-wide (an announcement to everyone)
+	audience    VARCHAR(16)  NOT NULL,
+	user_id     UUID,                               -- audience = user | user_admins
+	severity    VARCHAR(8)   NOT NULL,
+	title       VARCHAR(200) NOT NULL,
+	body        TEXT         NOT NULL DEFAULT '',
+	link        TEXT         NOT NULL DEFAULT '',
+	source      VARCHAR(64)  NOT NULL,              -- the alert key, or 'announcement'
+	params      JSONB        NOT NULL DEFAULT '{}',
+	alert_id    UUID,                               -- the alert this item reports
+	event_id    UUID UNIQUE,                        -- the system.alert event it came from (a re-dispatch adds nothing)
+	created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	resolved_at TIMESTAMPTZ,                        -- the alert cleared
+	CONSTRAINT inbox_item_severity_check CHECK (severity IN ('info', 'warning', 'problem')),
+	CONSTRAINT inbox_item_audience_check CHECK (audience IN ('admins', 'members', 'user', 'user_admins', 'everyone')),
+	CONSTRAINT inbox_item_user_check CHECK ((audience IN ('user', 'user_admins')) = (user_id IS NOT NULL)),
+	-- only announcements have no organization, and only they and personal items may lack one (0065)
+	CONSTRAINT inbox_item_org_check CHECK ((audience <> 'everyone' OR org_id IS NULL) AND (audience IN ('everyone', 'user') OR org_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_notify_inbox_item_org ON notify.inbox_item (org_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notify_inbox_item_user ON notify.inbox_item (user_id, created_at DESC) WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notify_inbox_item_everyone ON notify.inbox_item (created_at DESC) WHERE org_id IS NULL;
+CREATE INDEX IF NOT EXISTS idx_notify_inbox_item_alert ON notify.inbox_item (alert_id) WHERE alert_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notify_inbox_item_created ON notify.inbox_item (created_at);
+
+CREATE TABLE IF NOT EXISTS notify.inbox_read (
+	item_id UUID        NOT NULL REFERENCES notify.inbox_item (id) ON DELETE CASCADE,
+	user_id UUID        NOT NULL,
+	read_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (item_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_notify_inbox_read_user ON notify.inbox_read (user_id);
+
+CREATE TABLE IF NOT EXISTS notify.inbox_mute (
+	user_id    UUID        NOT NULL,
+	key        VARCHAR(64) NOT NULL,                -- an alert key (inbox_item.source)
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (user_id, key)
+);
+
 -- Every submission of a form page (docs/NOTIFICATIONS.md, "Form submissions"). No IP address is kept.
 CREATE TABLE IF NOT EXISTS form_submission (
 	id              UUID PRIMARY KEY,
@@ -1328,3 +1398,48 @@ CREATE TABLE IF NOT EXISTS referral_contest_entry (
 	PRIMARY KEY (contest_id, org_id)
 );
 CREATE INDEX IF NOT EXISTS idx_referral_contest_entry_org ON referral_contest_entry (org_id);
+
+-- Requests (migration 0065, docs/REQUESTS.md), owned by shared/service/requests.
+--   request          one request: type, who decides, status, the type's payload and what Approve did
+--   request_comment  its thread: comments of both sides, the decision note, system notes
+CREATE TABLE IF NOT EXISTS request (
+	id           UUID PRIMARY KEY,
+	org_id       UUID REFERENCES organization(id) ON DELETE CASCADE, -- NULL only for an appeal of a blocked account
+	type         VARCHAR(32)  NOT NULL,              -- more_capacity | custom_plan | blocked_appeal | …
+	decider      VARCHAR(16)  NOT NULL,              -- org_admins | superadmins
+	status       VARCHAR(16)  NOT NULL DEFAULT 'pending',
+	requester_id UUID REFERENCES customer(id) ON DELETE SET NULL,
+	title        VARCHAR(200) NOT NULL,              -- a one-line summary made by the type
+	payload      JSONB        NOT NULL DEFAULT '{}', -- the type's own shape
+	dedup_key    VARCHAR(300) NOT NULL DEFAULT '',   -- one pending request per requester × type × key
+	result       JSONB,                              -- what Approve did
+	parent_id    UUID REFERENCES request(id) ON DELETE SET NULL, -- forwarded from
+	decided_by   UUID REFERENCES customer(id) ON DELETE SET NULL,
+	decided_at   TIMESTAMPTZ,
+	expires_at   TIMESTAMPTZ,                        -- a pending request expires then
+	closed_at    TIMESTAMPTZ,                        -- approved, rejected, withdrawn or expired
+	created_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	updated_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	CONSTRAINT request_status_check CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn', 'expired')),
+	CONSTRAINT request_decider_check CHECK (decider IN ('org_admins', 'superadmins')),
+	CONSTRAINT request_org_check CHECK (org_id IS NOT NULL OR decider = 'superadmins'),
+	CONSTRAINT request_closed_check CHECK ((status = 'pending') = (closed_at IS NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_request_requester ON request (requester_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_request_org ON request (org_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_request_superadmins ON request (status, created_at DESC) WHERE decider = 'superadmins';
+CREATE INDEX IF NOT EXISTS idx_request_expires ON request (expires_at) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_request_closed ON request (closed_at) WHERE closed_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_request_parent ON request (parent_id) WHERE parent_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS request_comment (
+	id         UUID PRIMARY KEY,
+	request_id UUID        NOT NULL REFERENCES request(id) ON DELETE CASCADE,
+	author_id  UUID REFERENCES customer(id) ON DELETE SET NULL, -- NULL = the system (or a deleted user)
+	kind       VARCHAR(16) NOT NULL DEFAULT 'comment',
+	body       TEXT        NOT NULL,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	CONSTRAINT request_comment_kind_check CHECK (kind IN ('comment', 'decision', 'system')),
+	CONSTRAINT request_comment_body_check CHECK (char_length(body) BETWEEN 1 AND 2000)
+);
+CREATE INDEX IF NOT EXISTS idx_request_comment_request ON request_comment (request_id, created_at);

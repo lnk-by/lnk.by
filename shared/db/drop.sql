@@ -2,6 +2,8 @@ DROP TABLE IF EXISTS blocked_event;
 DROP TABLE IF EXISTS fraud_daily; -- replaced by blocked_event (0061); still dropped for databases from before it
 DROP TABLE IF EXISTS referral_contest_entry;
 DROP TABLE IF EXISTS referral_contest;
+DROP TABLE IF EXISTS request_comment;
+DROP TABLE IF EXISTS request;
 DROP TABLE IF EXISTS referral_config;
 DROP TABLE IF EXISTS referral_link;
 DROP TABLE IF EXISTS referral;

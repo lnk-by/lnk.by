@@ -24,10 +24,13 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
+	"github.com/lnk.by/shared/service/alerts"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/notify"
+	"github.com/lnk.by/shared/service/orgchange"
+	"github.com/lnk.by/shared/service/requests"
 	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
@@ -205,6 +208,25 @@ func run() error {
 		go billing.RunRenewalLoop(context.Background(), every)
 	}
 
+	// Rule-based system alerts into the inbox and to system.alert subscriptions (docs/INBOX.md).
+	// ALERTS_INTERVAL: a Go duration (default 15m); "0" or "off" disables both. Besides the periodic run, a
+	// user's action re-checks its organization within seconds (orgchange → alerts.Touch, debounced).
+	// TODO(aws): not scheduled on AWS yet — see docs/AWS_TODO.md.
+	if every, err := alertsInterval(os.Getenv("ALERTS_INTERVAL")); err != nil {
+		return err
+	} else if every > 0 {
+		go alerts.RunLoop(context.Background(), every)
+		orgchange.Handle(alerts.Touch)
+	}
+
+	// Requests with threads: expire pending requests after 30 days, delete closed ones after a year
+	// (docs/REQUESTS.md). REQUESTS_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
+	if every, err := loopInterval("REQUESTS_INTERVAL", os.Getenv("REQUESTS_INTERVAL"), time.Hour, "1h"); err != nil {
+		return err
+	} else if every > 0 {
+		go requests.RunLoop(context.Background(), every)
+	}
+
 	// Re-capture the automatic link previews that are due (docs/LINK_PREVIEW.md, "Automatic refresh").
 	// PREVIEW_REFRESH_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
 	// PREVIEW_REFRESH_BATCH: links fetched per run (default 50).
@@ -287,6 +309,14 @@ func previewRefreshBatch(v string) (int, error) {
 }
 
 // loopInterval parses a background loop's interval env var: empty means def, "0"/"off" disabled.
+// defaultAlertsInterval is ALERTS_INTERVAL's default: the periodic run catches what no action touches
+// (time passing: links and tokens about to expire, clicks used up, failed renewals).
+const defaultAlertsInterval = 15 * time.Minute
+
+func alertsInterval(v string) (time.Duration, error) {
+	return loopInterval("ALERTS_INTERVAL", v, defaultAlertsInterval, "15m")
+}
+
 func loopInterval(name, v string, def time.Duration, example string) (time.Duration, error) {
 	switch v {
 	case "":

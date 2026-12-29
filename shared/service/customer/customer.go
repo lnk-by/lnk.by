@@ -170,3 +170,18 @@ var (
 	DeleteSQL   service.DeleteSQL[*Customer]   = "DELETE FROM customer WHERE id = $1 AND ($2::uuid IS NULL OR id = $2)"
 	ListSQL     service.ListSQL[*Customer]     = "SELECT id, email, name, status, created_at, updated_at FROM customer WHERE status = 'active' AND ($1::uuid IS NULL OR id = $1) OFFSET $2 LIMIT $3"
 )
+
+// ReactivateTx turns a blocked account active again inside the caller's transaction (an approved appeal,
+// docs/REQUESTS.md) and resets its flagged-attempt counter, so the next flagged URL doesn't re-block it at
+// once. ErrNotFound when the account isn't blocked.
+func ReactivateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	tag, err := tx.Exec(ctx, "UPDATE customer SET status = $2, status_note = '', blocked_attempts = 0 WHERE id = $1 AND status = $3",
+		id, utils.StatusActive, utils.StatusBlocked)
+	if err != nil {
+		return fmt.Errorf("failed to reactivate the account: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("%w: blocked account %v", service.ErrNotFound, id)
+	}
+	return nil
+}

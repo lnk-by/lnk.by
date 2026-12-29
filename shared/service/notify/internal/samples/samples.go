@@ -32,6 +32,23 @@ var byType = map[string]string{
 {"key":"spring","shortUrl":"https://lnk.by/spring","target":"https://example.com/sale","time":"2026-12-20T12:00:03Z","country":"DE","device":"mobile","os":"ios","browser":"Safari","qr":"flyer","utmSource":"newsletter"},
 {"key":"spring","shortUrl":"https://lnk.by/spring","target":"https://example.com/sale","time":"2026-12-20T12:00:41Z","country":"US","device":"desktop","os":"windows","browser":"Chrome","referrer":"news.ycombinator.com"}]}}`,
 
+	"system.alert": `{"id":"8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e","type":"system.alert","specVersion":"1.0","time":"2026-12-20T13:00:00Z","orgId":"` + orgID + `","source":"/alerts/usage.full",
+"data":{"alertId":"9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f","key":"usage.full","subject":"maxShortURLs","severity":"problem","audience":"admins",
+"title":"Short links: 25 of 25 used","body":"Creating more is refused until you upgrade or free some up.","link":"/plan","url":"https://app.lnk.by/plan",
+"params":{"meter":"maxShortURLs","used":25,"limit":25}}}`,
+
+	"request.created": `{"id":"c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f","type":"request.created","specVersion":"1.0","time":"2026-12-20T15:00:00Z","orgId":"` + orgID + `","source":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+"data":{"request":{"id":"d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","type":"more_capacity","status":"pending","title":"More short links: +100","link":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","url":"https://app.lnk.by/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60"},
+"actor":{"id":"4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a","email":"maria@example.com","name":"Maria"},"comment":"The spring campaign needs another 100 links."}}`,
+
+	"request.commented": `{"id":"e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a6b","type":"request.commented","specVersion":"1.0","time":"2026-12-20T15:10:00Z","orgId":"` + orgID + `","source":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+"data":{"request":{"id":"d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","type":"more_capacity","status":"pending","title":"More short links: +100","link":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","url":"https://app.lnk.by/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60"},
+"actor":{"id":"5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8c","email":"admin@example.com","name":"Alex"},"comment":"Would 50 do for now?"}}`,
+
+	"request.decided": `{"id":"f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b7c","type":"request.decided","specVersion":"1.0","time":"2026-12-20T15:20:00Z","orgId":"` + orgID + `","source":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+"data":{"request":{"id":"d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","type":"more_capacity","status":"approved","title":"More short links: +100","link":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","url":"https://app.lnk.by/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60"},
+"actor":{"id":"5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8c","email":"admin@example.com","name":"Alex"},"comment":"Forwarded to lnk.by as a custom plan request."}}`,
+
 	"notification.test": `{"id":"7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d","type":"notification.test","specVersion":"1.0","time":"2026-12-20T12:00:00Z","orgId":"` + orgID + `","source":"/notifications",
 "data":{"message":"If you can read this, notifications from lnk.by reach this destination.","subscription":"Sales team"}}`,
 }

@@ -9,6 +9,7 @@ import { loadEntitlements } from "../lib/entitlements";
 import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
 import { LimitNudge } from "../components/LimitNudge";
 import { useUsage } from "../lib/useUsage";
+import { OrgCell, OrgScopeSwitch, useOrgScope } from "../components/OrgScope";
 import type { Campaign, Entitlements } from "../api/types";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 
@@ -19,11 +20,13 @@ function CampaignRow({
   links,
   onChanged,
   onDeleted,
+  orgNames,
 }: {
   c: Campaign;
   links: number;
   onChanged: (c: Campaign) => void;
   onDeleted: (id: string) => void;
+  orgNames?: ReadonlyMap<string, string>; // set in the all-organizations view: shows the Organization column
 }) {
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -87,6 +90,7 @@ function CampaignRow({
         )}
         {err && <div className="err" style={{ marginTop: 6 }}>{err}</div>}
       </td>
+      {orgNames && <td><OrgCell id={c.organizationId} names={orgNames} /></td>}
       <td><span className="clicks">{fmtNum(links)}</span></td>
       <td>
         <span className="muted" title={fmtDateTime(c.createdAt)}>
@@ -104,7 +108,7 @@ function CampaignRow({
             </>
           ) : (
             <>
-              <button className="iconbtn" onClick={() => navigate(`/?campaign=${c.id}`)}>{t("Links")}</button>
+              <button className="iconbtn" onClick={() => navigate(`/?campaign=${c.id}${orgNames ? "&scope=all" : ""}`)}>{t("Links")}</button>
               <button className="iconbtn key" onClick={() => navigate(`/campaigns/${c.id}`)}>{t("Analytics →")}</button>
               <button className="iconbtn" onClick={() => setEditing(true)}>{t("Rename")}</button>
               <button className="iconbtn" disabled={busy !== null} onClick={() => void del()}>
@@ -130,6 +134,8 @@ export default function Campaigns() {
   const [creating, setCreating] = useState(false);
   const usage = useUsage();
   const reloadUsage = usage.reload;
+  const scope = useOrgScope();
+  const { all, ready } = scope;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -137,8 +143,8 @@ export default function Campaigns() {
     try {
       await ensureActiveOrg();
       const [camps, links, e] = await Promise.all([
-        api.listCampaigns(),
-        api.listShortURLs(),
+        api.listCampaigns(all),
+        api.listShortURLs(all),
         loadEntitlements(),
       ]);
       setCampaigns(camps);
@@ -151,12 +157,12 @@ export default function Campaigns() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [all]);
 
   useEffect(() => {
-    if (isLoggedIn) void load();
-    else setLoading(false);
-  }, [isLoggedIn, load]);
+    if (!isLoggedIn) setLoading(false);
+    else if (ready) void load();
+  }, [isLoggedIn, ready, load]);
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -197,9 +203,11 @@ export default function Campaigns() {
           <h1>{t("Campaigns")}</h1>
           <div className="sub">{t("Group links to track them together.")}</div>
         </div>
+        <div className="right"><OrgScopeSwitch scope={scope} /></div>
       </div>
 
-      <UsageMeter field="maxCampaigns" state={usage} />
+      {/* the plan meter is the active organization's: not shown over every organization's list */}
+      {!all && <UsageMeter field="maxCampaigns" state={usage} />}
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
@@ -253,7 +261,7 @@ export default function Campaigns() {
             <div className="table-wrap">
               <table className="links">
                 <thead>
-                  <tr><th>{t("Campaign")}</th><th>{t("Links")}</th><th>{t("Created")}</th><th /></tr>
+                  <tr><th>{t("Campaign")}</th>{all && <th>{t("Organization")}</th>}<th>{t("Links")}</th><th>{t("Created")}</th><th /></tr>
                 </thead>
                 <tbody>
                   {visible.map((c) => (
@@ -261,6 +269,7 @@ export default function Campaigns() {
                       key={c.id}
                       c={c}
                       links={counts[c.id] ?? 0}
+                      orgNames={all ? scope.names : undefined}
                       onChanged={(u) => setCampaigns((prev) => prev.map((x) => (x.id === u.id ? u : x)))}
                       onDeleted={(id) => { setCampaigns((prev) => prev.filter((x) => x.id !== id)); reloadUsage(); }}
                     />

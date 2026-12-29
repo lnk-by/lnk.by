@@ -152,7 +152,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router := gin.New()
 	configureTrustedProxies(router)
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: isInternal}), gin.Recovery(), auditRequestMiddleware,
-		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router), pagePlacementMiddleware)
+		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router), pagePlacementMiddleware, orgChangeMiddleware)
 	router.RemoveExtraSlash = true
 
 	if os.Getenv("AUTH_MODE") == "dev" {
@@ -547,8 +547,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 	router.GET("/campaigns", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			list(c, campaign.ListSQL, authzOf(c).OrgScope())
+		if !requireActiveOrg(c) {
+			return
+		}
+		if scope, ok := listScope(c); ok {
+			list(c, campaign.ListSQL, scope)
 		}
 	})
 	router.GET("/campaigns/:id", func(c *gin.Context) {
@@ -676,8 +679,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		})
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			list(c, shorturl.ListSQL, authzOf(c).OrgScope())
+		if !requireActiveOrg(c) {
+			return
+		}
+		if scope, ok := listScope(c); ok {
+			list(c, shorturl.ListSQL, scope)
 		}
 	})
 	router.GET("/shorturls/:id", func(c *gin.Context) {
@@ -808,7 +814,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		listAndTransform(c, landingpage.ListSQL, authzOf(c).OrgScope(), withPageURL)
+		if scope, ok := listScope(c); ok {
+			listAndTransform(c, landingpage.ListSQL, scope, withPageURL)
+		}
 	})
 	router.GET("/landingpages/:id", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
@@ -1063,6 +1071,10 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 
 	// Notifications: webhooks and chat tools per organization (docs/NOTIFICATIONS.md).
 	registerNotificationRoutes(router)
+	// The in-app inbox: system alerts and announcements (docs/INBOX.md).
+	registerInboxRoutes(router)
+	// Requests with threads: more capacity, custom plans, appeals (docs/REQUESTS.md).
+	registerRequestRoutes(router)
 
 	router.GET("/go/:id", redirect)
 	// A landing page behind a password, after the link's unlock (private_pages.go).
@@ -1133,8 +1145,9 @@ func authzMiddleware(c *gin.Context) {
 		return
 	}
 	setAuditActor(c, ac)
-	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it.
-	if ac.AccountBlocked() {
+	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it. The one
+	// exception: a blocked account may use the requests routes to appeal (docs/REQUESTS.md).
+	if ac.AccountBlocked() && !blockedAccountAllowed(c, ac.CustomerStatus) {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "account " + string(ac.CustomerStatus), "note": ac.StatusNote})
 		return
 	}
@@ -2267,7 +2280,11 @@ func createRouter(c *gin.Context) {
 }
 
 func listRouters(c *gin.Context) {
-	routers, err := routersvc.ListRouters(c.Request.Context(), authzOf(c).OrgScope())
+	scope, ok := listScope(c)
+	if !ok {
+		return
+	}
+	routers, err := routersvc.ListRouters(c.Request.Context(), scope)
 	respond(c, http.StatusOK, routers, err)
 }
 

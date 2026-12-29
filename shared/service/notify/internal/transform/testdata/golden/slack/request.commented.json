@@ -1,0 +1,41 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "💬 *New comment on: More short links: +100*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "text": {
+        "text": "Would 50 do for now?",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Type*\nmore_capacity",
+          "type": "mrkdwn"
+        },
+        {
+          "text": "*By*\nadmin@example.com",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "<https://app.lnk.by/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60|https://app.lnk.by/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60>",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "💬 New comment on: More short links: +100"
+}

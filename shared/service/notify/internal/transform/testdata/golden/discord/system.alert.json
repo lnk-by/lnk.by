@@ -1,0 +1,22 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "description": "Creating more is refused until you upgrade or free some up.",
+      "fields": [
+        {
+          "inline": false,
+          "name": "Severity",
+          "value": "problem"
+        }
+      ],
+      "timestamp": "2026-12-20T13:00:00Z",
+      "title": "🛑 Short links: 25 of 25 used",
+      "url": "https://app.lnk.by/plan"
+    }
+  ],
+  "username": "lnk.by"
+}

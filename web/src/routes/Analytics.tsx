@@ -61,17 +61,15 @@ export default function Analytics() {
     try {
       setShortBase(await getShortUrlBase().catch(() => ""));
       const [list, camps] = await Promise.all([api.listShortURLs(), api.listCampaigns().catch(() => [])]);
-      // a superadmin's lists span every org; the org view shows the active org's own
-      const mine = <T extends { organizationId: string | null }>(xs: T[]) =>
-        access.superadmin ? xs.filter((x) => x.organizationId === access.orgId) : xs;
-      setLinks(mine(list));
-      setCampaigns(mine(camps));
+      // the active org's (a superadmin's too: the lists are the active org's unless asked for every org's)
+      setLinks(list);
+      setCampaigns(camps);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Failed to load analytics."));
     } finally {
       setLoading(false);
     }
-  }, [access.superadmin, access.orgId]);
+  }, []);
 
   useEffect(() => {
     if (!isLoggedIn) setLoading(false);
