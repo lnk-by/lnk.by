@@ -1,10 +1,11 @@
 // Superadmin: the Referral bonus — the formula with its live value check, and every referral.
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import ReferralBonusEditor from "../components/ReferralBonusEditor";
 import ReferralAdminList from "../components/ReferralAdminList";
 import { t } from "../lib/i18n";
+import { rich } from "../lib/rich";
 
 export default function AdminReferrals() {
   const [params, setParams] = useSearchParams();
@@ -24,6 +25,8 @@ export default function AdminReferrals() {
         <div>
           <h1>{t("Referral bonus")}</h1>
           <div className="sub">{t("What a friend who subscribes earns the organization that invited them, and every referral.")}</div>
+          <div className="sub">{rich(t("Platform settings for every customer. Your own referral link and invitations are on {page} (avatar menu)."),
+            { page: <Link to="/referrals">{t("your Referral bonus page")}</Link> })}</div>
         </div>
       </div>
       <div className="tabs" role="tablist">

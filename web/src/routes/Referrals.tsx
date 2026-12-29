@@ -1,6 +1,7 @@
 // The user's "Referral bonus" page (docs/REFERRALS.md, "UI"): the terms, the bonus organization's standing,
 // the personal referral link, invitations by email and the list of referrals.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { useConfirm } from "../components/Confirm";
@@ -180,6 +181,13 @@ export default function Referrals() {
       </div>
     </div>
   );
+  // the other kind of invitation, for a user who came here by mistake
+  const teammates = (
+    <div className="muted" style={{ fontSize: 13 }}>
+      {rich(t("Want a teammate to work in your organization instead? Invite them on {page}: no bonus, but they see and edit your links."),
+        { page: <Link to="/organizations">{t("Organizations")}</Link> })}
+    </div>
+  );
 
   if (!isLoggedIn) {
     return (
@@ -229,6 +237,10 @@ export default function Referrals() {
       </div>
 
       <div className="card pad" style={{ marginBottom: 16, display: "grid", gap: 14 }}>
+        <div style={{ display: "grid", gap: 4, fontSize: 14 }}>
+          <div>{t("A friend who follows your link or invitation signs up for their own lnk.by account and organization, and pays for their own plan. They don't join your organization and can't see your links.")}</div>
+          {teammates}
+        </div>
         <div>
           <div className="chart-head"><h2>{t("Your referral link")}</h2></div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -240,7 +252,7 @@ export default function Referrals() {
 
         {orgs.length > 0 ? (
           <label className="field-row" style={{ justifyContent: "flex-start" }}>
-            <span>{t("The bonus goes to")}</span>
+            <span title={t("Your friend's subscription adds capacity to this organization of yours; it doesn't invite them into it.")}>{t("Your organization that earns the bonus")}</span>
             <select value={orgId} onChange={(e) => void changeOrg(e.target.value)}>
               {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select>

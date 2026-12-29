@@ -497,6 +497,9 @@ Superadmin:
   incl. the review queue, Approve, Revoke, "End hold now (test)", "Run referral job now").
 - **Superadmin → Organizations → 🎁 Grants**: an organization's grants (referral, milestone, comps), add a
   comp, end a comp.
+- **Which invitation is which**: the Referral bonus page says the friend gets their own account and organization (not
+  a seat in yours) and links to Organizations for teammates; the Organizations invite form says it adds a teammate
+  and, while the program is on, links to Referral bonus; the superadmin page links to the personal page.
 - Not built: a QR code for the referral link and a "need more links?" hint on limit errors.
 
 ## Notifications and audit
