@@ -1487,7 +1487,7 @@
   "Problem": "Проблема",
   "Problems": "Проблемы",
   "Problems, approaching limits and billing notices for your organization.": "Проблемы, приближающиеся лимиты и уведомления об оплате для вашей организации.",
-  "Problems, approaching limits and billing notices, checked every hour. Each one links to where you can fix it; a fixed problem is marked resolved by itself.": "Проблемы, приближающиеся лимиты и уведомления об оплате; проверяются каждый час. Каждое ведёт туда, где это можно исправить; исправленная проблема сама отмечается как решённая.",
+  "Problems, approaching limits and billing notices, checked right after your changes and every 15 minutes. Each one links to where you can fix it; a fixed problem is marked resolved by itself.": "Проблемы, приближающиеся лимиты и уведомления об оплате; проверяются сразу после ваших изменений и каждые 15 минут. Каждое ведёт туда, где это можно исправить; исправленная проблема сама отмечается как решённая.",
   "Profile": "Профиль",
   "Program": "Программа",
   "Promo code {code}": "Промокод {code}",

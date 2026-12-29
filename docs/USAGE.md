@@ -44,7 +44,7 @@ free by inviting friends** (the Referral bonus).
 
 ## Alerts at 80 % and 100 %
 
-The hourly alert job (docs/INBOX.md) checks every active organization's meters with the same counts
+The alert job (docs/INBOX.md: every 15 minutes, and right after an action changed the organization) checks every active organization's meters with the same counts
 (`usage.ForOrg`) and raises, for the organization's **admins**:
 
 - `usage.high` (warning) when a meter is at 80–99 % of its limit: "Short links: 20 of 25 used";

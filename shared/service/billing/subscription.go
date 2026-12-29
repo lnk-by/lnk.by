@@ -18,6 +18,7 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/referral"
 )
@@ -470,6 +471,7 @@ type CheckoutResult struct {
 // charges the saved payment method for the prorated difference; a downgrade (and annual → monthly) is
 // scheduled for the end of the period; anything costing 0 now applies at once.
 func Checkout(ctx context.Context, in CheckoutInput, now time.Time) (CheckoutResult, error) {
+	defer orgchange.Changed(in.OrgID) // re-check the alerts (docs/INBOX.md); harmless when nothing changed
 	pv, err := PreviewChange(ctx, &in.OrgID, in.Plan, in.Currency, in.Period, now)
 	if err != nil {
 		return CheckoutResult{}, err
@@ -637,6 +639,8 @@ func referralPaid(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, pid *uuid.UUI
 // is no longer pending is left alone.
 func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 	defer referral.FlushNotices(ctx)
+	var org uuid.UUID
+	defer func() { orgchange.Changed(org) }() // after the commit: re-check the alerts (docs/INBOX.md)
 	return withTx(ctx, func(tx pgx.Tx) error {
 		p, err := scanPayment(tx.QueryRow(ctx, "SELECT "+paymentCols+" FROM payment WHERE id = $1 FOR UPDATE", ev.PaymentID))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -645,6 +649,7 @@ func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 		if err != nil {
 			return err
 		}
+		org = p.OrgID
 		if p.Status != "pending" {
 			return nil
 		}
@@ -803,6 +808,7 @@ func loadSubscriptionByID(ctx context.Context, q querier, id uuid.UUID) (*Subscr
 
 // Cancel stops renewal: the organization keeps its plan until the end of the period, then moves to Free.
 func Cancel(ctx context.Context, orgID uuid.UUID) (*Subscription, error) {
+	defer orgchange.Changed(orgID)
 	err := withTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "UPDATE subscription SET cancel_at_end = true, pending_plan = NULL, pending_period = NULL WHERE org_id = $1 AND status IN ('active', 'past_due')", orgID)
 		if err != nil {
@@ -821,6 +827,7 @@ func Cancel(ctx context.Context, orgID uuid.UUID) (*Subscription, error) {
 
 // Resume undoes Cancel and any scheduled plan change.
 func Resume(ctx context.Context, orgID uuid.UUID) (*Subscription, error) {
+	defer orgchange.Changed(orgID)
 	err := withTx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, "UPDATE subscription SET cancel_at_end = false, pending_plan = NULL, pending_period = NULL WHERE org_id = $1 AND status IN ('active', 'past_due')", orgID)
 		if err != nil {

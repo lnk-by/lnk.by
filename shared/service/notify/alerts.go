@@ -84,6 +84,22 @@ type SyncResult struct {
 // the key's conditions, every organization): new ones are raised, open ones not in current are resolved.
 // Runs of the same key are serialized, so several servers may run the rules.
 func SyncAlerts(ctx context.Context, now time.Time, key string, current []Alert) (SyncResult, error) {
+	return syncKey(ctx, now, nil, key, current)
+}
+
+// SyncOrgAlerts is SyncAlerts for one organization: current is the complete set of the key's conditions of
+// org, and only org's stored alerts are raised, refreshed or resolved — other organizations' alerts of the
+// key are left alone. The instant re-check after a user's action uses it (alerts.Touch, docs/INBOX.md); it
+// takes the same per-key lock as SyncAlerts, so it never races the periodic run.
+func SyncOrgAlerts(ctx context.Context, now time.Time, org uuid.UUID, key string, current []Alert) (SyncResult, error) {
+	if org == uuid.Nil {
+		return SyncResult{}, fmt.Errorf("alert sync of %q: organization required", key)
+	}
+	return syncKey(ctx, now, &org, key, current)
+}
+
+// syncKey syncs key's alerts of org (nil: every organization).
+func syncKey(ctx context.Context, now time.Time, org *uuid.UUID, key string, current []Alert) (SyncResult, error) {
 	var res SyncResult
 	now = now.UTC().Truncate(time.Millisecond)
 	type id struct {
@@ -99,6 +115,9 @@ func SyncAlerts(ctx context.Context, now time.Time, key string, current []Alert)
 		if err := a.validate(); err != nil {
 			return res, err
 		}
+		if org != nil && a.OrgID != *org {
+			return res, fmt.Errorf("alert %s of organization %s given to the sync of organization %s", key, a.OrgID, *org)
+		}
 		if _, dup := want[id{a.OrgID, a.Subject}]; !dup {
 			want[id{a.OrgID, a.Subject}] = a
 		}
@@ -107,7 +126,7 @@ func SyncAlerts(ctx context.Context, now time.Time, key string, current []Alert)
 		if err := store.LockAlertKey(ctx, tx, key); err != nil {
 			return err
 		}
-		stored, err := store.AlertsOfKey(ctx, tx, key)
+		stored, err := store.AlertsOfOrgKey(ctx, tx, org, key)
 		if err != nil {
 			return err
 		}

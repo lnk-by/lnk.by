@@ -19,6 +19,7 @@ import (
 	"github.com/lnk.by/shared/payment"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/service/referral"
 )
 
@@ -91,6 +92,11 @@ func Refund(ctx context.Context, in RefundInput) (RefundResult, error) {
 		amount   int64
 		replayed bool
 	)
+	defer func() {
+		if orig != nil { // the refund's referral bonus and a cancelled subscription change the limits
+			orgchange.Changed(orig.OrgID)
+		}
+	}()
 	err := withTx(ctx, func(tx pgx.Tx) error {
 		var err error
 		orig, err = scanPayment(tx.QueryRow(ctx, "SELECT "+paymentCols+" FROM payment WHERE id = $1 FOR UPDATE", in.PaymentID))

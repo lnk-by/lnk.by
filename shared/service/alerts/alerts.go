@@ -1,7 +1,8 @@
 // Package alerts holds the rule-based system alerts (docs/INBOX.md): deterministic checks over the
-// application's data, run periodically. Each rule reports the conditions it finds now; notify.SyncAlerts
-// turns them into alerts (dedup, resolve, cool-down) delivered to the inbox and to subscriptions of
-// system.alert.
+// application's data, run periodically (RunLoop) and for one organization right after a user's action
+// changed it (Touch → RunOrg). Each rule reports the conditions it finds now; notify.SyncAlerts (and
+// notify.SyncOrgAlerts for one organization) turns them into alerts (dedup, resolve, cool-down) delivered to
+// the inbox and to subscriptions of system.alert.
 package alerts
 
 import (
@@ -18,13 +19,14 @@ import (
 	"github.com/lnk.by/shared/service/notify"
 )
 
-// Rule checks one area. Eval returns the conditions of the keys the rule owns; every owned key is synced
-// after a successful run (a key with no conditions resolves its open alerts). A failed run syncs
-// nothing, so a broken rule never resolves alerts by mistake.
+// Rule checks one area. Eval returns the conditions of the keys the rule owns — of every active
+// organization when org is nil, else of that organization only; every owned key is synced after a
+// successful run (a key with no conditions resolves its open alerts, of org only when org is set). A
+// failed run syncs nothing, so a broken rule never resolves alerts by mistake.
 type Rule struct {
 	Name string
 	Keys []string
-	Eval func(ctx context.Context, now time.Time) ([]notify.Alert, error)
+	Eval func(ctx context.Context, now time.Time, org *uuid.UUID) ([]notify.Alert, error)
 }
 
 // Rules are the rules RunOnce runs, in order.
@@ -62,12 +64,26 @@ type Report struct {
 	Failed                           []string // rules that failed (logged)
 }
 
-// RunOnce runs every rule and syncs its keys. A failing rule is logged and skipped; the error joins them.
+// RunOnce runs every rule over every organization and syncs its keys. A failing rule is logged and
+// skipped; the error joins them.
 func RunOnce(ctx context.Context, now time.Time) (Report, error) {
+	return run(ctx, now, nil)
+}
+
+// RunOrg is RunOnce for one organization: the same rules, raising and resolving only that organization's
+// alerts (notify.SyncOrgAlerts), with the same events. Touch runs it after a user's action.
+func RunOrg(ctx context.Context, now time.Time, org uuid.UUID) (Report, error) {
+	if org == uuid.Nil {
+		return Report{}, errors.New("alerts: organization required")
+	}
+	return run(ctx, now, &org)
+}
+
+func run(ctx context.Context, now time.Time, org *uuid.UUID) (Report, error) {
 	var rep Report
 	var errs []error
 	for _, r := range Rules {
-		if err := runRule(ctx, r, now, &rep); err != nil {
+		if err := runRule(ctx, r, now, org, &rep); err != nil {
 			rep.Failed = append(rep.Failed, r.Name)
 			errs = append(errs, fmt.Errorf("%s: %w", r.Name, err))
 		}
@@ -75,8 +91,8 @@ func RunOnce(ctx context.Context, now time.Time) (Report, error) {
 	return rep, errors.Join(errs...)
 }
 
-func runRule(ctx context.Context, r Rule, now time.Time, rep *Report) error {
-	found, err := r.Eval(ctx, now)
+func runRule(ctx context.Context, r Rule, now time.Time, org *uuid.UUID, rep *Report) error {
+	found, err := r.Eval(ctx, now, org)
 	if err != nil {
 		return err
 	}
@@ -91,7 +107,12 @@ func runRule(ctx context.Context, r Rule, now time.Time, rep *Report) error {
 		byKey[a.Key] = append(byKey[a.Key], a)
 	}
 	for _, key := range r.Keys {
-		res, err := notify.SyncAlerts(ctx, now, key, byKey[key])
+		var res notify.SyncResult
+		if org == nil {
+			res, err = notify.SyncAlerts(ctx, now, key, byKey[key])
+		} else {
+			res, err = notify.SyncOrgAlerts(ctx, now, *org, key, byKey[key])
+		}
 		if err != nil {
 			return err
 		}
@@ -141,10 +162,11 @@ func query(ctx context.Context, sql string, args []any, scan func(pgx.Rows) erro
 	return rows.Err()
 }
 
-// activeOrgs lists the organizations that are checked (blocked/cancelled/deleted ones are not).
-func activeOrgs(ctx context.Context) ([]uuid.UUID, error) {
+// activeOrgs lists the organizations that are checked (blocked/cancelled/deleted ones are not): every
+// one, or only org when it is set (and active).
+func activeOrgs(ctx context.Context, org *uuid.UUID) ([]uuid.UUID, error) {
 	var out []uuid.UUID
-	err := query(ctx, `SELECT id FROM organization WHERE status = 'active' ORDER BY id`, nil, func(r pgx.Rows) error {
+	err := query(ctx, `SELECT id FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id = $1) ORDER BY id`, []any{org}, func(r pgx.Rows) error {
 		var id uuid.UUID
 		if err := r.Scan(&id); err != nil {
 			return err

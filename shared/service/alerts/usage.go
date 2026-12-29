@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/gofrs/uuid"
+
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/service/usage"
@@ -32,16 +34,16 @@ var meterNouns = map[string]string{
 //
 // One usage.ForOrg per organization (two queries each): fine at today's scale; a single grouped query
 // per meter would be the next step at many thousands of organizations.
-func usageAlerts(ctx context.Context, _ time.Time) ([]notify.Alert, error) {
-	orgs, err := activeOrgs(ctx)
+func usageAlerts(ctx context.Context, _ time.Time, org *uuid.UUID) ([]notify.Alert, error) {
+	orgs, err := activeOrgs(ctx, org)
 	if err != nil {
 		return nil, err
 	}
 	var out []notify.Alert
-	for _, org := range orgs {
-		u, err := usage.ForOrg(ctx, org, nil)
+	for _, id := range orgs {
+		u, err := usage.ForOrg(ctx, id, nil)
 		if err != nil {
-			return nil, fmt.Errorf("usage of %s: %w", org, err)
+			return nil, fmt.Errorf("usage of %s: %w", id, err)
 		}
 		for _, field := range usage.Fields() {
 			m, ok := u.Meters[field]
@@ -54,7 +56,7 @@ func usageAlerts(ctx context.Context, _ time.Time) ([]notify.Alert, error) {
 				noun = field
 			}
 			params := map[string]any{"meter": field, "used": m.Used, "limit": m.Limit, "pct": min(pct, 100)}
-			a := notify.Alert{OrgID: org, Subject: field, Audience: notify.AudienceAdmins, Link: "/plan", Params: params,
+			a := notify.Alert{OrgID: id, Subject: field, Audience: notify.AudienceAdmins, Link: "/plan", Params: params,
 				Title: fmt.Sprintf("%s: %d of %d used", noun, m.Used, m.Limit)}
 			switch {
 			case pct >= 100:

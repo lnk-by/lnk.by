@@ -20,7 +20,7 @@ const PreviewFailedRuns = 3
 
 // linkAlerts reports links out of clicks (their total limit, per link), links about to expire and link
 // previews that keep failing (one item per organization each).
-func linkAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
+func linkAlerts(ctx context.Context, now time.Time, orgScope *uuid.UUID) ([]notify.Alert, error) {
 	var out []notify.Alert
 
 	// total click limit used up: human clicks, as the redirect counts them (shorturl.RetrieveValidSQL)
@@ -29,7 +29,8 @@ func linkAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 		CROSS JOIN LATERAL (SELECT s.archived_clicks - s.archived_bot_clicks
 			+ (SELECT count(*) FROM click_event c WHERE c.key = s.key AND NOT c.bot) AS used) u
 		WHERE s.status = 'active' AND s.total_limit <> $1 AND s.valid_until > $2 AND u.used >= s.total_limit
-		ORDER BY s.key`, []any{noLimit, now}, func(r pgx.Rows) error {
+			AND ($3::uuid IS NULL OR s.organization_id = $3)
+		ORDER BY s.key`, []any{noLimit, now, orgScope}, func(r pgx.Rows) error {
 		var org uuid.UUID
 		var key string
 		var limit int
@@ -51,8 +52,8 @@ func linkAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 	// (plan 0): its links all expire after 30 days, so the alert would always be there and mean nothing.
 	err = query(ctx, `SELECT s.organization_id, count(*), array_agg(s.key ORDER BY s.valid_until, s.key), min(s.valid_until) FROM shorturl s
 		JOIN organization o ON o.id = s.organization_id AND o.status = 'active' AND o.plan <> 0
-		WHERE s.status = 'active' AND s.valid_until > $1 AND s.valid_until <= $2
-		GROUP BY s.organization_id`, []any{now, now.Add(Soon)}, func(r pgx.Rows) error {
+		WHERE s.status = 'active' AND s.valid_until > $1 AND s.valid_until <= $2 AND ($3::uuid IS NULL OR s.organization_id = $3)
+		GROUP BY s.organization_id`, []any{now, now.Add(Soon), orgScope}, func(r pgx.Rows) error {
 		var org uuid.UUID
 		var n int
 		var keys []string
@@ -80,8 +81,8 @@ func linkAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 	err = query(ctx, `SELECT s.organization_id, count(*), array_agg(s.key ORDER BY s.key) FROM link_preview p
 		JOIN shorturl s ON s.key = p.key AND s.status = 'active'
 		JOIN organization o ON o.id = s.organization_id AND o.status = 'active'
-		WHERE p.auto_refresh AND p.failed_runs >= $1
-		GROUP BY s.organization_id`, []any{PreviewFailedRuns}, func(r pgx.Rows) error {
+		WHERE p.auto_refresh AND p.failed_runs >= $1 AND ($2::uuid IS NULL OR s.organization_id = $2)
+		GROUP BY s.organization_id`, []any{PreviewFailedRuns, orgScope}, func(r pgx.Rows) error {
 		var org uuid.UUID
 		var n int
 		var keys []string
@@ -115,11 +116,11 @@ func sample(keys []string) string {
 }
 
 // tokenAlerts reports API tokens that expire within Soon, to their owner with the organization's admins in copy.
-func tokenAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
+func tokenAlerts(ctx context.Context, now time.Time, orgScope *uuid.UUID) ([]notify.Alert, error) {
 	var out []notify.Alert
 	err := query(ctx, `SELECT t.id, t.organization_id, t.customer_id, t.name, t.prefix, t.expires_at FROM api_token t
 		JOIN organization o ON o.id = t.organization_id AND o.status = 'active'
-		WHERE t.expires_at > $1 AND t.expires_at <= $2 ORDER BY t.id`, []any{now, now.Add(Soon)}, func(r pgx.Rows) error {
+		WHERE t.expires_at > $1 AND t.expires_at <= $2 AND ($3::uuid IS NULL OR t.organization_id = $3) ORDER BY t.id`, []any{now, now.Add(Soon), orgScope}, func(r pgx.Rows) error {
 		var id, org, owner uuid.UUID
 		var name, prefix string
 		var expires time.Time

@@ -18,6 +18,7 @@ import (
 
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/orgchange"
 )
 
 // MaxTermPeriods bounds a term (100 years of monthly payments).
@@ -104,6 +105,7 @@ func liveForTerm(ctx context.Context, tx pgx.Tx, orgID uuid.UUID) (*Subscription
 // follow-up plan). Callers gate it to superadmins. A term that ends with the current period stops the next
 // renewal; a past-due retry of a payment beyond the new term is not charged either.
 func SetTerm(ctx context.Context, orgID uuid.UUID, in TermInput, now time.Time) (*AdminSubscription, error) {
+	defer orgchange.Changed(orgID)
 	if in.TermPeriods < 1 || in.TermPeriods > MaxTermPeriods {
 		return nil, fmt.Errorf("%w: termPeriods must be between 1 and %d", service.ErrValidation, MaxTermPeriods)
 	}
@@ -154,6 +156,7 @@ func SetTerm(ctx context.Context, orgID uuid.UUID, in TermInput, now time.Time) 
 
 // RemoveTerm makes a fixed-term subscription open-ended again: it renews until cancelled.
 func RemoveTerm(ctx context.Context, orgID uuid.UUID) (*AdminSubscription, error) {
+	defer orgchange.Changed(orgID)
 	err := withTx(ctx, func(tx pgx.Tx) error {
 		sub, err := liveForTerm(ctx, tx, orgID)
 		if err != nil {

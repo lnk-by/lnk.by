@@ -13,12 +13,12 @@ import (
 
 // billingAlerts reports a past-due subscription, a subscription set to end at a period end within Soon,
 // and the last paid period of a fixed term ending within Soon (docs/BILLING.md).
-func billingAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
+func billingAlerts(ctx context.Context, now time.Time, orgScope *uuid.UUID) ([]notify.Alert, error) {
 	var out []notify.Alert
 	err := query(ctx, `SELECT s.org_id, s.status, s.cancel_at_end, s.period_end, s.next_retry_at,
 			s.term_periods IS NOT NULL AND s.periods_billed >= s.term_periods
 		FROM subscription s JOIN organization o ON o.id = s.org_id AND o.status = 'active'
-		WHERE s.status IN ('trialing', 'active', 'past_due') ORDER BY s.org_id`, nil, func(r pgx.Rows) error {
+		WHERE s.status IN ('trialing', 'active', 'past_due') AND ($1::uuid IS NULL OR s.org_id = $1) ORDER BY s.org_id`, []any{orgScope}, func(r pgx.Rows) error {
 		var org uuid.UUID
 		var status string
 		var cancelAtEnd, lastTermPeriod bool

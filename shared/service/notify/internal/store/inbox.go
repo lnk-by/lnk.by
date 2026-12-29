@@ -40,7 +40,12 @@ func LockAlertKey(ctx context.Context, tx pgx.Tx, key string) error {
 
 // AlertsOfKey returns every stored alert of a key.
 func AlertsOfKey(ctx context.Context, tx pgx.Tx, key string) ([]Alert, error) {
-	rows, err := tx.Query(ctx, `SELECT `+alertCols+` FROM notify.alert WHERE key = $1`, key)
+	return AlertsOfOrgKey(ctx, tx, nil, key)
+}
+
+// AlertsOfOrgKey is AlertsOfKey limited to one organization (nil: every organization).
+func AlertsOfOrgKey(ctx context.Context, tx pgx.Tx, org *uuid.UUID, key string) ([]Alert, error) {
+	rows, err := tx.Query(ctx, `SELECT `+alertCols+` FROM notify.alert WHERE key = $1 AND ($2::uuid IS NULL OR org_id = $2)`, key, org)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load alerts: %w", err)
 	}

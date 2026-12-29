@@ -152,7 +152,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	router := gin.New()
 	configureTrustedProxies(router)
 	router.Use(gin.LoggerWithConfig(gin.LoggerConfig{Skip: isInternal}), gin.Recovery(), auditRequestMiddleware,
-		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router), pagePlacementMiddleware)
+		jsonErrorHandler, corsMiddleware, authMiddleware, authzMiddleware, auditExplicit(router), pagePlacementMiddleware, orgChangeMiddleware)
 	router.RemoveExtraSlash = true
 
 	if os.Getenv("AUTH_MODE") == "dev" {

@@ -16,7 +16,8 @@ the user can fix it (`/plan`, `/?focus=<key>`, `/api-tokens`, `/pages/<id>`…).
 
 ## Where items come from
 
-1. **System alerts** (this layer): deterministic rules run by a periodic job (below). Each alert is
+1. **System alerts** (this layer): deterministic rules run by a periodic job, and for one organization
+   right after a user's action changed it (below, "Instant re-check"). Each alert is
    published as a `system.alert` event into notify's ordinary pipeline. The worker delivers every
    `system.alert` to the organization's **inbox** (a built-in delivery, no subscription needed) **and** to
    the organization's subscriptions that chose `system.alert` (Slack, Teams, Telegram, Discord, webhook),
@@ -59,7 +60,7 @@ The inbox lives **inside the notify module** (schema `notify`), so the boundary 
 the rules package and the HTTP routes call the public API (`notify.SyncAlerts`, `notify.ListInbox`, …).
 
 ```
- shared/service/alerts (rules, hourly)                shared/service/notify
+ shared/service/alerts (rules, every 15m + Touch)     shared/service/notify
  ─────────────────────────────────────                ─────────────────────────────────────────
  rule.Eval → []notify.Alert   ──SyncAlerts──▶  notify.alert (one row per org × key × subject)
                                                     │ raise: + outbox system.alert (same tx)
@@ -125,8 +126,53 @@ Only active organizations are checked.
 
 | Deployment | How |
 |---|---|
-| Standalone server | `ALERTS_INTERVAL` (default `1h`; `0`/`off` disables): a goroutine like the billing renewal loop. Several servers may run it: `SyncAlerts` locks per rule key, so a condition raises once. |
-| AWS | not scheduled yet. It would be a lambda (or the notify drain lambda's handler) calling `alerts.RunOnce` on an EventBridge `rate(1 hour)` rule, like `aws_notify_drain_schedule`. No infra change in this branch; tracked in [AWS_TODO.md](AWS_TODO.md). |
+| Standalone server | `ALERTS_INTERVAL` (default `15m`; `0`/`off` disables it and the instant re-check): a goroutine like the billing renewal loop. Several servers may run it: `SyncAlerts` locks per rule key, so a condition raises once. |
+| AWS | not scheduled yet. It would be a lambda (or the notify drain lambda's handler) calling `alerts.RunOnce` on an EventBridge `rate(15 minutes)` rule, like `aws_notify_drain_schedule`. No infra change in this branch; tracked in [AWS_TODO.md](AWS_TODO.md). The instant re-check is off on Lambda (below). |
+
+The periodic run is what catches changes nobody makes: time passing (links and tokens about to expire,
+a period ending), clicks using up a limit, a failed renewal. 15 minutes keeps those reasonably fresh at a
+cost of ~2 queries per active organization per run (usage) plus one per rule.
+
+## Instant re-check
+
+Alerts an action causes (or clears) shouldn't wait for the next periodic run: creating the campaign that
+fills the Free plan should show `usage.full` at once, deleting it should resolve it, cancelling a link that a
+router points to should raise `router.dead_target`.
+
+* **Trigger.** Code that changes an organization calls `orgchange.Changed(org)` (`shared/service/orgchange`, a
+  hook with no dependencies, so no service imports `alerts`). `server/main.go` registers `alerts.Touch` as its
+  handler; with none registered (tests, Lambda) it does nothing.
+* **Who calls it.**
+  * the API, after a **successful** (2xx) `POST`/`PUT`/`PATCH`/`DELETE` of `/shorturls…` (create, edit —
+    target, expiry, limits, router —, delete, claim, bulk create, CSV import: one request, one touch),
+    `/campaigns…`, `/landingpages…` (not a visitor's `submit`/`exit`), `/routers…`, `/apitokens…`,
+    `/notifications/subscriptions…`, `/uploads…`, `/documents`, `/images` — for the active organization
+    (X-Org-Id) — and of `/organizations/:id/…` and `/admin/organizations/:id/…` (members, plan, grants,
+    overrides, status, fixed term) for the organization in the path (`orgChangeMiddleware` in
+    `shared/httpapi/orgchange.go`). It sits in the request rather than in the services because a delete
+    doesn't know the item's organization there (a superadmin's scope is nil);
+  * the services that also change outside a request: `billing.Checkout`, `HandleEvent` (provider webhooks,
+    the fake provider), `Cancel`, `Resume`, `SetTerm`, `RemoveTerm`, `Refund`, each renewal of `RenewDue`;
+    `invitation.Accept`; `organization.SetPlan`.
+* **Debounce.** Touches of one organization within **3 s** (`TouchDelay`) are one run, 3 s after the first
+  touch; a touch while that organization's run is going schedules exactly one more run after it (the run may
+  have read the old state). A bulk import of 500 links is one run.
+* **The run.** `alerts.RunOrg(org)`: every rule with its queries limited to that organization, synced with
+  `notify.SyncOrgAlerts` — the same raise / refresh / cool-down / resolve and the same `system.alert` events as
+  the periodic run, but only that organization's alerts are touched (the periodic sync treats its findings as
+  the complete set of every organization; a per-organization one must not resolve others'). It takes the same
+  per-key lock, so it never races the periodic run.
+* **Never in the way.** Runs are in background goroutines, at most 4 at a time (`TouchParallel`), 30 s each
+  (`TouchTimeout`); a failing or panicking rule is logged. The action never waits for it and its response
+  doesn't depend on it.
+* **Not covered** (the periodic run catches them): a superadmin editing another organization's item from an
+  all-organizations list (the active organization is re-checked, not the item's); plan catalog edits and
+  per-customer overrides (they change many organizations); time passing.
+* **Lambda.** No long-lived process: a goroutine started for a request is frozen with the function after
+  the response, and running the rules inline would slow the user's request. So the Lambda functions don't
+  register a handler and rely on the scheduled run (AWS_TODO.md has the queue-based option if that's too
+  slow).
+* **Tests** wait for it with `alerts.Flush()` (starts every scheduled run now and waits until idle).
 
 The worker (in-process, `cmd/notifier` or the drain lambda) turns the events into inbox items, so on AWS the
 inbox fills as soon as the job is scheduled.

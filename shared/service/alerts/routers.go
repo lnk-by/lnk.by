@@ -74,7 +74,7 @@ func (r *routerRow) label() string {
 	return "Smart route"
 }
 
-func loadRouters(ctx context.Context) (map[uuid.UUID]*routerRow, error) {
+func loadRouters(ctx context.Context, orgScope *uuid.UUID) (map[uuid.UUID]*routerRow, error) {
 	out := map[uuid.UUID]*routerRow{}
 	err := query(ctx, `SELECT r.id, r.organization_id, r.name, r.mode, r.default_target_key, d.status, d.valid_until, d.router_id,
 			(SELECT s.key FROM shorturl s WHERE s.router_id = r.id AND s.status = 'active' ORDER BY s.created_at, s.key LIMIT 1),
@@ -82,7 +82,7 @@ func loadRouters(ctx context.Context) (map[uuid.UUID]*routerRow, error) {
 		FROM router r
 		JOIN organization o ON o.id = r.organization_id AND o.status = 'active'
 		LEFT JOIN shorturl d ON d.key = r.default_target_key
-		WHERE r.status = 'active'`, nil, func(rows pgx.Rows) error {
+		WHERE r.status = 'active' AND ($1::uuid IS NULL OR r.organization_id = $1)`, []any{orgScope}, func(rows pgx.Rows) error {
 		r := &routerRow{}
 		var def target
 		if err := rows.Scan(&r.ID, &r.OrgID, &r.Name, &r.Mode, &def.Key, &def.Status, &def.ValidUntil, &def.RouterID, &r.EntryKey, &r.PageID); err != nil {
@@ -100,9 +100,9 @@ func loadRouters(ctx context.Context) (map[uuid.UUID]*routerRow, error) {
 	err = query(ctx, `SELECT b.router_id, b.position, COALESCE(b.label, ''), COALESCE(b.condition_cel, ''), b.condition_ui,
 			b.target_key, t.status, t.valid_until, t.router_id
 		FROM router_branch b
-		JOIN router r ON r.id = b.router_id AND r.status = 'active'
+		JOIN router r ON r.id = b.router_id AND r.status = 'active' AND ($1::uuid IS NULL OR r.organization_id = $1)
 		LEFT JOIN shorturl t ON t.key = b.target_key
-		ORDER BY b.router_id, b.position`, nil, func(rows pgx.Rows) error {
+		ORDER BY b.router_id, b.position`, []any{orgScope}, func(rows pgx.Rows) error {
 		var id uuid.UUID
 		var b branch
 		if err := rows.Scan(&id, &b.Position, &b.Label, &b.Condition, &b.UI, &b.Target.Key, &b.Target.Status, &b.Target.ValidUntil, &b.Target.RouterID); err != nil {
@@ -120,9 +120,10 @@ func loadRouters(ctx context.Context) (map[uuid.UUID]*routerRow, error) {
 }
 
 // routerAlerts checks the routers that are in use: dead targets, rules that can never match, traffic
-// shares above 100 % and loops.
-func routerAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
-	routers, err := loadRouters(ctx)
+// shares above 100 % and loops. A router's rules may only point to links of its own organization
+// (router.validateTargets), so loops never cross organizations and one organization can be checked alone.
+func routerAlerts(ctx context.Context, now time.Time, orgScope *uuid.UUID) ([]notify.Alert, error) {
+	routers, err := loadRouters(ctx, orgScope)
 	if err != nil {
 		return nil, err
 	}

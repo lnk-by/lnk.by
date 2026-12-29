@@ -92,7 +92,7 @@ export default function Inbox() {
         <div>
           <h1>{t("Inbox")}</h1>
           <div className="sub">
-            {t("Problems, approaching limits and billing notices, checked every hour. Each one links to where you can fix it; a fixed problem is marked resolved by itself.")}{" "}
+            {t("Problems, approaching limits and billing notices, checked right after your changes and every 15 minutes. Each one links to where you can fix it; a fixed problem is marked resolved by itself.")}{" "}
             <Link to="/settings/notifications">{t("Also send them to Slack or Teams")}</Link>
           </div>
         </div>

@@ -126,7 +126,7 @@ func TestRouterAlerts(t *testing.T) {
 		addBranch(t, hub, 1, "ok", "", "")
 		addBranch(t, r2, 0, "b", "", "")
 
-		got, err := routerAlerts(ctx, now)
+		got, err := routerAlerts(ctx, now, nil)
 		require.NoError(t, err)
 
 		dead := ofKey(got, KeyRouterDeadTarget)
@@ -153,12 +153,12 @@ func TestRouterAlerts(t *testing.T) {
 		assert.Equal(t, "/?focus=b", byID[hub.String()].Link, "a link using the router comes before its page")
 		assert.Equal(t, "/?focus=a", byID[r2.String()].Link)
 		exec(t, `UPDATE shorturl SET router_id = NULL WHERE key = 'b'`)
-		got, err = routerAlerts(ctx, now)
+		got, err = routerAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		assert.Empty(t, ofKey(got, KeyRouterLoop))
 		// the hub's button to a deleted link: reported with the page that uses the hub
 		exec(t, `UPDATE shorturl SET status = 'deleted' WHERE key = 'a'`)
-		got, err = routerAlerts(ctx, now)
+		got, err = routerAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		var hubDead []notify.Alert
 		for _, a := range ofKey(got, KeyRouterDeadTarget) {
@@ -172,7 +172,7 @@ func TestRouterAlerts(t *testing.T) {
 
 		// a blocked organization isn't checked
 		exec(t, `UPDATE organization SET status = 'blocked' WHERE id = $1`, org)
-		got, err = routerAlerts(ctx, now)
+		got, err = routerAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
@@ -187,7 +187,7 @@ func TestUsageAlerts(t *testing.T) {
 		for i := 0; i < 20; i++ {
 			link(t, org, "k"+uuid.Must(uuid.NewV4()).String()[:8], time.Time{})
 		}
-		got, err := usageAlerts(ctx, time.Now())
+		got, err := usageAlerts(ctx, time.Now(), nil)
 		require.NoError(t, err)
 
 		full := ofKey(got, KeyUsageFull)
@@ -204,7 +204,7 @@ func TestUsageAlerts(t *testing.T) {
 
 		// unlimited meters never alert
 		exec(t, `UPDATE organization SET plan = 3 WHERE id = $1`, org)
-		got, err = usageAlerts(ctx, time.Now())
+		got, err = usageAlerts(ctx, time.Now(), nil)
 		require.NoError(t, err)
 		assert.Empty(t, ofKey(got, KeyUsageHigh))
 		assert.Empty(t, ofKey(got, KeyUsageFull))
@@ -228,7 +228,7 @@ func TestLinkAndTokenAlerts(t *testing.T) {
 			($1, $3, $4, 'CI', 'lnk_ab', 'h1', $5), ($2, $3, $4, 'Later', 'lnk_cd', 'h2', $6)`,
 			uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4()), org, owner, now.Add(36*time.Hour), now.Add(60*24*time.Hour))
 
-		got, err := linkAlerts(ctx, now)
+		got, err := linkAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		limit := ofKey(got, KeyClickLimit)
 		require.Len(t, limit, 1)
@@ -240,7 +240,7 @@ func TestLinkAndTokenAlerts(t *testing.T) {
 		assert.Equal(t, "Link soon expires in 2 days", exp[0].Title)
 		assert.Equal(t, "/?focus=soon", exp[0].Link)
 		link(t, org, "soon2", now.Add(3*24*time.Hour))
-		got, err = linkAlerts(ctx, now)
+		got, err = linkAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		exp = ofKey(got, KeyLinksExpiring)
 		require.Len(t, exp, 1, "one per organization")
@@ -248,7 +248,7 @@ func TestLinkAndTokenAlerts(t *testing.T) {
 		assert.Equal(t, "soon, soon2", exp[0].Params["keys"])
 		// not on the Free plan: its links all expire after 30 days
 		exec(t, `UPDATE organization SET plan = 0 WHERE id = $1`, org)
-		got, err = linkAlerts(ctx, now)
+		got, err = linkAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		assert.Empty(t, ofKey(got, KeyLinksExpiring), "no expiry alert on Free")
 		assert.Len(t, ofKey(got, KeyClickLimit), 1, "other link alerts still apply on Free")
@@ -258,7 +258,7 @@ func TestLinkAndTokenAlerts(t *testing.T) {
 		require.Len(t, prev, 1)
 		assert.Equal(t, "/?focus=full", prev[0].Link)
 
-		tokens, err := tokenAlerts(ctx, now)
+		tokens, err := tokenAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		require.Len(t, tokens, 1)
 		assert.Equal(t, notify.AudienceUserAdmins, tokens[0].Audience, "the owner, admins in copy")
@@ -284,7 +284,7 @@ func TestBillingAlerts(t *testing.T) {
 		sub(term, "active", now.Add(5*24*time.Hour), false, 3, &three)
 		sub(fine, "active", now.Add(3*24*time.Hour), false, 2, &three)
 
-		got, err := billingAlerts(ctx, now)
+		got, err := billingAlerts(ctx, now, nil)
 		require.NoError(t, err)
 		require.Len(t, got, 3)
 		pd := ofKey(got, KeyPastDue)

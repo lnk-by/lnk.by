@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -285,6 +286,7 @@ func SetPlan(ctx context.Context, orgID uuid.UUID, plan int) (int, error) {
 	if tag.RowsAffected() == 0 {
 		return 0, fmt.Errorf("%w: organization %v", service.ErrNotFound, orgID)
 	}
+	orgchange.Changed(orgID) // other limits: re-check the organization's alerts (docs/INBOX.md)
 	return plan, nil
 }
 
