@@ -14,6 +14,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/service/sealedcontext"
 	"github.com/lnk.by/shared/service/settings"
 )
@@ -41,28 +42,31 @@ type Usage struct {
 	IsAdmin bool `json:"isAdmin"`
 }
 
-// counter is one count: the entitlement field it is measured against and its query ($1 = org).
+// counter is one count: the entitlement field it is measured against and its query ($1 = org), or — for
+// a module that owns its schema (notify) — the module's own count function.
 type counter struct {
 	field string
 	sql   string
 	limit func(e *entitlement.Entitlements) int
+	count func(ctx context.Context, org uuid.UUID) (int, error)
 }
 
 // Each count matches what the create path enforces (enforceOrgLimit and friends), so a meter at 100 % means
 // the next create is refused.
 var counters = []counter{
-	{"maxShortURLs", "SELECT count(*) FROM shorturl WHERE organization_id = $1 AND status = 'active'", func(e *entitlement.Entitlements) int { return e.MaxShortURLs }},
-	{"maxCampaigns", "SELECT count(*) FROM campaign WHERE organization_id = $1 AND status = 'active'", func(e *entitlement.Entitlements) int { return e.MaxCampaigns }},
-	{"maxLandingPages", "SELECT count(*) FROM landingpage WHERE organization_id = $1 AND status = 'active'", func(e *entitlement.Entitlements) int { return e.MaxLandingPages }},
-	{"maxRouters", "SELECT count(*) FROM router WHERE organization_id = $1 AND status != 'deleted'", func(e *entitlement.Entitlements) int { return e.MaxRouters }},
-	{"maxApiTokens", "SELECT count(*) FROM api_token WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxAPITokens }},
+	{"maxShortURLs", "SELECT count(*) FROM shorturl WHERE organization_id = $1 AND status = 'active'", func(e *entitlement.Entitlements) int { return e.MaxShortURLs }, nil},
+	{"maxCampaigns", "SELECT count(*) FROM campaign WHERE organization_id = $1 AND status = 'active'", func(e *entitlement.Entitlements) int { return e.MaxCampaigns }, nil},
+	{"maxLandingPages", "SELECT count(*) FROM landingpage WHERE organization_id = $1 AND status = 'active'", func(e *entitlement.Entitlements) int { return e.MaxLandingPages }, nil},
+	{"maxRouters", "SELECT count(*) FROM router WHERE organization_id = $1 AND status != 'deleted'", func(e *entitlement.Entitlements) int { return e.MaxRouters }, nil},
+	{"maxApiTokens", "SELECT count(*) FROM api_token WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxAPITokens }, nil},
 	// seats: members + pending invitations (the invitation route refuses at members + pending >= maxSeats)
 	{"maxSeats", `SELECT (SELECT count(*) FROM membership WHERE organization_id = $1)
 		+ (SELECT count(*) FROM sealed_context WHERE kind = '` + sealedcontext.KindOrgInvite + `' AND organization_id = $1
-		   AND now() < valid_until AND used_count < max_uses)`, func(e *entitlement.Entitlements) int { return e.MaxSeats }},
-	{"maxNotificationSubscriptions", "SELECT count(*) FROM notify.subscription WHERE org_id = $1", func(e *entitlement.Entitlements) int { return e.MaxNotificationSubscriptions }},
-	{"maxBrandProtections", "SELECT count(*) FROM protected_entry WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxBrandProtections }},
-	{"storageMb", "SELECT COALESCE(SUM(bytes), 0)::bigint FROM upload WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.StorageMB }},
+		   AND now() < valid_until AND used_count < max_uses)`, func(e *entitlement.Entitlements) int { return e.MaxSeats }, nil},
+	// the notify schema belongs to the notify module (boundary_test): its own count, outside the batch
+	{"maxNotificationSubscriptions", "", func(e *entitlement.Entitlements) int { return e.MaxNotificationSubscriptions }, notify.CountSubscriptions},
+	{"maxBrandProtections", "SELECT count(*) FROM protected_entry WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxBrandProtections }, nil},
+	{"storageMb", "SELECT COALESCE(SUM(bytes), 0)::bigint FROM upload WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.StorageMB }, nil},
 }
 
 // Fields are the meters Usage reports, in display order.
@@ -93,8 +97,8 @@ func meter(used int64, e *entitlement.Entitlements, field string, limit int) Met
 	return m
 }
 
-// ForOrg counts everything in one round trip (a pgx.Batch) and pairs it with the organization's effective
-// entitlements. campaign (optional) adds "links in this campaign"; ErrNotFound when it isn't the org's.
+// ForOrg counts everything in one round trip (a pgx.Batch; notification subscriptions are counted by the
+// notify module, which owns that schema) and pairs it with the organization's effective entitlements. campaign (optional) adds "links in this campaign"; ErrNotFound when it isn't the org's.
 func ForOrg(ctx context.Context, org uuid.UUID, campaign *uuid.UUID) (*Usage, error) {
 	ent, err := entitlement.ForOrg(ctx, org)
 	if err != nil {
@@ -108,7 +112,9 @@ func ForOrg(ctx context.Context, org uuid.UUID, campaign *uuid.UUID) (*Usage, er
 
 	b := &pgx.Batch{}
 	for _, c := range counters {
-		b.Queue(c.sql, org)
+		if c.count == nil {
+			b.Queue(c.sql, org)
+		}
 	}
 	if campaign != nil {
 		b.Queue(`SELECT c.organization_id = $2,
@@ -120,6 +126,9 @@ func ForOrg(ctx context.Context, org uuid.UUID, campaign *uuid.UUID) (*Usage, er
 
 	u := &Usage{OrgID: org, Meters: make(map[string]Meter, len(counters)), NudgeThresholdPct: NudgeThreshold(ctx)}
 	for _, c := range counters {
+		if c.count != nil {
+			continue
+		}
 		var n int64
 		if err := br.QueryRow().Scan(&n); err != nil {
 			return nil, fmt.Errorf("failed to count %s: %w", c.field, err)
@@ -144,6 +153,19 @@ func ForOrg(ctx context.Context, org uuid.UUID, campaign *uuid.UUID) (*Usage, er
 		}
 		m := meter(n, &ent, "maxUrlsPerCampaign", ent.MaxURLsPerCampaign)
 		u.Campaign = &m
+	}
+	if err := br.Close(); err != nil {
+		return nil, err
+	}
+	for _, c := range counters {
+		if c.count == nil {
+			continue
+		}
+		n, err := c.count(ctx, org)
+		if err != nil {
+			return nil, fmt.Errorf("failed to count %s: %w", c.field, err)
+		}
+		u.Meters[c.field] = meter(int64(n), &ent, c.field, c.limit(&ent))
 	}
 	return u, nil
 }

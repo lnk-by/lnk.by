@@ -35,7 +35,9 @@ free by inviting friends** (the Referral bonus).
 - `?campaign=` adds **links in this campaign** against `maxUrlsPerCampaign` (404 when the campaign isn't
   the organization's).
 - Not metered: `maxOwnedOrganizations` (per user, not per organization) and `maxQRCodesPerLink` (per link).
-- **One round trip**: the counts are one `pgx.Batch`, next to the usual entitlement resolution.
+- **One round trip** for the counts (one `pgx.Batch`, next to the usual entitlement resolution), except
+  notification subscriptions: the `notify` schema belongs to the notify module (its boundary test forbids
+  other packages from querying it), so they come from `notify.CountSubscriptions`, one more small query.
 - `isAdmin`: the caller administers the organization (superadmins who aren't members get `false`).
 
 ## The threshold
