@@ -179,10 +179,10 @@ func RemoveTerm(ctx context.Context, orgID uuid.UUID) (*AdminSubscription, error
 
 // endTerm ends a subscription whose fixed term is over, moving the organization to the follow-up plan.
 // The follow-up must still be free; if it has become paid since, the organization goes to Free instead
-// (no one agreed to pay for it).
+// (no one agreed to pay for it). A customer's cancellation wins over the follow-up plan: Free.
 func endTerm(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) error {
 	plan := FreePlan
-	if sub.TermThenPlan != nil {
+	if sub.TermThenPlan != nil && !sub.CancelAtEnd {
 		if isFreePlan(ctx, tx, sub.OrgID, *sub.TermThenPlan, sub.Currency, sub.Period, now) {
 			plan = *sub.TermThenPlan
 		} else {

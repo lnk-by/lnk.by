@@ -338,6 +338,47 @@ A renewal loop runs like the stats purge (`RunPurgeLoop`): every hour it picks s
 
 In the Lambda deployment the same function runs from a scheduled event.
 
+A customer's cancellation (`cancel_at_end`) is honoured at the renewal date when active, and at the next
+retry when past due: a cancelled past-due subscription is **not charged again**; it ends and the organization
+moves to Free (`plan.changed` reason "subscription canceled").
+
+**Renewal dates follow the UTC calendar.** `Period.AddTo` adds a month (or a year) to the renewal date in
+UTC, whatever the server's time zone, so every deployment computes the same dates and DST never shifts them
+by an hour. Production runs on AWS Lambda (UTC), where this is what it always was. On a standalone server in
+another zone the calendar day can differ from the local one: a checkout at 00:30 Berlin time on 1 March is
+28 February 23:30 UTC, so its period ends on **28 March** 23:30 UTC (not 1 April local). A month added to
+the 29th–31st follows Go's `AddDate` normalization (31 January + 1 month = 3 March; no clamping to the
+month's last day). Before #188 the arithmetic used the server's local calendar, so on a server not running
+in UTC an existing subscription's next renewal date may move once by about a day (for example
+2026-03-31T22:30Z → 2026-05-01T22:30Z instead of 2026-04-30T22:30Z); later renewals are stable.
+
+### Late payment results
+
+A charge can stay **pending** (an invoice paid by bank transfer) and report its outcome later through
+`HandleEvent`. By then the subscription may have ended — a fixed term reached (also one shortened while the
+payment was pending), the customer's cancellation at a retry, a superadmin's refund-and-cancel, the last
+failed retry — or have moved on (renewed by another payment, or ended and bought again with a new checkout,
+which reuses the subscription row). A renewal payment is matched to the renewal it was charged for by its
+idempotency key (subscription : renewal date : attempt).
+
+When the payment's subscription is no longer active or past due, or (a renewal) its renewal date is no longer
+the one the payment paid for:
+
+- the **payment is still finalized** as the provider reported it (`succeeded` / `failed`), so the money records
+  are truthful;
+- the **subscription and the organization's plan are not touched**: no renewal, no reactivation, no retry
+  scheduled, no `past_due` on an ended row; the same holds for an upgrade (proration) payment;
+- a **succeeded** one is flagged for a refund: its `message` is *"Paid after the subscription ended; nothing
+  was applied. Refund this payment."* (shown in the payment's details and the status tooltip on the Payments
+  screen) and it is audited as `billing.payment_after_end` (system actor `billing`, result `failure`, with the
+  amount and the subscription's status).
+
+It is **not refunded automatically**. A refund moves money through the provider and can fail; the cases are
+rare (a pending method plus an ending in the same few days); and a superadmin may prefer to restore the
+subscription instead (for example a term shortened by mistake). The payment is refundable as any other, with
+the existing **Refund…** action. A notification to superadmins belongs with the planned billing notifications
+(not built).
+
 ## Payment providers
 
 lnk.by owns the subscription, the price and every discount. A provider only takes money. Changing
@@ -711,7 +752,7 @@ Migration `0055_fixed_term.sql` adds three columns to `subscription`:
 
 | Column | Meaning |
 |--------|---------|
-| `periods_billed` | Which payment the current period is: 1 for a new subscription, +1 on every successful renewal (also a renewal that costs 0). Always counted, term or not. |
+| `periods_billed` | Which payment the current period is: 1 for a new subscription, +1 on every successful renewal (also a renewal that costs 0). Always counted, term or not. Subscriptions older than 0055 started at 1; `0056_periods_billed_backfill.sql` sets open-ended live ones to 1 + their succeeded renewal payments since their latest first payment (approximate: a renewal that cost 0 has no payment row, so the count may be low; the term editor's "current payment" stays editable). |
 | `term_periods` | NULL = open-ended (renews until cancelled). N = N payments, then it ends. |
 | `term_then_plan` | The plan after the term; NULL = Free. Must be a free plan (see below). |
 
@@ -720,8 +761,7 @@ Migration `0055_fixed_term.sql` adds three columns to `subscription`:
 question of what happens when an end date falls inside a period — and the end date is derived with the same
 arithmetic the renewals use (`termEndsAt` = `period_end` + (N − `periods_billed`) periods), so the shown date
 is the date the loop will stop. The price of a count is that the period must not change during a term; that
-is enforced (below). `Period.AddTo` now computes in UTC, so renewal dates don't shift by an hour with the
-server's time zone (DST).
+is enforced (below). Dates follow the UTC calendar (see *Renewal and failed payments*).
 
 ### Renewal
 
@@ -734,9 +774,11 @@ it ends the subscription (`status = canceled`, the same path as a cancellation) 
   count goes up. If a superadmin shortens the term while a payment beyond the new end is being retried, the
   next retry ends the subscription instead of charging.
 - **Idempotent**: ending happens once (the subscription is no longer due); a renewal is counted only when its
-  payment succeeds (`HandleEvent` ignores a payment that is no longer pending).
-- A customer's **cancellation** wins over the term: the subscription ends at the current period end and the
-  organization goes to Free.
+  payment succeeds (`HandleEvent` ignores a payment that is no longer pending). A pending payment's result that
+  arrives after the term ended doesn't renew or reopen the subscription; a success is flagged for a refund
+  (see *Late payment results*).
+- A customer's **cancellation** wins over the term: the subscription ends at the current period end (past due:
+  at the next retry, without charging) and the organization goes to Free, also when a follow-up plan is set.
 
 ### Follow-up plan
 

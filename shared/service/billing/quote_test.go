@@ -2,8 +2,10 @@ package billing
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -142,4 +144,33 @@ func TestPeriod(t *testing.T) {
 	assert.True(t, Month.Valid())
 	assert.True(t, Year.Valid())
 	assert.False(t, Period("week").Valid())
+}
+
+// Renewal dates follow the UTC calendar, whatever the Location of the time given (the server's zone, as
+// pgx and time.Now return local times).
+func TestPeriodAddToUsesTheUTCCalendar(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	require.NoError(t, err)
+	cases := []struct {
+		name   string
+		in     time.Time
+		period Period
+		want   time.Time
+	}{
+		// 00:30 local on 1 March is 28 Feb 23:30 UTC: the period ends 28 March UTC (not 1 April local)
+		{"local midnight", time.Date(2026, 3, 1, 0, 30, 0, 0, berlin), Month, time.Date(2026, 3, 28, 23, 30, 0, 0, time.UTC)},
+		// across the DST change (29 March): still 23:30 UTC, no hour shift
+		{"across DST", time.Date(2026, 3, 28, 23, 30, 0, 0, time.UTC).In(berlin), Month, time.Date(2026, 4, 28, 23, 30, 0, 0, time.UTC)},
+		// 31 Jan: one month later is "31 Feb", which Go normalizes to 3 March
+		{"month end", time.Date(2026, 1, 31, 12, 0, 0, 0, berlin), Month, time.Date(2026, 3, 3, 11, 0, 0, 0, time.UTC)},
+		// 00:30 local on 1 Feb is 31 Jan 23:30 UTC, so it is a 31 Jan renewal in the UTC calendar
+		{"month end by UTC", time.Date(2026, 2, 1, 0, 30, 0, 0, berlin), Month, time.Date(2026, 3, 3, 23, 30, 0, 0, time.UTC)},
+		{"year", time.Date(2026, 1, 1, 0, 30, 0, 0, berlin), Year, time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC)},
+	}
+	for _, c := range cases {
+		got := c.period.AddTo(c.in)
+		assert.Equal(t, c.want, got, c.name)
+		assert.Equal(t, got, c.period.AddTo(c.in.UTC()), "%s: the input's Location doesn't matter", c.name)
+		assert.Equal(t, time.UTC, got.Location(), c.name)
+	}
 }
