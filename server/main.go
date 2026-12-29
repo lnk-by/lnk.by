@@ -24,6 +24,7 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
+	"github.com/lnk.by/shared/service/alerts"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
@@ -203,6 +204,14 @@ func run() error {
 		return err
 	} else if every > 0 {
 		go billing.RunRenewalLoop(context.Background(), every)
+	}
+
+	// Rule-based system alerts into the inbox and to system.alert subscriptions (docs/INBOX.md).
+	// ALERTS_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
+	if every, err := loopInterval("ALERTS_INTERVAL", os.Getenv("ALERTS_INTERVAL"), time.Hour, "1h"); err != nil {
+		return err
+	} else if every > 0 {
+		go alerts.RunLoop(context.Background(), every)
 	}
 
 	// Re-capture the automatic link previews that are due (docs/LINK_PREVIEW.md, "Automatic refresh").
