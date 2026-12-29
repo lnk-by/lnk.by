@@ -58,6 +58,11 @@ tags:
       custom plan, an appeal of a block) with a comment thread; Approve applies the change in the same
       transaction. Visible to its requester and its deciders only (others get 404). A blocked account may use
       these routes for its own requests and an appeal of the account.
+  - name: assistant
+    description: >-
+      "Ask lnk.by", the AI help assistant (docs/HELP_ASSISTANT.md): answers from the product's help content
+      with read-only tools scoped to the active organization. A monthly allowance per organization
+      (entitlement assistantQuestionsMonthly); no transcript is stored.
   - name: notifications
     description: |
       Webhooks and chat notifications (Slack, Microsoft Teams, Telegram, Discord) per organization; see
@@ -1251,6 +1256,79 @@ paths:
                     blockedAttempts: { type: integer }
                     plan: { type: integer }
                     createdAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /assistant/usage:
+    get:
+      tags: [assistant]
+      summary: The active organization's assistant allowance this month (UTC) and whether the assistant is configured. Signed-in members (not API tokens); needs X-Org-Id.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AssistantAllowance" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /assistant/ask:
+    post:
+      tags: [assistant]
+      summary: >-
+        Ask one question (with the conversation so far, kept by the browser). Counts one question against the
+        organization's monthly allowance; 403 "assistant question quota of N reached" / "not available on plan N"
+        at the limit; 503 without an API key; 502 when the model fails (the question is not counted); 429 above
+        ASSISTANT_RATE_PER_MINUTE per user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, maxLength: 2000 }
+                page: { type: string, description: "The in-app path the user is on, e.g. /analytics (a hint)." }
+                history:
+                  type: array
+                  maxItems: 12
+                  description: "Earlier turns, oldest first; text only, at most 4000 characters each (longer are cut)."
+                  items: { type: object, properties: { role: { type: string, enum: [user, assistant] }, text: { type: string } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  answer: { type: string, description: "Markdown (no HTML); links to in-app paths." }
+                  handover: { type: boolean, description: "The assistant couldn't help: offer Contact support." }
+                  used: { type: integer }
+                  limit: { type: integer, description: "-1 = unlimited." }
+                  remaining: { type: integer, description: "-1 = unlimited." }
+                  toolCalls: { type: integer }
+                  truncated: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { description: Too many questions; see Retry-After }
+        "502": { description: The model failed or timed out; the question was not counted }
+        "503": { description: The assistant is not configured (no ANTHROPIC_API_KEY) }
+  /admin/assistant-usage:
+    get:
+      tags: [assistant]
+      summary: Questions asked this month across the platform and the busiest organizations (superadmin).
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configured: { type: boolean }
+                  model: { type: string }
+                  month: { type: string, example: "2026-12" }
+                  questions: { type: integer }
+                  organizations: { type: integer }
+                  top: { type: array, items: { type: object, properties: { orgId: { type: string, format: uuid }, name: { type: string }, questions: { type: integer } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /admin/fraud-trend:
@@ -3799,7 +3877,8 @@ components:
         maxCounted: { type: object, additionalProperties: { type: integer }, description: "currency -> the most monthly-equivalent payment counted per referral (minor units)" }
         minPayment: { type: object, additionalProperties: { type: integer }, description: "currency -> minimum qualifying monthly-equivalent payment (minor units)" }
         milestones: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> active referrals needed" }
-        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> +1 for every N active referrals" }
+        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> +units for every N active referrals" }
+        perReferralUnits: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> units per step, listed when above 1 (e.g. assistantQuestionsMonthly: 50)" }
         stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         resumeDays: { type: integer }
         active: { type: integer }
@@ -3830,7 +3909,8 @@ components:
         rates: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: "currency -> entitlement column -> units per 100 major units" }
         maxCounted: { type: object, additionalProperties: { type: integer } }
         milestones: { type: object, additionalProperties: { type: integer } }
-        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> +1 for every N active referrals (0 = off)" }
+        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> +units for every N active referrals (0 = off)" }
+        perReferralUnits: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> units per step (missing or 0 = 1), e.g. assistant_questions_monthly: 50" }
         stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         ceiling: { type: object, additionalProperties: { type: integer } }
         contests: { $ref: "#/components/schemas/ReferralContestConfig" }
@@ -4463,6 +4543,7 @@ components:
         maxVisitorPeriodDays: { type: integer, minimum: 1, maximum: 366, description: "Longest visitor counting period, in days: 1 a day, 7 a week, 31 a month, 92 3 months, 366 a year." }
         maxUploadMb: { type: integer, minimum: 1, maximum: 100, description: "The largest file a member may upload, in MB." }
         storageMb: { type: integer, description: "Total size of the organization's stored uploads, in MB; -1 = unlimited." }
+        assistantQuestionsMonthly: { type: integer, description: "AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited." }
     EntitlementBundle:
       type: object
       description: >-
@@ -4484,6 +4565,18 @@ components:
         maxVisitorPeriodDays: { type: integer, nullable: true, minimum: 1, maximum: 366, description: "Longest visitor counting period in days; null = inherit." }
         maxUploadMb: { type: integer, nullable: true, minimum: 1, maximum: 100, description: "Largest file, MB; null = inherit." }
         storageMb: { type: integer, nullable: true, description: "Total stored uploads, MB; -1 = unlimited; null = inherit." }
+        assistantQuestionsMonthly: { type: integer, nullable: true, description: "AI assistant questions a month; 0 = none, -1 = unlimited; null = inherit." }
+    AssistantAllowance:
+      type: object
+      properties:
+        configured: { type: boolean, description: "An API key is set (ANTHROPIC_API_KEY)." }
+        available: { type: boolean, description: "Configured and the organization's allowance is not 0." }
+        limit: { type: integer, description: "Questions a month, bonus included; -1 = unlimited, 0 = not on the plan." }
+        bonus: { type: integer, description: "What the Referral bonus or a comp adds (included in limit)." }
+        used: { type: integer }
+        remaining: { type: integer, description: "-1 = unlimited." }
+        month: { type: string, example: "2026-12", description: "The calendar month counted (UTC)." }
+        plan: { type: string }
     StorageUsage:
       type: object
       properties:
@@ -4504,7 +4597,7 @@ components:
         orgId: { type: string, format: uuid }
         meters:
           type: object
-          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb."
+          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb, assistantQuestionsMonthly (this calendar month, UTC)."
           additionalProperties: { $ref: "#/components/schemas/UsageMeter" }
         campaign: { allOf: [ { $ref: "#/components/schemas/UsageMeter" } ], description: "Links in the ?campaign= campaign against maxUrlsPerCampaign." }
         nudgeThresholdPct: { type: integer, minimum: 0, maximum: 100, description: "usage.nudge_threshold_pct: the meters show Upgrade / Invite a friend from this share used; 0 = always." }

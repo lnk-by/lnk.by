@@ -71,7 +71,7 @@ func auditRequestMiddleware(c *gin.Context) {
 // explicitly as auth.* events), provider webhooks and read-only POSTs.
 var skipAutomatic = []string{
 	"/go/", "/landingpages/:id/submit", "/auth/", "/dev/login", "/billing/webhook/", "/billing/quote",
-	"/page-preview", "/billing/fake/checkouts/", "/inbox/:id/read", "/inbox/read-all",
+	"/page-preview", "/billing/fake/checkouts/", "/inbox/:id/read", "/inbox/read-all", "/assistant/ask",
 }
 
 func skipsAutomatic(route string) bool {
