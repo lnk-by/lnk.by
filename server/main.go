@@ -29,6 +29,7 @@ import (
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/notify"
+	"github.com/lnk.by/shared/service/requests"
 	"github.com/lnk.by/shared/service/preview"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
@@ -213,6 +214,14 @@ func run() error {
 		return err
 	} else if every > 0 {
 		go alerts.RunLoop(context.Background(), every)
+	}
+
+	// Requests with threads: expire pending requests after 30 days, delete closed ones after a year
+	// (docs/REQUESTS.md). REQUESTS_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
+	if every, err := loopInterval("REQUESTS_INTERVAL", os.Getenv("REQUESTS_INTERVAL"), time.Hour, "1h"); err != nil {
+		return err
+	} else if every > 0 {
+		go requests.RunLoop(context.Background(), every)
 	}
 
 	// Re-capture the automatic link previews that are due (docs/LINK_PREVIEW.md, "Automatic refresh").

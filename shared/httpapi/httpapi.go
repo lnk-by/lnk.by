@@ -1065,6 +1065,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	registerNotificationRoutes(router)
 	// The in-app inbox: system alerts and announcements (docs/INBOX.md).
 	registerInboxRoutes(router)
+	// Requests with threads: more capacity, custom plans, appeals (docs/REQUESTS.md).
+	registerRequestRoutes(router)
 
 	router.GET("/go/:id", redirect)
 	// A landing page behind a password, after the link's unlock (private_pages.go).
@@ -1135,8 +1137,9 @@ func authzMiddleware(c *gin.Context) {
 		return
 	}
 	setAuditActor(c, ac)
-	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it.
-	if ac.AccountBlocked() {
+	// A blocked/cancelled/deleted account is disabled everywhere; surface why so the UI can show it. The one
+	// exception: a blocked account may use the requests routes to appeal (docs/REQUESTS.md).
+	if ac.AccountBlocked() && !blockedAccountAllowed(c, ac.CustomerStatus) {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "account " + string(ac.CustomerStatus), "note": ac.StatusNote})
 		return
 	}

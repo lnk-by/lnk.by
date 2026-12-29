@@ -52,6 +52,12 @@ tags:
       superadmin announcements. Items of the active organization (X-Org-Id, when the caller is a member) that the
       caller may see — admins' items only for admins — plus their personal items and announcements. Read state
       and mutes are per user. Not chat: no replies.
+  - name: requests
+    description: |
+      Requests with threads (docs/REQUESTS.md): a structured request that needs a decision (more capacity, a
+      custom plan, an appeal of a block) with a comment thread; Approve applies the change in the same
+      transaction. Visible to its requester and its deciders only (others get 404). A blocked account may use
+      these routes for its own requests and an appeal of the account.
   - name: notifications
     description: |
       Webhooks and chat notifications (Slack, Microsoft Teams, Telegram, Discord) per organization; see
@@ -2425,6 +2431,97 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /requests:
+    get:
+      tags: [requests]
+      summary: The caller's requests (box mine) or those addressed to them (box decide), pending first
+      parameters:
+        - { name: box, in: query, schema: { type: string, enum: [mine, decide], default: mine } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, approved, rejected, withdrawn, expired, closed] } }
+        - { name: type, in: query, schema: { type: string, enum: [more_capacity, custom_plan, blocked_appeal] } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RequestPage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [requests]
+      summary: File a request in the active organization (the type decides who may ask)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/RequestCreate" } } } }
+      responses:
+        "201": { description: Filed, content: { application/json: { schema: { $ref: "#/components/schemas/Request" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: "Too many pending requests of this type, or the same one is pending", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /requests/summary:
+    get:
+      tags: [requests]
+      summary: Pending counts (the sidebar badge)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [toDecide, mineOpen], properties: { toDecide: { type: integer }, mineOpen: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /requests/{id}:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [requests]
+      summary: A request with its thread and what the caller may do
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RequestThread" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /requests/{id}/comments:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [requests]
+      summary: Comment (the requester or a decider)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, maxLength: 2000 } } } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/RequestThread" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /requests/{id}/withdraw:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [requests]
+      summary: Withdraw a pending request (the requester)
+      responses:
+        "200": { description: Withdrawn, content: { application/json: { schema: { $ref: "#/components/schemas/RequestThread" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /requests/{id}/approve:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [requests]
+      summary: Approve a pending request and apply it (a decider, never the requester)
+      requestBody: { required: false, content: { application/json: { schema: { $ref: "#/components/schemas/RequestDecision" } } } }
+      responses:
+        "200": { description: Approved, content: { application/json: { schema: { $ref: "#/components/schemas/RequestThread" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /requests/{id}/reject:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    post:
+      tags: [requests]
+      summary: Reject a pending request (a decider, never the requester)
+      requestBody: { required: false, content: { application/json: { schema: { type: object, properties: { comment: { type: string, maxLength: 2000 } } } } } }
+      responses:
+        "200": { description: Rejected, content: { application/json: { schema: { $ref: "#/components/schemas/RequestThread" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /routers:
     get:
       tags: [routers]
@@ -4544,6 +4641,92 @@ components:
         invitedBy: { type: string, description: "Email of the admin who created it." }
         createdAt: { type: string, format: date-time }
         validUntil: { type: string, format: date-time }
+    Request:
+      type: object
+      required: [id, type, decider, status, title, payload, createdAt, updatedAt, comments]
+      properties:
+        id: { type: string, format: uuid }
+        orgId: { type: string, format: uuid, description: "Absent for an appeal of a blocked account" }
+        orgName: { type: string }
+        type: { type: string, enum: [more_capacity, custom_plan, blocked_appeal] }
+        decider: { type: string, enum: [org_admins, superadmins] }
+        status: { type: string, enum: [pending, approved, rejected, withdrawn, expired] }
+        requesterId: { type: string, format: uuid }
+        requesterEmail: { type: string }
+        requesterName: { type: string }
+        title: { type: string }
+        payload:
+          type: object
+          additionalProperties: true
+          description: |
+            The type's payload. more_capacity {meter, amount, reason}; custom_plan {limits: {meter: total}, budget,
+            message}; blocked_appeal {kind: target|shortcode|account|organization, value, explanation, attemptId}.
+        result: { type: object, additionalProperties: true, description: "What Approve did (outcome, forwardedTo, grants, plan, followUp, allowed, reactivated)" }
+        parentId: { type: string, format: uuid, description: "The request this one was forwarded from" }
+        decidedBy: { type: string, format: uuid }
+        decidedAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        comments: { type: integer }
+    RequestComment:
+      type: object
+      required: [id, authorRole, kind, body, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        authorId: { type: string, format: uuid }
+        authorEmail: { type: string, description: "A superadmin's identity is shown to superadmins only" }
+        authorName: { type: string }
+        authorRole: { type: string, enum: [requester, decider, system] }
+        kind: { type: string, enum: [comment, decision, system] }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+    RequestThread:
+      allOf:
+        - { $ref: "#/components/schemas/Request" }
+        - type: object
+          required: [thread, canComment, canWithdraw, canDecide, isRequester]
+          properties:
+            thread: { type: array, items: { $ref: "#/components/schemas/RequestComment" } }
+            forwardedTo: { type: string, format: uuid }
+            canComment: { type: boolean }
+            canWithdraw: { type: boolean }
+            canDecide: { type: boolean }
+            isRequester: { type: boolean }
+    RequestPage:
+      type: object
+      required: [requests, total]
+      properties:
+        requests: { type: array, items: { $ref: "#/components/schemas/Request" } }
+        total: { type: integer }
+    RequestCreate:
+      type: object
+      required: [type, payload]
+      properties:
+        type: { type: string, enum: [more_capacity, custom_plan, blocked_appeal] }
+        payload: { type: object, additionalProperties: true }
+    RequestDecision:
+      type: object
+      description: |
+        An optional comment and the type's options: more_capacity {forward: false} approves without forwarding;
+        custom_plan {grants: [{feature, delta | flag, validUntil, note}], plan: <id>}.
+      properties:
+        comment: { type: string, maxLength: 2000 }
+        forward: { type: boolean }
+        grants:
+          type: array
+          maxItems: 10
+          items:
+            type: object
+            required: [feature]
+            properties:
+              feature: { type: string }
+              delta: { type: integer, minimum: 1 }
+              flag: { type: boolean }
+              validUntil: { type: string, format: date-time }
+              note: { type: string }
+        plan: { type: integer }
     InboxItem:
       type: object
       required: [id, audience, severity, title, source, read, resolved, createdAt]
@@ -4587,11 +4770,13 @@ components:
         `data` is a full snapshot whose shape depends on `type`: form.submitted {page, submission}; link.created /
         link.updated / link.deleted {link, previous?, actor?}; link.limit_reached {link, period, bucket};
         link.clicked {count, clicks[]} (batched); system.alert {alertId, key, subject?, severity, audience, userId?,
-        title, body?, link?, url?, params?} (docs/INBOX.md); notification.test {message, subscription}.
+        title, body?, link?, url?, params?} (docs/INBOX.md); request.created / request.commented / request.decided
+        {request {id, type, status, title, link, url?}, actor, comment?} (docs/REQUESTS.md); notification.test
+        {message, subscription}.
       required: [id, type, specVersion, time, orgId, source, data]
       properties:
         id: { type: string, format: uuid, description: "Unique per event: dedupe on it" }
-        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, system.alert, notification.test] }
+        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, system.alert, request.created, request.commented, request.decided, notification.test] }
         specVersion: { type: string, example: "1.0" }
         time: { type: string, format: date-time }
         orgId: { type: string, format: uuid }
