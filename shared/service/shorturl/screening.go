@@ -103,11 +103,10 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
 		return nil
 	}
-	// Log the block for superadmin review (attributed to the submitter + org), add it to the
+	// Log the block for superadmin review (attributed to the submitter + org) and as an event of the
 	// platform-wide fraud trend, count it against the submitter + org, and auto-block a repeat
 	// offender; then refuse.
 	_ = blocked.Record(ctx, blocked.KindTarget, target, v.Reason, v.Detector, orgID, userID)
-	_ = blocked.RecordDaily(ctx, time.Now())
 	if userID != nil { // a signed-in submitter; anonymous attempts are only in the moderation queue (volume)
 		audit.Log(ctx, audit.Entry{
 			Action: "link.flagged", OrgID: orgID, ObjectType: "link", ObjectLabel: target, Result: audit.ResultFailure,

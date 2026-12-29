@@ -23,6 +23,7 @@ import (
 
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/blocked"
 	"github.com/lnk.by/shared/service/entitlement"
 )
 
@@ -95,6 +96,10 @@ func RunRetention(ctx context.Context, cfg RetentionConfig, now time.Time) (Rete
 		return rep, err
 	}
 	if err := WipeExpiredSecrets(ctx, now); err != nil {
+		return rep, err
+	}
+	// housekeeping of a small neighbour: the flagged-attempt events past their window (docs/FRAUD_EVENTS.md)
+	if _, err := blocked.PurgeEvents(ctx, now); err != nil {
 		return rep, err
 	}
 	keepDays, unlimited, err := historyNeeds(ctx)
