@@ -22,11 +22,12 @@ import (
 )
 
 // RateFeatures are the numeric capabilities the formula may reward (docs/REFERRALS.md, "Rewardable
-// capabilities"); max_seats is allowed but off by default.
-var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions", "max_seats"}
+// capabilities"); max_seats, max_api_tokens and max_brand_protections are allowed but off by default.
+var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
+	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats"}
 
 // MilestoneFeatures are the on/off capabilities a milestone may grant.
-var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "link_passwords"}
+var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"}
 
 // Config is the single global bonus formula (referral_config 'default').
 type Config struct {
@@ -89,15 +90,23 @@ func GetSettings(ctx context.Context) Settings {
 	return s
 }
 
-// DefaultConfig is the seeded formula (migration 0051); used when the row is missing.
+// DefaultConfig is the seeded formula (migrations 0051 and 0057); used when the row is missing. Worth
+// 24.80 % of the payment in USD with the seeded feature prices (docs/REFERRALS.md, "Default numbers and
+// their value"; TestDefaultConfigPassesValueCheck), under the default 25 % limit.
 func DefaultConfig() Config {
 	return Config{
 		MaxReferrals: 10,
 		HoldDays:     30,
-		Rates:        map[string]map[string]int{"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10}},
-		MaxCounted:   map[string]int64{"USD": 10000},
-		Milestones:   map[string]int{"custom_keys": 3},
-		Ceiling:      map[string]int{"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100},
+		Rates: map[string]map[string]int{"USD": {
+			"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10,
+			"max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500,
+		}},
+		MaxCounted: map[string]int64{"USD": 10000},
+		Milestones: map[string]int{"custom_keys": 3, "qr_stats": 10},
+		Ceiling: map[string]int{
+			"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100,
+			"max_routers": 50, "max_notification_subscriptions": 20, "storage_mb": 5000,
+		},
 	}
 }
 

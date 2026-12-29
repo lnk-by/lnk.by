@@ -1255,12 +1255,16 @@ CREATE TABLE IF NOT EXISTS referral_config (
 	updated_by UUID,
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- 0057: the default formula also rewards routers, notification subscriptions and storage, and QR statistics
+-- at 10 active friends (0057 replaces 0051's seed where a superadmin never saved the formula).
 INSERT INTO referral_config (id, config) VALUES ('default', '{
 	"maxReferrals": 10,
 	"holdDays": 30,
-	"rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10}},
+	"rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10,
+	                  "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
 	"maxCounted": {"USD": 10000},
-	"milestones": {"custom_keys": 3},
-	"ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100}
+	"milestones": {"custom_keys": 3, "qr_stats": 10},
+	"ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100,
+	            "max_routers": 50, "max_notification_subscriptions": 20, "storage_mb": 5000}
 }') ON CONFLICT (id) DO NOTHING;
 
