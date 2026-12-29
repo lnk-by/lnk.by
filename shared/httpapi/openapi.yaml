@@ -4255,7 +4255,7 @@ components:
       properties:
         key: { type: string }
         total: { type: integer, description: "Lifetime human clicks (bots excluded), months already dropped by retention included." }
-        bots: { type: integer, description: "Lifetime bot clicks, counted apart from total, months already dropped included." }
+        bots: { type: integer, description: "Lifetime bot clicks, counted apart from total, months already dropped included; 0, like total, on a plan without stats." }
         byDay: { type: object, additionalProperties: { type: integer }, description: UTC date -> human clicks }
         byHour: { type: object, additionalProperties: { type: integer }, description: UTC hour of day "00".."23" -> human clicks }
         byHourDate:

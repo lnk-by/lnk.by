@@ -1861,7 +1861,7 @@ func gateStats(st *stats.Stats, level int) {
 		st.ByDay = nil
 	}
 	if level < 1 {
-		st.Total = 0
+		st.Total, st.Bots = 0, 0 // a plan without stats sees no counts at all
 	}
 }
 
