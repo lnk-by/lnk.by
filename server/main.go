@@ -108,8 +108,18 @@ func fileExists(p string) bool {
 // loadEnv loads server/.env into the process environment. It MUST run before anything reads config
 // (auth mode, session secret, mailer, …) — godotenv.Load does not override vars already set in the
 // real environment, so OS env still wins.
+//
+// ENV_FILE names another file to load instead; ENV_FILE=off loads none, so the process runs on its
+// real environment only (the browser tests' server, which must not pick up a developer's .env).
 func loadEnv() error {
-	if err := godotenv.Load(); err != nil {
+	file := os.Getenv("ENV_FILE")
+	if file == "off" {
+		return nil
+	}
+	if file == "" {
+		file = ".env"
+	}
+	if err := godotenv.Load(file); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("failed to load .env: %w", err)
 		}

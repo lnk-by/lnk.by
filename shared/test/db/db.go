@@ -45,7 +45,16 @@ func freePort() int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
+// Start runs a fresh embedded Postgres with the schema (create.sql) applied, points shared/db at it,
+// and returns the function that drops the schema and stops it.
 func Start(ctx context.Context) func() {
+	_, stop := StartWithURL(ctx)
+	return stop
+}
+
+// StartWithURL is Start that also returns the database URL, for a process other than this one
+// (the browser tests' server, shared/test/e2eserver) to connect to.
+func StartWithURL(ctx context.Context) (string, func()) {
 	tempDir, err := os.MkdirTemp("", "pgdata-*")
 	if err != nil {
 		panicErr("failed to create temp dir", err)
@@ -96,7 +105,7 @@ func Start(ctx context.Context) func() {
 		panicErr("failed to initialize DB", err)
 	}
 
-	return func() {
+	return dbUrl, func() {
 		// Run drop.sql for cleanup
 		if err := runSQLFile(ctx, conn, schemaPath("drop.sql")); err != nil {
 			fmt.Printf("Warning: Failed to run drop.sql: %v\n", err)

@@ -8,3 +8,8 @@ dist-ssr
 
 # Unit-test coverage reports (npm run test:coverage)
 coverage
+
+# Browser tests (npm run e2e): saved sessions, traces and the HTML report
+/e2e/.auth/
+/test-results/
+/playwright-report/
