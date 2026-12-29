@@ -180,9 +180,19 @@ this rule keeps working, and its report still counts such exits (below).
 
 `GET /stats/flows/{router|page}/{id}?from&to&tz[&format=csv]`: org-scoped like `/stats/summary` (`X-Org-Id`, or
 `platform=1` for a superadmin); a source outside the organization is 404. Plan gating as other analytics: the
-history window clamps `from`, per-day series need statsLevel 2. `campaign` / `keys` are refused (400): a router or
-page is not in a campaign, its entry links may be in several, and an exit can't be traced back to the entry link it
-came through without a visit id (see Deferred).
+history window clamps `from`, per-day series need statsLevel 2. `keys` is refused (400); `campaign` is accepted for a
+router only (below), a page's is refused (400): a page exit can't be traced back to the visit that opened the page
+without a visit id (see Deferred).
+
+### Campaign filter (routers)
+
+`?campaign=<id>|none` narrows a router's flow to the visits that entered through links of that campaign (or of no
+campaign): the entry link's *current* campaign. Entries are the router's entry rows of those links. A hop row is a
+copy of its entry row (same instant, visitor code, country and device, see Router hops), so a hop counts when such an
+entry row exists (`routerCampaignSQL`); a protected branch's `exit_event` row has no visitor code and is paired by
+the instant alone. Two visits through the same router at the same microsecond, from the same visitor code, country
+and device, can't be told apart (counted for both campaigns if their links differ). Web: a Campaign picker on a
+smart route's flow page (shown when the organization has campaigns).
 
 Computed by one query over the raw rows (`stats.FlowOf`, `flowSQL`): the organization's human click rows in the
 range with `to_X = id` (entries) or `from_X = id` (link exits, grouped by key), plus the source's `exit_event` rows
@@ -214,10 +224,8 @@ and a link to the full flow page. A route or page shared by several links counts
 - **Visit / journey id and multi-step funnels.** Each step is recorded on its own (router → link, page → exit).
   Chaining steps (entry → page → exit → next page …) needs a visit id carried along (in the `from` tag or the page
   URL) and stored on the rows. With it, flows could also be narrowed by campaign (the entry link's).
-- **Campaign filter on the flow report** (user: "sounds interesting", backlog 2026-12-28). When several links of
-  different campaigns share one router or page (a poster QR in campaign A, a newsletter link in campaign B), show
-  the split / the exits per campaign. Router hops could be filtered already (the hop row has the entry click's
-  timestamp); page exits need the visit id above. Until then: one entry link and router per campaign.
+- **Campaign filter on a page's flow report.** Routers have it (Report, "Campaign filter"); page exits need the
+  visit id above. Until then: one entry link and page per campaign.
 - **A/B winner by downstream outcome.** The split report shows where visits were sent; picking a winner needs what
   happened after (a page exit, a conversion) attributed back to the branch: needs the visit id.
 - **Conversion tracking** (a pixel / server callback on the destination site).

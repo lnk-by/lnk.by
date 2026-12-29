@@ -346,7 +346,8 @@ decision). No migration. Bots are excluded everywhere (counted apart in `bots` w
 
 - Since-creation decay still counts young links in their early days only (reported as `young`); a per-age
   average over links old enough to reach that age would remove the bias, if it ever matters.
-- Breakdown over time is lines only; a stacked-area option was not built.
+- Breakdown over time: lines or stacked areas ("Chart style", remembered per device in localStorage); stacked
+  puts "(other)" at the bottom and the tooltip adds the total.
 - Not opened in a browser on this branch (type-checked, unit-tested, built): the layout of the new cards, the
   heatmap in Hebrew and dark mode want a visual check.
 

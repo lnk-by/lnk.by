@@ -138,9 +138,11 @@ const cornerStyles = (): { value: CornerType; label: string }[] => [
   { value: "dot", label: t("Dot") },
 ];
 
-export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = false, onClose }: {
+export function QRPanel({ url, shortKey, orgId, canBrand, maxCodes = 1, customRefs = false, onClose }: {
   url: string;
   shortKey: string;
+  /** the link's organization when it isn't the active one (the referral link) */
+  orgId?: string;
   canBrand: boolean;
   /** the plan's QR codes per link (-1 = unlimited) */
   maxCodes?: number;
@@ -173,7 +175,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
   useEffect(() => {
     let alive = true;
     api
-      .listQRCodes(shortKey)
+      .listQRCodes(shortKey, orgId)
       .then((list) => {
         if (!alive) return;
         setCodes(list);
@@ -184,7 +186,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
     const to = new Date().toISOString().slice(0, 10);
     const from = new Date(Date.now() - 364 * 86_400_000).toISOString().slice(0, 10);
     api
-      .statsSummary({ keys: [shortKey], from, to, tz: "UTC", top: 1 })
+      .statsSummary({ keys: [shortKey], from, to, tz: "UTC", top: 1, orgId })
       .then((s) => {
         if (!alive) return;
         setScans(s.dims?.qr ?? {});
@@ -192,7 +194,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [shortKey]);
+  }, [shortKey, orgId]);
 
   // switching codes loads that code's design
   useEffect(() => {
@@ -233,7 +235,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
     setBusy(true);
     setError(null);
     try {
-      const c = await api.createQRCode(shortKey, { name: newName.trim() || t("QR code {n}", { n: String((codes?.length ?? 0) + 1) }), ref: ref || undefined, config: design });
+      const c = await api.createQRCode(shortKey, { name: newName.trim() || t("QR code {n}", { n: String((codes?.length ?? 0) + 1) }), ref: ref || undefined, config: design }, orgId);
       setCodes((cs) => [...(cs ?? []), c]);
       setActive(c.ref);
       setNewName("");
@@ -249,7 +251,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
     const name = window.prompt(t("Name of this QR code (where it's printed, e.g. “Spring flyer”)"), c.name);
     if (name === null || name.trim() === c.name) return;
     try {
-      const u = await api.updateQRCode(shortKey, c.ref, { name: name.trim() });
+      const u = await api.updateQRCode(shortKey, c.ref, { name: name.trim() }, orgId);
       setCodes((cs) => cs?.map((x) => (x.ref === u.ref ? u : x)) ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't rename the QR code."));
@@ -259,7 +261,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
   async function deleteCode(c: QRCode) {
     if (!window.confirm(t("Delete QR code “{name}”? Printed copies will still open the link, but their scans will count as an unregistered code.", { name: c.name || c.ref }))) return;
     try {
-      await api.deleteQRCode(shortKey, c.ref);
+      await api.deleteQRCode(shortKey, c.ref, orgId);
       const rest = (codes ?? []).filter((x) => x.ref !== c.ref);
       setCodes(rest);
       if (active === c.ref) setActive(rest[0]?.ref ?? null);
@@ -332,11 +334,11 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
     setError(null);
     try {
       if (code) {
-        const u = await api.updateQRCode(shortKey, code.ref, { config: design });
+        const u = await api.updateQRCode(shortKey, code.ref, { config: design }, orgId);
         setCodes((cs) => cs?.map((x) => (x.ref === u.ref ? u : x)) ?? null);
       } else {
         // the link's first code
-        const c = await api.createQRCode(shortKey, { name: t("QR code"), ref: "qr", config: design });
+        const c = await api.createQRCode(shortKey, { name: t("QR code"), ref: "qr", config: design }, orgId);
         setCodes([c]);
         setActive(c.ref);
       }

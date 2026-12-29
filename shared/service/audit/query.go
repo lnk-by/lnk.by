@@ -1,6 +1,7 @@
 package audit
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"encoding/csv"
@@ -397,6 +398,32 @@ func MaskSupport(e *Entry) {
 		return
 	}
 	e.ActorID, e.ActorEmail, e.ClientIP, e.UserAgent = nil, "", "", ""
+}
+
+// CopyMasked copies an archive file (gzip JSON Lines of entries) from r to w with MaskSupport applied to
+// every entry: the copy an organization's admin downloads.
+func CopyMasked(w io.Writer, r io.Reader) error {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return fmt.Errorf("archive file is not gzip: %w", err)
+	}
+	defer func() { _ = zr.Close() }()
+	zw := gzip.NewWriter(w)
+	dec, enc := json.NewDecoder(zr), json.NewEncoder(zw)
+	enc.SetEscapeHTML(false)
+	for {
+		var e Entry
+		if err := dec.Decode(&e); err == io.EOF {
+			break
+		} else if err != nil {
+			return fmt.Errorf("archive file is not JSON Lines: %w", err)
+		}
+		MaskSupport(&e)
+		if err := enc.Encode(e); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
 }
 
 // ErrNoAccess is returned when the plan gives no audit view.

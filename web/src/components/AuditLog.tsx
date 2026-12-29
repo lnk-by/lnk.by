@@ -392,23 +392,27 @@ export default function AuditLog({ orgId, initial }: { orgId: string | null; ini
   );
 }
 
-// The superadmin's list of archived months (AUDIT_ARCHIVE), each file downloadable.
-export function AuditArchives() {
+// The list of archived months (AUDIT_ARCHIVE), each file downloadable: the superadmin's (every file), or
+// with orgId an organization's own, for its admins. The organization's card shows only when it has files.
+export function AuditArchives({ orgId }: { orgId?: string } = {}) {
   const [files, setFiles] = useState<Awaited<ReturnType<typeof api.auditArchives>> | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api.auditArchives().then(setFiles, (e) => setError(e instanceof ApiError ? e.message : String(e)));
-  }, []);
+    const load = orgId ? api.orgAuditArchives(orgId) : api.auditArchives();
+    load.then(setFiles, (e) => (orgId ? setFiles(null) : setError(e instanceof ApiError ? e.message : String(e))));
+  }, [orgId]);
   const download = async (f: (typeof files & object)["files"][number]) => {
     try {
-      save(await api.auditArchiveDownload(f), `${f.month}-${f.orgId ? `org-${f.orgId}` : "platform"}.jsonl.gz`);
+      save(await api.auditArchiveDownload(f, orgId), `${f.month}-${f.orgId ? `org-${f.orgId}` : "platform"}.jsonl.gz`);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
     }
   };
+  if (orgId && !files?.files.length && !error) return null;
   return (
     <div className="card pad">
       <h2 style={{ marginTop: 0 }}>{t("Archived months")}</h2>
+      {orgId && <p className="muted">{t("Months older than the log keeps in the database, as gzip JSON Lines files (one entry per line).")}</p>}
       {error && <div className="err">{error}</div>}
       {files && !files.configured && (
         <p className="muted">{t("No archive is configured (AUDIT_ARCHIVE): months past the retention period are kept in the database.")}</p>

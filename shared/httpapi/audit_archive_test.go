@@ -242,3 +242,87 @@ func TestAuditViewTimeRange(t *testing.T) {
 		}
 	})
 }
+
+// An organization's admins list and download their own organization's archived months, as far back as the
+// plan's audit window reaches, with support staff masked as in the log view; superadmins get the file as is.
+func TestOrgAuditArchives(t *testing.T) {
+	testdb.WithTables(t, auditArchiveTables, func() {
+		dir := t.TempDir()
+		defer httpapi.SetAuditStoreForTest(audit.NewFileStore(dir), nil)()
+		alice := login(t, "alice@audit.test")
+		org := createOrg(t, alice, "Acme")
+		dave := joinOrg(t, alice, org, "dave@audit.test", "member")
+		bob := login(t, "bob@audit.test")
+		other := createOrg(t, bob, "Other")
+		root := login(t, "root@test.io")
+		orgID := uuid.FromStringOrNil(org)
+		staff := uuid.Must(uuid.NewV4())
+		audit.Log(context.Background(), audit.Entry{Action: "link.updated", OrgID: &orgID, ObjectLabel: "by-support",
+			OccurredAt: time.Date(2019, 6, 20, 9, 0, 0, 0, time.UTC),
+			Actor:      &audit.Actor{Kind: audit.ActorSupport, UserID: &staff, Email: "staff@lnk.by"}, ClientIP: "198.51.100.9"})
+		files := archivedMonth(t, dir, orgID)
+		orgFile := files[1]
+		list := func(tok, o string) (int, archiveList) {
+			status, _, raw := doReq(t, http.MethodGet, "/organizations/"+o+"/audit/archives", tok, "", nil, nil)
+			var out archiveList
+			if status == http.StatusOK {
+				require.NoError(t, json.Unmarshal(raw, &out), string(raw))
+			}
+			return status, out
+		}
+		download := func(tok, o string, f audit.ArchiveFile) (int, http.Header, []byte) {
+			return doReq(t, http.MethodGet, "/organizations/"+o+"/audit/archives/"+f.ID.String()+"/download", tok, "", nil, nil)
+		}
+		window := func(days int) {
+			status, _ := do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", root, "", map[string]any{"auditDays": days})
+			require.Equal(t, http.StatusOK, status)
+		}
+
+		// a 365-day window doesn't reach 2019: nothing listed, download refused
+		window(365)
+		status, l := list(alice, org)
+		require.Equal(t, http.StatusOK, status)
+		assert.Empty(t, l.Files)
+		status, _, _ = download(alice, org, orgFile)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// unlimited: the org's own file only (never the platform file), support masked in the copy
+		window(-1)
+		status, l = list(alice, org)
+		require.Equal(t, http.StatusOK, status)
+		require.Len(t, l.Files, 1)
+		assert.Equal(t, orgFile.ID, l.Files[0].ID)
+		status, hdr, body := download(alice, org, orgFile)
+		require.Equal(t, http.StatusOK, status, string(body))
+		assert.Empty(t, hdr.Get("X-Checksum-Sha256"), "a masked copy has no recorded checksum")
+		lines := gunzipLines(t, body)
+		require.Len(t, lines, 4)
+		assert.NotContains(t, strings.Join(lines, "\n"), "staff@lnk.by")
+		assert.NotContains(t, strings.Join(lines, "\n"), "198.51.100.9")
+		assert.Contains(t, strings.Join(lines, "\n"), "by-support")
+		status, _, _ = download(alice, org, files[0])
+		assert.Equal(t, http.StatusNotFound, status, "the platform file is not the organization's")
+		status, _, _ = download(alice, org, audit.ArchiveFile{ID: uuid.Must(uuid.NewV4())})
+		assert.Equal(t, http.StatusNotFound, status)
+
+		// a superadmin through the org route: the stored file, unchanged
+		status, hdr, body = download(root, org, orgFile)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, orgFile.SHA256, hdr.Get("X-Checksum-Sha256"))
+		assert.Contains(t, strings.Join(gunzipLines(t, body), "\n"), "staff@lnk.by")
+
+		// not a member admin, not another organization's admin, not via another organization's route
+		status, _ = list(dave, org)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _, _ = download(dave, org, orgFile)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _ = list(bob, org)
+		assert.Equal(t, http.StatusForbidden, status)
+		status, _, _ = download(bob, other, orgFile)
+		assert.Contains(t, []int{http.StatusForbidden, http.StatusNotFound}, status)
+
+		dl := auditEntries(t, "action=audit.archive_downloaded")
+		require.Len(t, dl, 2)
+		assert.Equal(t, org, dl[0]["orgId"])
+	})
+}

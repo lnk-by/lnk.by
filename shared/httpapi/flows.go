@@ -65,10 +65,10 @@ func pageExitBeacon(c *gin.Context) {
 // flowReport serves GET /stats/flows/:kind/:id: where the visits of a router or a landing page went, over
 // a date range in the viewer's zone (from, to, tz as /stats/summary). ?format=csv for CSV.
 func flowReport(c *gin.Context, org *uuid.UUID) {
-	if c.Query("campaign") != "" || c.Query("keys") != "" {
-		// a flow is one router / page; its entry links may be in several campaigns, and an exit can't be
-		// traced back to the entry link it came through (docs/FLOWS.md)
-		abort(c, http.StatusBadRequest, "a flow is not narrowed by campaign or keys")
+	if c.Query("keys") != "" || c.Query("campaign") != "" && c.Param("kind") != stats.SourceRouter {
+		// a router's hops can be traced back to their entry link (so its campaign); a page's exits can't
+		// (docs/FLOWS.md, "Campaign filter")
+		abort(c, http.StatusBadRequest, "a flow is narrowed only by campaign, and only a router's")
 		return
 	}
 	q, level, ok := statsQuery(c, org)
@@ -86,6 +86,7 @@ func flowReport(c *gin.Context, org *uuid.UUID) {
 	}
 	r, err := stats.FlowOf(c.Request.Context(), stats.FlowQuery{
 		Kind: c.Param("kind"), ID: id, OrgID: org, From: q.From, To: q.To, Loc: q.Loc, HistoryDays: q.HistoryDays,
+		CampaignID: q.CampaignID, NoCampaign: q.NoCampaign,
 	}, level)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)

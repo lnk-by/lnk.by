@@ -611,7 +611,10 @@ Superadmin:
   every 10 paying friends"), only for what the formula rewards, the Plan
   screen's Usage card and promo card, the composer and after-payment lines, and the invite option on limit
   errors and locked features. The bonus icon 🎁 is one shared constant (`BONUS_ICON` / `<BonusIcon />`).
-- Not built: a QR code for the referral link.
+- **QR code of the referral link**: a "QR code" button next to Copy opens the usual QR panel for the link's
+  short link (it lives in the bonus organization, so the panel's requests name that organization, not the
+  active one). Scans count as that link's QR scans. A plain QR works on every plan; a logo and extra codes
+  follow the bonus organization's plan. "New link" warns that printed QR codes stop working too.
 
 ## Notifications and audit
 

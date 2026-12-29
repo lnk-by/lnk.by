@@ -49,6 +49,10 @@ var byType = map[string]string{
 "data":{"request":{"id":"d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","type":"more_capacity","status":"approved","title":"More short links: +100","link":"/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60","url":"https://app.lnk.by/requests/d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60"},
 "actor":{"id":"5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8c","email":"admin@example.com","name":"Alex"},"comment":"Forwarded to lnk.by as a custom plan request."}}`,
 
+	"org.activity": `{"id":"8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e","type":"org.activity","specVersion":"1.0","time":"2026-12-20T16:20:00Z","orgId":"` + orgID + `","source":"/audit/0193d6a4-2c3d-7e4f-8a50-6b7c8d9e0f1a",
+"data":{"action":"member.role_changed","result":"success","actorKind":"user","actor":{"id":"4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a","email":"maria@example.com"},
+"object":{"type":"member","id":"5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b","label":"ada@example.com"},"changes":{"role":{"before":"member","after":"admin"}}}}`,
+
 	"notification.test": `{"id":"7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d","type":"notification.test","specVersion":"1.0","time":"2026-12-20T12:00:00Z","orgId":"` + orgID + `","source":"/notifications",
 "data":{"message":"If you can read this, notifications from lnk.by reach this destination.","subscription":"Sales team"}}`,
 }

@@ -304,3 +304,67 @@ func TestFlowSourceTriggers(t *testing.T) {
 		assert.Equal(t, 1, db.ScanInt(t, "SELECT count(*) FROM exit_event"), "only the other page's row is left")
 	})
 }
+
+// TestFlowOfCampaign: a router's flow narrowed to one campaign counts the entries through that campaign's
+// links and only the hops (and protected exits) of those visits, paired with their entry row; a page's flow
+// can't be narrowed.
+func TestFlowOfCampaign(t *testing.T) {
+	db.WithTables(t, append(append([]string{}, flowTables...), "campaign"), func() {
+		ctx := context.Background()
+		f := newFlowFixture(t)
+		r := f.router
+		camp := uuid.Must(uuid.NewV4())
+		exec(t, `INSERT INTO campaign (id, name, organization_id, status) VALUES ($1, 'Poster', $2, 'active')`, camp, f.a)
+		exec(t, `UPDATE shorturl SET campaign_id = $1 WHERE key = 'fentry'`, camp)
+		exec(t, `INSERT INTO shorturl (key, target, organization_id, router_id) VALUES ('fnews', 'https://news.example', $1, $2)`, f.a, r)
+
+		now := time.Now().UTC().Truncate(time.Second)
+		click := func(entry, picked string, at time.Time, ip string, protected bool) {
+			ev := Event{Key: entry, IP: ip, UserAgent: flowUA, Timestamp: at, ToRouter: &r}
+			if picked != "" {
+				ev.Hops = []Hop{{Router: r, Key: picked, Protected: protected}}
+			}
+			require.NoError(t, Process(ctx, ev))
+		}
+		// the poster (campaign): 3 visits → fa, fa, protected fsecret; 1 no match
+		click("fentry", "fa", now.Add(-4*time.Minute), "203.0.113.1", false)
+		click("fentry", "fa", now.Add(-3*time.Minute), "203.0.113.2", false)
+		click("fentry", "fsecret", now.Add(-2*time.Minute), "203.0.113.3", true)
+		click("fentry", "", now.Add(-1*time.Minute), "203.0.113.4", false)
+		// the newsletter (no campaign): 2 visits → fb, one at the same instant as a poster visit
+		click("fnews", "fb", now.Add(-4*time.Minute), "198.51.100.1", false)
+		click("fnews", "fb", now.Add(-30*time.Second), "198.51.100.2", false)
+
+		day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+		q := FlowQuery{Kind: SourceRouter, ID: r, OrgID: &f.a, From: day.AddDate(0, 0, -1), To: day, Loc: time.UTC, HistoryDays: -1}
+		exitsOf := func(rep *FlowReport) map[string]int {
+			m := map[string]int{}
+			for _, e := range rep.Exits {
+				m[e.ID] = e.Clicks
+			}
+			return m
+		}
+
+		all, err := FlowOf(ctx, q, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 6, all.Entries)
+		assert.Equal(t, map[string]int{"fa": 2, "fb": 2, "fsecret": 1}, exitsOf(all))
+
+		q.CampaignID = &camp
+		poster, err := FlowOf(ctx, q, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 4, poster.Entries)
+		assert.Equal(t, map[string]int{"fa": 2, "fb": 0, "fsecret": 1}, exitsOf(poster), "the newsletter's hop at the same instant is another visitor")
+		assert.Equal(t, 1, poster.NoExit)
+
+		q.CampaignID, q.NoCampaign = nil, true
+		none, err := FlowOf(ctx, q, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 2, none.Entries)
+		assert.Equal(t, map[string]int{"fa": 0, "fb": 2}, exitsOf(none))
+		assert.Equal(t, 0, none.NoExit)
+
+		_, err = FlowOf(ctx, FlowQuery{Kind: SourcePage, ID: f.page, OrgID: &f.a, From: q.From, To: q.To, Loc: time.UTC, HistoryDays: -1, CampaignID: &camp}, 2)
+		assert.ErrorIs(t, err, service.ErrValidation)
+	})
+}

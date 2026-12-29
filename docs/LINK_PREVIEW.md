@@ -11,7 +11,9 @@ shared short link. Code: `shared/service/preview/`.
 - **Plain link:** fetch the target as a crawler (SSRF-safe), parse Open Graph title / description /
   image / favicon. A real `og:image` is re-hosted and resized to a messenger-safe JPEG (≤1200px, <300 KB)
   at `/landingpages/images/previews/<key>.jpg`. No `og:image` (or the fetch fails) → we render a
-  1200×630 card (`card.go`) from the title, description and favicon or a domain monogram.
+  1200×630 card (`card.go`) from the title, description and favicon or a domain monogram. The favicon is
+  the largest declared icon (`sizes`; an unsized `apple-touch-icon` counts as 180px; SVG and `mask-icon`
+  skipped), else `/favicon.ico`.
 - **Landing-page link:** a themed card built from the page's content and colours (`landingcard.go`).
 - `link_preview.generated` records whether the image is our rendered card (true) or a re-hosted
   `og:image` (false); NULL = captured before migration 0040, treated as generated.

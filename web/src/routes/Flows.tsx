@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { FlowExit, FlowKind, FlowReport, LandingPage, Router } from "../api/types";
+import type { Campaign, FlowExit, FlowKind, FlowReport, LandingPage, Router } from "../api/types";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { RangePicker } from "../components/RangePicker";
 import { SeriesChart, type Series } from "../components/svgcharts";
@@ -144,10 +144,16 @@ function FlowDetail({ kind, id }: { kind: FlowKind; id: string }) {
   const [to, setTo] = useState(daysAgo(0));
   const [rep, setRep] = useState<FlowReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // a router's flow by campaign of the entry link ("" = all, "none" = links without a campaign)
+  const [campaign, setCampaign] = useState("");
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  useEffect(() => {
+    if (kind === "router") api.listCampaigns().then(setCampaigns, () => setCampaigns([]));
+  }, [kind]);
 
   async function downloadCSV() {
     try {
-      const { blob, name } = await api.flowCSV(kind, id, { from, to, tz: localZone() });
+      const { blob, name } = await api.flowCSV(kind, id, { from, to, tz: localZone(), campaign });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
@@ -173,15 +179,27 @@ function FlowDetail({ kind, id }: { kind: FlowKind; id: string }) {
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/analytics/flows")}>{t("← All flows")}</button>
         </div>
       </div>
-      <FlowRange from={from} to={to} setFrom={setFrom} setTo={setTo} />
+      <FlowRange from={from} to={to} setFrom={setFrom} setTo={setTo}>
+        {kind === "router" && campaigns.length > 0 && (
+          <label className="field-row" style={{ justifyContent: "flex-start", marginTop: 10 }}
+            title={t("Only the visits that came in through links of this campaign, and where they were sent")}>
+            <span>{t("Campaign")}</span>
+            <select value={campaign} onChange={(e) => setCampaign(e.target.value)}>
+              <option value="">{t("All campaigns")}</option>
+              {campaigns.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              <option value="none">{t("No campaign")}</option>
+            </select>
+          </label>
+        )}
+      </FlowRange>
       {error && <div className="err">{error}</div>}
-      <FlowPanel kind={kind} id={id} from={from} to={to} onReport={setRep} />
+      <FlowPanel kind={kind} id={id} from={from} to={to} campaign={campaign} onReport={setRep} />
     </>
   );
 }
 
 // FlowRange is the date range of a flow report (7 / 30 / 90 days, or any range).
-export function FlowRange({ from, to, setFrom, setTo, loading }: { from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void; loading?: boolean }) {
+export function FlowRange({ from, to, setFrom, setTo, loading, children }: { from: string; to: string; setFrom: (v: string) => void; setTo: (v: string) => void; loading?: boolean; children?: ReactNode }) {
   return (
     <div className="card pad" style={{ marginBottom: 16 }}>
       <RangePicker
@@ -196,6 +214,7 @@ export function FlowRange({ from, to, setFrom, setTo, loading }: { from: string;
         ]}
       />
       {loading && <span className="spinner" aria-label={t("Loading")} />}
+      {children}
     </div>
   );
 }
@@ -204,7 +223,7 @@ export const flowDefaultRange = () => ({ from: daysAgo(29), to: daysAgo(0) });
 
 // FlowPanel loads and shows one flow report: the tiles, every exit with its share, and the chart. Used by the
 // flow page and, embedded, by a link's analytics page (its route and its landing page).
-export function FlowPanel({ kind, id, from, to, onReport }: { kind: FlowKind; id: string; from: string; to: string; onReport?: (r: FlowReport | null) => void }) {
+export function FlowPanel({ kind, id, from, to, campaign, onReport }: { kind: FlowKind; id: string; from: string; to: string; campaign?: string; onReport?: (r: FlowReport | null) => void }) {
   const tz = localZone();
   const [rep, setRep] = useState<FlowReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -215,7 +234,7 @@ export function FlowPanel({ kind, id, from, to, onReport }: { kind: FlowKind; id
     setLoading(true);
     setError(null);
     api
-      .flowReport(kind, id, { from, to, tz })
+      .flowReport(kind, id, { from, to, tz, campaign })
       .then((r) => {
         if (!alive) return;
         setRep(r);
@@ -227,7 +246,7 @@ export function FlowPanel({ kind, id, from, to, onReport }: { kind: FlowKind; id
       alive = false;
     };
     // onReport is a callback prop: reloading on its identity would loop
-  }, [kind, id, from, to, tz]);
+  }, [kind, id, from, to, tz, campaign]);
 
   const isRouter = kind === "router";
   const noExitLabel = isRouter ? t("No rule matched (the link's own target)") : t("Left without choosing");

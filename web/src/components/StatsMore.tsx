@@ -120,6 +120,7 @@ export function FilterBar({ filters, onChange, codeNames }: { filters: StatsFilt
 // ---- any breakdown over time ----
 
 const TREND_TOP = 5;
+const TREND_STACK_KEY = "lnk.trend.stacked";
 
 /** The top values of one dimension over the range, as lines (the rest as a dashed grey "Other"). */
 export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames, card }: {
@@ -133,6 +134,12 @@ export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames,
   card: (title: string, sub: ReactNode, tools: ReactNode, body: ReactNode) => ReactNode;
 }) {
   const [dim, setDim] = useState<FilterDim>("country");
+  // lines compare the values; stacked areas show how they add up to the total (remembered on this device)
+  const [stack, setStack] = useState(() => localStorage.getItem(TREND_STACK_KEY) === "1");
+  const pickStack = (on: boolean) => {
+    setStack(on);
+    localStorage.setItem(TREND_STACK_KEY, on ? "1" : "0");
+  };
   const [sum, setSum] = useState<StatsSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
@@ -153,7 +160,7 @@ export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames,
     const p = points(range, gran);
     if (!s || s.dim !== dim) return { labels: p.labels, ticks: p.ticks, series: [] as Series[] };
     let slot = 0;
-    const series: Series[] = s.values.map((v) => ({
+    const series: Series[] = s.values.map((v): Series => ({
       id: v,
       label: dimValueText(dim, v, codeNames),
       slot: v === "(other)" ? 0 : ++slot,
@@ -163,9 +170,15 @@ export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames,
   }, [sum, range, gran, dim, codeNames]);
 
   const tools = (
-    <select className="dim-select" aria-label={t("Breakdown")} value={dim} onChange={(e) => setDim(e.target.value as FilterDim)}>
-      {FILTER_DIMS.map((d) => <option key={d} value={d}>{filterDimName(d)}</option>)}
-    </select>
+    <>
+      <select className="dim-select" aria-label={t("Breakdown")} value={dim} onChange={(e) => setDim(e.target.value as FilterDim)}>
+        {FILTER_DIMS.map((d) => <option key={d} value={d}>{filterDimName(d)}</option>)}
+      </select>
+      <select className="dim-select" aria-label={t("Chart style")} value={stack ? "stacked" : "lines"} onChange={(e) => pickStack(e.target.value === "stacked")}>
+        <option value="lines">{t("Lines")}</option>
+        <option value="stacked">{t("Stacked")}</option>
+      </select>
+    </>
   );
   return card(
     t("Breakdown over time"),
@@ -173,7 +186,9 @@ export function TrendCard({ scope, filters, range, tz, gran, enabled, codeNames,
     tools,
     <>
       {error && <div className="err">{error}</div>}
-      <SeriesChart labels={chart.labels} ticks={chart.ticks} series={chart.series} height={220} />
+      {/* stacked: "Other" at the bottom, so the named values sit on top of the remainder */}
+      <SeriesChart labels={chart.labels} ticks={chart.ticks} height={220} kind={stack ? "stacked" : "line"}
+        series={stack ? [...chart.series.filter((x) => x.slot === 0), ...chart.series.filter((x) => x.slot !== 0)] : chart.series} />
     </>,
   );
 }

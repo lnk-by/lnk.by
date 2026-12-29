@@ -11,9 +11,10 @@ import { fmtDate, t } from "../lib/i18n";
 import { rich } from "../lib/rich";
 import { referralStatusPill, referralStatusText, standingText, termsSentences } from "../lib/referralText";
 import { nextStepText } from "../lib/usage";
-import type { Referral, ReferralLink, ReferralTerms } from "../api/types";
+import type { Entitlements, Referral, ReferralLink, ReferralTerms } from "../api/types";
 import { BonusIcon } from "../components/BonusIcon";
 import ContestCard from "../components/ContestCard";
+import { QRPanel } from "../components/QRPanel";
 
 interface OrgOption {
   id: string;
@@ -34,6 +35,8 @@ export default function Referrals() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // the referral link's QR code: the link lives in the bonus organization, so its plan decides branding
+  const [qr, setQr] = useState<Entitlements | "plain" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -120,10 +123,16 @@ export default function Referrals() {
     }
   }
 
+  async function openQR() {
+    if (!link?.bonusOrgId) return;
+    // without the plan's entitlements the panel still works: a plain QR is free on every plan
+    setQr(await api.entitlements(link.bonusOrgId).catch(() => "plain" as const));
+  }
+
   async function rotate() {
     const ok = await confirm({
       title: t("Make a new referral link?"),
-      body: t("The current link stops working. Friends who already signed up through it keep counting."),
+      body: t("The current link stops working, and so do QR codes of it you printed or shared. Friends who already signed up through it keep counting."),
       confirmLabel: t("Make a new link"),
       cancelLabel: t("Cancel"),
     });
@@ -252,6 +261,9 @@ export default function Referrals() {
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <input className="fld-input" style={{ flex: "1 1 260px", maxWidth: 480 }} readOnly dir="ltr" value={shown} onFocus={(e) => e.target.select()} aria-label={t("Your referral link")} />
             <button className="btn btn-primary btn-sm" disabled={!shown} onClick={() => void copy()}>{copied ? t("Copied") : t("Copy")}</button>
+            {link?.shortKey && link.bonusOrgId && (
+              <button className="btn btn-ghost btn-sm" onClick={() => void openQR()} title={t("A QR code of your referral link, for a poster, a slide or a business card")}>▦ {t("QR code")}</button>
+            )}
             <button className="btn btn-ghost btn-sm" onClick={() => void rotate()} title={t("Make a new link; the current one stops working")}>↻ {t("New link")}</button>
           </div>
         </div>
@@ -312,6 +324,17 @@ export default function Referrals() {
         <p className="muted" style={{ fontSize: 12.5, marginTop: 10 }}>
           {rich(t("Shown: your referrals and every referral earning for {org}."), { org: <strong>{orgs.find((o) => o.id === orgId)?.name}</strong> })}
         </p>
+      )}
+      {qr && link?.shortKey && link.bonusOrgId && (
+        <QRPanel
+          url={link.shortUrl}
+          shortKey={link.shortKey}
+          orgId={link.bonusOrgId}
+          canBrand={qr !== "plain" && (qr.customQR ?? false)}
+          maxCodes={qr !== "plain" ? qr.maxQRCodesPerLink ?? 1 : 1}
+          customRefs={qr !== "plain" && (qr.customQRRefs ?? false)}
+          onClose={() => setQr(null)}
+        />
       )}
     </>
   );
