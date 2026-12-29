@@ -5,11 +5,12 @@ Status: **implemented, switched off by default** (branch `feature/referral-conte
 grants, same editor. *Implementation notes* at the end list what was built, where it differs from the
 design below and what is deferred.
 
-> **Legal review needed before launch.** The rules page (`/referrals/contest-rules`) is generated from the
-> config, but its wording, the prize terms and the excluded countries have not been reviewed by a lawyer.
-> That is why the contests switch (`referral_config.config.contests.enabled`) is **off** by default: a
-> superadmin turns it on in the Referral bonus editor after the review. (This note is for us; it is not on
-> the page.)
+> **Legal review is the superadmin's responsibility** (product owner's decision). The contests switch
+> (`referral_config.config.contests.enabled`) is **off** by default. Turning it on in the Referral bonus editor
+> requires the superadmin to tick *"I confirm the contest rules (shown at /referrals/contest-rules) were
+> reviewed for the countries where we operate"* — the server refuses the save without it and records who
+> confirmed and when, in the config and the audit log. See *Rules / terms page* for the flow. (This note is for
+> us; it is not on the page.)
 
 Periodic competitions among referrers: the top referrer(s) of a **month** or a **year** — **overall** and
 **per country** — get a **temporary multiplier** on their Referral bonus for the next period (e.g. 2× for
@@ -141,9 +142,12 @@ Winners may be announced publicly — "The winner of December is … John Smith!
 - Contest-specific: winners are **reviewed before the prize starts** (a superadmin confirms the results of
   each period close; the job proposes, the superadmin approves — configurable to auto-approve below a
   threshold). Revocations within 60 days after the close that change the ranking revoke the prize grant
-  (`status = revoked`) and re-award the next entry (optional).
+  (`status = revoked`) and, with the `reawardOnRevocation` setting on (the default), re-award the next entry;
+  with it off the place stays vacant (see *Implementation notes*).
 - Excluded: superadmins' own organizations, organizations with a referral revoked for abuse in the last
-  12 months.
+  12 months. **Decided**: organizations of the `SUPERADMIN_EMAILS` (genesis) account are **not** excluded —
+  only accounts with a `platform_role` row count as superadmins here (product owner's decision; the genesis
+  account is a bootstrap login, not a team role).
 
 ## Rules / terms page
 
@@ -152,8 +156,25 @@ prizes, how long they last, review, exclusions, privacy, "we may change or end c
 won are honoured". **Legal note**: prize promotions / sweepstakes / contests are regulated in some
 jurisdictions (registration, "no purchase necessary", skill vs chance, tax on prizes). Ours is skill-based
 (rank by results), the prize is service capacity with no cash value, and entry needs no purchase by the
-entrant — but **it needs a legal review** before launch, and may need to be switched off per country
-(config: `excludedCountries`).
+entrant; countries where it may not run are switched off with `excludedCountries`.
+
+**Who reviews, and how it is enforced** (decided): the legal review is the **superadmin's responsibility**,
+made explicit in the switch:
+
+- **Switching on** (from off, or no contest config yet) shows an acknowledgement in the editor: *"I confirm the
+  contest rules (shown at /referrals/contest-rules) were reviewed for the countries where we operate"*, with a
+  **Preview the rules page** button that renders the page's rules from the editor's unsaved settings (the
+  public page shows nothing while contests are off). Save stays disabled until it is ticked.
+- The **server** refuses a save that turns contests on without `contests.confirmRulesReviewed: true` (400,
+  validation error; nothing is saved — not even the settings sent along). The flag is input only, never
+  stored. On success it stores `rulesReviewedBy` (the superadmin) and `rulesReviewedAt` in the contest config
+  (server-owned, like `since`; the editor can't forge them) and writes the audit entry
+  `referral.contest_rules_reviewed`.
+- **Switching off** needs no acknowledgement; switching on again needs a new one.
+- **Changing rules-relevant settings while on** (periods, places, multipliers, minimums, scopes, the stacking
+  cap, auto-approve, re-award, excluded countries) shows a reminder in the editor — *"saving changes the public
+  rules page; make sure the changed rules were reviewed…"* — but does not block (the change is in the audit
+  log as `referral_bonus.updated`).
 
 ## UI
 
@@ -171,7 +192,9 @@ entrant — but **it needs a legal review** before launch, and may need to be sw
 -- config: in referral_config.config.contests (one formula document)
 --   {"enabled": false, "periods": {"month": {"winners": 1, "multipliers": [2], "minQualified": 3},
 --                                  "year":  {"winners": 1, "multipliers": [4], "minQualified": 10}},
---    "scopes": ["overall", "country"], "maxMultiplier": 8, "autoApprove": false, "excludedCountries": []}
+--    "scopes": ["overall", "country"], "maxMultiplier": 8, "autoApprove": false, "excludedCountries": [],
+--    "reawardOnRevocation": true,
+--    "since": …, "rulesReviewedBy": …, "rulesReviewedAt": …}   -- server-owned
 
 CREATE TABLE referral_contest (            -- one per period × scope (× country)
     id          UUID PRIMARY KEY,
@@ -247,7 +270,7 @@ What was built (all phases 1–3 of the plan above, and part of 4):
   there is never a partial contest; periods missed while off are not closed.
 - **Counting**: statuses `active`, `waiting`, `suspended` and `ended` count once confirmed (open question 2:
   yes); only `revoked` takes a friend away. Excluded: organizations not active, organizations a superadmin
-  admins (`platform_role`; the `SUPERADMIN_EMAILS` genesis account is not seen), organizations with a
+  admins (`platform_role`; the `SUPERADMIN_EMAILS` genesis account is not seen — **decided**: kept that way), organizations with a
   referral revoked by a superadmin (`reason = 'superadmin'`) in the 12 months before the period's end, and
   organizations of `excludedCountries` (they don't compete at all, not only per country).
 - **Ranking** (`Rank`, `TestRankTiesAndMinimum`): as designed. Rule 2 is applied per tie group: when anyone
@@ -281,8 +304,23 @@ What was built (all phases 1–3 of the plan above, and part of 4):
 - **Revocations after the close** (`contestOnRevokedTx`, from `suspend(…, revoked)` — refunds, chargebacks,
   blocked invitees, superadmin): every non-rejected contest closed within **60 days** whose period contains
   the friend's `confirmed_at` and that has an entry of the organization is **re-ranked** with its frozen
-  rules. A winner who no longer wins loses the prize (`revoked`); the new winner gets it (pending while the
-  results are proposed, running at once when approved). A prize a superadmin revoked or rejected stays so.
+  rules. A winner who no longer wins loses the prize (`revoked`). What happens to the prize is a setting,
+  **`reawardOnRevocation`** (editor: "Re-award a prize lost to a revocation"; default **on**, absent = on, so
+  contests closed before the setting existed behave as before). It is part of the contest's frozen rules, so a
+  change applies to periods closed after it:
+  - **on**: the new winner gets it (pending while the results are proposed, running at once when approved);
+  - **off**: nobody gains from a re-rank — an entry without a prize doesn't get one, and a remaining winner
+    keeps the worse of its awarded and its new place (#1 dropping to #2 gets #2's multiplier; #2 moving up
+    keeps #2's). The place whose prize nobody holds any more is recorded in `referral_contest.vacant_places`
+    (with re-award on that happens only when nobody else qualifies), shown on the Contests tab as *"Vacant: #1
+    — a winner lost the prize to a revoked referral and nobody else got it"*, and in the re-rank's audit entry.
+    The public rules page says *"…a winner who no longer wins loses the prize, and the place stays vacant"*
+    instead of *"the prize may move to the next organization"*.
+
+  `referral_contest_entry.prize_place` keeps the place a prize was awarded for (the rank can change in a
+  re-rank). A prize holder left with no counted friend stays in the results (last, 0 friends, prize revoked)
+  instead of disappearing. A prize a superadmin revoked or rejected stays so (`TestContestCloseAndPrizes`,
+  `TestContestRevocationWithoutReaward`).
 - **Consent / announcement** (`PublicName`, `TestPublicNameNeverAnEmail`): `person` (the answering admin's
   profile name, refused when it looks like an email), `organization`, `nickname`, `anonymous`; not answered =
   the opt-in nickname if set, else anonymous ("an organization from Israel", rendered by the client). A name
@@ -304,7 +342,7 @@ What was built (all phases 1–3 of the plan above, and part of 4):
   Referral bonus editor with the prizes' value check; Superadmin → Referral bonus → **Contests** (live
   standings, results with Approve / Reject / Revoke prize, "Close period now (test)").
 - The gap "N more to reach #2" is the count that **surely** passes the place above (difference + 1): a tie
-  could still lose on the tie-breaks.
+  could still lose on the tie-breaks. **Decided** (product owner): this wording stays.
 
 Deferred:
 
@@ -317,7 +355,8 @@ Deferred:
 ### Trying it locally (fake payment provider)
 
 1. Superadmin → Referral bonus → Bonus formula → **Contests**: tick "Contests are on", e.g. month 1 place,
-   multiplier 2, at least 1 paying friend; Save.
+   multiplier 2, at least 1 paying friend; tick the rules-review confirmation (Preview the rules page first);
+   Save.
 2. As Alice (an admin of "Alice Co", country set on Organizations), copy the referral link; as Bob, sign up
    through it, create an organization and pay a plan with the fake checkout; as superadmin, Referral bonus →
    Referrals → **Release hold** on Bob's referral.
@@ -334,6 +373,7 @@ Deferred:
 2. Count `waiting` referrals (recommended yes) and `suspended` ones activated in the period (recommended
    yes, if not revoked)?
 3. Country source once a real payment provider gives billing countries.
-4. Legal review: which jurisdictions to exclude; wording of the rules page.
+4. ~~Legal review~~ — decided: the superadmin's responsibility, confirmed when switching contests on (see
+   *Rules / terms page*); exclusions via `excludedCountries`.
 5. Public leaderboard at all (privacy vs motivation) — opt-in only, or own rank only?
 6. Review workload: auto-approve below some prize value?

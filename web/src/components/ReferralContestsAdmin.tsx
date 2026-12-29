@@ -189,6 +189,11 @@ export default function ReferralContestsAdmin() {
                 </span>
               )}
             </div>
+            {(k.vacantPlaces ?? []).length > 0 && (
+              <div className="warn-note" style={{ marginBottom: 8 }}>
+                {t("Vacant: {places} — a winner lost the prize to a revoked referral and nobody else got it.", { places: (k.vacantPlaces ?? []).map((p) => "#" + p).join(", ") })}
+              </div>
+            )}
             <EntriesTable entries={k.entries} currency={k.currency} onRevoke={(e) => void revoke(k, e)} />
           </div>
         ))}

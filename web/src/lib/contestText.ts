@@ -123,7 +123,9 @@ export function rulesSentences(r: ContestRules): string[] {
   out.push(r.autoApprove
     ? t("Results are final on the 1st after the period ends.")
     : t("Results are final on the 1st after the period ends; our team reviews them before the prizes start."));
-  out.push(t("A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them, and the prize may move to the next organization.", { count: r.revocationDays }));
+  out.push(r.reawardOnRevocation
+    ? t("A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them, and the prize may move to the next organization.", { count: r.revocationDays })
+    : t("A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them; a winner who no longer wins loses the prize, and the place stays vacant.", { count: r.revocationDays }));
   if (r.excludedCountries.length > 0) {
     out.push(t("Organizations from these countries don't take part: {countries}.", { countries: r.excludedCountries.map(countryName).join(", ") }));
   }
@@ -142,7 +144,32 @@ export function defaultContests(): ContestConfig {
     maxMultiplier: 8,
     autoApprove: false,
     excludedCountries: [],
+    reawardOnRevocation: true,
   };
+}
+
+/** How long after the close a revocation still re-ranks a contest (the server's revocationWindow). */
+export const REVOCATION_DAYS = 60;
+
+/** The public rules as the editor's (unsaved) config would publish them — the rules-page preview. */
+export function rulesFromConfig(c: ContestConfig, holdDays: number): ContestRules {
+  const periods = (["month", "year"] as ContestPeriod[])
+    .filter((p) => c.periods[p].winners > 0 && c.periods[p].multipliers.length > 0)
+    .map((p) => ({ period: p, winners: c.periods[p].winners, multipliers: c.periods[p].multipliers.slice(0, c.periods[p].winners), minQualified: Math.max(1, c.periods[p].minQualified) }));
+  return {
+    enabled: c.enabled, periods, scopes: c.scopes, maxMultiplier: c.maxMultiplier, excludedCountries: c.excludedCountries, holdDays,
+    autoApprove: c.autoApprove, revocationDays: REVOCATION_DAYS, reawardOnRevocation: c.reawardOnRevocation !== false, startsAt: null,
+  };
+}
+
+/** Whether two contest configs publish different rules (periods, prizes, minimums, scopes, exclusions, review,
+ * re-award) — the editor reminds the superadmin to have a change reviewed while contests are on. */
+export function rulesChanged(a: ContestConfig | undefined, b: ContestConfig | undefined): boolean {
+  const key = (c: ContestConfig | undefined) => {
+    const x = c ?? defaultContests();
+    return JSON.stringify([x.periods.month, x.periods.year, [...x.scopes].sort(), x.maxMultiplier, [...x.excludedCountries].sort(), x.autoApprove, x.reawardOnRevocation !== false]);
+  };
+  return key(a) !== key(b);
 }
 
 /** "2, 1.5, 1.25" ⇄ [2, 1.5, 1.25] for the editor; anything that isn't a number is dropped. */

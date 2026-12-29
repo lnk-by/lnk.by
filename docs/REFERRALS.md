@@ -406,7 +406,7 @@ everyone at once:
 - A lowered cap still takes no active slot away (see *Edge cases*).
 
 Periodic **contests** (top referrers of the month/year get a temporary multiplier, overall and per country)
-are in `REFERRAL_CONTESTS.md` (migration 0060, switched off by default until the rules get a legal review).
+are in `REFERRAL_CONTESTS.md` (migration 0060, switched off by default; a superadmin switches them on after confirming the rules were reviewed for the countries where we operate).
 
 ### Rewardable capabilities
 

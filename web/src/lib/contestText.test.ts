@@ -62,7 +62,7 @@ describe("contest text", () => {
     expect(placesText([2, 1.5, 1.25], 3)).toBe("#1 — 2×, #2 — 1.5×, #3 — 1.25×");
     expect(placesText([2], 2)).toBe("#1 — 2×, #2 — 2×");
     const r: ContestRules = {
-      enabled: true, holdDays: 30, autoApprove: false, revocationDays: 60, maxMultiplier: 8, scopes: ["overall", "country"],
+      enabled: true, holdDays: 30, autoApprove: false, revocationDays: 60, reawardOnRevocation: true, maxMultiplier: 8, scopes: ["overall", "country"],
       excludedCountries: ["IT"], startsAt: "2027-01-01T00:00:00Z",
       periods: [
         { period: "month", winners: 3, multipliers: [2, 1.5, 1.25], minQualified: 3 },
@@ -78,10 +78,14 @@ describe("contest text", () => {
     expect(text).toContain("Italy");
     expect(text).toContain("overall and in their country");
     expect(text).not.toContain("@");
+    expect(text).toContain("the prize may move to the next organization");
     const only = rulesSentences({ ...r, scopes: ["overall"], excludedCountries: [], autoApprove: true, startsAt: null }).join("\n");
     expect(only).toContain("Organizations compete overall.");
     expect(only).not.toContain("first contest starts");
     expect(only).not.toContain("reviews them");
+    const vacant = rulesSentences({ ...r, reawardOnRevocation: false }).join("\n");
+    expect(vacant).toContain("the place stays vacant");
+    expect(vacant).not.toContain("move to the next organization");
   });
 });
 
@@ -93,5 +97,21 @@ describe("contest editor helpers", () => {
     expect(multipliersText([2, 1.5])).toBe("2, 1.5");
     expect(parseCountries("it, FR;fr xyz")).toEqual(["IT", "FR"]);
     expect(defaultContests().enabled).toBe(false);
+    expect(defaultContests().reawardOnRevocation).toBe(true);
+  });
+
+  it("previews the rules of an unsaved config and spots rules changes", async () => {
+    const { defaultContests, rulesFromConfig, rulesChanged } = await import("./contestText");
+    const c = { ...defaultContests(), enabled: true, periods: { month: { winners: 2, multipliers: [2, 1.5, 1.25], minQualified: 0 }, year: { winners: 0, multipliers: [4], minQualified: 10 } } };
+    const r = rulesFromConfig(c, 30);
+    expect(r.periods).toEqual([{ period: "month", winners: 2, multipliers: [2, 1.5], minQualified: 1 }]);
+    expect(r.reawardOnRevocation).toBe(true);
+    expect(rulesFromConfig({ ...c, reawardOnRevocation: false }, 30).reawardOnRevocation).toBe(false);
+    expect(rulesChanged(c, { ...c })).toBe(false);
+    expect(rulesChanged(c, { ...c, enabled: false, confirmRulesReviewed: true })).toBe(false); // the switch isn't a rule
+    expect(rulesChanged(c, { ...c, scopes: ["country", "overall"] })).toBe(false); // same scopes, other order
+    expect(rulesChanged(c, { ...c, scopes: ["overall"] })).toBe(true);
+    expect(rulesChanged(c, { ...c, reawardOnRevocation: false })).toBe(true);
+    expect(rulesChanged(undefined, defaultContests())).toBe(false);
   });
 });

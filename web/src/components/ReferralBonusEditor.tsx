@@ -10,7 +10,7 @@ import { fmtNum, t } from "../lib/i18n";
 import { currencyDigits, formatMoney } from "../lib/money";
 import { oneUnit, resyncConfirm, resyncResultText } from "../lib/referralText";
 import { useConfirm } from "./Confirm";
-import ContestRulesEditor from "./ContestRulesEditor";
+import ContestRulesEditor, { needsRulesConfirmation } from "./ContestRulesEditor";
 import { fmtMultiplier } from "../lib/contestText";
 
 // A number field that lets you type freely ("0.", "") and reports a number, or null when empty.
@@ -142,12 +142,15 @@ export default function ReferralBonusEditor() {
   const [saving, setSaving] = useState(false);
   const [offerResync, setOfferResync] = useState(false);
   const [resyncing, setResyncing] = useState(false);
+  // the contest rules as saved: switching contests on (from this state) needs the rules-review confirmation
+  const [savedContests, setSavedContests] = useState<ReferralConfig["contests"]>(undefined);
   const seq = useRef(0);
 
   function adopt(e: ReferralEvaluation) {
     const c = normalize(e.config);
     const s: ReferralSettings = { enabled: !!e.settings?.enabled, minPayment: e.settings?.minPayment ?? {}, maxValuePercent: e.settings?.maxValuePercent ?? 35 };
     setCfg(c);
+    setSavedContests(c.contests);
     setSt(s);
     const cs = new Set([...Object.keys(c.rates), ...Object.keys(c.maxCounted), ...Object.keys(s.minPayment)]);
     setCurrencies(cs.size ? [...cs].sort() : ["USD"]);
@@ -221,6 +224,8 @@ export default function ReferralBonusEditor() {
       const r = await api.saveReferralBonus({ config: cfg, settings: st });
       seq.current++; // a pending check is now stale
       setEv(r);
+      setSavedContests(r.config?.contests);
+      setCfg((c) => (c?.contests ? { ...c, contests: { ...c.contests, confirmRulesReviewed: false } } : c));
       setDirty(false);
       setNotice(t("Saved. Organizations get the new formula at their next referral event."));
       setOfferResync(true);
@@ -395,7 +400,7 @@ export default function ReferralBonusEditor() {
         </div>
       </div>
 
-      <ContestRulesEditor value={cfg.contests} onChange={(x) => edit((c) => ({ ...c, contests: x }))} />
+      <ContestRulesEditor value={cfg.contests} saved={savedContests} holdDays={cfg.holdDays} onChange={(x) => edit((c) => ({ ...c, contests: x }))} />
 
       <div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8 }}>
@@ -413,8 +418,11 @@ export default function ReferralBonusEditor() {
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
-        <button className="btn btn-primary" disabled={saving || !dirty} onClick={() => void save()}>{saving ? t("Saving…") : t("Save")}</button>
+      <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", alignItems: "center" }}>
+        {needsRulesConfirmation(cfg.contests, savedContests) && (
+          <span className="muted" style={{ fontSize: 13 }}>{t("To switch contests on, confirm the rules review in Contests above.")}</span>
+        )}
+        <button className="btn btn-primary" disabled={saving || !dirty || needsRulesConfirmation(cfg.contests, savedContests)} onClick={() => void save()}>{saving ? t("Saving…") : t("Save")}</button>
       </div>
     </div>
   );

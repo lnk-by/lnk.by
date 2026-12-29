@@ -1255,6 +1255,12 @@ export interface ContestConfig {
   maxMultiplier: number;
   autoApprove: boolean;
   excludedCountries: string[];
+  /** a prize a revocation after the close takes away passes to the next entry (true, the default) or the place stays vacant */
+  reawardOnRevocation?: boolean | null;
+  /** input only: the superadmin confirms the rules were reviewed — required to switch contests on */
+  confirmRulesReviewed?: boolean;
+  rulesReviewedBy?: string | null; // set by the server at the last switch-on
+  rulesReviewedAt?: string | null;
   since?: string; // set by the server when contests are switched on
 }
 
@@ -1268,6 +1274,7 @@ export interface ContestRules {
   holdDays: number;
   autoApprove: boolean;
   revocationDays: number;
+  reawardOnRevocation: boolean;
   startsAt: string | null;
 }
 
@@ -1377,6 +1384,8 @@ export interface AdminContest {
   test: boolean;
   closedAt: string;
   decidedAt: string | null;
+  /** places whose prize a revocation after the close took away and nobody got */
+  vacantPlaces: number[] | null;
   entries: AdminContestEntry[];
 }
 

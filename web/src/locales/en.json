@@ -386,5 +386,13 @@
   "{count} paying friends": {
     "one": "{count} paying friend",
     "other": "{count} paying friends"
+  },
+  "A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them; a winner who no longer wins loses the prize, and the place stays vacant.": {
+    "one": "A friend removed within {count} day after the results (refund, chargeback, abuse) is taken out of them; a winner who no longer wins loses the prize, and the place stays vacant.",
+    "other": "A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them; a winner who no longer wins loses the prize, and the place stays vacant."
+  },
+  "When a winner's friend is removed within {count} days after the close (refund, chargeback, abuse) and the winner no longer wins, the contest is re-ranked and the organization now in that place gets the prize. Off: the winner still loses the prize, but nobody else gets it — the place stays vacant. Applies to contests closed from now on.": {
+    "one": "When a winner's friend is removed within {count} day after the close (refund, chargeback, abuse) and the winner no longer wins, the contest is re-ranked and the organization now in that place gets the prize. Off: the winner still loses the prize, but nobody else gets it — the place stays vacant. Applies to contests closed from now on.",
+    "other": "When a winner's friend is removed within {count} days after the close (refund, chargeback, abuse) and the winner no longer wins, the contest is re-ranked and the organization now in that place gets the prize. Off: the winner still loses the prize, but nobody else gets it — the place stays vacant. Applies to contests closed from now on."
   }
 }
