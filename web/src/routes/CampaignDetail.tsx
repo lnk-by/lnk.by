@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
+import { session } from "../lib/session";
 import { ensureActiveOrg } from "../lib/org";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useStatsAccess } from "../lib/useStatsAccess";
@@ -32,7 +33,11 @@ export default function CampaignDetail() {
       try {
         setShortBase(await getShortUrlBase().catch(() => ""));
         await ensureActiveOrg();
-        const [campaign, all] = await Promise.all([ungrouped ? Promise.resolve(null) : api.getCampaign(id), api.listShortURLs()]);
+        const campaign = ungrouped ? null : await api.getCampaign(id);
+        // a superadmin may open another organization's campaign (from the all-organizations list): its links
+        // are only in the every-organization list
+        const otherOrg = !!campaign?.organizationId && campaign.organizationId !== session.orgId;
+        const all = await api.listShortURLs(otherOrg);
         if (!alive) return;
         setName(ungrouped ? t("No campaign") : (campaign?.name ?? ""));
         setLinks(all.filter((l) => (ungrouped ? !l.campaignId : l.campaignId === id)));

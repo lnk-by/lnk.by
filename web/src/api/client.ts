@@ -4,6 +4,7 @@
 import { session } from "../lib/session";
 import { t } from "../lib/i18n";
 import { localZone } from "../lib/period";
+import { scopeQuery } from "../lib/orgScope";
 import type { VisitorPeriod } from "../lib/visitors";
 import { encodeFilters, type StatsFilters } from "../lib/statsFilters";
 import type { ClickCounts } from "../lib/clickLimits";
@@ -577,7 +578,8 @@ export const api = {
 
   deletePlan: (level: number) => request<unknown>(`/plans/${level}`, { method: "DELETE" }),
 
-  listShortURLs: () => request<ShortURL[]>("/shorturls", { orgScoped: true }),
+  // the active org's links; all: every org's (superadmin only, ?scope=all)
+  listShortURLs: (all?: boolean) => request<ShortURL[]>(`/shorturls${scopeQuery(all)}`, { orgScoped: true }),
 
   // claim guest ("quick shorten") links made before signing in, into the active org
   claimShortURLs: (keys: string[]) =>
@@ -598,7 +600,7 @@ export const api = {
   },
   importTemplateUrl: () => `${BASE}/shorturls/import/template`,
 
-  listCampaigns: () => request<Campaign[]>("/campaigns", { orgScoped: true }),
+  listCampaigns: (all?: boolean) => request<Campaign[]>(`/campaigns${scopeQuery(all)}`, { orgScoped: true }),
 
   getCampaign: (id: string) => request<Campaign>(`/campaigns/${id}`, { orgScoped: true }),
 
@@ -632,9 +634,10 @@ export const api = {
   stats: (key: string) => request<Stats>(`/shorturls/${key}/stats`, { orgScoped: true }),
   // lifetime clicks of every link of the active org (what stats(key).total reports), today's and this hour's
   // (UTC; only when the plan has daily / hourly stats, else left out), and the click-limit use of the links
-  // that have a limit (human clicks, as the redirect counts them), in one call
-  statsTotals: () =>
-    request<Partial<ClickCounts>>(`/stats/totals`, { orgScoped: true }).then((r): ClickCounts => ({
+  // that have a limit (human clicks, as the redirect counts them), in one call. all: every org's links (the
+  // platform view, superadmin only), to match listShortURLs(true)
+  statsTotals: (all?: boolean) =>
+    request<Partial<ClickCounts>>(`/stats/totals${all ? "?platform=1" : ""}`, { orgScoped: true }).then((r): ClickCounts => ({
       totals: r.totals ?? {},
       ...(r.today ? { today: r.today } : {}),
       ...(r.hour ? { hour: r.hour } : {}),
@@ -875,7 +878,7 @@ export const api = {
 
   pageTemplates: () => request<PageTemplate[]>("/page-templates", { orgScoped: true }),
 
-  listPages: () => request<LandingPage[]>("/landingpages", { orgScoped: true }),
+  listPages: (all?: boolean) => request<LandingPage[]>(`/landingpages${scopeQuery(all)}`, { orgScoped: true }),
 
   getPage: (id: string) => request<LandingPage>(`/landingpages/${id}`, { orgScoped: true }),
 
@@ -895,7 +898,7 @@ export const api = {
     request<unknown>(`/shorturls/${encodeURIComponent(key)}/router`, { method: "PUT", body: { routerId }, orgScoped: true }),
 
   // ---- routers (decision graph of short-URL targets) ----
-  listRouters: () => request<Router[]>("/routers", { orgScoped: true }),
+  listRouters: (all?: boolean) => request<Router[]>(`/routers${scopeQuery(all)}`, { orgScoped: true }),
   getRouter: (id: string) => request<Router>(`/routers/${id}`, { orgScoped: true }),
   createRouter: (body: { name: string; mode?: string; defaultTargetKey?: string | null; branches: RouterBranch[] }) =>
     request<Router>("/routers", { method: "POST", body, orgScoped: true }),

@@ -547,8 +547,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		}
 	})
 	router.GET("/campaigns", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			list(c, campaign.ListSQL, authzOf(c).OrgScope())
+		if !requireActiveOrg(c) {
+			return
+		}
+		if scope, ok := listScope(c); ok {
+			list(c, campaign.ListSQL, scope)
 		}
 	})
 	router.GET("/campaigns/:id", func(c *gin.Context) {
@@ -676,8 +679,11 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		})
 	})
 	router.GET("/shorturls", func(c *gin.Context) {
-		if requireActiveOrg(c) {
-			list(c, shorturl.ListSQL, authzOf(c).OrgScope())
+		if !requireActiveOrg(c) {
+			return
+		}
+		if scope, ok := listScope(c); ok {
+			list(c, shorturl.ListSQL, scope)
 		}
 	})
 	router.GET("/shorturls/:id", func(c *gin.Context) {
@@ -808,7 +814,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if !requireActiveOrg(c) {
 			return
 		}
-		listAndTransform(c, landingpage.ListSQL, authzOf(c).OrgScope(), withPageURL)
+		if scope, ok := listScope(c); ok {
+			listAndTransform(c, landingpage.ListSQL, scope, withPageURL)
+		}
 	})
 	router.GET("/landingpages/:id", func(c *gin.Context) {
 		if !requireActiveOrg(c) {
@@ -2272,7 +2280,11 @@ func createRouter(c *gin.Context) {
 }
 
 func listRouters(c *gin.Context) {
-	routers, err := routersvc.ListRouters(c.Request.Context(), authzOf(c).OrgScope())
+	scope, ok := listScope(c)
+	if !ok {
+		return
+	}
+	routers, err := routersvc.ListRouters(c.Request.Context(), scope)
 	respond(c, http.StatusOK, routers, err)
 }
 

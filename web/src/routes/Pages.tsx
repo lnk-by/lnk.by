@@ -15,6 +15,7 @@ import { PASSWORD_TEMPLATE, showPagePreview, showsPasswordPage } from "../lib/pa
 import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
 import { LimitNudge } from "../components/LimitNudge";
 import { useUsage } from "../lib/useUsage";
+import { OrgCell, OrgScopeSwitch, useOrgScope } from "../components/OrgScope";
 
 
 const TEMPLATE_ICON: Record<string, string> = {
@@ -71,6 +72,8 @@ export default function Pages() {
   const [picking, setPicking] = useState(false);
   const meters = useUsage();
   const reloadMeters = meters.reload;
+  const scope = useOrgScope();
+  const { all, ready } = scope;
   const [creating, setCreating] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const [shortBase, setShortBase] = useState("");
@@ -84,10 +87,10 @@ export default function Pages() {
     try {
       await ensureActiveOrg();
       const [p, tpls, base, ls] = await Promise.all([
-        api.listPages(),
+        api.listPages(all),
         api.pageTemplates(),
         getShortUrlBase().catch(() => ""),
-        api.listShortURLs().catch(() => [] as ShortURL[]),
+        api.listShortURLs(all).catch(() => [] as ShortURL[]),
       ]);
       setPages(p);
       setTemplates(tpls);
@@ -98,12 +101,12 @@ export default function Pages() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [all]);
 
   useEffect(() => {
-    if (isLoggedIn) void load();
-    else setLoading(false);
-  }, [isLoggedIn, load]);
+    if (!isLoggedIn) setLoading(false);
+    else if (ready) void load();
+  }, [isLoggedIn, ready, load]);
 
   useEffect(() => {
     if (!createParam || autoCreated.current || loading) return;
@@ -299,7 +302,8 @@ export default function Pages() {
           <h1>{t("Pages")}</h1>
           <div className="sub">{t("Landing & visit-card pages — a short link can point at one.")}</div>
         </div>
-        <div className="right">
+        <div className="right" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+          {!attachTo && <OrgScopeSwitch scope={scope} />}
           {meterFull(meters, "maxLandingPages") ? (
             <FullActions field="maxLandingPages" state={meters} />
           ) : (
@@ -307,7 +311,8 @@ export default function Pages() {
           )}
         </div>
       </div>
-      <UsageMeter field="maxLandingPages" state={meters} />
+      {/* the plan meter is the active organization's: not shown over every organization's pages */}
+      {!all && <UsageMeter field="maxLandingPages" state={meters} />}
 
       {attachTo && (
         <div className="attach-banner">
@@ -363,6 +368,7 @@ export default function Pages() {
               <div className="pagecard-meta">
                 <div className="pagecard-name">{page.name}</div>
                 <div className="pagecard-sub mono" dir="ltr">{page.template}</div>
+                {all && <div className="pagecard-sub"><OrgCell id={page.organizationId} names={scope.names} /></div>}
                 {!attachTo && (
                   <div className="pagecard-usage">
                     {(usage.get(page.id)?.length ?? 0) === 0 ? (
@@ -381,7 +387,7 @@ export default function Pages() {
                           className="usage-chip"
                           title={t("Used by {key} — open in Links", { key: l.key })}
                           dir="ltr"
-                          onClick={() => navigate(`/?focus=${encodeURIComponent(l.key)}`)}
+                          onClick={() => navigate(`/?focus=${encodeURIComponent(l.key)}${all ? "&scope=all" : ""}`)}
                         >
                           {page.template === PASSWORD_TEMPLATE ? "🔒" : "🔗"} {l.key}
                         </button>

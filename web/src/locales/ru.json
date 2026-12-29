@@ -2076,6 +2076,7 @@
   "Unit": "Единица",
   "Units granted per 1 unit of currency the friend pays a month (annual ÷ 12); up to 2 decimals. Empty = nothing. Amounts are in major units (e.g. 9.90).": "Сколько единиц начисляется за 1 единицу валюты, которую друг платит в месяц (годовой ÷ 12); до 2 знаков после запятой. Пусто = ничего. Суммы — в основных единицах (например, 9.90).",
   "Unknown": "Неизвестно",
+  "Unknown organization": "Неизвестная организация",
   "Unlimited": "Без ограничений",
   "Unlimited campaigns": "Неограниченное число кампаний",
   "Unlimited links / campaign": "Неограниченное число ссылок на кампанию",

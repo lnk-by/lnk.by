@@ -47,6 +47,7 @@ import {
   type LinkClicks,
 } from "../lib/clickLimits";
 import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
+import { OrgCell, OrgScopeSwitch, useOrgScope } from "../components/OrgScope";
 
 interface Row {
   key: string;
@@ -60,6 +61,7 @@ interface Row {
   landingPageId: string | null;
   routerId: string | null;
   hasPassword: boolean;
+  organizationId?: string | null; // shown in the superadmin's all-organizations view
 }
 
 // The password control of the link editor: a new password to set ("" = keep) and whether to remove the
@@ -328,6 +330,8 @@ export default function Links() {
   const [campaignFilter, setCampaignFilter] = useState(searchParams.get("campaign") ?? lsGet(LS_CAMPAIGN));
   const usage = useUsage(isLoggedIn && campaignFilter && campaignFilter !== "none" ? campaignFilter : undefined);
   const reloadUsage = usage.reload;
+  const scope = useOrgScope();
+  const { all: allOrgs, ready: scopeReady } = scope;
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({ col: "created", dir: "desc" });
 
   const customAllowed = ent?.customKeys ?? false;
@@ -383,10 +387,11 @@ export default function Links() {
         }
       }
 
+      // the superadmin's all-organizations view lists every org's links, and their campaigns and pages to name them
       const [list, camps, pgs] = await Promise.all([
-        api.listShortURLs(),
-        api.listCampaigns().catch(() => []),
-        api.listPages().catch(() => []),
+        api.listShortURLs(allOrgs),
+        api.listCampaigns(allOrgs).catch(() => []),
+        api.listPages(allOrgs).catch(() => []),
       ]);
       setCampaigns(camps);
       setPages(pgs);
@@ -402,6 +407,7 @@ export default function Links() {
           landingPageId: s.landingPageId,
           routerId: s.routerId,
           hasPassword: !!s.hasPassword,
+          organizationId: s.organizationId,
         })),
       );
       pruneSelection(list.map((s) => s.key));
@@ -428,7 +434,7 @@ export default function Links() {
       // fill click totals: every link's lifetime clicks in one call (a link missing from the answer shows 0)
       // and the click-limit use of the links that have a limit (human clicks), from the same call
       // and today's / this hour's when the plan gives them (the Clicks column's period switch)
-      const c = await api.statsTotals().catch((): ClickCounts => ({ totals: {}, limits: {} }));
+      const c = await api.statsTotals(allOrgs).catch((): ClickCounts => ({ totals: {}, limits: {} }));
       setRows((prev) => prev.map((r) => ({ ...r, clicks: c.totals[r.key] ?? 0 })));
       setCounts(c);
       setLimitUse(c.limits);
@@ -436,11 +442,11 @@ export default function Links() {
       setError(e instanceof Error ? e.message : t("Failed to load links."));
       setLoading(false);
     }
-  }, [isLoggedIn, resetSchedule]);
+  }, [isLoggedIn, resetSchedule, allOrgs]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (scopeReady) void load();
+  }, [load, scopeReady]);
 
   // Persist the filters + page size (localStorage, long-lived) and the selection + page (sessionStorage,
   // this-tab) so they survive a refresh and leaving/returning to this view.
@@ -534,6 +540,7 @@ export default function Links() {
           landingPageId: su.landingPageId ?? null,
           routerId: su.routerId ?? null,
           hasPassword: !!su.hasPassword,
+          organizationId: su.organizationId,
         },
         ...prev,
       ]);
@@ -938,7 +945,8 @@ export default function Links() {
           <div className="sub">{isLoggedIn ? t("Signed in") : t("Saved in this browser")}</div>
         </div>
         {isLoggedIn && (
-          <div className="right">
+          <div className="right" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <OrgScopeSwitch scope={scope} />
             <button className="btn btn-ghost" onClick={() => setImporting(true)} title={t("Import links from CSV")}>
               ⇪ {t("Import")}
             </button>
@@ -946,8 +954,9 @@ export default function Links() {
         )}
       </div>
 
-      {isLoggedIn && <UsageMeter field="maxShortURLs" state={usage} />}
-      {isLoggedIn && usage.usage?.campaign && <UsageMeter field="maxUrlsPerCampaign" state={usage} />}
+      {/* the plan meters are the active organization's: not shown over every organization's list */}
+      {isLoggedIn && !allOrgs && <UsageMeter field="maxShortURLs" state={usage} />}
+      {isLoggedIn && !allOrgs && usage.usage?.campaign && <UsageMeter field="maxUrlsPerCampaign" state={usage} />}
 
       <form className="card create" onSubmit={create}>
         <div className="create-row">
@@ -1117,6 +1126,7 @@ export default function Links() {
                     <th className="col-thumb" aria-label={t("Preview")} />
                     <Th col="short" label={t("Short link")} />
                     <Th col="target" label={t("Points to")} />
+                    {allOrgs && <th>{t("Organization")}</th>}
                     <Th col="campaign" label={t("Campaign")} />
                     <Th col="clicks" label={t("Clicks")}>
                       {periods.length > 1 && (
@@ -1195,6 +1205,11 @@ export default function Links() {
                             </div>
                           )}
                         </td>
+                        {allOrgs && (
+                          <td>
+                            <OrgCell id={r.organizationId} names={scope.names} />
+                          </td>
+                        )}
                         <td>
                           <span className="muted">{nameOf(r.campaignId) || "—"}</span>
                         </td>

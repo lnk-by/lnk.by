@@ -1335,7 +1335,7 @@ paths:
     get:
       tags: [campaigns]
       summary: List campaigns in the active org
-      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/ListScope" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Campaign" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1385,7 +1385,7 @@ paths:
     get:
       tags: [shorturls]
       summary: List short URLs in the active org
-      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/ListScope" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ShortURL" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -1998,7 +1998,7 @@ paths:
     get:
       tags: [landingpages]
       summary: List landing pages in the active org
-      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/ListScope" }, { $ref: "#/components/parameters/Offset" }, { $ref: "#/components/parameters/Limit" } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LandingPage" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -2526,7 +2526,7 @@ paths:
     get:
       tags: [routers]
       summary: List the organization's routers
-      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      parameters: [ { $ref: "#/components/parameters/OrgId" }, { $ref: "#/components/parameters/ListScope" } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Router" } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
@@ -3598,6 +3598,15 @@ components:
         browser, source (link|qr), qr, ref, utm_source, utm_medium, utm_campaign. Unknown dimension or malformed: 400;
         at most 20; needs statsLevel 3 (403 below).
       schema: { type: array, items: { type: string } }
+    ListScope:
+      name: scope
+      in: query
+      required: false
+      description: |
+        `all` widens the list to every organization (superadmin only; 403 for anyone else, 400 for any other
+        value). Without it the list is the active organization's, a superadmin's too (a superadmin without an
+        active organization still sees every organization's). Items carry `organizationId`.
+      schema: { type: string, enum: [all] }
     Offset: { name: offset, in: query, required: false, schema: { type: integer, default: 0 } }
     Limit: { name: limit, in: query, required: false, schema: { type: integer } }
     OrgId:

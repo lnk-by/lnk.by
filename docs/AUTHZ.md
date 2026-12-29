@@ -90,6 +90,23 @@ Only the **scope column + value differ per entity**; the mechanism in `crud.go` 
 The **public redirect path** (`RetrieveValue` / `RetrieveValidSQL`) stays **unscoped** — it is
 keyed by short code and is not owned.
 
+### Superadmin list scope
+
+The resource **lists** — `GET /campaigns`, `/shorturls`, `/landingpages`, `/routers` — do not use
+the nil bypass by default: they bind `listScope(c)` (`shared/httpapi/list_scope.go`), which is the
+**active org for a superadmin too**, so a list matches the usage meters, limits and inbox next to
+it (all of which are the active org's). `?scope=all` widens a superadmin's list to every
+organization (and a superadmin with no active org selected still sees every org's). A
+non-superadmin asking for `scope=all` gets **403** — refused rather than silently narrowed, like
+the stats' `platform=1`; any other `scope` value is 400.
+
+Only lists change: retrieve / update / delete / moderation keep `OrgScope()`, so a superadmin still
+acts on any org's item by id. The Links page's `/stats/totals` follows the same split (active org,
+or `platform=1` for all orgs). In the web app the list pages show an "All organizations" switch
+for superadmins (`?scope=all` in the page URL); in that view an Organization column (names from
+`GET /admin/organizations`, one call) tells the orgs apart, and the plan meters are hidden since
+they describe the active org only.
+
 ### Create stamps owner server-side
 
 On create of an org-owned resource the server **overrides** `organization_id = active org` and
