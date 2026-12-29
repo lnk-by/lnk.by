@@ -7,7 +7,7 @@ import { useConfirm } from "../components/Confirm";
 import { BillingControls, QuoteDialog, TestBadge } from "../components/BillingQuote";
 import FakeProviderControls from "../components/FakeProviderControls";
 import { checkoutChoice, ensureOrg, perPeriod, periodName, statsLabel } from "../lib/plans";
-import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Entitlements, Payment, Subscription } from "../api/types";
+import type { BillingCatalog, BillingPeriod, BillingPreview, BillingState, CatalogPlan, Entitlements, Payment, PaymentChoice, Subscription } from "../api/types";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
 import { paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, termText } from "../lib/billing";
@@ -262,12 +262,12 @@ export default function Plan() {
     }
   }
 
-  async function checkout() {
+  async function checkout(pay?: PaymentChoice) {
     if (!preview) return;
     setBusy(true);
     setError(null);
     try {
-      const note = await checkoutChoice(preview, navigate);
+      const note = await checkoutChoice(preview, navigate, pay);
       setPreview(null);
       if (note === null) return;
       setNotice(note);
@@ -480,7 +480,7 @@ export default function Plan() {
       )}
 
       {preview && (
-        <QuoteDialog preview={preview} test={test} busy={busy} onConfirm={() => void checkout()} onClose={() => !busy && setPreview(null)} />
+        <QuoteDialog preview={preview} test={test} busy={busy} onConfirm={(pay) => void checkout(pay)} onClose={() => !busy && setPreview(null)} />
       )}
     </>
   );

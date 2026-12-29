@@ -1432,3 +1432,13 @@ a.usage-hint:hover { text-decoration: underline; }
 .lnkby-tour .driver-popover-footer button.lnkby-tour-skip { background: none; border-color: transparent; text-shadow: none; color: #6b6b6b; }
 .lnkby-tour .lnkby-tour-extra { margin-top: 8px; text-align: end; }
 .lnkby-tour .lnkby-tour-off { background: none; border: 0; padding: 0; font-size: 12px; color: #6b6b6b; text-decoration: underline; cursor: pointer; }
+
+/* Checkout: billing country and payment provider (BillingQuote.tsx PaymentChooser) */
+.pay-chooser { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.pay-chooser .fld { display: flex; flex-direction: column; gap: 4px; }
+.pay-options { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pay-option { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.pay-option input { margin-top: 3px; }
+/* System settings → Payment providers (ProviderRulesEditor.tsx) */
+.provider-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.provider-list .pill .link-btn { margin-inline-start: 4px; }

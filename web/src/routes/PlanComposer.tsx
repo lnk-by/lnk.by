@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { useSession } from "../lib/useSession";
 import { BillingControls, QuoteDialog, TestBadge } from "../components/BillingQuote";
 import { featureName } from "../components/BillingAdmin";
-import type { BillingCatalog, BillingPeriod, BillingPreview, Choices, FeatureInfo, FeatureOption, PlanComposition } from "../api/types";
+import type { BillingCatalog, BillingPeriod, BillingPreview, Choices, FeatureInfo, FeatureOption, PaymentChoice, PlanComposition } from "../api/types";
 import { fmtNum, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
 import { checkoutChoice, ensureOrg, perPeriod, statsLabel } from "../lib/plans";
@@ -250,12 +250,12 @@ export default function PlanComposer() {
     }
   }
 
-  async function checkout() {
+  async function checkout(pay?: PaymentChoice) {
     if (!preview) return;
     setBusy("pay");
     setError(null);
     try {
-      const note = await checkoutChoice(preview, navigate);
+      const note = await checkoutChoice(preview, navigate, pay);
       setPreview(null);
       if (note !== null) navigate(`/plan?notice=${encodeURIComponent(note)}`);
     } catch (e) {
@@ -378,7 +378,7 @@ export default function PlanComposer() {
           preview={preview}
           test={test}
           busy={busy === "pay"}
-          onConfirm={() => void checkout()}
+          onConfirm={(pay) => void checkout(pay)}
           onClose={() => busy !== "pay" && setPreview(null)}
         />
       )}
