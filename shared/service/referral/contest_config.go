@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofrs/uuid"
+
 	"github.com/lnk.by/shared/service"
 )
 
@@ -50,8 +52,9 @@ type ContestPeriodRules struct {
 	Year  PeriodRules `json:"year"`
 }
 
-// ContestConfig is referral_config.config.contests. Enabled is off by default: the rules need a legal review
-// before launch (docs/REFERRAL_CONTESTS.md, "Rules / terms page").
+// ContestConfig is referral_config.config.contests. Enabled is off by default; switching it on needs the
+// superadmin's confirmation that the rules page was reviewed for the countries where we operate
+// (ConfirmRulesReviewed; docs/REFERRAL_CONTESTS.md, "Rules / terms page").
 type ContestConfig struct {
 	Enabled bool               `json:"enabled"`
 	Periods ContestPeriodRules `json:"periods"`
@@ -64,6 +67,16 @@ type ContestConfig struct {
 	AutoApprove bool `json:"autoApprove"`
 	// ExcludedCountries: organizations of these countries don't compete at all (legal).
 	ExcludedCountries []string `json:"excludedCountries"`
+	// ReawardOnRevocation: when a revocation after the close takes a winner's prize away, the re-ranked
+	// contest's next entry gets it (true, the default; nil = true) or the place stays vacant (false).
+	ReawardOnRevocation *bool `json:"reawardOnRevocation"`
+	// RulesReviewedBy / RulesReviewedAt: the superadmin who confirmed, when switching contests on, that the
+	// rules were reviewed for the countries where we operate, and when (set by the server).
+	RulesReviewedBy *uuid.UUID `json:"rulesReviewedBy,omitempty"`
+	RulesReviewedAt *time.Time `json:"rulesReviewedAt,omitempty"`
+	// ConfirmRulesReviewed is input only (never stored): the editor's acknowledgement, required to switch
+	// contests on.
+	ConfirmRulesReviewed bool `json:"confirmRulesReviewed,omitempty"`
 	// Since is when contests were last switched on (set by the server): the first contest is the first full
 	// period that starts at or after it, so switching on mid-month never produces a partial contest.
 	Since *time.Time `json:"since,omitempty"`
@@ -77,11 +90,18 @@ func DefaultContestConfig() ContestConfig {
 			Month: PeriodRules{Winners: 1, Multipliers: []float64{2}, MinQualified: 3},
 			Year:  PeriodRules{Winners: 1, Multipliers: []float64{4}, MinQualified: 10},
 		},
-		Scopes:            []string{ScopeOverall, ScopeCountry},
-		MaxMultiplier:     8,
-		ExcludedCountries: []string{},
+		Scopes:              []string{ScopeOverall, ScopeCountry},
+		MaxMultiplier:       8,
+		ExcludedCountries:   []string{},
+		ReawardOnRevocation: boolp(true),
 	}
 }
+
+func boolp(b bool) *bool { return &b }
+
+// Reawards reports whether a prize a revocation took away passes to the next entry (nil = true: contests
+// closed before the setting existed).
+func (c ContestConfig) Reawards() bool { return c.ReawardOnRevocation == nil || *c.ReawardOnRevocation }
 
 // ContestRules returns the formula's contest rules (the defaults, switched off, when it has none).
 func (c Config) ContestRules() ContestConfig {
@@ -95,6 +115,8 @@ func (c Config) ContestRules() ContestConfig {
 	if r.ExcludedCountries == nil {
 		r.ExcludedCountries = []string{}
 	}
+	r.ReawardOnRevocation = boolp(r.Reawards())
+	r.ConfirmRulesReviewed = false
 	return r
 }
 

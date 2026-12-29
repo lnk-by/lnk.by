@@ -47,15 +47,34 @@ func TestReferralContests(t *testing.T) {
 		contests := map[string]any{"enabled": true, "scopes": []string{"overall", "country"}, "maxMultiplier": 8, "excludedCountries": []string{},
 			"periods": map[string]any{"month": map[string]any{"winners": 1, "multipliers": []float64{2}, "minQualified": 1},
 				"year": map[string]any{"winners": 0, "multipliers": []float64{}, "minQualified": 10}}}
+		// switching on needs the superadmin's confirmation that the rules were reviewed — and nothing is saved
+		// without it (not even the settings sent along)
+		status, refused := do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(map[string]any{"contests": contests}),
+			"settings": map[string]any{"enabled": true, "maxValuePercent": 36}})
+		assert.Equal(t, http.StatusBadRequest, status, refused)
+		assert.Contains(t, refused["error"], "contest rules")
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM platform_setting WHERE key = 'referral.max_value_percent' AND value = '36'"))
+		contests["confirmRulesReviewed"] = true
 		enableReferrals(t, root, map[string]any{"contests": contests})
 		status, ev := do(t, http.MethodGet, "/admin/referral-bonus", root, "", nil)
 		require.Equal(t, http.StatusOK, status)
 		saved := ev["config"].(map[string]any)["contests"].(map[string]any)
 		assert.Equal(t, true, saved["enabled"])
 		assert.NotEmpty(t, saved["since"], "the server records when contests were switched on")
+		assert.NotEmpty(t, saved["rulesReviewedBy"], "and who confirmed the rules review")
+		assert.NotEmpty(t, saved["rulesReviewedAt"])
+		assert.Nil(t, saved["confirmRulesReviewed"], "the confirmation itself is input only")
+		assert.Equal(t, true, saved["reawardOnRevocation"], "re-award is on by default")
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM audit_log WHERE action = 'referral.contest_rules_reviewed'"))
+		// changing the rules while on needs no new confirmation
+		delete(contests, "confirmRulesReviewed")
+		contests["autoApprove"] = false
+		enableReferrals(t, root, map[string]any{"contests": contests})
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM audit_log WHERE action = 'referral.contest_rules_reviewed'"))
 		status, rules = do(t, http.MethodGet, "/referral-contests/rules", "", "", nil)
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, true, rules["enabled"])
+		assert.Equal(t, true, rules["reawardOnRevocation"])
 
 		// a friend pays and is confirmed (the hold released)
 		_, link := do(t, http.MethodGet, "/me/referral-link", alice, orgA, nil)

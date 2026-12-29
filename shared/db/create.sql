@@ -1305,6 +1305,7 @@ CREATE TABLE IF NOT EXISTS referral_contest (
 	decided_by  UUID,
 	decided_at  TIMESTAMPTZ,
 	notified_at TIMESTAMPTZ,                      -- superadmins told the results are ready
+	vacant_places INT[] NOT NULL DEFAULT '{}',    -- places whose prize a revocation after the close took away and nobody got (re-award off)
 	UNIQUE (period, starts_at, scope, country)
 );
 
@@ -1319,6 +1320,7 @@ CREATE TABLE IF NOT EXISTS referral_contest_entry (
 	rank             INT NOT NULL,
 	flags            TEXT[] NOT NULL DEFAULT '{}',
 	prize_multiplier NUMERIC(4,2),
+	prize_place      INT,                          -- the place the prize is for (the rank at the award; may differ from rank after a re-rank)
 	prize_status     VARCHAR(10) CHECK (prize_status IN ('pending', 'active', 'revoked', 'rejected')),
 	prize_from       TIMESTAMPTZ,
 	prize_until      TIMESTAMPTZ,

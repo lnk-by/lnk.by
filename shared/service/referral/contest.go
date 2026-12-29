@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -221,11 +222,13 @@ func closePeriod(ctx context.Context, period string, start, end, now time.Time, 
 			for _, s := range list {
 				var m *float64
 				var ps *string
+				var place *int
 				if x := pr.Multiplier(s.Rank, s.Qualified); prizes && x > 0 {
-					m, ps = &x, strp(PrizePending)
+					q := s.Rank
+					m, ps, place = &x, strp(PrizePending), &q
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO referral_contest_entry (contest_id, org_id, country, qualified, amount_minor, mixed, last_at, rank, flags, prize_multiplier, prize_status)
-					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, id, s.OrgID, s.Country, s.Qualified, s.AmountMinor, s.Mixed, s.LastAt, s.Rank, s.Flags, m, ps); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO referral_contest_entry (contest_id, org_id, country, qualified, amount_minor, mixed, last_at, rank, flags, prize_multiplier, prize_status, prize_place)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`, id, s.OrgID, s.Country, s.Qualified, s.AmountMinor, s.Mixed, s.LastAt, s.Rank, s.Flags, m, ps, place); err != nil {
 					return fmt.Errorf("failed to record a contest entry: %w", err)
 				}
 			}
@@ -386,8 +389,9 @@ func RevokePrize(ctx context.Context, id, org uuid.UUID, now time.Time) error {
 // --- revocations after the close -----------------------------------------------------------------------
 
 // contestOnRevokedTx re-ranks the closed contests a revoked referral counted in, if they closed within the
-// revocation window: a winner who no longer wins loses the prize; the entry that now wins gets it (pending
-// while the results are proposed, running when approved). Manually revoked prizes stay revoked.
+// revocation window: a winner who no longer wins loses the prize; with re-award on (the contest's frozen
+// reawardOnRevocation) the entry that now wins gets it (pending while the results are proposed, running when
+// approved), with re-award off the place stays vacant. Manually revoked prizes stay revoked.
 func contestOnRevokedTx(ctx context.Context, tx pgx.Tx, r *Referral, now time.Time) error {
 	if r.BonusOrgID == nil {
 		return nil
@@ -416,6 +420,8 @@ func contestOnRevokedTx(ctx context.Context, tx pgx.Tx, r *Referral, now time.Ti
 }
 
 type oldPrize struct {
+	rank   int
+	place  *int // the place the prize was awarded for (nil: the rank)
 	m      *float64
 	status *string
 	from   *time.Time
@@ -423,7 +429,17 @@ type oldPrize struct {
 	notify *time.Time
 }
 
-// rerankTx recomputes a closed contest from the referrals that still count, with its frozen rules.
+func (p oldPrize) placeOr() int {
+	if p.place != nil {
+		return *p.place
+	}
+	return p.rank
+}
+
+// rerankTx recomputes a closed contest from the referrals that still count, with its frozen rules. With
+// re-award off nobody gains from a re-rank: an entry without a prize doesn't get one and a remaining winner
+// keeps the worse of its awarded and its new place. A place whose prize was held before and isn't any more is
+// recorded in vacant_places (with re-award on that happens only when nobody else qualifies for it).
 func rerankTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error {
 	var period, scope, country, status, currency string
 	var start, end, closedAt time.Time
@@ -453,14 +469,14 @@ func rerankTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error
 		}
 	}
 	old := map[uuid.UUID]oldPrize{}
-	rows, err := tx.Query(ctx, "SELECT org_id, prize_multiplier::float8, prize_status, prize_from, prize_until, notified_at FROM referral_contest_entry WHERE contest_id = $1", id)
+	rows, err := tx.Query(ctx, "SELECT org_id, rank, prize_place, prize_multiplier::float8, prize_status, prize_from, prize_until, notified_at FROM referral_contest_entry WHERE contest_id = $1", id)
 	if err != nil {
 		return err
 	}
 	for rows.Next() {
 		var org uuid.UUID
 		var p oldPrize
-		if err := rows.Scan(&org, &p.m, &p.status, &p.from, &p.until, &p.notify); err != nil {
+		if err := rows.Scan(&org, &p.rank, &p.place, &p.m, &p.status, &p.from, &p.until, &p.notify); err != nil {
 			rows.Close()
 			return err
 		}
@@ -474,11 +490,25 @@ func rerankTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error
 		return err
 	}
 	pr := rules.Rules(period)
+	reaward := rules.Reawards()
+	holds := func(p oldPrize) bool {
+		return p.status != nil && (*p.status == PrizeActive || *p.status == PrizePending)
+	}
 	affected := map[uuid.UUID]bool{}
+	heldBefore := map[int]bool{}
 	for org, p := range old {
-		if p.status != nil && (*p.status == PrizeActive || *p.status == PrizePending) {
+		if holds(p) {
 			affected[org] = true
+			heldBefore[p.placeOr()] = true
 		}
+	}
+	heldAfter := map[int]bool{}
+	insert := func(s Standing, m *float64, ps *string, place *int, from, until, notified *time.Time) error {
+		_, err := tx.Exec(ctx, `INSERT INTO referral_contest_entry (contest_id, org_id, country, qualified, amount_minor, mixed, last_at, rank, flags,
+				prize_multiplier, prize_status, prize_place, prize_from, prize_until, notified_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`, id, s.OrgID, s.Country, s.Qualified, s.AmountMinor, s.Mixed, s.LastAt,
+			s.Rank, s.Flags, m, ps, place, from, until, notified)
+		return err
 	}
 	for _, s := range list {
 		p := old[s.OrgID]
@@ -488,35 +518,77 @@ func rerankTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error
 		}
 		var m *float64
 		var ps *string
+		var place *int
 		from, until, notified := p.from, p.until, p.notify
 		switch {
 		case p.status != nil && (*p.status == PrizeRevoked || *p.status == PrizeRejected):
-			m, ps = p.m, p.status // a decision stays
-		case x > 0 && p.status != nil && (*p.status == PrizeActive || *p.status == PrizePending):
-			m, ps = &x, p.status // still a winner (maybe another place)
+			m, ps, place = p.m, p.status, p.place // a decision stays
+		case x > 0 && holds(p):
+			q := s.Rank
+			if !reaward {
+				// without re-award nobody gains: a remaining winner keeps the worse of its awarded and its new place
+				q = max(q, p.placeOr())
+				x = pr.Multiplier(q, s.Qualified)
+			}
+			m, ps, place = &x, p.status, &q // still a winner (maybe another place)
+		case x > 0 && !reaward:
+			// the place a winner lost stays vacant: nobody else gets the prize
 		case x > 0 && status == ContestApproved:
 			pu := prizeEnd(period, end)
-			m, ps, from, until, notified = &x, strp(PrizeActive), &now, &pu, nil // re-awarded
+			q := s.Rank
+			m, ps, place, from, until, notified = &x, strp(PrizeActive), &q, &now, &pu, nil // re-awarded
 			affected[s.OrgID] = true
 		case x > 0:
-			m, ps = &x, strp(PrizePending)
-		case p.status != nil && (*p.status == PrizeActive || *p.status == PrizePending):
-			m, ps = p.m, strp(PrizeRevoked) // no longer a winner
+			q := s.Rank
+			m, ps, place = &x, strp(PrizePending), &q
+		case holds(p):
+			m, ps, place = p.m, strp(PrizeRevoked), p.place // no longer a winner
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO referral_contest_entry (contest_id, org_id, country, qualified, amount_minor, mixed, last_at, rank, flags,
-				prize_multiplier, prize_status, prize_from, prize_until, notified_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, id, s.OrgID, s.Country, s.Qualified, s.AmountMinor, s.Mixed, s.LastAt,
-			s.Rank, s.Flags, m, ps, from, until, notified); err != nil {
+		if ps != nil && (*ps == PrizeActive || *ps == PrizePending) && place != nil {
+			heldAfter[*place] = true
+		}
+		if err := insert(s, m, ps, place, from, until, notified); err != nil {
 			return err
 		}
 		delete(old, s.OrgID)
+	}
+	// prize holders (and decided prizes) left without any counted friend stay in the results, last, with 0
+	last := len(list) + 1
+	for org, p := range old {
+		if p.status == nil {
+			continue
+		}
+		ps := p.status
+		if holds(p) {
+			ps = strp(PrizeRevoked)
+		}
+		if err := insert(Standing{OrgID: org, Rank: last, Flags: []string{}}, p.m, ps, p.place, p.from, p.until, p.notify); err != nil {
+			return err
+		}
+	}
+	vacated := []int{}
+	for q := range heldBefore {
+		if !heldAfter[q] {
+			vacated = append(vacated, q)
+		}
+	}
+	slices.Sort(vacated)
+	if len(vacated) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE referral_contest SET vacant_places = ARRAY(SELECT DISTINCT x FROM unnest(vacant_places || $2::int[]) x ORDER BY x)
+			WHERE id = $1`, id, vacated); err != nil {
+			return fmt.Errorf("failed to record the vacant places: %w", err)
+		}
 	}
 	c, err := loadConfig(ctx, tx)
 	if err != nil {
 		return err
 	}
+	changes := map[string]any{"entries": len(list), "dropped": len(old), "reaward": reaward}
+	if len(vacated) > 0 {
+		changes["vacated"] = vacated
+	}
 	if err := audit.Record(ctx, tx, audit.Entry{Action: "referral.contest_reranked", ObjectType: "referral_contest", ObjectID: id.String(), Actor: systemActor,
-		Changes: audit.Fields(map[string]any{"entries": len(list), "dropped": len(old)})}); err != nil {
+		Changes: audit.Fields(changes)}); err != nil {
 		return err
 	}
 	for org := range affected {

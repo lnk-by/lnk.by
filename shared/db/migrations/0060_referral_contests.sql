@@ -10,8 +10,9 @@
 --    nickname. NULL = not asked yet (announced anonymously).
 -- 3. entitlement_grant.source_kind gains 'referral_contest': the prize, a temporary multiplier on the
 --    rate-based bonus, one row per organization and feature, valid_until = the end of the prize.
--- 4. referral_contest (one per period × scope × country, created when the period is closed) and
---    referral_contest_entry (the ranking materialized at the close, with the prize of each winner).
+-- 4. referral_contest (one per period × scope × country, created when the period is closed; vacant_places =
+--    places a revocation after the close emptied when the rules don't re-award) and referral_contest_entry
+--    (the ranking materialized at the close, with the prize of each winner).
 -- The contests switch is in the formula (referral_config.config.contests.enabled) and is off by default:
 -- nothing here changes behaviour until a superadmin turns it on.
 --
@@ -56,8 +57,12 @@ CREATE TABLE IF NOT EXISTS referral_contest (
 	decided_by  UUID,
 	decided_at  TIMESTAMPTZ,
 	notified_at TIMESTAMPTZ,                      -- superadmins told the results are ready
+	vacant_places INT[] NOT NULL DEFAULT '{}',    -- places whose prize a revocation after the close took away and nobody got (re-award off)
 	UNIQUE (period, starts_at, scope, country)
 );
+
+-- for databases that ran an earlier draft of this script
+ALTER TABLE referral_contest ADD COLUMN IF NOT EXISTS vacant_places INT[] NOT NULL DEFAULT '{}';
 
 CREATE TABLE IF NOT EXISTS referral_contest_entry (
 	contest_id       UUID NOT NULL REFERENCES referral_contest(id) ON DELETE CASCADE,
@@ -70,12 +75,14 @@ CREATE TABLE IF NOT EXISTS referral_contest_entry (
 	rank             INT NOT NULL,
 	flags            TEXT[] NOT NULL DEFAULT '{}',
 	prize_multiplier NUMERIC(4,2),
+	prize_place      INT,                          -- the place the prize is for (the rank at the award; may differ from rank after a re-rank)
 	prize_status     VARCHAR(10) CHECK (prize_status IN ('pending', 'active', 'revoked', 'rejected')),
 	prize_from       TIMESTAMPTZ,
 	prize_until      TIMESTAMPTZ,
 	notified_at      TIMESTAMPTZ,                  -- the winner email was sent
 	PRIMARY KEY (contest_id, org_id)
 );
+ALTER TABLE referral_contest_entry ADD COLUMN IF NOT EXISTS prize_place INT; -- for an earlier draft of this script
 CREATE INDEX IF NOT EXISTS idx_referral_contest_entry_org ON referral_contest_entry (org_id);
 
 COMMIT;

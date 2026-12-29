@@ -208,19 +208,62 @@ func TestContestValueCheck(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestContestsSince(t *testing.T) {
+func TestContestServerFields(t *testing.T) {
 	on := DefaultContestConfig()
 	on.Enabled = true
 	off := DefaultContestConfig()
-	assert.Nil(t, contestsSince(nil, nil, t0))
-	got := contestsSince(nil, &on, t0)
+	by := uuid.Must(uuid.FromString("00000000-0000-0000-0000-0000000000ff"))
+	got, confirmed, err := contestServerFields(nil, nil, by, t0)
+	assert.NoError(t, err)
+	assert.Nil(t, got)
+	assert.False(t, confirmed)
+
+	// switching on without the rules-review confirmation is refused
+	_, _, err = contestServerFields(nil, &on, by, t0)
+	assert.ErrorIs(t, err, errRulesNotReviewed)
+	_, _, err = contestServerFields(&off, &on, by, t0)
+	assert.ErrorIs(t, err, errRulesNotReviewed)
+
+	ack := on
+	ack.ConfirmRulesReviewed = true
+	got, confirmed, err = contestServerFields(nil, &ack, by, t0)
+	require.NoError(t, err)
+	assert.True(t, confirmed)
 	require.NotNil(t, got.Since)
 	assert.Equal(t, t0, *got.Since, "switched on now")
-	later := contestsSince(got, &on, t0.Add(48*time.Hour))
+	require.NotNil(t, got.RulesReviewedBy)
+	assert.Equal(t, by, *got.RulesReviewedBy)
+	assert.Equal(t, t0, *got.RulesReviewedAt)
+	assert.False(t, got.ConfirmRulesReviewed, "input only, never stored")
+
+	// staying on: no confirmation needed; Since and the review record are kept whatever the editor sends
+	forged := on
+	other := uuid.Must(uuid.NewV4())
+	forged.RulesReviewedBy, forged.Since = &other, &t0
+	later, confirmed, err := contestServerFields(got, &forged, uuid.Nil, t0.Add(48*time.Hour))
+	require.NoError(t, err)
+	assert.False(t, confirmed)
 	assert.Equal(t, t0, *later.Since, "kept while on, whatever the editor sends")
-	stopped := contestsSince(later, &off, t0.Add(72*time.Hour))
-	again := contestsSince(stopped, &on, t0.Add(96*time.Hour))
+	assert.Equal(t, by, *later.RulesReviewedBy, "the editor can't forge who reviewed")
+
+	// switching off needs no confirmation; on again needs a new one
+	stopped, _, err := contestServerFields(later, &off, by, t0.Add(72*time.Hour))
+	require.NoError(t, err)
+	_, _, err = contestServerFields(stopped, &on, by, t0.Add(96*time.Hour))
+	assert.ErrorIs(t, err, errRulesNotReviewed)
+	again, confirmed, err := contestServerFields(stopped, &ack, by, t0.Add(96*time.Hour))
+	require.NoError(t, err)
+	assert.True(t, confirmed)
 	assert.Equal(t, t0.Add(96*time.Hour), *again.Since, "switched on again: periods missed while off are not closed")
+	assert.Equal(t, t0.Add(96*time.Hour), *again.RulesReviewedAt)
+
+	// re-award: on by default, also for contests frozen before the setting existed
+	assert.True(t, DefaultContestConfig().Reawards())
+	assert.True(t, ContestConfig{}.Reawards())
+	assert.False(t, ContestConfig{ReawardOnRevocation: boolp(false)}.Reawards())
+	cfg := Config{Contests: &ContestConfig{}}
+	require.NotNil(t, cfg.ContestRules().ReawardOnRevocation)
+	assert.True(t, *cfg.ContestRules().ReawardOnRevocation)
 }
 
 // --- the database part --------------------------------------------------------------------------------
@@ -340,7 +383,7 @@ func TestContestCloseAndPrizes(t *testing.T) {
 		friends(t, orgC, 3, prev.Add(24*time.Hour), "US", "DE") // Gamma's friends all pay from Germany → flagged in US
 		friends(t, orgD, 9, prev.Add(time.Hour), "US", "US")
 		friends(t, orgB, 1, prev2.Add(time.Hour), "IL", "IL") // the month before: below the minimum
-		friends(t, orgC, 2, cur.Add(time.Minute), "US", "US")  // this month: not closed yet
+		friends(t, orgC, 2, cur.Add(time.Minute), "US", "US") // this month: not closed yet
 
 		rules := DefaultContestConfig()
 		rules.Enabled = true
@@ -437,6 +480,7 @@ func TestContestCloseAndPrizes(t *testing.T) {
 		assert.Equal(t, PrizeRevoked, *entry(t, k, orgA).Status)
 		assert.Equal(t, 1, entry(t, k, orgC).Rank)
 		assert.Equal(t, PrizeActive, *entry(t, k, orgC).Status, "re-awarded")
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM referral_contest WHERE cardinality(vacant_places) > 0"), "re-award on: no place left vacant")
 		assert.Equal(t, 5*90, contestGrant(t, orgC), "the multiplier applies to the whole rate bonus (its 2 friends of this month too)")
 		// Alpha still wins Israel (3 vs Beta's 3: Alpha's last friend came first) → keeps 2× from there
 		assert.Equal(t, PrizeActive, *entry(t, kil, orgA).Status)
@@ -448,6 +492,101 @@ func TestContestCloseAndPrizes(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 0, contestGrant(t, orgA))
 		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM entitlement_grant WHERE org_id = $1 AND source_kind = 'referral_contest' AND status = 'active'", orgA))
+	})
+}
+
+// Re-award off: a revocation after the close that costs the winner the prize leaves the place vacant —
+// nobody else gets it, the vacancy is recorded, and a remaining winner never moves up to a better prize.
+func TestContestRevocationWithoutReaward(t *testing.T) {
+	ctx := context.Background()
+	defer func() {
+		b, _ := json.Marshal(DefaultConfig())
+		mustExec(t, "UPDATE referral_config SET config = $1 WHERE id = 'default'", b)
+	}()
+	testdb.WithTables(t, contestTables, func() {
+		now := time.Now().UTC()
+		cur, _ := PeriodBounds(PeriodMonth, now)
+		prev, _ := PeriodBounds(PeriodMonth, cur.Add(-time.Hour))
+
+		org(t, orgA, "Alpha", "IL", "a@alpha.test")
+		org(t, orgB, "Beta", "IL", "b@beta.test")
+		org(t, orgC, "Gamma", "IL", "c@gamma.test")
+		aIDs := friends(t, orgA, 5, prev.Add(24*time.Hour), "IL", "IL")
+		friends(t, orgB, 4, prev.Add(48*time.Hour), "IL", "IL")
+		friends(t, orgC, 3, prev.Add(72*time.Hour), "IL", "IL")
+
+		// two places (2× / 1.5×), overall only, re-award off
+		rules := DefaultContestConfig()
+		rules.Enabled = true
+		rules.Scopes = []string{ScopeOverall}
+		rules.Periods.Month = PeriodRules{Winners: 2, Multipliers: []float64{2, 1.5}, MinQualified: 3}
+		rules.Periods.Year = PeriodRules{}
+		rules.ReawardOnRevocation = boolp(false)
+		since := prev
+		rules.Since = &since
+		saveContests(t, rules)
+		n, err := CloseDue(ctx, now)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		k := contestID(t, PeriodMonth, prev, ScopeOverall, "")
+		require.NoError(t, ApproveContest(ctx, k, uuid.Nil, now))
+		assert.Equal(t, 2.0, *entry(t, k, orgA).M)
+		assert.Equal(t, 1.5, *entry(t, k, orgB).M)
+		assert.Nil(t, entry(t, k, orgC).Status)
+
+		// the setting is part of the contest's frozen rules: switching it on now doesn't change this contest
+		rules.ReawardOnRevocation = boolp(true)
+		saveContests(t, rules)
+
+		// two of Alpha's friends are revoked: Alpha 3 drops to #2 behind Beta 4 — Alpha gets #2's prize, Beta
+		// keeps its own (#2's), #1's 2× stays vacant; a third: Alpha 2 is below the minimum and loses the prize,
+		// Gamma 3 is #2 now but gets nothing
+		revoke := func(id uuid.UUID) {
+			require.NoError(t, withTx(ctx, func(tx pgx.Tx) error {
+				c, err := loadConfig(ctx, tx)
+				if err != nil {
+					return err
+				}
+				r, err := loadReferral(ctx, tx, id, true)
+				if err != nil {
+					return err
+				}
+				return suspend(ctx, tx, r, c, StatusRevoked, strp(ReasonRefunded), now)
+			}))
+		}
+		revoke(aIDs[0])
+		revoke(aIDs[1])
+		ea := entry(t, k, orgA)
+		assert.Equal(t, 2, ea.Rank)
+		assert.Equal(t, PrizeActive, *ea.Status)
+		assert.Equal(t, 1.5, *ea.M, "dropped to #2: #2's prize")
+		assert.Equal(t, 3*45, contestGrant(t, orgA))
+		assert.Equal(t, 1.5, *entry(t, k, orgB).M)
+		revoke(aIDs[2])
+		ea = entry(t, k, orgA)
+		assert.Equal(t, PrizeRevoked, *ea.Status, "the old winner still loses the prize")
+		assert.Equal(t, 0, contestGrant(t, orgA))
+		eb := entry(t, k, orgB)
+		assert.Equal(t, 1, eb.Rank)
+		assert.Equal(t, PrizeActive, *eb.Status)
+		assert.Equal(t, 1.5, *eb.M, "#2 moved up to #1 but keeps its own prize")
+		ec := entry(t, k, orgC)
+		assert.Equal(t, 2, ec.Rank)
+		assert.Nil(t, ec.Status, "nobody else gets the prize")
+		assert.Equal(t, 0, contestGrant(t, orgC))
+		list, err := AdminContests(ctx, "", 10)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		assert.Equal(t, []int{1}, list[0].VacantPlaces, "place #1 stays vacant")
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM audit_log WHERE action = 'referral.contest_reranked' AND changes::text LIKE '%vacated%'"))
+
+		// the remaining two friends go too: Alpha drops out of the results entirely; the vacancy stays recorded once
+		revoke(aIDs[3])
+		revoke(aIDs[4])
+		list, err = AdminContests(ctx, "", 10)
+		require.NoError(t, err)
+		assert.Equal(t, []int{1}, list[0].VacantPlaces)
+		assert.Nil(t, entry(t, k, orgC).Status)
 	})
 }
 
@@ -481,5 +620,6 @@ func TestMigration0060(t *testing.T) {
 		defer conn.Release()
 		require.NoError(t, conn.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) LIKE '%referral_contest%' FROM pg_constraint WHERE conname = 'entitlement_grant_source_kind_check'`).Scan(&ok))
 		assert.True(t, ok)
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM information_schema.columns WHERE table_name = 'referral_contest' AND column_name = 'vacant_places'"))
 	})
 }

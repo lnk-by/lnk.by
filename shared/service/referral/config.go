@@ -174,6 +174,9 @@ func (c *Config) normalize() {
 	if c.Ceiling == nil {
 		c.Ceiling = map[string]int{}
 	}
+	if c.Contests != nil && c.Contests.ReawardOnRevocation == nil {
+		c.Contests.ReawardOnRevocation = boolp(true) // the default (and the behaviour before the setting existed)
+	}
 }
 
 // querier is satisfied by *pgxpool.Conn and pgx.Tx.
@@ -653,7 +656,10 @@ func SaveConfig(ctx context.Context, c Config, by uuid.UUID) (Evaluation, error)
 	if err != nil {
 		return Evaluation{}, err
 	}
-	c.Contests = contestsSince(before.Contests, c.Contests, time.Now())
+	var confirmed bool
+	if c.Contests, confirmed, err = contestServerFields(before.Contests, c.Contests, by, time.Now()); err != nil {
+		return Evaluation{}, err
+	}
 	raw, err := json.Marshal(c)
 	if err != nil {
 		return Evaluation{}, err
@@ -676,6 +682,15 @@ func SaveConfig(ctx context.Context, c Config, by uuid.UUID) (Evaluation, error)
 		Changes: map[string]audit.Change{"config": {Before: before, After: c}},
 	}); err != nil {
 		return Evaluation{}, err
+	}
+	if confirmed {
+		if err := audit.Record(ctx, tx, audit.Entry{
+			Action: "referral.contest_rules_reviewed", ObjectType: "referral_config", ObjectID: "default",
+			Changes: audit.Fields(map[string]any{"contests": "on", "rulesPage": "/referrals/contest-rules",
+				"confirmed": "the contest rules were reviewed for the countries where we operate", "at": c.Contests.RulesReviewedAt.Format(time.RFC3339)}),
+		}); err != nil {
+			return Evaluation{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Evaluation{}, err
@@ -739,6 +754,13 @@ func SaveAll(ctx context.Context, c Config, in *SettingsInput, by uuid.UUID) (Ev
 	if err := c.validate(); err != nil {
 		return Evaluation{}, err
 	}
+	before, err := GetConfig(ctx)
+	if err != nil {
+		return Evaluation{}, err
+	}
+	if err := checkContestSwitch(before.Contests, c.Contests); err != nil {
+		return Evaluation{}, err // before any setting is written
+	}
 	s := in.apply(GetSettings(ctx))
 	if s.MaxValuePercent < 0 || s.MaxValuePercent > 100 {
 		return Evaluation{}, fmt.Errorf("%w: maxValuePercent must be between 0 and 100", service.ErrValidation)
@@ -780,23 +802,53 @@ func SaveAll(ctx context.Context, c Config, in *SettingsInput, by uuid.UUID) (Ev
 	return SaveConfig(ctx, c, by)
 }
 
-// contestsSince keeps the server-owned Since of the contest rules: set when contests are switched on, kept
-// while they stay on (whatever the editor sent), irrelevant while off.
-func contestsSince(before, after *ContestConfig, now time.Time) *ContestConfig {
+// errRulesNotReviewed: switching contests on without confirming the rules were reviewed.
+var errRulesNotReviewed = fmt.Errorf("%w: contests: to switch contests on, confirm that the contest rules (shown at /referrals/contest-rules) were reviewed for the countries where we operate", service.ErrValidation)
+
+// switchingContestsOn reports whether a save turns contests on (they were off or absent before).
+func switchingContestsOn(before, after *ContestConfig) bool {
+	return after != nil && after.Enabled && (before == nil || !before.Enabled)
+}
+
+// checkContestSwitch refuses to switch contests on without the superadmin's confirmation that the rules were
+// reviewed (docs/REFERRAL_CONTESTS.md, "Rules / terms page"); switching off or staying on needs none.
+func checkContestSwitch(before, after *ContestConfig) error {
+	if switchingContestsOn(before, after) && !after.ConfirmRulesReviewed {
+		return errRulesNotReviewed
+	}
+	return nil
+}
+
+// contestServerFields keeps the server-owned fields of the contest rules: Since (set when contests are
+// switched on, kept while they stay on, whatever the editor sent) and the rules-review confirmation (who and
+// when, recorded when contests are switched on; kept afterwards as the record of the last switch-on). The
+// input-only ConfirmRulesReviewed is never stored. confirmed reports a new confirmation (to audit).
+func contestServerFields(before, after *ContestConfig, by uuid.UUID, now time.Time) (out *ContestConfig, confirmed bool, err error) {
 	if after == nil {
-		return nil
+		return nil, false, nil
 	}
-	out := *after
-	switch {
-	case !out.Enabled:
-		if before != nil {
-			out.Since = before.Since
-		}
-	case before != nil && before.Enabled && before.Since != nil:
-		out.Since = before.Since
-	default:
+	if err := checkContestSwitch(before, after); err != nil {
+		return nil, false, err
+	}
+	c := *after
+	c.ConfirmRulesReviewed = false
+	c.Since, c.RulesReviewedBy, c.RulesReviewedAt = nil, nil, nil
+	if before != nil {
+		c.Since, c.RulesReviewedBy, c.RulesReviewedAt = before.Since, before.RulesReviewedBy, before.RulesReviewedAt
+	}
+	if switchingContestsOn(before, after) || (c.Enabled && c.Since == nil) {
 		t := now.UTC().Truncate(time.Second)
-		out.Since = &t
+		c.Since = &t
 	}
-	return &out
+	if switchingContestsOn(before, after) {
+		t := now.UTC().Truncate(time.Second)
+		c.RulesReviewedAt = &t
+		c.RulesReviewedBy = nil
+		if by != uuid.Nil {
+			b := by
+			c.RulesReviewedBy = &b
+		}
+		confirmed = true
+	}
+	return &c, confirmed, nil
 }

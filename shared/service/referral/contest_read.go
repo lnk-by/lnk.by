@@ -21,17 +21,20 @@ import (
 
 // ContestRulesView is what the public rules page is generated from.
 type ContestRulesView struct {
-	Enabled           bool          `json:"enabled"` // contests and the Referral bonus both on
-	Periods           []PeriodView  `json:"periods"` // periods with a contest
-	Scopes            []string      `json:"scopes"`
-	MaxMultiplier     float64       `json:"maxMultiplier"`
-	ExcludedCountries []string      `json:"excludedCountries"`
-	HoldDays          int           `json:"holdDays"`
-	AutoApprove       bool          `json:"autoApprove"`
-	RevocationDays    int           `json:"revocationDays"`
-	StartsAt          *time.Time    `json:"startsAt"` // the first contest period's start (null while off)
-	Since             *time.Time    `json:"-"`
-	Rules             ContestConfig `json:"-"`
+	Enabled           bool         `json:"enabled"` // contests and the Referral bonus both on
+	Periods           []PeriodView `json:"periods"` // periods with a contest
+	Scopes            []string     `json:"scopes"`
+	MaxMultiplier     float64      `json:"maxMultiplier"`
+	ExcludedCountries []string     `json:"excludedCountries"`
+	HoldDays          int          `json:"holdDays"`
+	AutoApprove       bool         `json:"autoApprove"`
+	RevocationDays    int          `json:"revocationDays"`
+	// ReawardOnRevocation: a prize a revocation takes away passes to the next organization (else the place
+	// stays vacant).
+	ReawardOnRevocation bool          `json:"reawardOnRevocation"`
+	StartsAt            *time.Time    `json:"startsAt"` // the first contest period's start (null while off)
+	Since               *time.Time    `json:"-"`
+	Rules               ContestConfig `json:"-"`
 }
 
 // PeriodView is one period's rules.
@@ -51,7 +54,7 @@ func ContestRulesFor(ctx context.Context) (*ContestRulesView, error) {
 	r := c.ContestRules()
 	v := &ContestRulesView{Enabled: r.Enabled && GetSettings(ctx).Enabled, Periods: []PeriodView{}, Scopes: r.Scopes, MaxMultiplier: r.MaxMultiplier,
 		ExcludedCountries: r.ExcludedCountries, HoldDays: c.HoldDays, AutoApprove: r.AutoApprove, RevocationDays: int(revocationWindow / (24 * time.Hour)),
-		Since: r.Since, Rules: r}
+		ReawardOnRevocation: r.Reawards(), Since: r.Since, Rules: r}
 	for _, p := range ContestPeriods {
 		pr := r.Rules(p)
 		if !pr.On() {
@@ -473,18 +476,21 @@ type AdminEntry struct {
 
 // AdminContest is one closed contest with its ranking.
 type AdminContest struct {
-	ID        uuid.UUID    `json:"id"`
-	Period    string       `json:"period"`
-	StartsAt  time.Time    `json:"startsAt"`
-	EndsAt    time.Time    `json:"endsAt"`
-	Scope     string       `json:"scope"`
-	Country   string       `json:"country"`
-	Status    string       `json:"status"`
-	Currency  string       `json:"currency"`
-	Test      bool         `json:"test"`
-	ClosedAt  time.Time    `json:"closedAt"`
-	DecidedAt *time.Time   `json:"decidedAt"`
-	Entries   []AdminEntry `json:"entries"` // the top 50
+	ID        uuid.UUID  `json:"id"`
+	Period    string     `json:"period"`
+	StartsAt  time.Time  `json:"startsAt"`
+	EndsAt    time.Time  `json:"endsAt"`
+	Scope     string     `json:"scope"`
+	Country   string     `json:"country"`
+	Status    string     `json:"status"`
+	Currency  string     `json:"currency"`
+	Test      bool       `json:"test"`
+	ClosedAt  time.Time  `json:"closedAt"`
+	DecidedAt *time.Time `json:"decidedAt"`
+	// VacantPlaces: places a revocation after the close emptied, not re-awarded (the contest's rules had
+	// reawardOnRevocation off).
+	VacantPlaces []int        `json:"vacantPlaces"`
+	Entries      []AdminEntry `json:"entries"` // the top 50
 }
 
 // AdminContests lists closed contests, newest first (status filters; "" = all).
@@ -497,7 +503,7 @@ func AdminContests(ctx context.Context, status string, limit int) ([]AdminContes
 		return nil, fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
-	rows, err := conn.Query(ctx, `SELECT id, period, starts_at, ends_at, scope, country::text, status, currency, test, closed_at, decided_at
+	rows, err := conn.Query(ctx, `SELECT id, period, starts_at, ends_at, scope, country::text, status, currency, test, closed_at, decided_at, vacant_places
 		FROM referral_contest WHERE ($1 = '' OR status = $1) ORDER BY starts_at DESC, period, scope, country LIMIT $2`, status, limit)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list contests: %w", err)
@@ -506,7 +512,7 @@ func AdminContests(ctx context.Context, status string, limit int) ([]AdminContes
 	for rows.Next() {
 		var k AdminContest
 		var cc string
-		if err := rows.Scan(&k.ID, &k.Period, &k.StartsAt, &k.EndsAt, &k.Scope, &cc, &k.Status, &k.Currency, &k.Test, &k.ClosedAt, &k.DecidedAt); err != nil {
+		if err := rows.Scan(&k.ID, &k.Period, &k.StartsAt, &k.EndsAt, &k.Scope, &cc, &k.Status, &k.Currency, &k.Test, &k.ClosedAt, &k.DecidedAt, &k.VacantPlaces); err != nil {
 			rows.Close()
 			return nil, err
 		}

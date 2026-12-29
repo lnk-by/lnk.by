@@ -3207,6 +3207,7 @@ paths:
                   holdDays: { type: integer }
                   autoApprove: { type: boolean }
                   revocationDays: { type: integer }
+                  reawardOnRevocation: { type: boolean, description: A prize a revocation takes away passes to the next organization (else the place stays vacant) }
                   startsAt: { type: string, format: date-time, nullable: true, description: The first contest period's start }
   /referral-contests/leaderboard:
     get:
@@ -3574,6 +3575,7 @@ components:
         test: { type: boolean }
         closedAt: { type: string, format: date-time }
         decidedAt: { type: string, format: date-time, nullable: true }
+        vacantPlaces: { type: array, items: { type: integer }, description: Places a revocation after the close emptied and that were not re-awarded (reawardOnRevocation off) }
         entries: { type: array, items: { $ref: "#/components/schemas/AdminContestEntry" } }
     Referral:
       type: object
@@ -3644,6 +3646,32 @@ components:
         perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> +1 for every N active referrals (0 = off)" }
         stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         ceiling: { type: object, additionalProperties: { type: integer } }
+        contests: { $ref: "#/components/schemas/ReferralContestConfig" }
+    ReferralContestPeriodRules:
+      type: object
+      properties:
+        winners: { type: integer, description: Places that win; 0 = no contest in this period }
+        multipliers: { type: array, items: { type: number }, description: Per place; a place past the list gets the last one }
+        minQualified: { type: integer }
+    ReferralContestConfig:
+      type: object
+      description: The referral contest rules (docs/REFERRAL_CONTESTS.md); absent = the defaults, switched off.
+      properties:
+        enabled: { type: boolean, description: "Switching on (from off) needs confirmRulesReviewed: true, else 400" }
+        periods:
+          type: object
+          properties:
+            month: { $ref: "#/components/schemas/ReferralContestPeriodRules" }
+            year: { $ref: "#/components/schemas/ReferralContestPeriodRules" }
+        scopes: { type: array, items: { type: string, enum: [overall, country] } }
+        maxMultiplier: { type: number }
+        autoApprove: { type: boolean }
+        excludedCountries: { type: array, items: { type: string } }
+        reawardOnRevocation: { type: boolean, nullable: true, description: "A prize a revocation after the close takes away passes to the next entry (true, the default) or the place stays vacant (false)" }
+        confirmRulesReviewed: { type: boolean, description: "Input only, never stored: the superadmin confirms the contest rules (/referrals/contest-rules) were reviewed for the countries where we operate; required to switch contests on" }
+        rulesReviewedBy: { type: string, format: uuid, nullable: true, readOnly: true, description: Who confirmed the rules review at the last switch-on }
+        rulesReviewedAt: { type: string, format: date-time, nullable: true, readOnly: true }
+        since: { type: string, format: date-time, nullable: true, readOnly: true, description: When contests were last switched on }
     ReferralConfigBody:
       type: object
       required: [config]
