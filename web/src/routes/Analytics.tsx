@@ -30,7 +30,11 @@ const MAX_ITEMS = 5; // series in "compare side by side"
 export default function Analytics() {
   const { isLoggedIn } = useSession();
   const access = useStatsAccess(true); // + whether the API usage link is shown
-  const [platform, setPlatform] = useState(false); // superadmin: every org
+  // superadmin: every org; ?scope=all opens it so (the platform audit page's link back)
+  const [platform, setPlatform] = useState(() => new URLSearchParams(window.location.search).get("scope") === "all");
+  useEffect(() => {
+    if (access.ready && !access.superadmin && platform) setPlatform(false);
+  }, [access.ready, access.superadmin, platform]);
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());

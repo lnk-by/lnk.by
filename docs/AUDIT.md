@@ -265,6 +265,8 @@ on which routes, and how often it fails. Code: `shared/service/audit/stats.go`, 
 Analytics links to it (an "API usage" button next to Flows) for whoever may open it: a superadmin (the
 platform view in "All organizations" scope), or an admin of the active organization whose plan has an audit
 view (`auditDays` ≠ 0); `lib/useStatsAccess.ts` (`apiUsage`, asked for by Analytics only).
+Back the other way, the API usage view has "Link clicks → Analytics" (the platform view opens Analytics in
+"All organizations" scope through `/analytics?scope=all`, which only a superadmin keeps).
 
 **What it counts: writes, not reads.** Exactly what the log records — mutating requests (POST, PUT, PATCH,
 DELETE) of signed-in callers (people in the app, API tokens, support), sign-in events (`auth.*`, incl.
