@@ -6,25 +6,38 @@ import { session } from "./session";
 // What the viewer may see in analytics: the active org's plan depth (statsLevel; a superadmin sees
 // everything) and whether they are a superadmin (platform-wide scope). `ready` once the active org is
 // set, so org-scoped requests carry it. A failed plan lookup fails open: the server gates the data anyway.
-export function useStatsAccess(): { ready: boolean; level: number; superadmin: boolean; orgId: string | null } {
-  const [state, setState] = useState({ ready: false, level: 3, superadmin: false, orgId: null as string | null });
+// apiUsage: may open the API usage view (the audit pages): a superadmin, or an admin of the active org
+// whose plan has an audit view (auditDays != 0), as the server's auditWindow allows. Fails closed: it only
+// decides whether a link is shown; only worked out when asked for (withApiUsage), as it costs a request.
+export function useStatsAccess(withApiUsage = false): { ready: boolean; level: number; superadmin: boolean; orgId: string | null; apiUsage: boolean } {
+  const [state, setState] = useState({ ready: false, level: 3, superadmin: false, orgId: null as string | null, apiUsage: false });
   useEffect(() => {
     let alive = true;
     (async () => {
       let superadmin = false;
       let level = 3;
+      let apiUsage = false;
       try {
         await ensureActiveOrg();
-        superadmin = (await api.me()).superadmin;
-        if (!superadmin && session.orgId) level = (await api.entitlements(session.orgId)).statsLevel;
+        const me = await api.me();
+        superadmin = me.superadmin;
+        apiUsage = withApiUsage && superadmin;
+        if (!superadmin && session.orgId) {
+          const ent = await api.entitlements(session.orgId);
+          level = ent.statsLevel;
+          if (withApiUsage && ent.auditDays !== 0) {
+            const members = await api.listMembers(session.orgId).catch(() => []);
+            apiUsage = members.some((m) => m.customerId === me.userId && m.role === "admin");
+          }
+        }
       } catch {
         /* keep the defaults */
       }
-      if (alive) setState({ ready: true, level, superadmin, orgId: session.orgId });
+      if (alive) setState({ ready: true, level, superadmin, orgId: session.orgId, apiUsage });
     })();
     return () => {
       alive = false;
     };
-  }, []);
+  }, [withApiUsage]);
   return state;
 }

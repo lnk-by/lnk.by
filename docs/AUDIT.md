@@ -262,6 +262,9 @@ Counts over the log, shaped like the click analytics (docs/ANALYTICS.md): how th
 on which routes, and how often it fails. Code: `shared/service/audit/stats.go`, `httpapi/audit_api.go`
 (`auditStatsView`), web `components/ApiUsage.tsx` (the "API usage" switch on the audit pages,
 `components/AuditTabs.tsx`), `lib/apiUsage.ts`.
+Analytics links to it (an "API usage" button next to Flows) for whoever may open it: a superadmin (the
+platform view in "All organizations" scope), or an admin of the active organization whose plan has an audit
+view (`auditDays` ≠ 0); `lib/useStatsAccess.ts` (`apiUsage`, asked for by Analytics only).
 
 **What it counts: writes, not reads.** Exactly what the log records — mutating requests (POST, PUT, PATCH,
 DELETE) of signed-in callers (people in the app, API tokens, support), sign-in events (`auth.*`, incl.

@@ -272,6 +272,7 @@
   "Call": "Позвонить",
   "Calls": "Вызовы",
   "Calls over time": "Вызовы во времени",
+  "Calls to the API and the app that changed something: who, which endpoints, failures, over time.": "Вызовы API и приложения, которые что-то изменили: кто, какие эндпоинты, ошибки, динамика.",
   "Campaign": "Кампания",
   "Campaign created": "Кампания создана",
   "Campaign deleted": "Кампания удалена",
