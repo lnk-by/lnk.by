@@ -616,7 +616,7 @@ func (c Config) validate() error {
 
 // SaveConfig validates the formula, refuses one whose bonus is worth more than referral.max_value_percent
 // of the payment in any currency, and saves it. Existing grants keep their deltas until their next
-// recompute (the invitee's next renewal or plan change).
+// recompute (the invitee's next renewal or plan change) or Resync.
 func SaveConfig(ctx context.Context, c Config, by uuid.UUID) (Evaluation, error) {
 	c.normalize()
 	if err := c.validate(); err != nil {

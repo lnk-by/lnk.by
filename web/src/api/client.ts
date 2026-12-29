@@ -98,6 +98,7 @@ import type {
   Referral,
   ReferralConfigBody,
   ReferralEvaluation,
+  ReferralResyncResult,
   ReferralLink,
   ReferralTerms,
 } from "./types";
@@ -748,6 +749,7 @@ export const api = {
   revokeReferral: (id: string) => request<Referral>(`/admin/referrals/${encodeURIComponent(id)}/revoke`, { method: "POST" }),
   releaseReferralHold: (id: string) => request<Referral>(`/admin/referrals/${encodeURIComponent(id)}/release-hold`, { method: "POST" }),
   runReferralJob: () => request<{ changed: number }>("/admin/referrals/run", { method: "POST" }),
+  resyncReferrals: () => request<ReferralResyncResult>("/admin/referrals/resync", { method: "POST" }),
   orgGrants: (orgId: string) => request<Grant[] | null>(`/organizations/${encodeURIComponent(orgId)}/grants`),
   addOrgGrant: (orgId: string, body: { feature: string; delta?: number; flag?: boolean; validUntil?: string; note?: string }) =>
     request<Grant>(`/organizations/${encodeURIComponent(orgId)}/grants`, { method: "POST", body }),

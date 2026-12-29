@@ -181,7 +181,7 @@ CREATE INDEX idx_entitlement_grant_org ON entitlement_grant (org_id) WHERE statu
 
 Each referral grant stores its own `delta`, a snapshot of the formula applied to the invitee's price for the
 current period; it is recomputed at the invitee's next renewal or plan change, so config edits apply from
-the next recompute (see *Grandfathering* in *Edge cases*). A side benefit: superadmins get **additive comps**
+the next recompute (see *Grandfathering* in *Edge cases*) or a superadmin's *Re-sync all organizations*. A side benefit: superadmins get **additive comps**
 ("+2,000 links for 3 months") that, unlike overrides, survive an upgrade.
 
 ### Resolution change
@@ -387,6 +387,24 @@ cap of active referrals and the ceiling bound it otherwise).
 - With the default cap of 10 the step is reachable once; raising the cap (exposure!) or lowering `every`
   makes more steps reachable — the value check follows.
 
+### Re-sync all organizations
+
+A saved formula otherwise reaches an organization only at its next referral event (a renewal, plan change,
+refund, activation, suspension). `POST /admin/referrals/resync` (superadmin; `referral.Resync`) applies it to
+everyone at once:
+
+- **Which organizations**: those holding referral grants (`referral`, `referral_milestone`, `referral_step`,
+  `referral_boost`; active or suspended) or earning through a live referral (on hold, active, waiting).
+- **What**: for each active referral, the renewal recompute — its rate-based bonus from the paying
+  organization's live subscription price less refunds ("follow the payment"; the last counted amount if that
+  subscription is already gone), audited `referral.recomputed` when it changes; then milestones, per-friends
+  steps and the step bonus (`syncOrgBonus`); then waiting referrals take slots a raised cap freed.
+- **Each organization in its own transaction**: a failure is logged and counted in `failed`, the rest go on.
+  `changed` counts organizations whose referral grants differ afterwards.
+- **Idempotent**: a second run changes nothing. Audited `referral.resync` (superadmin, platform) with the
+  counts; the per-organization changes keep their usual system `referral` entries.
+- A lowered cap still takes no active slot away (see *Edge cases*).
+
 Periodic **contests** (top referrers of the month/year get a temporary multiplier, overall and per country)
 are a design for later: `REFERRAL_CONTESTS.md`.
 
@@ -548,7 +566,9 @@ Superadmin:
 - `GET /admin/referrals?status=&reason=&org=&q=&limit=&offset=` · `GET /admin/referrals/:id` ·
   `POST /admin/referrals/:id/approve` (review queue) · `POST /admin/referrals/:id/revoke` ·
   `POST /admin/referrals/:id/release-hold` (test payment provider only: end the hold now) ·
-  `POST /admin/referrals/run` (run the job now).
+  `POST /admin/referrals/run` (run the job now) ·
+  `POST /admin/referrals/resync` → `{organizations, changed, failed}`: apply the current formula to every
+  organization now (see *Re-sync all organizations*).
 - `GET /organizations/:id/grants` · `POST /organizations/:id/grants {feature, delta | flag, validUntil?,
   note?}` · `DELETE /organizations/:id/grants/:gid` — additive comps (referral grants end with their
   referral).
@@ -571,7 +591,10 @@ Superadmin:
   rates per currency × feature entered per 1 unit, minimum and counted cap per currency, milestones,
   per-friends steps, the step bonus, ceiling) with the **live value check** (per currency: total % vs the
   limit in green/red, rate, milestone, per-friends and step-bonus shares, "at most $X per referral", examples, notes and problems); a **Referrals** tab (filters
-  incl. the review queue, Approve, Revoke, "End hold now (test)", "Run referral job now").
+  incl. the review queue, Approve, Revoke, "End hold now (test)", "Run referral job now", "Re-sync all
+  organizations"). After a successful save the editor says "Saved. Organizations get the new formula at
+  their next referral event." with a **Re-sync all now** button; both re-sync buttons ask for confirmation
+  and then show the result ("Re-synced 12 organizations, 3 changed").
 - **Superadmin → Organizations → 🎁 Grants**: an organization's grants (referral, milestone, comps), add a
   comp, end a comp.
 - **Which invitation is which**: the Referral bonus page says the friend gets their own account and organization (not
@@ -606,7 +629,7 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 | `referral.activated`, `referral.recomputed` (before/after deltas), `referral.waiting`, `referral.suspended`, `referral.resumed`, `referral.ended`, `referral.milestone_granted`, `referral.milestone_ended`, `referral.step_changed`, `referral.step_bonus_changed` (before/after, active count) | system `referral` | bonus org |
 | `referral.revoked`, `referral.approved` | system or superadmin | bonus org |
 | `grant.created`, `grant.ended` (manual) | superadmin | the org |
-| `referral_bonus.updated`, `settings.updated` (`referral.*`) | superadmin | platform |
+| `referral_bonus.updated`, `settings.updated` (`referral.*`), `referral.resync` (counts) | superadmin | platform |
 
 ## Edge cases
 
@@ -619,7 +642,7 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 | **Referrer org changes plan** | grants add to the new base; unlimited stays unlimited (nothing is shown as bonus there). The formula doesn't depend on the referrer's plan. |
 | **Invitee upgrades / downgrades** a paid plan | the bonus is recomputed from the new price when it takes effect (an upgrade at once, a downgrade at renewal), up or down — still above `min_payment` or not (qualifying is checked once). To Free → suspended. |
 | **Cap reached** | `waiting`, activated first-in-first-out when a slot frees. |
-| **Cap lowered / config changed** (grandfathering) | grants are a snapshot per period: config edits apply to each referral at its **next recompute** (the invitee's next renewal or plan change) or activation; until then its grants keep their deltas. A lowered cap keeps the referrals already active (no slot is taken away); new ones wait. |
+| **Cap lowered / config changed** (grandfathering) | grants are a snapshot per period: config edits apply to each referral at its **next recompute** (the invitee's next renewal or plan change) or activation; until then its grants keep their deltas — unless a superadmin runs **Re-sync all organizations**. A lowered cap keeps the referrals already active (no slot is taken away); new ones wait. |
 | **Refund** of an invitee's payment | see *Refunds*: during the hold → `not_eligible: refunded`; after activation → `revoked: refunded`; partial → the bonus follows what is left. |
 | **Annual invitee** | qualifies and earns on the monthly equivalent (annual ÷ 12, floor); hold is still 30 days. |
 | **A discounted invitee** | the bonus follows what is actually charged (the quote's amount after discounts); a renewal fully covered by a promo recomputes to nothing. |
@@ -746,9 +769,10 @@ not built. 9 `existing_account` reason shown generically.
    — to be reviewed with final pricing; feature prices are still placeholders, and the value check follows
    them. The product owner's low thresholds (password links / branded QR at 1, API token per 3, seat and
    brand protection per 5) need a higher `max_value_percent` or lower prices (see *Default numbers*).
-12. **Formula edits and org-wide grants**: milestones, per-friends steps and the step bonus are re-synced
-    on the next referral event of each organization, not when a superadmin saves the formula (same as
-    per-referral grants). A "re-sync all organizations now" action may be wanted.
+12. **Formula edits and org-wide grants**: ~~re-synced only on each organization's next referral event~~ —
+    resolved: **Re-sync all organizations** (`POST /admin/referrals/resync`), offered right after saving the
+    formula. Open: run it automatically on save (today it's a deliberate second click, since limits may go
+    down).
 13. **Contests** — `REFERRAL_CONTESTS.md` (design only).
 10. **Unsubscribe / complaint handling** for platform invitation emails, with the production mail provider.
 11. **Levels as a bonus** (a stats level, a longer visitor period): would need a "raise to at least N" grant

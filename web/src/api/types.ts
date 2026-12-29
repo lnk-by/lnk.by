@@ -1267,6 +1267,13 @@ export interface ReferralCurrencyValue {
   notes: string[] | null;
 }
 
+/** POST /admin/referrals/resync: organizations looked at, those whose grants changed, those that failed. */
+export interface ReferralResyncResult {
+  organizations: number;
+  changed: number;
+  failed: number;
+}
+
 export interface ReferralEvaluation {
   config: ReferralConfig;
   settings: ReferralSettings & Record<string, unknown>;

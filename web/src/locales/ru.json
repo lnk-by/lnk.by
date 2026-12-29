@@ -184,6 +184,7 @@
   "Anyone": "Кто угодно",
   "Appearance": "Оформление",
   "Apple only": "Только Apple",
+  "Applies the current bonus formula to every organization now, instead of at its next referral event": "Применяет текущую формулу бонуса ко всем организациям сразу, не дожидаясь их следующего реферального события",
   "Apply": "Применить",
   "Approve": "Одобрить",
   "Approve brand/short-code protections and review auto-blocked links.": "Одобряйте защиту брендов и кодов ссылок и проверяйте автоматически заблокированные ссылки.",
@@ -677,6 +678,7 @@
   "Every 2 weeks": "Раз в 2 недели",
   "Every 3 days": "Раз в 3 дня",
   "Every N active referrals": "Каждые N активных рефералов",
+  "Every organization's referral bonus is recomputed with the current formula now — rate-based bonuses from each referral's current payment, milestones, steps and the step bonus. Limits may go up or down.": "Реферальный бонус каждой организации будет сейчас пересчитан по текущей формуле — бонусы по ставкам из текущего платежа каждого реферала, рубежи, шаги и шаговый бонус. Лимиты могут как вырасти, так и уменьшиться.",
   "Every payment by every organization: filter, sort, export. Click a row for the details.": "Все платежи всех организаций: фильтры, сортировка, экспорт. Нажмите на строку, чтобы увидеть подробности.",
   "Every request is signed (Lnkby-Signature); the secret is shown once, after saving.": "Каждый запрос подписывается (Lnkby-Signature); секрет показывается один раз, после сохранения.",
   "Every table in one JSON file": "Все таблицы в одном JSON-файле",
@@ -1342,6 +1344,16 @@
   "Rates {rate}% + milestones {milestones}%": "Ставки {rate}% + рубежи {milestones}%",
   "Re-block": "Заблокировать снова",
   "Re-enter your password": "Введите пароль ещё раз",
+  "Re-sync": "Пересчитать",
+  "Re-sync all now": "Пересчитать всё сейчас",
+  "Re-sync all organizations": "Пересчитать все организации",
+  "Re-sync all organizations?": "Пересчитать все организации?",
+  "Re-synced {count} organizations, {changed} changed.": {
+    "one": "Пересчитана {count} организация, изменено: {changed}.",
+    "few": "Пересчитано {count} организации, изменено: {changed}.",
+    "many": "Пересчитано {count} организаций, изменено: {changed}.",
+    "other": "Пересчитано {count} организации, изменено: {changed}."
+  },
   "Reactivate": "Восстановить",
   "Reactivate all": "Восстановить все",
   "Reactivate {count} selected?": "Восстановить выбранные ({count})?",
@@ -1470,6 +1482,7 @@
   "Saved secrets are shown as {masked}: leave them as they are to keep them.": "Сохранённые секреты показаны как {masked}: оставьте их как есть, чтобы сохранить.",
   "Saved ✓": "Сохранено ✓",
   "Saved.": "Сохранено.",
+  "Saved. Organizations get the new formula at their next referral event.": "Сохранено. Организации получат новую формулу при следующем реферальном событии.",
   "Saving…": "Сохранение…",
   "Scan me": "Отсканируйте меня",
   "Scans per QR code are available on a higher plan": "Сканирования по каждому QR-коду доступны на более высоком тарифе",
@@ -2262,6 +2275,12 @@
     "few": "{count} блюда её потеряют.",
     "many": "{count} блюд её потеряют.",
     "other": "{count} блюда её потеряют."
+  },
+  "{count} failed — see the server log.": {
+    "one": "{count} с ошибкой — см. журнал сервера.",
+    "few": "{count} с ошибкой — см. журнал сервера.",
+    "many": "{count} с ошибкой — см. журнал сервера.",
+    "other": "{count} с ошибкой — см. журнал сервера."
   },
   "{count} hours": {
     "one": "{count} час",

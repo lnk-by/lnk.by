@@ -330,5 +330,13 @@
   "{count} more paying friends to +{percent}% on your whole bonus": {
     "one": "{count} more paying friend to +{percent}% on your whole bonus",
     "other": "{count} more paying friends to +{percent}% on your whole bonus"
+  },
+  "Re-synced {count} organizations, {changed} changed.": {
+    "one": "Re-synced {count} organization, {changed} changed.",
+    "other": "Re-synced {count} organizations, {changed} changed."
+  },
+  "{count} failed — see the server log.": {
+    "one": "{count} failed — see the server log.",
+    "other": "{count} failed — see the server log."
   }
 }

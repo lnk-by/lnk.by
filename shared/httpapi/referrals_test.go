@@ -426,3 +426,54 @@ func TestReferralConfigEditorAndGrants(t *testing.T) {
 		assert.Len(t, gs, 2)
 	})
 }
+
+// A saved formula reaches organizations at their next referral event — or at once with the re-sync: the
+// rate-based bonus is recomputed from the current payment and the steps follow; a second run changes nothing.
+func TestReferralResync(t *testing.T) {
+	testdb.WithTables(t, referralTables, func() {
+		root := login(t, "root@test.io")
+		defer enableReferrals(t, root, nil, map[string]any{"maxValuePercent": 100})()
+		alice := login(t, "alice@resync.test")
+		orgA := createOrg(t, alice, "Resync Co")
+		_, link := do(t, http.MethodGet, "/me/referral-link", alice, orgA, nil)
+		bob := login(t, "bob@resync2.test")
+		orgB := createOrg(t, bob, "Bob Co")
+		status, cl := do(t, http.MethodPost, "/referrals/claim", bob, "", map[string]string{"ref": link["code"].(string)})
+		require.Equal(t, http.StatusOK, status)
+		buy(t, bob, orgB, 1, "month")
+		status, _ = do(t, http.MethodPost, "/admin/referrals/"+cl["referral"].(map[string]any)["id"].(string)+"/release-hold", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		ent := limits(t, alice, orgA)
+		require.Equal(t, float64(25+90), ent["maxShortURLs"])
+		require.Equal(t, float64(0), ent["maxApiTokens"])
+
+		// only a superadmin may re-sync
+		status, _ = do(t, http.MethodPost, "/admin/referrals/resync", alice, "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// nothing changed yet: a re-sync looks at alice's organization and changes nothing
+		status, res := do(t, http.MethodPost, "/admin/referrals/resync", root, "", nil)
+		require.Equal(t, http.StatusOK, status, res)
+		assert.Equal(t, map[string]any{"organizations": float64(1), "changed": float64(0), "failed": float64(0)}, res)
+
+		// a new formula: double rates, +1 API token per active referral — organizations keep the old grants
+		status, body := do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(map[string]any{
+			"rates":        map[string]any{"USD": map[string]int{"max_short_urls": 2000, "max_landing_pages": 50, "max_campaigns": 10}},
+			"perReferrals": map[string]int{"max_api_tokens": 1}})})
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, float64(25+90), limits(t, alice, orgA)["maxShortURLs"])
+
+		status, res = do(t, http.MethodPost, "/admin/referrals/resync", root, "", nil)
+		require.Equal(t, http.StatusOK, status, res)
+		assert.Equal(t, map[string]any{"organizations": float64(1), "changed": float64(1), "failed": float64(0)}, res)
+		ent = limits(t, alice, orgA)
+		assert.Equal(t, float64(25+180), ent["maxShortURLs"])
+		assert.Equal(t, float64(1), ent["maxApiTokens"])
+
+		// idempotent
+		status, res = do(t, http.MethodPost, "/admin/referrals/resync", root, "", nil)
+		require.Equal(t, http.StatusOK, status, res)
+		assert.Equal(t, float64(0), res["changed"])
+		assert.Equal(t, float64(25+180), limits(t, alice, orgA)["maxShortURLs"])
+	})
+}

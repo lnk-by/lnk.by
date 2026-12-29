@@ -8,7 +8,8 @@ import type { ReferralConfig, ReferralCurrencyValue, ReferralEvaluation, Referra
 import { deltaList, featureName, MILESTONE_FEATURES, RATE_FEATURES } from "../lib/bonus";
 import { fmtNum, t } from "../lib/i18n";
 import { currencyDigits, formatMoney } from "../lib/money";
-import { oneUnit } from "../lib/referralText";
+import { oneUnit, resyncConfirm, resyncResultText } from "../lib/referralText";
+import { useConfirm } from "./Confirm";
 
 // A number field that lets you type freely ("0.", "") and reports a number, or null when empty.
 function NumInput({ value, onChange, step = "1", min = 0, width = 90, label }: {
@@ -112,6 +113,7 @@ function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }
 }
 
 export default function ReferralBonusEditor() {
+  const confirm = useConfirm();
   const [cfg, setCfg] = useState<ReferralConfig | null>(null);
   const [st, setSt] = useState<ReferralSettings | null>(null);
   const [currencies, setCurrencies] = useState<string[]>([]);
@@ -122,6 +124,8 @@ export default function ReferralBonusEditor() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [offerResync, setOfferResync] = useState(false);
+  const [resyncing, setResyncing] = useState(false);
   const seq = useRef(0);
 
   function adopt(e: ReferralEvaluation) {
@@ -164,11 +168,13 @@ export default function ReferralBonusEditor() {
     setCfg((c) => (c ? f(c) : c));
     setDirty(true);
     setNotice(null);
+    setOfferResync(false);
   };
   const editSt = (f: (s: ReferralSettings) => ReferralSettings) => {
     setSt((s) => (s ? f(s) : s));
     setDirty(true);
     setNotice(null);
+    setOfferResync(false);
   };
   const setRate = (cur: string, feat: string, perOne: number | null) =>
     edit((c) => {
@@ -194,12 +200,14 @@ export default function ReferralBonusEditor() {
     setSaving(true);
     setError(null);
     setNotice(null);
+    setOfferResync(false);
     try {
       const r = await api.saveReferralBonus({ config: cfg, settings: st });
       seq.current++; // a pending check is now stale
       setEv(r);
       setDirty(false);
-      setNotice(t("Saved."));
+      setNotice(t("Saved. Organizations get the new formula at their next referral event."));
+      setOfferResync(true);
     } catch (e) {
       const data = e instanceof ApiError ? (e.data as { evaluation?: ReferralEvaluation } | undefined) : undefined;
       if (data?.evaluation) setEv(data.evaluation);
@@ -209,11 +217,34 @@ export default function ReferralBonusEditor() {
     }
   }
 
+  async function resyncAll() {
+    if (!(await confirm(resyncConfirm()))) return;
+    setResyncing(true);
+    setError(null);
+    try {
+      setNotice(resyncResultText(await api.resyncReferrals()));
+      setOfferResync(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setResyncing(false);
+    }
+  }
+
   const limit = st.maxValuePercent;
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {error && <div className="err" style={{ margin: 0 }}>{error}</div>}
-      {notice && <div className="ok-note" style={{ margin: 0 }}>{notice}</div>}
+      {notice && (
+        <div className="ok-note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span>{notice}</span>
+          {offerResync && (
+            <button className="btn btn-sm btn-ghost" disabled={resyncing} onClick={() => void resyncAll()}>
+              {resyncing && <span className="spinner" />} {t("Re-sync all now")}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="card pad" style={{ display: "grid", gap: 10 }}>
         <div className="chart-head"><h2>{t("Program")}</h2></div>

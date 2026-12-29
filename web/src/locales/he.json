@@ -184,6 +184,7 @@
   "Anyone": "כל אחד",
   "Appearance": "מראה",
   "Apple only": "Apple בלבד",
+  "Applies the current bonus formula to every organization now, instead of at its next referral event": "מחילה את נוסחת הבונוס הנוכחית על כל הארגונים כבר עכשיו, במקום באירוע ההפניה הבא של כל ארגון",
   "Apply": "החלה",
   "Approve": "אישור",
   "Approve brand/short-code protections and review auto-blocked links.": "אישור הגנות על מותגים וקודי קישור ובדיקת קישורים שנחסמו אוטומטית.",
@@ -665,6 +666,7 @@
   "Every 2 weeks": "כל שבועיים",
   "Every 3 days": "כל 3 ימים",
   "Every N active referrals": "כל N הפניות פעילות",
+  "Every organization's referral bonus is recomputed with the current formula now — rate-based bonuses from each referral's current payment, milestones, steps and the step bonus. Limits may go up or down.": "בונוס ההפניות של כל ארגון יחושב מחדש עכשיו לפי הנוסחה הנוכחית — בונוסים לפי תעריף מהתשלום הנוכחי של כל הפניה, אבני דרך, מדרגות ובונוס המדרגות. המגבלות עשויות לעלות או לרדת.",
   "Every payment by every organization: filter, sort, export. Click a row for the details.": "כל התשלומים של כל הארגונים: סינון, מיון, ייצוא. לחצו על שורה לפרטים.",
   "Every request is signed (Lnkby-Signature); the secret is shown once, after saving.": "כל בקשה נחתמת (Lnkby-Signature); הסוד מוצג פעם אחת, אחרי השמירה.",
   "Every table in one JSON file": "כל הטבלאות בקובץ JSON אחד",
@@ -1325,6 +1327,15 @@
   "Rates {rate}% + milestones {milestones}%": "תעריפים {rate}% + אבני דרך {milestones}%",
   "Re-block": "חסימה מחדש",
   "Re-enter your password": "יש להזין שוב את הסיסמה",
+  "Re-sync": "סנכרון מחדש",
+  "Re-sync all now": "סנכרון מחדש של הכול עכשיו",
+  "Re-sync all organizations": "סנכרון מחדש של כל הארגונים",
+  "Re-sync all organizations?": "לסנכרן מחדש את כל הארגונים?",
+  "Re-synced {count} organizations, {changed} changed.": {
+    "one": "ארגון אחד סונכרן מחדש, {changed} השתנו.",
+    "two": "שני ארגונים סונכרנו מחדש, {changed} השתנו.",
+    "other": "{count} ארגונים סונכרנו מחדש, {changed} השתנו."
+  },
   "Reactivate": "הפעלה מחדש",
   "Reactivate all": "הפעלה מחדש של הכול",
   "Reactivate {count} selected?": {
@@ -1456,6 +1467,7 @@
   "Saved secrets are shown as {masked}: leave them as they are to keep them.": "סודות שמורים מוצגים כ-{masked}: השאירו אותם כמו שהם כדי לשמור אותם.",
   "Saved ✓": "נשמר ✓",
   "Saved.": "נשמר.",
+  "Saved. Organizations get the new formula at their next referral event.": "נשמר. הארגונים יקבלו את הנוסחה החדשה באירוע ההפניה הבא שלהם.",
   "Saving…": "שומר…",
   "Scan me": "סרקו אותי",
   "Scans per QR code are available on a higher plan": "סריקות לפי קוד QR זמינות בתוכנית מתקדמת יותר",
@@ -2225,6 +2237,11 @@
     "one": "מנה אחת תאבד אותה.",
     "two": "שתי מנות יאבדו אותה.",
     "other": "{count} מנות יאבדו אותה."
+  },
+  "{count} failed — see the server log.": {
+    "one": "אחד נכשל — ראו את יומן השרת.",
+    "two": "שניים נכשלו — ראו את יומן השרת.",
+    "other": "{count} נכשלו — ראו את יומן השרת."
   },
   "{count} hours": {
     "one": "שעה אחת",

@@ -3100,6 +3100,28 @@ paths:
         "200": { description: How many referrals changed, content: { application/json: { schema: { type: object, properties: { changed: { type: integer } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referrals/resync:
+    post:
+      tags: [referrals]
+      summary: Apply the current bonus formula to every organization now (superadmin)
+      description: >
+        Organizations otherwise get a new formula at their next referral event. For every organization with
+        referral grants or live referrals, each active referral's rate-based bonus is recomputed from its current
+        payment, then milestones, per-referral steps and the step bonus; waiting referrals fill freed slots. Each
+        organization runs in its own transaction. Idempotent: a second run changes nothing. Audited as referral.resync.
+      responses:
+        "200":
+          description: The result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organizations: { type: integer, description: Organizations looked at }
+                  changed: { type: integer, description: Organizations whose grants changed }
+                  failed: { type: integer, description: Organizations whose re-sync failed (rolled back; the rest went on) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /admin/referrals/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:

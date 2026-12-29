@@ -1,6 +1,6 @@
 // Display text for referral records (docs/REFERRALS.md, "Referral statuses"). Functions, not constants:
 // the labels are translated in the current UI language.
-import type { Referral, ReferralStatus, ReferralTerms } from "../api/types";
+import type { Referral, ReferralResyncResult, ReferralStatus, ReferralTerms } from "../api/types";
 import { deltaList, featureCount, featureName } from "./bonus";
 import { fmtDate, fmtNum, t } from "./i18n";
 import { currencyDigits, formatMoney } from "./money";
@@ -149,4 +149,21 @@ export function standingText(terms: ReferralTerms): string {
   for (const f of terms.flags ?? []) parts.push(featureName(f));
   if ((terms.boostPercent ?? 0) > 0) parts.push(t("step bonus +{percent}% included", { percent: terms.boostPercent ?? 0 }));
   return parts.join(" · ");
+}
+
+/** The outcome of "Re-sync all organizations" in one line ("Re-synced 12 organizations, 3 changed."). */
+export function resyncResultText(r: ReferralResyncResult): string {
+  let s = t("Re-synced {count} organizations, {changed} changed.", { count: r.organizations, changed: r.changed });
+  if (r.failed > 0) s += " " + t("{count} failed — see the server log.", { count: r.failed });
+  return s;
+}
+
+/** The confirm dialog before "Re-sync all organizations". */
+export function resyncConfirm() {
+  return {
+    title: t("Re-sync all organizations?"),
+    body: t("Every organization's referral bonus is recomputed with the current formula now — rate-based bonuses from each referral's current payment, milestones, steps and the step bonus. Limits may go up or down."),
+    confirmLabel: t("Re-sync"),
+    cancelLabel: t("Cancel"),
+  };
 }
