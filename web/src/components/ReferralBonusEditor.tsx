@@ -1,5 +1,6 @@
 // Superadmin: the Referral bonus formula (docs/REFERRALS.md, "Referral bonus configuration") — rates per
-// currency and feature, the per-referral cap, slots, hold, milestones, the ceiling and the program settings —
+// currency and feature, the per-referral cap, slots, hold, milestones, per-friends steps, the step bonus,
+// the ceiling and the program settings —
 // with the server's live value check (POST /admin/referral-bonus/check) as you type.
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
@@ -53,7 +54,10 @@ const toMajor = (minor: number | undefined, cur: string) => (minor === undefined
 const toMinor = (major: number | null, cur: string) => (major === null ? null : Math.round(major * 10 ** currencyDigits(cur)));
 
 function normalize(c: ReferralConfig): ReferralConfig {
-  return { ...c, rates: c.rates ?? {}, maxCounted: c.maxCounted ?? {}, milestones: c.milestones ?? {}, ceiling: c.ceiling ?? {} };
+  return {
+    ...c, rates: c.rates ?? {}, maxCounted: c.maxCounted ?? {}, milestones: c.milestones ?? {}, perReferrals: c.perReferrals ?? {},
+    stepBonus: c.stepBonus ?? { every: 0, percent: 0, maxSteps: 0 }, ceiling: c.ceiling ?? {},
+  };
 }
 
 function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }) {
@@ -72,6 +76,10 @@ function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }
       {v.earns && (
         <div className="muted" style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13, marginTop: 6 }}>
           <span>{t("Rates {rate}% + milestones {milestones}%", { rate: pct(v.ratePercent), milestones: pct(v.milestonePercent) })}</span>
+          {(v.stepPercent ?? 0) > 0 && <span>{t("+ per-friends steps {steps}%", { steps: pct(v.stepPercent ?? 0) })}</span>}
+          {(v.boostPercent ?? 0) > 0 && (
+            <span>{t("+ step bonus {boost}% (at most {steps} steps, a full organization)", { boost: pct(v.boostPercent ?? 0), steps: v.boostSteps ?? 0 })}</span>
+          )}
           {v.maxValueMinor !== null && <span>{t("At most {amount} per referral a month", { amount: formatMoney(v.maxValueMinor, v.currency) })}</span>}
           {v.minPaymentMinor !== null && <span>{t("Qualifies from {amount} a month", { amount: formatMoney(v.minPaymentMinor, v.currency) })}</span>}
           {v.maxCountedMinor !== null && <span>{t("Counted up to {amount} a month", { amount: formatMoney(v.maxCountedMinor, v.currency) })}</span>}
@@ -118,7 +126,7 @@ export default function ReferralBonusEditor() {
 
   function adopt(e: ReferralEvaluation) {
     const c = normalize(e.config);
-    const s: ReferralSettings = { enabled: !!e.settings?.enabled, minPayment: e.settings?.minPayment ?? {}, maxValuePercent: e.settings?.maxValuePercent ?? 25 };
+    const s: ReferralSettings = { enabled: !!e.settings?.enabled, minPayment: e.settings?.minPayment ?? {}, maxValuePercent: e.settings?.maxValuePercent ?? 35 };
     setCfg(c);
     setSt(s);
     const cs = new Set([...Object.keys(c.rates), ...Object.keys(c.maxCounted), ...Object.keys(s.minPayment)]);
@@ -299,6 +307,34 @@ export default function ReferralBonusEditor() {
               <NumInput value={cfg.milestones[f] ?? 0} onChange={(v) => edit((c) => ({ ...c, milestones: withKey(c.milestones, f, v && v > 0 ? Math.round(v) : null) }))} />
             </label>
           ))}
+        </div>
+        <div>
+          <div className="chart-head"><h2>{t("Per friends")}</h2></div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{t("+1 for every this many active referrals (for features too dear to grant per payment); 0 = off.")}</div>
+          {RATE_FEATURES.map((f) => (
+            <label key={f} className="field-row" style={{ marginBottom: 6 }}>
+              <span>{featureName(f)}</span>
+              <NumInput value={cfg.perReferrals[f] ?? 0} onChange={(v) => edit((c) => ({ ...c, perReferrals: withKey(c.perReferrals, f, v && v > 0 ? Math.round(v) : null) }))} />
+            </label>
+          ))}
+        </div>
+        <div>
+          <div className="chart-head"><h2>{t("Step bonus")}</h2></div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
+            {t("On the house: the organization's per-payment bonus grows by this percent for every N active referrals. Milestones and per-friends steps are not boosted. Every 0 = off.")}
+          </div>
+          <label className="field-row" style={{ marginBottom: 6 }}>
+            <span>{t("Every N active referrals")}</span>
+            <NumInput value={cfg.stepBonus.every} onChange={(v) => edit((c) => ({ ...c, stepBonus: { ...c.stepBonus, every: Math.max(0, Math.round(v ?? 0)) } }))} />
+          </label>
+          <label className="field-row" style={{ marginBottom: 6 }}>
+            <span>{t("Percent per step")}</span>
+            <NumInput value={cfg.stepBonus.percent} onChange={(v) => edit((c) => ({ ...c, stepBonus: { ...c.stepBonus, percent: Math.max(0, Math.round(v ?? 0)) } }))} />
+          </label>
+          <label className="field-row" style={{ marginBottom: 6 }}>
+            <span>{t("At most steps (0 = no limit; the slots and the ceiling still bound it)")}</span>
+            <NumInput value={cfg.stepBonus.maxSteps} onChange={(v) => edit((c) => ({ ...c, stepBonus: { ...c.stepBonus, maxSteps: Math.max(0, Math.round(v ?? 0)) } }))} />
+          </label>
         </div>
         <div>
           <div className="chart-head"><h2>{t("Ceiling")}</h2></div>

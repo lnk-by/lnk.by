@@ -14,6 +14,8 @@ function sourceLabel(k: Grant["sourceKind"]): string {
   switch (k) {
     case "referral": return t("Referral");
     case "referral_milestone": return t("Milestone");
+    case "referral_step": return t("Per friends");
+    case "referral_boost": return t("Step bonus");
     case "superadmin": return t("Superadmin comp");
     default: return k;
   }
