@@ -22,14 +22,25 @@ program: it switches off with `referral.enabled`, and its prize is just more Ref
 - **A qualified paying referral**: a referral that became `active` (the hold passed, the payment wasn't
   refunded, the referral wasn't revoked) **during the period**, credited to its bonus organization. Not
   sign-ups (free, trivially faked), not invitations sent, not referrals still on hold.
-- Counted by the **activation date** (`activated_at`), so it is final when counted: refunds during the
-  hold already made it `not_eligible`. A referral revoked later (chargeback, superadmin) is **removed from
+- Counted by the **activation date** — the day the 30-day hold completes — so it is final when counted:
+  refunds during the hold already made it `not_eligible`. Stated plainly: the **"December winner"** is the
+  organization with the most friends who became **confirmed paying users in December**; the result is
+  announced on 1 January and is final. Rules-page wording: *"A friend counts in the month their first 30
+  paid days complete."* A referral revoked later (chargeback, superadmin) is **removed from
   the period it was counted in** while the period is open, and, after the close, revokes the prize if it
   changes the ranking (see *Anti-abuse*).
 - `waiting` referrals (the cap was full) **count**: they are qualified paying friends; the cap limits the
   bonus, not the contest. This is exactly what makes the contest interesting for referrers at the cap.
 - Who competes: the **bonus organization** (the bonus belongs to it; the referral link's owner is shown as
   its display name). One entry per organization.
+
+### Why not count by the payment month
+
+Rejected alternative: count a friend in the month of their **first payment**. A December payment's hold
+ends in January, so the December result would either be announced ~30 days late (early February) or be
+**provisional** and change when refunds land during the hold — a winner announced and then taken back.
+Counting by the day the hold completes keeps the announcement on the 1st and final; the cost is that a
+friend who pays in late December counts for January, which the rules page says plainly.
 
 ### Why not a day (or a week)
 
@@ -102,6 +113,18 @@ referrers (b) where present.
 - Optional **public display name** (opt-in per organization, e.g. "Acme" or a nickname) to appear in a
   top-10 list; never emails; counts only, no amounts.
 - Winners are announced to themselves (notice) and, if opted in, on the leaderboard.
+
+## Winner announcement
+
+Winners may be announced publicly — "The winner of December is … John Smith!" — **only with consent**.
+
+- When an organization wins, the app asks its admins (on the Referral bonus page, never by email): *"You
+  won December! May we announce you as **<person name>** / **<organization name>** / **a nickname** /
+  **anonymously**?"* The answer is stored on the organization and reused for later wins; any admin can
+  change it there at any time.
+- Without consent (not answered, or "anonymously"): *"an organization from <country>"* (just "an
+  organization" without a country), or the nickname when the organization opted into a public display name.
+- Never emails; no amounts; counts only.
 
 ## Anti-abuse
 
