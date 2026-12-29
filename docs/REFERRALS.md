@@ -1,6 +1,7 @@
 # Referrals ("friend brings friend")
 
-Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`) behind the
+Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`; the richer default formula
+and usage meters on `feature/usage-promo`, migration `0057_referral_default_more.sql`, see `USAGE.md`) behind the
 `referral.enabled` setting, default **on** (a superadmin can switch it off in System settings or the
 bonus editor). *Implementation notes* at the end list what was built and where
 it differs from the first design; *Open questions* what remains.
@@ -245,12 +246,18 @@ CREATE TABLE referral_config (
 {
   "maxReferrals": 10,                     // cap: referrals with an active bonus at once, per bonus org
   "holdDays": 30,
-  "rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10}},
+  "rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10,
+                    "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
   "maxCounted": {"USD": 10000},           // per-referral cap: at most $100/month of payment counts
-  "milestones": {"custom_keys": 3},       // flag granted while the bonus org has ≥ N active referrals; 0 = off
-  "ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100}  // read-time safety net
+  "milestones": {"custom_keys": 3, "qr_stats": 10},  // flag granted while the bonus org has ≥ N active referrals; 0 = off
+  "ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100,
+              "max_routers": 50, "max_notification_subscriptions": 20, "storage_mb": 5000}  // read-time safety net
 }
 ```
+
+This is the default since migration `0057` (0051 seeded only links, pages, campaigns and custom keys; 0057
+replaces that seed where a superadmin never saved the formula — `updated_by IS NULL` and the config still
+equal to 0051's — and is idempotent).
 
 The per-referral cap is expressed as a cap on the **counted payment** rather than on the value: the value
 is linear in the payment, so `maxCounted` bounds it exactly and the editor shows the resulting "at most
@@ -274,16 +281,25 @@ bonus editor):
 
 Seed plans: Free $0 (25 links / 3 pages / 1 campaign), Starter $9 (500 / 25 / 10), Pro $29 (10,000 / 250 /
 100), Enterprise $99 (unlimited). Seed `feature_price` steps (USD/month): links 25 free · 500 $3 · 10,000
-$12; pages 3 free · 25 $2 · 250 $6; campaigns 1 free · 10 $1 · 100 $3; custom keys $2.
+$12; pages 3 free · 25 $2 · 250 $6; campaigns 1 free · 10 $1 · 100 $3; routers 1 free · 10 $2 · 100 $5;
+notification subscriptions 1 free · 5 $2 · 25 $5; storage 100 MB free · 1 GB $2 · 10 GB $6; custom keys $2;
+QR statistics $2.
 
 | Feature | Rate | Unit price* | Share of the payment |
 |---------|------|-------------|----------------------|
 | `max_short_urls` | 10 per $1 (`1000`) | $0.0063 (25→500: $3 / 475) | 6.32 % |
 | `max_landing_pages` | 0.5 per $1 (`50`) | $0.091 (3→25: $2 / 22) | 4.55 % |
 | `max_campaigns` | 0.1 per $1 (`10`) | $0.111 (1→10: $1 / 9) | 1.11 % |
-| **rates total** | | | **11.97 %** |
+| `max_routers` | 0.05 per $1 = 1 per $20 (`5`) | $0.222 (1→10: $2 / 9) | 1.11 % |
+| `max_notification_subscriptions` | 0.02 per $1 = 1 per $50 (`2`) | $0.50 (1→5: $2 / 4) | 1.00 % |
+| `storage_mb` | 5 MB per $1 (`500`) | $0.0022 (100→1024: $2 / 924) | 1.08 % |
+| **rates total** | | | **15.17 %** |
 | milestone: custom keys at 3 active referrals | | $2 / 3 referrals / $9 minimum | 7.41 % |
-| **total (checked against 25 %)** | | | **19.38 %** |
+| milestone: QR statistics at 10 active referrals | | $2 / 10 referrals / $9 minimum | 2.22 % |
+| **total (checked against 25 %)** | | | **24.80 %** ✓ (`TestEvaluateDefaultConfig`) |
+
+USD is the only currency with rates by default; any other currency earns nothing (the editor notes it), so
+the value check passes there trivially.
 
 \* **How the value is computed** (live in the editor, `POST /admin/referral-bonus/check`): a feature's unit
 price is the **dearest** per-unit price among its consecutive finite `feature_price` steps in that currency —
@@ -296,17 +312,24 @@ Examples (USD, defaults):
 
 | Invitee pays (monthly equivalent) | Bonus per referral | Value |
 |-----------------------------------|--------------------|-------|
-| $9 (Starter, the minimum) | +90 links, +4 pages | $0.93 |
-| $10 | +100 links, +5 pages, +1 campaign | $1.20 |
-| $24.07 (Pro yearly ÷ 12) | +240 links, +12 pages, +2 campaigns | — |
-| $29 (Pro) | +290 links, +14 pages, +2 campaigns | — |
-| $100 or more (capped) | +1,000 links, +50 pages, +10 campaigns | $11.97 |
+| $9 (Starter, the minimum) | +90 links, +4 pages, +45 MB | $1.03 |
+| $10 | +100 links, +5 pages, +1 campaign, +50 MB | $1.31 |
+| $20 | +200 links, +10 pages, +2 campaigns, +1 router, +100 MB | — |
+| $24.07 (Pro yearly ÷ 12) | +240 links, +12 pages, +2 campaigns, +1 router, +120 MB | — |
+| $29 (Pro) | +290 links, +14 pages, +2 campaigns, +1 router, +145 MB | — |
+| $100 or more (capped) | +1,000 links, +50 pages, +10 campaigns, +5 routers, +2 subscriptions, +500 MB | $15.17 |
 
 Why these numbers:
 
-- **A referral is worth at most ~12 % (+ the milestone) of what the invitee pays**, so a fake account always
-  costs more than it earns; at the cap a fraudster pays 10 × ≥ $9/month for ≤ $120/month of capacity they
-  could buy for less.
+- **A referral is worth at most ~15 % (+ the milestones) of what the invitee pays**, so a fake account always
+  costs more than it earns; at the cap a fraudster pays 10 × ≥ $9/month for ≤ ~$152/month of capacity they
+  could buy for less (priced at the dearest step; the real price of that capacity on a plan is lower).
+- **More features earn**, so more screens can honestly say "get more free — invite a friend" (the product
+  owner's ask: "any place that can cause an existing user to invite others is good"): routers, notification
+  subscriptions and storage by rate, QR statistics at 10 friends. Routers and subscriptions only start at
+  $20 / $50 a month, so the meter's tooltip says exactly that ("+1 for every $20 a friend pays a month").
+- **Headroom is small on purpose** (24.80 % of 25 %): raising a rate means lowering another or raising
+  `referral.max_value_percent`; the editor refuses anything above the limit.
 - **Fair**: a referrer who brings a big customer earns more than one who brings a small one, whatever plan
   the referrer is on (the user's decision; the earlier per-plan table is gone).
 - **Free referrers are eligible**; +90 links per $9 friend more than quadruples a Free org's links.
@@ -320,13 +343,15 @@ Why these numbers:
 | Capability | Default | Why |
 |-----------|---------|-----|
 | `max_short_urls`, `max_landing_pages`, `max_campaigns` | **yes** | org-wide counters; easy to understand, easy to undo (stop creating) |
-| `max_routers`, `max_notification_subscriptions` | configurable, 0 | same kind, less universal |
-| `custom_keys`, `custom_qr`, `qr_stats`, `link_passwords` | milestone, only custom keys on Free | features, not amounts; on/off by active-referral count |
+| `max_routers`, `max_notification_subscriptions`, `storage_mb` | **yes** (since 0057) | same kind; routers from $20, subscriptions from $50, 5 MB per $1 |
+| `max_api_tokens`, `max_brand_protections` | configurable, 0 | org-wide counters too, but dear per unit ($1.50 / $1 at the first step): even +1 per $100 costs 1–1.5 % of the payment, and a Free org going from 0 to 1 API token is a feature unlock, not capacity |
+| `custom_keys`, `qr_stats` | milestone (3 and 10 active referrals) | features, not amounts; on/off by active-referral count |
+| `custom_qr`, `link_passwords`, `smart_routing`, `custom_qr_refs` | milestone, configurable, 0 | each $1–3: one more milestone at 10 would cost 2.2–3.3 % and break the 25 % limit with today's rates |
 | `max_seats` | **no** (configurable) | seats are what teams pay for, and members already pay nothing; a seat bonus would turn referrals into free hiring |
 | `max_owned_organizations` | **no** | per-user; more Free organizations is exactly the abuse we fight |
-| `max_qr_codes_per_link`, `max_urls_per_campaign` | no | per-item limits; "+1 per link" is confusing |
+| `max_qr_codes_per_link`, `max_urls_per_campaign` | no | per-item limits; "+1 per link" is confusing, and the grant layer adds to org-wide values only |
 | `stats_history_days`, `audit_days`, `max_visitor_period_days` | no | retention: revoking them would mean purging data |
-| `max_api_tokens`, `api_token_ttls`, `stats_level`, … | no | access levels, not capacity |
+| `stats_level`, `api_token_ttls`, … | no | access levels, not capacity; the grant layer has no "raise to at least" for levels (open question 11) |
 
 ## Referral records and invitation changes
 
@@ -500,7 +525,11 @@ Superadmin:
 - **Which invitation is which**: the Referral bonus page says the friend gets their own account and organization (not
   a seat in yours) and links to Organizations for teammates; the Organizations invite form says it adds a teammate
   and, while the program is on, links to Referral bonus; the superadmin page links to the personal page.
-- Not built: a QR code for the referral link and a "need more links?" hint on limit errors.
+- **Usage meters and nudges** (`USAGE.md`): "2 of 5 campaigns" on every list that counts against the plan,
+  with Upgrade and "🎁 Get more free — invite a friend" (only for what the formula rewards), the Plan
+  screen's Usage card and promo card, the composer and after-payment lines, and the invite option on limit
+  errors and locked features. The bonus icon 🎁 is one shared constant (`BONUS_ICON` / `<BonusIcon />`).
+- Not built: a QR code for the referral link.
 
 ## Notifications and audit
 
@@ -663,3 +692,6 @@ not built. 9 `existing_account` reason shown generically.
 9. **The numbers** (rates, `maxCounted`, cap 10, hold 30 days, custom keys at 3) — to be reviewed with
    final pricing; feature prices are still placeholders, and the value check follows them.
 10. **Unsubscribe / complaint handling** for platform invitation emails, with the production mail provider.
+11. **Levels as a bonus** (a stats level, a longer visitor period): would need a "raise to at least N" grant
+    (today grants add numbers or turn flags on) and a price per level in the value check; worth it if the
+    stats tease should also offer the invite.
