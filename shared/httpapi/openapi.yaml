@@ -345,6 +345,19 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StorageUsage" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /organizations/{id}/usage:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: How much of its plan the organization has used, per countable limit (any member; superadmins any). See docs/USAGE.md.
+      parameters:
+        - { name: campaign, in: query, required: false, schema: { type: string, format: uuid }, description: "Also count the links in this campaign of the organization against maxUrlsPerCampaign." }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OrgUsage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /organizations/{id}/plan:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     put:
@@ -3948,6 +3961,25 @@ components:
         usedBytes: { type: integer, format: int64, description: "Stored size of the organization's uploads (files stored before migration 0049 are not counted)." }
         storageMb: { type: integer, description: "The plan's storage, MB; -1 = unlimited." }
         maxUploadMb: { type: integer, description: "The plan's largest file, MB." }
+    UsageMeter:
+      type: object
+      properties:
+        used: { type: integer, format: int64, description: "How many are used (storageMb: MB, rounded up)." }
+        plan: { type: integer, description: "What the plan (and overrides) give; -1 = unlimited." }
+        bonus: { type: integer, description: "What additive grants (Referral bonus, superadmin comps) add; 0 when unlimited." }
+        limit: { type: integer, description: "The effective limit, plan + bonus; -1 = unlimited." }
+        usedBytes: { type: integer, format: int64, description: "storageMb only: the exact stored size." }
+    OrgUsage:
+      type: object
+      properties:
+        orgId: { type: string, format: uuid }
+        meters:
+          type: object
+          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb."
+          additionalProperties: { $ref: "#/components/schemas/UsageMeter" }
+        campaign: { allOf: [ { $ref: "#/components/schemas/UsageMeter" } ], description: "Links in the ?campaign= campaign against maxUrlsPerCampaign." }
+        nudgeThresholdPct: { type: integer, minimum: 0, maximum: 100, description: "usage.nudge_threshold_pct: the meters show Upgrade / Invite a friend from this share used; 0 = always." }
+        isAdmin: { type: boolean, description: "The caller administers the organization (may upgrade and earn the bonus)." }
     Member:
       type: object
       properties:

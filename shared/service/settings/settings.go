@@ -71,6 +71,9 @@ const (
 	KeyReferralMaxPerMonth     = "referral.max_per_month"
 	KeyReferralExtraDisposable = "referral.extra_disposable_domains"
 	KeyReferralExtraFreeMail   = "referral.extra_free_mail_domains"
+
+	// Usage meters (docs/USAGE.md): from what share of a limit the meters show Upgrade / Invite a friend.
+	KeyUsageNudgeThreshold = "usage.nudge_threshold_pct"
 )
 
 // Def describes a known setting.
@@ -107,6 +110,7 @@ var Catalog = []Def{
 	{Key: KeyReferralMaxPerMonth, Label: "Referral: qualifying referrals per organization per month", Kind: KindInt, Default: "5", Help: "More qualifying referrals than this in a month for one organization wait for a superadmin's review."},
 	{Key: KeyReferralExtraDisposable, Label: "Referral: extra disposable email domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list; invitees with these domains don't qualify."},
 	{Key: KeyReferralExtraFreeMail, Label: "Referral: extra free-mail domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list of public mail providers (same domain as the referrer is not a colleague there)."},
+	{Key: KeyUsageNudgeThreshold, Label: "Usage meters: show Upgrade / Invite a friend from, % used", Kind: KindPercent, Default: "0", Help: "Every usage meter (\"2 of 5 campaigns\") shows the Upgrade and Invite-a-friend buttons once this share of the limit is used. 0 = always; 80 = only when nearly full. A full limit always shows them."},
 	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
 }
 
