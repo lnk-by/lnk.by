@@ -558,18 +558,37 @@ func TestShortURLStats(t *testing.T) {
 
 		// generate two clicks through the public redirect
 		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		for i := 0; i < 2; i++ {
+		chrome := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+		for _, ua := range []string{chrome, chrome, "Googlebot/2.1"} {
 			req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
 			require.NoError(t, err)
+			req.Header.Set("User-Agent", ua)
 			resp, err := noFollow.Do(req)
 			require.NoError(t, err)
 			_ = resp.Body.Close()
 		}
 
-		// JSON stats as a member of the owning org
+		// a plan with every series (the free plan sees only the total)
+		status, _ = do(t, http.MethodPut, "/organizations/"+org+"/entitlement-override", login(t, "root@test.io"), "", map[string]any{"statsLevel": 3})
+		require.Equal(t, http.StatusOK, status)
+
+		// JSON stats as a member of the owning org: humans everywhere, the bot counted apart
 		status, st := do(t, http.MethodGet, "/shorturls/"+key+"/stats", alice, org, nil)
 		require.Equal(t, http.StatusOK, status)
 		assert.Equal(t, float64(2), st["total"])
+		assert.Equal(t, float64(1), st["bots"])
+		sum := func(m any) (n float64) {
+			for _, v := range m.(map[string]any) {
+				n += v.(float64)
+			}
+			return n
+		}
+		assert.Equal(t, float64(2), sum(st["byDay"]), "the chart bars sum to the total")
+		assert.Equal(t, float64(2), sum(st["byHour"]))
+		assert.Equal(t, float64(2), sum(st["byCountry"]))
+		agents := st["byAgent"].(map[string]any)
+		assert.Equal(t, float64(1), agents["device_bot"])
+		assert.Equal(t, float64(2), agents["browser_chrome"])
 
 		// CSV export
 		req, err := http.NewRequest(http.MethodGet, srv.URL+"/shorturls/"+key+"/stats?format=csv", nil)
@@ -583,6 +602,8 @@ func TestShortURLStats(t *testing.T) {
 		body, _ := io.ReadAll(resp.Body)
 		assert.Contains(t, string(body), "dimension,bucket,count")
 		assert.Contains(t, string(body), "total,,2")
+		assert.Contains(t, string(body), "bots,,1")
+		assert.Contains(t, string(body), "useragent,device_bot,1")
 
 		// a member of a different org cannot read these stats -> 404 (not owned by their org)
 		bob := login(t, "bob@stats.test")

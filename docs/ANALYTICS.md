@@ -181,7 +181,9 @@ to 5 links/campaigns).
 Drill-down filters (`filter=dim:value`), one breakdown over time (`series=<dim>`), `GET /stats/live` and
 `GET /stats/decay`: see "More analytics" below.
 
-`GET /shorturls/:id/stats` stays (CSV export, compatibility).
+`GET /shorturls/:id/stats` stays (CSV export, compatibility). Like the rest of Analytics it counts humans only,
+in `total` and in every series and breakdown; bots are apart in `bots` (lifetime) and in the `device_bot`
+bucket of `byAgent` (see docs/CLICK_EVENTS.md "Click limits and bots").
 
 `GET /stats/flows/{router|page}/{id}` (same org/platform scope, range, zone, history clamp and level gating; no
 campaign/keys narrowing) reports where the visits of a router or a landing page went: see [FLOWS.md](FLOWS.md).

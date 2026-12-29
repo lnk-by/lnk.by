@@ -4251,15 +4251,16 @@ components:
               additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } }
     Stats:
       type: object
-      description: Click statistics for a short URL; each "by*" map is bucket -> clicks.
+      description: "Click statistics for a short URL; each \"by*\" map is bucket -> human clicks (bots excluded, as everywhere in Analytics), from the plan's history on, so the series add up to `total` for the days they cover. Bots are counted apart in `bots` and in byAgent's device_bot."
       properties:
         key: { type: string }
-        total: { type: integer, description: "Lifetime human clicks (bots excluded), months already dropped by retention included. The by* maps count bots too (device_bot)." }
-        byDay: { type: object, additionalProperties: { type: integer } }
-        byHour: { type: object, additionalProperties: { type: integer } }
+        total: { type: integer, description: "Lifetime human clicks (bots excluded), months already dropped by retention included." }
+        bots: { type: integer, description: "Lifetime bot clicks, counted apart from total, months already dropped included." }
+        byDay: { type: object, additionalProperties: { type: integer }, description: UTC date -> human clicks }
+        byHour: { type: object, additionalProperties: { type: integer }, description: UTC hour of day "00".."23" -> human clicks }
         byHourDate:
           type: object
-          description: Calendar date -> 24-element array of clicks per hour (UTC); powers range-scoped hourly charts.
+          description: Calendar date -> 24-element array of human clicks per hour (UTC); powers range-scoped hourly charts.
           additionalProperties: { type: array, items: { type: integer } }
-        byAgent: { type: object, additionalProperties: { type: integer } }
-        byCountry: { type: object, additionalProperties: { type: integer } }
+        byAgent: { type: object, additionalProperties: { type: integer }, description: "device_*, os_*, browser_* -> human clicks; device_bot -> the bot clicks of the same window (the only bucket that counts bots)" }
+        byCountry: { type: object, additionalProperties: { type: integer }, description: Country code or UNKNOWN -> human clicks }

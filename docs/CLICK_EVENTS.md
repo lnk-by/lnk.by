@@ -147,6 +147,12 @@ A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored
   jump when a month is archived and agree with Analytics. Months dropped **before** 0058 can't be split
   (their rows are gone): their bots stay counted as human, which can only make a total limit stop earlier,
   never later.
+* **Per-link charts count humans too.** `GET /shorturls/:id/stats` (JSON and CSV, `stats.Retrieve`) counts
+  only human clicks in `total` and in every series and breakdown (`byDay`, `byHour`, `byHourDate`,
+  `byCountry`, the `os_*`/`browser_*` parts of `byAgent`), so the chart bars add up to `total` for the days
+  they cover. Bots are counted apart: `bots` is their lifetime count (`archived_bot_clicks` plus the kept
+  `bot` rows), and `byAgent["device_bot"]` their count within the series' window (the plan's history); the
+  CSV has a `bots` row next to `total`.
 * **Cost.** `NOT bot` isn't in the `(key, ts)` index, so the count reads the heap rows of the period (it
   mostly did already: recent partitions aren't all-visible). A partial index `(key, ts) WHERE NOT bot`
   would restore index-only scans if a limit check ever shows up in latency; not needed at today's volume.
