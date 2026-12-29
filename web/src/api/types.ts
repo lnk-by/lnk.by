@@ -528,6 +528,7 @@ export interface SummaryParams {
   filters?: StatsFilters; // drill-down (statsLevel 3)
   series?: string; // a dimension: SummaryParams' summary carries it over time
   seriesTop?: number;
+  orgId?: string; // an organization other than the active one
 }
 
 // GET /stats/flows/{kind}/{id}: where the visits of a router or a landing page went (docs/FLOWS.md).

@@ -151,6 +151,8 @@ interface RequestOptions {
   body?: unknown;
   /** attach the X-Org-Id header from the active org (org-scoped endpoints) */
   orgScoped?: boolean;
+  /** with orgScoped: this organization instead of the active one (e.g. the referral link's bonus org) */
+  orgId?: string;
   /** send even without a token (public endpoints like POST /shorturls, /dev/login) */
   anonymous?: boolean;
 }
@@ -159,7 +161,8 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = {};
   const token = session.token;
   if (token && !opts.anonymous) headers["Authorization"] = `Bearer ${token}`;
-  if (opts.orgScoped && session.orgId) headers["X-Org-Id"] = session.orgId;
+  const org = opts.orgId || session.orgId;
+  if (opts.orgScoped && org) headers["X-Org-Id"] = org;
 
   let body: BodyInit | undefined;
   if (opts.body !== undefined) {
@@ -337,7 +340,7 @@ export const api = {
   sendSuperadminInvite: (token: string) =>
     request<{ sent: boolean; to: string }>(`/superadmin-invites/${token}/send`, { method: "POST" }),
 
-  entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
+  entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true, orgId }),
   /** How much of its plan the organization has used (docs/USAGE.md); campaign adds "links in this campaign". */
   // The in-app inbox (docs/INBOX.md): the active organization's items the caller may see + personal ones.
   inbox: (q: InboxQuery = {}) => {
@@ -658,7 +661,7 @@ export const api = {
     if (p.series) q.set("series", p.series);
     if (p.seriesTop) q.set("seriesTop", String(p.seriesTop));
     addFilters(q, p.filters);
-    return request<StatsSummary>(`/stats/summary?${q}`, { orgScoped: !p.platform });
+    return request<StatsSummary>(`/stats/summary?${q}`, { orgScoped: !p.platform, orgId: p.orgId });
   },
 
   // the scope's clicks of the last hour, per minute (live view; statsLevel 2)
@@ -706,13 +709,14 @@ export const api = {
   },
 
   // a link's QR codes (each encodes <short url>?qr=<ref>); changes: owner or org admin
-  listQRCodes: (key: string) => request<QRCode[]>(`/shorturls/${encodeURIComponent(key)}/qrcodes`, { orgScoped: true }),
-  createQRCode: (key: string, body: { name?: string; ref?: string; config?: unknown }) =>
-    request<QRCode>(`/shorturls/${encodeURIComponent(key)}/qrcodes`, { method: "POST", body, orgScoped: true }),
-  updateQRCode: (key: string, ref: string, body: { name?: string; config?: unknown }) =>
-    request<QRCode>(`/shorturls/${encodeURIComponent(key)}/qrcodes/${encodeURIComponent(ref)}`, { method: "PUT", body, orgScoped: true }),
-  deleteQRCode: (key: string, ref: string) =>
-    request<unknown>(`/shorturls/${encodeURIComponent(key)}/qrcodes/${encodeURIComponent(ref)}`, { method: "DELETE", orgScoped: true }),
+  // orgId: the link's organization when it isn't the active one (the referral link's QR code)
+  listQRCodes: (key: string, orgId?: string) => request<QRCode[]>(`/shorturls/${encodeURIComponent(key)}/qrcodes`, { orgScoped: true, orgId }),
+  createQRCode: (key: string, body: { name?: string; ref?: string; config?: unknown }, orgId?: string) =>
+    request<QRCode>(`/shorturls/${encodeURIComponent(key)}/qrcodes`, { method: "POST", body, orgScoped: true, orgId }),
+  updateQRCode: (key: string, ref: string, body: { name?: string; config?: unknown }, orgId?: string) =>
+    request<QRCode>(`/shorturls/${encodeURIComponent(key)}/qrcodes/${encodeURIComponent(ref)}`, { method: "PUT", body, orgScoped: true, orgId }),
+  deleteQRCode: (key: string, ref: string, orgId?: string) =>
+    request<unknown>(`/shorturls/${encodeURIComponent(key)}/qrcodes/${encodeURIComponent(ref)}`, { method: "DELETE", orgScoped: true, orgId }),
 
   // target preview (Open Graph) — batch-read for the list, refresh one link on demand
   linkPreviews: (keys: string[]) =>
