@@ -40,7 +40,10 @@ An interactive wizard (`lnkby setup` / `./setup.sh`) that writes `server/.env`:
 - **Social login (optional, per provider):** `OAUTH_<P>_CLIENT_ID` / `_CLIENT_SECRET` for google / github
   / facebook / linkedin; Apple needs `OAUTH_APPLE_CLIENT_ID` + `_TEAM_ID` + `_KEY_ID` + `_PRIVATE_KEY`.
   Register each provider's redirect URI as `${APP_BASE_URL}/auth/oauth/<provider>/callback`.
-- **Deployment/proxy (optional):** `TRUSTED_PROXIES`, `TRUSTED_PLATFORM`, `GEO_COUNTRY_HEADER`.
+- **Deployment/proxy (optional):** `TRUSTED_PROXIES`, `TRUSTED_PLATFORM`, `GEO_COUNTRY_HEADER` (and
+  `GEO_REGION_HEADER`, `GEO_CITY_HEADER` when a CDN passes a city).
+- **GeoIP (optional):** `GEOIP_DB` / `GEOIP_DIR`, `GEO_CITY` (`on`/`off`), `GEOIP_RELOAD`; the script should offer
+  to run `scripts/geoip-download.sh` (below) and, with a MaxMind key, install a cron entry for it.
 - **Stats retention (optional):** `STATS_PURGE_INTERVAL` (default `24h`, `off` to disable) runs the click job:
   it creates monthly `click_event` partitions ahead and drops months past the longest plan history, after adding
   their clicks to the links' lifetime totals. `CLICK_ARCHIVE` (`s3://bucket/prefix/` or `file:///dir/`) receives
@@ -48,6 +51,49 @@ An interactive wizard (`lnkby setup` / `./setup.sh`) that writes `server/.env`:
   (docs/CLICK_EVENTS.md).
 - **Visitor codes (optional):** `VISITOR_KEY` encrypts the per-period secrets behind the anonymous visitor
   codes (unique / returning visitors). Unset: a key derived from `SESSION_SECRET` is used.
+
+## GeoIP database: include or exclude (built)
+
+Click countries and cities come from a local `.mmdb` file (docs/ANALYTICS.md, "Cities"). Which database a
+distribution may carry is decided by its licence:
+
+| | MaxMind GeoLite2 (City / Country) | DB-IP Lite (City / Country) |
+|---|---|---|
+| May we bundle it in a distribution we hand out? | **No.** The GeoLite EULA forbids disclosing the databases to third parties without MaxMind's written consent, and binds each user to replace a release within 30 days of a newer one. | **Yes.** CC BY 4.0: redistributable with attribution. |
+| How the operator gets it | `scripts/geoip-download.sh` with **their own** free licence key (`MAXMIND_LICENSE_KEY`, optionally `MAXMIND_ACCOUNT_ID`) | bundled at build time, or the same script without a key |
+| Updates | weekly releases; the operator must update at least every 30 days (cron) | monthly; optional |
+| Attribution | shown automatically on the Analytics page | shown automatically on the Analytics page |
+
+So: **the distribution never contains a MaxMind database.** It always contains the download script and these docs;
+a DB-IP database is included only when asked for.
+
+* **Binaries:** `make artifacts GEO=none|city|country` (default `none`). `city`/`country` downloads DB-IP City/Country
+  Lite into `bin/geoip/` next to the binaries; `none` bundles nothing.
+* **Docker:** `docker build --build-arg GEO=none|city|country -f server/Dockerfile .` (same meaning; the image looks in
+  `GEOIP_DIR=/app/geoip`, a volume in `docker-compose.yaml`). The image used to copy `server/GeoLite2-Country.mmdb` from
+  the build context, which put a MaxMind database into every image; that is gone.
+* **At install / first start (MaxMind, or DB-IP when not bundled):**
+
+  ```sh
+  # MaxMind (better accuracy; the key is the operator's own):
+  MAXMIND_LICENSE_KEY=… scripts/geoip-download.sh --source maxmind --edition city --dir /var/lib/lnkby/geoip
+  # or DB-IP Lite, no key:
+  scripts/geoip-download.sh --source dbip --edition city --dir /var/lib/lnkby/geoip
+  # keep MaxMind fresh (twice a week):
+  # 17 4 * * 2,5  MAXMIND_LICENSE_KEY=… /opt/lnkby/scripts/geoip-download.sh --source maxmind --dir /var/lib/lnkby/geoip
+  ```
+
+  Set `GEOIP_DIR=/var/lib/lnkby/geoip` (or `GEOIP_DB` to the file). The running server picks up a new file within
+  `GEOIP_RELOAD` (5 minutes), no restart. Docker: `docker compose run --rm -e MAXMIND_LICENSE_KEY server
+  scripts/geoip-download.sh --dir /app/geoip`.
+* **Country only / no cities:** `--edition country`, or keep a City file and set `GEO_CITY=off`. Without any file
+  the server runs with every click's country `UNKNOWN`.
+* **Paid feature:** cities are shown only to plans with `cityStats` (Pro and Enterprise by default); an installation
+  without a City database just shows the Cities card's "no cities on this server" note.
+
+The script is idempotent (skips the download when the installed release is the published one), verifies the archive
+(MaxMind: its SHA-256 file; DB-IP: gzip integrity) and the MMDB marker, and replaces the file with an atomic rename.
+It never puts the licence key on a command line or in its output.
 
 ## Two tiers (same script, different hardening)
 

@@ -20,7 +20,9 @@
 #   make coverage      both coverage reports below: Go, then web
 #   make coverage_go   true per-file coverage of the shared logic (merged, incl. go func total)
 #   make coverage_web  per-file coverage of the web app (vitest + v8; ~1 min, reruns the web tests)
-#   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/
+#   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/;
+#                      GEO=city|country also bundles DB-IP Lite into bin/geoip/ (default GEO=none)
+#   make geoip         download/update the GeoIP database for the local server into server/ (scripts/geoip-download.sh)
 #   make extension     check the browser extension's messages and pack it into bin/lnkby-extension.zip
 #   make clean         remove bin/, coverage.out and web/coverage
 
@@ -33,7 +35,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci e2e e2e_report run_split run_unified stop db_migrate db_status db_baseline build vet test coverage coverage_go coverage_web artifacts extension clean
+.PHONY: help all backend web lint ci e2e e2e_report run_split run_unified stop db_migrate db_status db_baseline build vet test coverage coverage_go coverage_web artifacts geoip extension clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -164,6 +166,22 @@ artifacts:
 		GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/$$out ./$$dir || exit 1; \
 	done
 	GOOS=$(GOOS) GOARCH=$(GOARCH) go build -o $(BINS_DIR)/server ./server
+	@case "$(GEO)" in \
+		none) echo "No GeoIP database bundled (GEO=none): install one with scripts/geoip-download.sh (docs/SETUP.md)";; \
+		city|country) scripts/geoip-download.sh --source dbip --edition $(GEO) --dir $(BINS_DIR)/geoip;; \
+		*) echo "GEO must be none, city or country"; exit 1;; \
+	esac
+
+# The GeoIP database of the server distribution (docs/SETUP.md, "GeoIP database"). Only DB-IP Lite (CC BY 4.0)
+# may be bundled: MaxMind GeoLite2 is not redistributable, so a distribution ships the download script and the
+# operator fetches GeoLite2 with their own MAXMIND_LICENSE_KEY.
+GEO ?= none
+
+# Local dev: the database the server in server/ reads. MaxMind when MAXMIND_LICENSE_KEY is set, else DB-IP Lite;
+# GEOIP_EDITION=country for the small one. The running server picks up a new file within GEOIP_RELOAD (5m).
+GEOIP_EDITION ?= city
+geoip:
+	scripts/geoip-download.sh --edition $(GEOIP_EDITION) --dir server
 
 extension:
 	node extension/check-messages.mjs

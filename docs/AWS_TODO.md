@@ -15,6 +15,22 @@ periodic job or an infra requirement without the AWS part; remove an item once i
 ## Configuration and infrastructure
 
 - Redirect lambda: set `APP_BASE_URL` (the visitor "link unavailable" page links to it).
+- **City geo (GeoLite2 City in the stats lambda, docs/ANALYTICS.md "Cities").** The workflows now bundle
+  `GeoLite2-City.mmdb` (~60 MB) instead of the Country file, which can push `aws_stats_record.zip` over Lambda's 50 MB
+  direct-upload limit. `deploy-one-lambda.yml` then uploads the zip through S3 and fails with a hint until this is done:
+  1. Create a **private** S3 bucket in the lambdas' region (block all public access; not `S3_BUCKET`, which is public —
+     and GeoLite2 must not be redistributed). Optionally a lifecycle rule expiring `lambda-code/` after 30 days.
+  2. Add the GitHub environment variable `LAMBDA_CODE_BUCKET` with its name (each environment).
+  3. Give the deploy user (the `AWS_ACCESS_KEY_ID` of the workflows) `s3:PutObject` and `s3:GetObject` on
+     `arn:aws:s3:::<bucket>/lambda-code/*` (Lambda reads the object with the caller's rights).
+  4. The existing `aws_stats_record` keeps its 128 MB: raise it to 256 MB once (new ones are created with 256 MB) —
+     `aws lambda update-function-configuration --function-name aws_stats_record --memory-size 256`.
+  5. Optional, CloudFront in front of the redirect: forward `CloudFront-Viewer-Country`, `-Country-Region-Name` and
+     `-City` (origin request policy) and set `GEO_COUNTRY_HEADER`, `GEO_REGION_HEADER`, `GEO_CITY_HEADER` on the
+     redirect lambda by hand (kept by the deploy's env merge). Without it the stats lambda's database resolves them.
+  The GeoLite2 cache of the workflows is now per ISO week (it was keyed on nothing, so the first database was reused
+  forever, against the EULA's 30-day rule). Known gap, unchanged: the redirect lambda has no database, so a router's
+  `country` condition finds no country there (routing reads only the database, not the edge header).
 - Brochure (PDF) lambda: memory and timeout; S3 CORS and a lifecycle rule for generated files ([BROCHURE.md](BROCHURE.md)).
 - Uploads: API Gateway / Lambda 6 MB request body cap vs the per-plan file limits ([UPLOADS.md](UPLOADS.md)).
 - Secrets: move them from `.env` to SSM Parameter Store / Secrets Manager read through the lambda's IAM role, and stop
