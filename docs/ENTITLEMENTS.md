@@ -250,6 +250,9 @@ Migration `0007_entitlement_tree.sql` (idempotent, transactional):
    and customer (`parent def:usr:0`), setting their `entitlement_id`.
 5. Leave the old `plans` table in place until the code cutover lands, then drop it in a
    follow-up migration.
+   Done in `0062_schema_drift_cleanup.sql`, which also drops the unused `entitlement.max_organizations`
+   column and `valid_statuses` type and adds the `updated_at` triggers on `organization` and
+   `landingpage` that `create.sql` has but no migration added.
 
 `create.sql` (fresh DBs) is updated to the new schema + seeds directly.
 
