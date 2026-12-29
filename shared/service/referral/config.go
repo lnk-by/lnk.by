@@ -24,7 +24,7 @@ import (
 // RateFeatures are the numeric capabilities the formula may reward (docs/REFERRALS.md, "Rewardable
 // capabilities"), by rate (per unit of payment) or per N active referrals (PerReferrals).
 var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
-	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats"}
+	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly"}
 
 // MilestoneFeatures are the on/off capabilities a milestone may grant.
 var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"}
@@ -46,6 +46,9 @@ type Config struct {
 	// PerReferrals: numeric feature -> +1 unit for every N active referrals of the bonus organization (0 =
 	// off) — for capabilities too dear per unit to grant by rate (API tokens, brand protections, seats).
 	PerReferrals map[string]int `json:"perReferrals"`
+	// PerReferralUnits: numeric feature -> units each per-referral step adds (missing or 0 = 1), e.g. +50
+	// assistant questions a month for every 10 active referrals.
+	PerReferralUnits map[string]int `json:"perReferralUnits,omitempty"`
 	// StepBonus ("on the house"): the rate-based bonus grows by Percent for every Every active referrals.
 	StepBonus StepBonus `json:"stepBonus"`
 	// Ceiling is the read-time safety net: the most referral bonus per numeric feature an organization may
@@ -82,13 +85,21 @@ func (b StepBonus) Steps(active int) int {
 // BoostPercent is the extra share of the rate-based bonus at active referrals (25 per step by default).
 func (b StepBonus) BoostPercent(active int) int { return b.Steps(active) * b.Percent }
 
-// StepUnits is what a per-referral step adds at active referrals: +1 for every N.
+// UnitsPerStep is what one per-referral step of a feature adds (PerReferralUnits, default 1).
+func (c Config) UnitsPerStep(feature string) int {
+	if u := c.PerReferralUnits[feature]; u > 0 {
+		return u
+	}
+	return 1
+}
+
+// StepUnits is what a per-referral step adds at active referrals: +UnitsPerStep for every N.
 func (c Config) StepUnits(feature string, active int) int {
 	n := c.PerReferrals[feature]
 	if n <= 0 || active <= 0 {
 		return 0
 	}
-	return active / n
+	return active / n * c.UnitsPerStep(feature)
 }
 
 // Settings are the referral platform settings (System settings).
@@ -133,9 +144,10 @@ func GetSettings(ctx context.Context) Settings {
 	return s
 }
 
-// DefaultConfig is the seeded formula (migrations 0051, 0057 and 0059); used when the row is missing. Worth
-// 34.65 % of the payment in USD with the seeded feature prices, the step bonus included (docs/REFERRALS.md,
-// "Default numbers and their value"; TestEvaluateDefaultConfig), under the default 35 % limit. Every
+// DefaultConfig is the seeded formula (migrations 0051, 0057, 0059 and 0064); used when the row is missing.
+// Worth 34.93 % of the payment in USD with the seeded feature prices, the step bonus included
+// (docs/REFERRALS.md, "Default numbers and their value"; TestEvaluateDefaultConfig), under the default 35 %
+// limit. Every
 // count- or on/off-limited capability the grant layer supports is earnable, so every limited screen can
 // offer the invite.
 func DefaultConfig() Config {
@@ -148,12 +160,15 @@ func DefaultConfig() Config {
 		}},
 		MaxCounted:   map[string]int64{"USD": 10000},
 		Milestones:   map[string]int{"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},
-		PerReferrals: map[string]int{"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10},
-		StepBonus:    StepBonus{Every: 10, Percent: 25},
+		PerReferrals: map[string]int{"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10, "assistant_questions_monthly": 10},
+		// +50 assistant questions a month for every 10 paying friends: one question is valued at 0.5¢ (the
+		// dearest feature-price step), so 2.5¢ per referral, 0.28 % of a $9 payment
+		PerReferralUnits: map[string]int{"assistant_questions_monthly": 50},
+		StepBonus:        StepBonus{Every: 10, Percent: 25},
 		Ceiling: map[string]int{
 			"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
 			"max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
-			"max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5,
+			"max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5, "assistant_questions_monthly": 50,
 		},
 	}
 }
@@ -170,6 +185,9 @@ func (c *Config) normalize() {
 	}
 	if c.PerReferrals == nil {
 		c.PerReferrals = map[string]int{}
+	}
+	if c.PerReferralUnits == nil {
+		c.PerReferralUnits = map[string]int{}
 	}
 	if c.Ceiling == nil {
 		c.Ceiling = map[string]int{}
@@ -284,6 +302,7 @@ type MilestoneValue struct {
 type StepValue struct {
 	Feature   string  `json:"feature"`
 	Every     int     `json:"every"`
+	Units     int     `json:"units"` // added per step (PerReferralUnits, default 1)
 	UnitMinor float64 `json:"unitMinor"`
 	Percent   float64 `json:"percent"`
 	Priced    bool    `json:"priced"`
@@ -492,11 +511,11 @@ func evaluate(ctx context.Context, q querier, c Config, s Settings) (Evaluation,
 			if every <= 0 {
 				continue
 			}
-			sv := StepValue{Feature: f, Every: every}
+			sv := StepValue{Feature: f, Every: every, Units: c.UnitsPerStep(f)}
 			if u, ok := units[cur][f]; ok {
 				sv.UnitMinor, sv.Priced = math.Round(u*10000)/10000, true
 				if cv.MinPaymentMinor != nil && *cv.MinPaymentMinor > 0 {
-					sv.Percent = u / float64(every) / float64(*cv.MinPaymentMinor) * 100
+					sv.Percent = u * float64(sv.Units) / float64(every) / float64(*cv.MinPaymentMinor) * 100
 					cv.StepPercent += sv.Percent
 				}
 			} else if cv.MinPaymentMinor != nil {
@@ -609,6 +628,14 @@ func (c Config) validate() error {
 		}
 		if n < 0 || n > 1000 {
 			return fmt.Errorf("%w: the %s step must be between 0 and 1000 referrals (0 = off)", service.ErrValidation, f)
+		}
+	}
+	for f, n := range c.PerReferralUnits {
+		if !isRate[f] {
+			return fmt.Errorf("%w: %s can't be a per-referral step (allowed: %s)", service.ErrValidation, f, strings.Join(RateFeatures, ", "))
+		}
+		if n < 0 || n > 100_000 {
+			return fmt.Errorf("%w: the %s units per step must be between 0 and 100000 (0 = 1)", service.ErrValidation, f)
 		}
 	}
 	if b := c.StepBonus; b.Every < 0 || b.Every > 1000 || b.Percent < 0 || b.Percent > 1000 || b.MaxSteps < 0 || b.MaxSteps > 100 {

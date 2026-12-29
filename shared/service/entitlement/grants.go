@@ -37,6 +37,7 @@ var GrantFeatures = []GrantFeature{
 	{Column: "max_api_tokens", JSON: "maxApiTokens", num: func(e *Entitlements) *int { return &e.MaxAPITokens }},
 	{Column: "max_brand_protections", JSON: "maxBrandProtections", num: func(e *Entitlements) *int { return &e.MaxBrandProtections }},
 	{Column: "storage_mb", JSON: "storageMb", num: func(e *Entitlements) *int { return &e.StorageMB }},
+	{Column: "assistant_questions_monthly", JSON: "assistantQuestionsMonthly", num: func(e *Entitlements) *int { return &e.AssistantQuestionsMonthly }},
 	{Column: "custom_keys", JSON: "customKeys", Bool: true, flag: func(e *Entitlements) *bool { return &e.CustomKeys }},
 	{Column: "custom_qr", JSON: "customQR", Bool: true, flag: func(e *Entitlements) *bool { return &e.CustomQR }},
 	{Column: "qr_stats", JSON: "qrStats", Bool: true, flag: func(e *Entitlements) *bool { return &e.QRStats }},
