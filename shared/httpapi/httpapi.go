@@ -1063,6 +1063,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 
 	// Notifications: webhooks and chat tools per organization (docs/NOTIFICATIONS.md).
 	registerNotificationRoutes(router)
+	// The in-app inbox: system alerts and announcements (docs/INBOX.md).
+	registerInboxRoutes(router)
 
 	router.GET("/go/:id", redirect)
 	// A landing page behind a password, after the link's unlock (private_pages.go).

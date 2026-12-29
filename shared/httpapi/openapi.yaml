@@ -46,6 +46,12 @@ tags:
   - name: settings
   - name: redirect
   - name: apitokens
+  - name: inbox
+    description: |
+      The in-app inbox (docs/INBOX.md): rule-based system alerts (problems, approaching limits, billing) and
+      superadmin announcements. Items of the active organization (X-Org-Id, when the caller is a member) that the
+      caller may see — admins' items only for admins — plus their personal items and announcements. Read state
+      and mutes are per user. Not chat: no replies.
   - name: notifications
     description: |
       Webhooks and chat notifications (Slack, Microsoft Teams, Telegram, Discord) per organization; see
@@ -2344,6 +2350,81 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /inbox:
+    get:
+      tags: [inbox]
+      summary: The caller's inbox items, newest first
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: unread, in: query, schema: { type: boolean }, description: "true: only unread, unresolved items" }
+        - { name: severity, in: query, schema: { type: string, enum: [info, warning, problem] } }
+        - { name: before, in: query, schema: { type: string }, description: "The previous page's nextBefore" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inbox/unread-count:
+    get:
+      tags: [inbox]
+      summary: How many unread, unresolved items the caller has (the bell)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [count], properties: { count: { type: integer } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inbox/{id}/read:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    post:
+      tags: [inbox]
+      summary: Mark an item read for the caller
+      responses:
+        "204": { description: Marked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /inbox/read-all:
+    post:
+      tags: [inbox]
+      summary: Mark every item the caller sees read
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "204": { description: Marked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inbox/mutes:
+    get:
+      tags: [inbox]
+      summary: The alert types the caller muted
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [keys], properties: { keys: { type: array, items: { type: string } } } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inbox/mute:
+    post:
+      tags: [inbox]
+      summary: Mute an alert type for the caller (hidden from their inbox; subscriptions are not affected)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InboxMute" } } } }
+      responses:
+        "204": { description: Muted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inbox/unmute:
+    post:
+      tags: [inbox]
+      summary: Unmute an alert type for the caller
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InboxMute" } } } }
+      responses:
+        "204": { description: Unmuted }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /inbox/announcements:
+    post:
+      tags: [inbox]
+      summary: Post an announcement to every user's inbox (superadmins)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InboxAnnouncement" } } } }
+      responses:
+        "201": { description: Posted, content: { application/json: { schema: { $ref: "#/components/schemas/InboxItem" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /routers:
     get:
       tags: [routers]
@@ -4463,17 +4544,54 @@ components:
         invitedBy: { type: string, description: "Email of the admin who created it." }
         createdAt: { type: string, format: date-time }
         validUntil: { type: string, format: date-time }
+    InboxItem:
+      type: object
+      required: [id, audience, severity, title, source, read, resolved, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        orgId: { type: string, format: uuid, description: "Absent for announcements" }
+        audience: { type: string, enum: [admins, members, user, everyone] }
+        severity: { type: string, enum: [info, warning, problem] }
+        title: { type: string }
+        body: { type: string }
+        link: { type: string, description: "In-app route to the fix, e.g. /plan" }
+        source: { type: string, description: "The alert key (e.g. usage.full), or announcement" }
+        params: { type: object, additionalProperties: true, description: "The message's parameters (for translation)" }
+        read: { type: boolean }
+        resolved: { type: boolean, description: "The alert's condition cleared" }
+        resolvedAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    InboxPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/InboxItem" } }
+        nextBefore: { type: string, description: "Pass as before for the next page; absent at the end" }
+    InboxMute:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string, example: usage.high }
+    InboxAnnouncement:
+      type: object
+      required: [title]
+      properties:
+        severity: { type: string, enum: [info, warning], default: info }
+        title: { type: string, maxLength: 200 }
+        body: { type: string, maxLength: 1000 }
+        link: { type: string, description: "An in-app path (/plan) or an https URL" }
     NotificationEvent:
       type: object
       description: |
         The envelope of every notification, and the body a generic webhook receives (docs/NOTIFICATIONS.md).
         `data` is a full snapshot whose shape depends on `type`: form.submitted {page, submission}; link.created /
         link.updated / link.deleted {link, previous?, actor?}; link.limit_reached {link, period, bucket};
-        link.clicked {count, clicks[]} (batched); notification.test {message, subscription}.
+        link.clicked {count, clicks[]} (batched); system.alert {alertId, key, subject?, severity, audience, userId?,
+        title, body?, link?, url?, params?} (docs/INBOX.md); notification.test {message, subscription}.
       required: [id, type, specVersion, time, orgId, source, data]
       properties:
         id: { type: string, format: uuid, description: "Unique per event: dedupe on it" }
-        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, notification.test] }
+        type: { type: string, enum: [form.submitted, link.created, link.updated, link.deleted, link.limit_reached, link.clicked, system.alert, notification.test] }
         specVersion: { type: string, example: "1.0" }
         time: { type: string, format: date-time }
         orgId: { type: string, format: uuid }
