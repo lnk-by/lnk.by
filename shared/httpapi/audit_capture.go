@@ -59,6 +59,9 @@ func auditRequestMiddleware(c *gin.Context) {
 	}
 	c.Header(requestIDHeader, rid)
 	r := &audit.Request{IP: c.ClientIP(), UserAgent: c.Request.UserAgent(), RequestID: rid}
+	if route := c.FullPath(); route != "" {
+		r.Route = c.Request.Method + " " + route
+	}
 	c.Request = c.Request.WithContext(audit.WithRequest(c.Request.Context(), r))
 	c.Next()
 	recordAutomatic(c, r)

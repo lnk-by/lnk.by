@@ -31,12 +31,14 @@ export function delta(cur: number, prev: number | undefined): { text: string; di
   return { text: `${pct > 0 ? "+" : "−"}${Math.abs(pct)}%`, dir: pct > 0 ? "up" : "down" };
 }
 
-export function DeltaChip({ cur, prev, title }: { cur: number; prev?: number; title?: string }) {
+/** `invert`: a rise is bad news (e.g. failures), so it gets the "down" colour and a fall the "up" one. */
+export function DeltaChip({ cur, prev, title, invert }: { cur: number; prev?: number; title?: string; invert?: boolean }) {
   const d = delta(cur, prev);
   if (!d) return null;
   const arrow = d.dir === "up" ? "▲" : d.dir === "down" ? "▼" : "";
+  const tone = invert && d.dir !== "flat" ? (d.dir === "up" ? "down" : "up") : d.dir;
   return (
-    <span className={`delta delta-${d.dir}`} title={title ?? t("previous: {value}", { value: prev ?? 0 })}>
+    <span className={`delta delta-${tone}`} title={title ?? t("previous: {value}", { value: prev ?? 0 })}>
       {arrow && <span aria-hidden="true">{arrow} </span>}
       {d.text}
     </span>
@@ -332,11 +334,13 @@ export function RankedCompare({ rows, top = 10, emptyText, total, onPick, picked
  * A weekday × hour grid (rows × 24 columns) on a single-hue sequential scale, with a hover tooltip, row and
  * hour labels, a scale legend and a table view. `rows` are the row labels, `cells[r][h]` the values.
  */
-export function Heatmap({ rows, cells, unit, emptyText, step }: {
+export function Heatmap({ rows, cells, unit, emptyText, hint, step }: {
   rows: string[];
   cells: number[][];
   unit?: string;
   emptyText?: string;
+  /** the readout's text before a cell is pointed at */
+  hint?: string;
   /** a value's colour step 0..5 (0 = none) */
   step: (n: number, max: number) => number;
 }) {
@@ -422,7 +426,7 @@ export function Heatmap({ rows, cells, unit, emptyText, step }: {
             <span className="tnum">{fmt(cells[hover[0]][hover[1]])} {unitText}</span>
           </>
         ) : (
-          <span className="muted">{t("Point at a cell to see its clicks")}</span>
+          <span className="muted">{hint ?? t("Point at a cell to see its clicks")}</span>
         )}
       </div>
     </div>

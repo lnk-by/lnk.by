@@ -339,6 +339,12 @@ decision). No migration. Bots are excluded everywhere (counted apart in `bots` w
 - Not opened in a browser on this branch (type-checked, unit-tested, built): the layout of the new cards, the
   heatmap in Hebrew and dark mode want a visual check.
 
+## API usage (audit log)
+
+The same kind of view over the audit log — calls, failures, who, which routes, over time — is on the audit
+pages ("API usage"): docs/AUDIT.md, "API usage analytics". It counts writes, sign-ins and background jobs,
+not reads.
+
 ## Notes from the implementation
 
 - Plan depth: breakdowns and hour charts need `stats_level` 3 (as geo/agent did before); level 2 gets the

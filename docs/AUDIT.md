@@ -26,7 +26,7 @@ key `(occurred_at, id)`, ids are UUIDv7). One row per event:
 | `object_type`, `object_id`, `object_label` | what was acted on; the label is a snapshot (a link's key, a campaign's name, a member's email) |
 | `changes` | JSONB `{field: {before, after, note}}`: only the fields that changed (below) |
 | `result`, `http_status` | `success` / `failure` (HTTP ≥ 400), and the status the caller got |
-| `route` | automatic entries: the route template, e.g. `PUT /shorturls/:id` |
+| `route` | the request's method and route template, e.g. `PUT /shorturls/:id` (automatic entries, and explicit entries recorded during a request; NULL for background jobs) |
 | `client_ip`, `user_agent`, `request_id` | from the request; `request_id` is also the `X-Request-Id` response header (a caller's own well-formed `X-Request-Id` is kept), so a support ticket can quote it |
 
 Indexes: org + time, actor + time, action prefix, object, IP, request id.
@@ -255,6 +255,72 @@ the superadmin page working; deeper classes would need a restore first.)
 - Archives are immutable by design: months already archived keep the original data. Answer erasure
   requests for archived months by deleting the affected files where the law requires it (Object Lock in
   governance mode allows a privileged delete; compliance mode does not — choose accordingly).
+
+## API usage analytics
+
+Counts over the log, shaped like the click analytics (docs/ANALYTICS.md): how the API is used, by whom,
+on which routes, and how often it fails. Code: `shared/service/audit/stats.go`, `httpapi/audit_api.go`
+(`auditStatsView`), web `components/ApiUsage.tsx` (the "API usage" switch on the audit pages,
+`components/AuditTabs.tsx`), `lib/apiUsage.ts`.
+Analytics links to it (an "API usage" button next to Flows) for whoever may open it: a superadmin (the
+platform view in "All organizations" scope), or an admin of the active organization whose plan has an audit
+view (`auditDays` ≠ 0); `lib/useStatsAccess.ts` (`apiUsage`, asked for by Analytics only).
+Back the other way, the API usage view has "Link clicks → Analytics" (the platform view opens Analytics in
+"All organizations" scope through `/analytics?scope=all`, which only a superadmin keeps).
+
+**What it counts: writes, not reads.** Exactly what the log records — mutating requests (POST, PUT, PATCH,
+DELETE) of signed-in callers (people in the app, API tokens, support), sign-in events (`auth.*`, incl.
+refused ones) and background jobs (`system`). GET requests are not in the log, so a script that only reads
+links or statistics shows nothing here. The page says so.
+
+| Route | Who |
+|-------|-----|
+| `GET /audit/stats` | superadmins: the whole platform, or one organization with `?org=<id>` |
+| `GET /organizations/:id/audit/stats` | the organization's admins, within the plan window (below); superadmins: everything |
+
+Scoping is the log's, through the same code (`auditWindow`): members and other organizations' admins get
+403, a plan with `auditDays` 0 gets 403, an admin counts only the last `auditDays` days (the answer carries
+`windowDays`, and `windowFrom` when the window cut the range — the comparison period too, and a comparison
+period wholly before the window is left out), and support staff are masked: they show as actor
+`(support)`, without user agent, and can't be filtered for by email.
+
+Parameters (as `/stats/summary`): `from`, `to` (local dates, inclusive; default the last 30 days), `tz`,
+`filter=dim:value` (repeated; dimensions ANDed, values of one ORed; the value is everything after the first
+colon, so route templates work), `series=<dim>` (+ `seriesTop`, default 5, at most 10) for one breakdown
+over time, `compare=previous` for the previous period of the same length.
+
+Dimensions:
+
+| Dim | Value |
+|-----|-------|
+| `kind` | actor kind: `user`, `api_token`, `support`, `system`, `anonymous` |
+| `token` | the API token's name (snapshot) |
+| `actor` | the email (a token's calls also count for its owner) or the system component |
+| `client` | the user agent's family: a script or HTTP library (`curl`, `python`, `go`, `node`, `postman`, `java`, …) or a browser (`chrome`, `edge`, `firefox`, `safari`, `opera`), else `other`. A whitelisted SQL `CASE` over the raw user agent (the click statistics parse theirs in Go at write time; here the raw string is stored, and SQL keeps filters and series in one query) |
+| `route`, `method` | the route template, and its method |
+| `action`, `object` | the action code and the object type |
+| `result`, `status`, `statusClass` | success / failure, the exact HTTP status and its class (`2xx` …). Explicit entries of successful requests are written before the response, so they have no status: the status breakdowns cover failures and automatic entries |
+| `org` | the organization's name (`(platform)` for platform-level entries); the platform view only |
+
+Answer: `totals` (`calls`, `failures`, `actors` — distinct users and system components —, `tokens`) and
+`previous` (its totals and breakdowns), `byDay` / `failuresByDay`, `byHourDate` / `failuresByHourDate`
+(local date → 24 hours; the charts and the weekday × hour heatmap), `dims` (top 100 values per dimension
++ `(other)`) and `dimFailures`, and `series`. Country is not a dimension: the log keeps the IP, and a geo
+lookup per distinct IP isn't worth it at this volume (add it if asked).
+
+Cost: the queries (totals and series with `GROUPING SETS`, all breakdowns in one `LATERAL VALUES` scan,
+the series, the previous period) are pipelined in one round trip. Each is bounded by `occurred_at` (only
+the range's month partitions are read) and, in an organization's view, by `org_id` (the `(org_id,
+occurred_at)` index). No new index: audit volume is small (writes only).
+
+**Reads (not built).** Counting every call, GETs included, would not go through this log: it is a
+compliance log with retention and archiving, and one row per read would multiply its size for no audit
+value. It would take a separate lightweight counter — per organization, token, route, status class and
+hour, summed in memory and upserted every minute or so (not a row per call), kept a few months.
+It matters once API tokens are used for read-heavy integrations (dashboards, sync jobs) and customers ask
+"how many calls did my token make" or for rate-limit visibility — roughly when there are paying API
+customers or token traffic in the thousands of calls per day. Until then the write counts here answer the
+usual questions (which integration changes what, and how often it fails).
 
 ## Privacy
 

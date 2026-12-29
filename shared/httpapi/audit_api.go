@@ -18,6 +18,7 @@ import (
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/entitlement"
+	"github.com/lnk.by/shared/service/stats"
 )
 
 // The audit-log views (docs/AUDIT.md): the platform log for superadmins (GET /audit, everything, optionally
@@ -34,6 +35,25 @@ func registerAuditRoutes(router *gin.Engine) {
 	router.GET("/organizations/:id/audit", func(c *gin.Context) {
 		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
 			auditView(c, &orgID, !authzOf(c).IsSuperadmin())
+		}
+	})
+	router.GET("/audit/stats", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			var org *uuid.UUID
+			if s := c.Query("org"); s != "" {
+				id, err := uuid.FromString(s)
+				if err != nil {
+					respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: org must be an organization id", service.ErrValidation))
+					return
+				}
+				org = &id
+			}
+			auditStatsView(c, org, false)
+		}
+	})
+	router.GET("/organizations/:id/audit/stats", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			auditStatsView(c, &orgID, !authzOf(c).IsSuperadmin())
 		}
 	})
 	router.GET("/audit/archives", func(c *gin.Context) {
@@ -92,27 +112,14 @@ func auditView(c *gin.Context, org *uuid.UUID, orgAdmin bool) {
 		respond(c, http.StatusBadRequest, nil, err)
 		return
 	}
-	windowDays := -1
 	if org != nil {
 		f.OrgID, f.Org = org, ""
 	}
-	if orgAdmin {
-		ent, err := entitlement.ForOrg(ctx, *org)
-		if err != nil {
-			respond(c, http.StatusOK, nil, err)
-			return
-		}
-		windowDays = ent.AuditDays
-		if windowDays == 0 {
-			abort(c, http.StatusForbidden, audit.ErrNoAccess.Error())
-			return
-		}
-		f.Masked = true
-		if !entitlement.Unlimited(windowDays) {
-			nb := time.Now().UTC().AddDate(0, 0, -windowDays)
-			f.NotBefore = &nb
-		}
+	windowDays, notBefore, ok := auditWindow(c, org, orgAdmin)
+	if !ok {
+		return
 	}
+	f.Masked, f.NotBefore = orgAdmin, notBefore
 	s := audit.Sort{Column: c.Query("sort"), Desc: c.DefaultQuery("order", "desc") != "asc"}
 	if c.Query("format") == "csv" {
 		exportAudit(c, f, s, org, orgAdmin)
@@ -131,6 +138,30 @@ func auditView(c *gin.Context, org *uuid.UUID, orgAdmin bool) {
 		}
 	}
 	respond(c, http.StatusOK, gin.H{"entries": res.Entries, "nextCursor": res.NextCursor, "nextOffset": res.NextOffset, "windowDays": windowDays}, nil)
+}
+
+// auditWindow is what an organization's admin may see of its log (docs/AUDIT.md, "Plan window"): the plan's
+// auditDays (-1 = unlimited) and the earliest instant (nil = no limit). Superadmins (orgAdmin false) see
+// everything. A plan without an audit view is a 403. ok=false: the response was written.
+func auditWindow(c *gin.Context, org *uuid.UUID, orgAdmin bool) (windowDays int, notBefore *time.Time, ok bool) {
+	if !orgAdmin {
+		return -1, nil, true
+	}
+	ent, err := entitlement.ForOrg(c.Request.Context(), *org)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return 0, nil, false
+	}
+	windowDays = ent.AuditDays
+	if windowDays == 0 {
+		abort(c, http.StatusForbidden, audit.ErrNoAccess.Error())
+		return 0, nil, false
+	}
+	if !entitlement.Unlimited(windowDays) {
+		nb := time.Now().UTC().AddDate(0, 0, -windowDays)
+		notBefore = &nb
+	}
+	return windowDays, notBefore, true
 }
 
 // exportAudit streams the filtered log as CSV, and records the export itself.
@@ -240,4 +271,42 @@ func downloadAuditArchive(c *gin.Context, id uuid.UUID) {
 		Action: "audit.archive_downloaded", ObjectType: "audit_archive", ObjectID: f.ID.String(),
 		ObjectLabel: strings.TrimPrefix(name, "audit-"),
 	})
+}
+
+// auditStatsView serves the API usage analytics (docs/AUDIT.md, "API usage analytics") with the same scoping
+// as the log: org nil is the platform (superadmins), orgAdmin applies the plan window and hides support
+// staff. Parameters as /stats/summary: from/to (local dates), tz, filter=dim:value (repeated), series=<dim>
+// (+ seriesTop), compare=previous.
+func auditStatsView(c *gin.Context, org *uuid.UUID, orgAdmin bool) {
+	from, to, loc, err := stats.ParseRange(c.Query("from"), c.Query("to"), c.Query("tz"))
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, err)
+		return
+	}
+	filters, err := audit.ParseStatFilters(c.QueryArray("filter"), org == nil)
+	if err != nil {
+		respond(c, http.StatusBadRequest, nil, err)
+		return
+	}
+	series := c.Query("series")
+	if series != "" && !audit.IsStatDim(series, org == nil) {
+		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: unknown series dimension %q", service.ErrValidation, series))
+		return
+	}
+	seriesTop, _ := strconv.Atoi(c.Query("seriesTop"))
+	windowDays, notBefore, ok := auditWindow(c, org, orgAdmin)
+	if !ok {
+		return
+	}
+	cmp := c.Query("compare")
+	res, err := audit.ComputeStats(c.Request.Context(), audit.StatsQuery{
+		OrgID: org, From: from, To: to, Loc: loc, NotBefore: notBefore, Masked: orgAdmin, Filters: filters,
+		Compare: cmp == "previous" || cmp == "true" || cmp == "1", Series: series, SeriesTop: seriesTop,
+	})
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	res.WindowDays = windowDays
+	respond(c, http.StatusOK, res, nil)
 }

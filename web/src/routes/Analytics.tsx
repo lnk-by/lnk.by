@@ -29,8 +29,12 @@ const MAX_ITEMS = 5; // series in "compare side by side"
 
 export default function Analytics() {
   const { isLoggedIn } = useSession();
-  const access = useStatsAccess();
-  const [platform, setPlatform] = useState(false); // superadmin: every org
+  const access = useStatsAccess(true); // + whether the API usage link is shown
+  // superadmin: every org; ?scope=all opens it so (the platform audit page's link back)
+  const [platform, setPlatform] = useState(() => new URLSearchParams(window.location.search).get("scope") === "all");
+  useEffect(() => {
+    if (access.ready && !access.superadmin && platform) setPlatform(false);
+  }, [access.ready, access.superadmin, platform]);
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -184,6 +188,10 @@ export default function Analytics() {
               <button type="button" aria-pressed={!platform} onClick={() => setPlatform(false)}>{t("This organization")}</button>
               <button type="button" aria-pressed={platform} onClick={() => setPlatform(true)}>{t("All organizations")}</button>
             </div>
+          )}
+          {access.apiUsage && (
+            <button className="btn btn-ghost btn-sm" onClick={() => navigate(platform ? "/admin/audit?view=usage" : "/audit?view=usage")}
+              title={t("Calls to the API and the app that changed something: who, which endpoints, failures, over time.")}>{t("API usage")}</button>
           )}
           {!platform && <button className="btn btn-ghost btn-sm" onClick={() => navigate("/analytics/flows")} title={t("Where visitors go next from a smart route or a page — counted automatically.")}>{t("Flows")}</button>}
           {cameFromLinks && <button className="btn btn-ghost btn-sm" onClick={() => navigate(-1)}>{t("← Back to links")}</button>}

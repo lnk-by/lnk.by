@@ -991,6 +991,48 @@ export interface AuditQuery {
   offset?: number;
 }
 
+// ---- API usage analytics over the audit log (docs/AUDIT.md, "API usage analytics") ----
+
+export interface AuditStatTotals {
+  calls: number;
+  failures: number;
+  actors: number; // distinct users (a token counts as its owner) and system components
+  tokens: number; // distinct API tokens
+}
+
+export interface AuditStats {
+  from: string;
+  to: string;
+  tz: string;
+  windowFrom?: string; // RFC 3339: the plan window cut the range here
+  windowDays: number; // -1 = unlimited
+  totals: AuditStatTotals;
+  previous?: { from: string; to: string; windowFrom?: string; totals: AuditStatTotals; dims: Record<string, Record<string, number>> };
+  byDay: Record<string, number>;
+  failuresByDay: Record<string, number>;
+  byHourDate: Record<string, number[]>;
+  failuresByHourDate: Record<string, number[]>;
+  dims: Record<string, Record<string, number>>;
+  dimFailures: Record<string, Record<string, number>>;
+  series?: {
+    dim: string;
+    values: string[];
+    totals: Record<string, number>;
+    byDay: Record<string, Record<string, number>>;
+    byHourDate?: Record<string, Record<string, number[]>>;
+  };
+}
+
+export interface AuditStatsParams {
+  from: string;
+  to: string;
+  tz: string;
+  filters?: string[]; // "dim:value"
+  series?: string;
+  seriesTop?: number;
+  compare?: boolean;
+}
+
 export interface AuditArchiveFile {
   id: string;
   month: string; // YYYY-MM

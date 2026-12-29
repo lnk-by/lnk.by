@@ -2818,6 +2818,57 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /audit/stats:
+    get:
+      tags: [audit]
+      summary: API usage analytics over the audit log (superadmin) — the platform, or one organization (`org`)
+      description: |
+        Counts of what the audit log records (docs/AUDIT.md, "API usage analytics"): mutating requests
+        (POST/PUT/PATCH/DELETE) of signed-in callers, sign-in events and background jobs. Reads (GET) are not
+        recorded, so they are not counted. Totals with the previous period, calls and failures per local day
+        and hour, breakdowns (top 100 values + `(other)`), drill-down filters and one breakdown over time.
+      parameters: &auditStatsParams
+        - { name: from, in: query, schema: { type: string, format: date }, description: "First local date (default: 29 days before `to`)" }
+        - { name: to, in: query, schema: { type: string, format: date }, description: "Last local date, inclusive (default: today in `tz`)" }
+        - { name: tz, in: query, schema: { type: string, default: UTC }, description: IANA time zone of the dates and series }
+        - name: filter
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string }, maxItems: 20 }
+          description: |
+            `dim:value`, repeated: dimensions ANDed, values of one dimension ORed. Dimensions: kind, token,
+            actor, route, method, action, object, result, status, statusClass, client, org (platform view only).
+        - { name: series, in: query, schema: { type: string, enum: [kind, token, actor, route, method, action, object, result, status, statusClass, client, org] }, description: One breakdown over time }
+        - { name: seriesTop, in: query, schema: { type: integer, default: 5, maximum: 10 } }
+        - { name: compare, in: query, schema: { type: string, enum: [previous] }, description: Add the previous period of the same length }
+        - { name: org, in: query, schema: { type: string, format: uuid }, description: "(GET /audit/stats) One organization" }
+      responses:
+        "200": &auditStatsResponse
+          description: The statistics
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditStats" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /organizations/{id}/audit/stats:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [audit]
+      summary: API usage analytics of an organization (its admins; superadmins see everything)
+      description: |
+        Same as GET /audit/stats for one organization, with the audit log's scoping: its admins count only the
+        last `auditDays` days of the plan (`windowDays`, `windowFrom` when the range is cut; a plan with 0 has
+        no audit view: 403), and support staff show as `(support)` without user agent.
+      parameters: *auditStatsParams
+      responses:
+        "200": *auditStatsResponse
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /audit/archives:
     get:
       tags: [audit]
@@ -3348,6 +3399,45 @@ components:
         clientIp: { type: string }
         userAgent: { type: string }
         requestId: { type: string }
+    AuditStatTotals:
+      type: object
+      properties:
+        calls: { type: integer }
+        failures: { type: integer }
+        actors: { type: integer, description: Distinct users (a token counts as its owner) and system components }
+        tokens: { type: integer, description: Distinct API tokens }
+    AuditStats:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        tz: { type: string }
+        windowFrom: { type: string, format: date-time, description: Set when the plan window cuts the range }
+        windowDays: { type: integer, description: "The plan's audit window in days (-1 = unlimited)" }
+        totals: { $ref: "#/components/schemas/AuditStatTotals" }
+        previous:
+          type: object
+          description: The previous period of the same length (compare=previous)
+          properties:
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+            windowFrom: { type: string, format: date-time }
+            totals: { $ref: "#/components/schemas/AuditStatTotals" }
+            dims: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+        byDay: { type: object, additionalProperties: { type: integer }, description: local date -> calls }
+        failuresByDay: { type: object, additionalProperties: { type: integer } }
+        byHourDate: { type: object, additionalProperties: { type: array, items: { type: integer } }, description: "local date -> [24] calls" }
+        failuresByHourDate: { type: object, additionalProperties: { type: array, items: { type: integer } } }
+        dims: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: dim -> value -> calls }
+        dimFailures: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: dim -> value -> failed calls }
+        series:
+          type: object
+          properties:
+            dim: { type: string }
+            values: { type: array, items: { type: string } }
+            totals: { type: object, additionalProperties: { type: integer } }
+            byDay: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } } }
+            byHourDate: { type: object, additionalProperties: { type: object, additionalProperties: { type: array, items: { type: integer } } } }
     AuditPage:
       type: object
       properties:
