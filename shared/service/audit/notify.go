@@ -31,24 +31,10 @@ func isActivity(action string) bool {
 // transaction, the change) does. Nothing is written unless a subscription of the organization listens.
 // The client IP and user agent stay in the audit log: they are personal data a webhook doesn't need.
 func publishActivity(ctx context.Context, q Execer, e *Entry) error {
-	d := activityData(e)
-	if d == nil {
-		return nil
-	}
-	ev, err := notify.NewEvent(notify.TypeOrgActivity, *e.OrgID, "/audit/"+e.ID.String(), *d)
-	if err != nil {
-		return err
-	}
-	ev.Time = e.OccurredAt.UTC()
-	return notify.PublishTx(ctx, q, ev)
-}
-
-// activityData is e's org.activity payload, or nil when e is not an organization's activity.
-func activityData(e *Entry) *notify.ActivityData {
 	if e.OrgID == nil || !isActivity(e.Action) {
 		return nil
 	}
-	d := &notify.ActivityData{Action: e.Action, Result: e.Result, ActorKind: string(e.ActorKind)}
+	d := notify.ActivityData{Action: e.Action, Result: e.Result, ActorKind: string(e.ActorKind)}
 	if e.ActorID != nil || e.ActorEmail != "" || e.TokenName != "" || e.ActorSystem != "" {
 		a := &notify.Actor{Email: e.ActorEmail}
 		if e.ActorID != nil {
@@ -71,5 +57,10 @@ func activityData(e *Entry) *notify.ActivityData {
 			d.Changes[k] = notify.ActivityChange{Before: c.Before, After: c.After, Note: c.Note}
 		}
 	}
-	return d
+	ev, err := notify.NewEvent(notify.TypeOrgActivity, *e.OrgID, "/audit/"+e.ID.String(), d)
+	if err != nil {
+		return err
+	}
+	ev.Time = e.OccurredAt.UTC()
+	return notify.PublishTx(ctx, q, ev)
 }
