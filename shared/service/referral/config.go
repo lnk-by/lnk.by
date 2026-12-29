@@ -22,11 +22,12 @@ import (
 )
 
 // RateFeatures are the numeric capabilities the formula may reward (docs/REFERRALS.md, "Rewardable
-// capabilities"); max_seats is allowed but off by default.
-var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions", "max_seats"}
+// capabilities"), by rate (per unit of payment) or per N active referrals (PerReferrals).
+var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
+	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats"}
 
 // MilestoneFeatures are the on/off capabilities a milestone may grant.
-var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "link_passwords"}
+var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"}
 
 // Config is the single global bonus formula (referral_config 'default').
 type Config struct {
@@ -42,9 +43,49 @@ type Config struct {
 	MaxCounted map[string]int64 `json:"maxCounted"`
 	// Milestones: on/off feature -> granted while the bonus organization has at least N active referrals.
 	Milestones map[string]int `json:"milestones"`
+	// PerReferrals: numeric feature -> +1 unit for every N active referrals of the bonus organization (0 =
+	// off) — for capabilities too dear per unit to grant by rate (API tokens, brand protections, seats).
+	PerReferrals map[string]int `json:"perReferrals"`
+	// StepBonus ("on the house"): the rate-based bonus grows by Percent for every Every active referrals.
+	StepBonus StepBonus `json:"stepBonus"`
 	// Ceiling is the read-time safety net: the most referral bonus per numeric feature an organization may
-	// have in total (entitlement resolution clamps to it).
+	// have in total (entitlement resolution clamps to it; rates, per-referral steps and the step bonus
+	// together).
 	Ceiling map[string]int `json:"ceiling"`
+}
+
+// StepBonus is the "on the house" step: +Percent on an organization's whole rate-based Referral bonus for
+// every Every active referrals (docs/REFERRALS.md, "The step bonus"). Milestones and per-referral steps are
+// not boosted. Every = 0 turns it off; MaxSteps = 0 means no limit of its own (the cap of active referrals
+// and the ceiling bound it).
+type StepBonus struct {
+	Every    int `json:"every"`
+	Percent  int `json:"percent"`
+	MaxSteps int `json:"maxSteps"`
+}
+
+// Steps is how many steps an organization with active referrals has reached.
+func (b StepBonus) Steps(active int) int {
+	if b.Every <= 0 || b.Percent <= 0 || active <= 0 {
+		return 0
+	}
+	n := active / b.Every
+	if b.MaxSteps > 0 && n > b.MaxSteps {
+		n = b.MaxSteps
+	}
+	return n
+}
+
+// BoostPercent is the extra share of the rate-based bonus at active referrals (25 per step by default).
+func (b StepBonus) BoostPercent(active int) int { return b.Steps(active) * b.Percent }
+
+// StepUnits is what a per-referral step adds at active referrals: +1 for every N.
+func (c Config) StepUnits(feature string, active int) int {
+	n := c.PerReferrals[feature]
+	if n <= 0 || active <= 0 {
+		return 0
+	}
+	return active / n
 }
 
 // Settings are the referral platform settings (System settings).
@@ -64,7 +105,7 @@ type Settings struct {
 func GetSettings(ctx context.Context) Settings {
 	s := Settings{
 		Enabled:         settings.Bool(ctx, settings.KeyReferralEnabled),
-		MaxValuePercent: 25,
+		MaxValuePercent: 35,
 		ResumeWindow:    settings.Duration(ctx, settings.KeyReferralResumeWindow),
 		InviteTTL:       settings.Duration(ctx, settings.KeyReferralInviteTTL),
 		InvitesPerDay:   20,
@@ -89,15 +130,28 @@ func GetSettings(ctx context.Context) Settings {
 	return s
 }
 
-// DefaultConfig is the seeded formula (migration 0051); used when the row is missing.
+// DefaultConfig is the seeded formula (migrations 0051, 0057 and 0059); used when the row is missing. Worth
+// 34.65 % of the payment in USD with the seeded feature prices, the step bonus included (docs/REFERRALS.md,
+// "Default numbers and their value"; TestEvaluateDefaultConfig), under the default 35 % limit. Every
+// count- or on/off-limited capability the grant layer supports is earnable, so every limited screen can
+// offer the invite.
 func DefaultConfig() Config {
 	return Config{
 		MaxReferrals: 10,
 		HoldDays:     30,
-		Rates:        map[string]map[string]int{"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10}},
+		Rates: map[string]map[string]int{"USD": {
+			"max_short_urls": 1000, "max_landing_pages": 30, "max_campaigns": 10,
+			"max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500,
+		}},
 		MaxCounted:   map[string]int64{"USD": 10000},
-		Milestones:   map[string]int{"custom_keys": 3},
-		Ceiling:      map[string]int{"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100},
+		Milestones:   map[string]int{"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},
+		PerReferrals: map[string]int{"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10},
+		StepBonus:    StepBonus{Every: 10, Percent: 25},
+		Ceiling: map[string]int{
+			"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
+			"max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
+			"max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5,
+		},
 	}
 }
 
@@ -110,6 +164,9 @@ func (c *Config) normalize() {
 	}
 	if c.Milestones == nil {
 		c.Milestones = map[string]int{}
+	}
+	if c.PerReferrals == nil {
+		c.PerReferrals = map[string]int{}
 	}
 	if c.Ceiling == nil {
 		c.Ceiling = map[string]int{}
@@ -216,6 +273,16 @@ type MilestoneValue struct {
 	Priced     bool    `json:"priced"`
 }
 
+// StepValue is one per-referral step ("+1 API token for every 3 active referrals") priced with the feature
+// prices: one unit spread over the Every referrals that earn it, as a share of the minimum payment.
+type StepValue struct {
+	Feature   string  `json:"feature"`
+	Every     int     `json:"every"`
+	UnitMinor float64 `json:"unitMinor"`
+	Percent   float64 `json:"percent"`
+	Priced    bool    `json:"priced"`
+}
+
 // Example is the bonus for one monthly-equivalent payment.
 type Example struct {
 	MonthlyMinor int64          `json:"monthlyMinor"`
@@ -231,10 +298,17 @@ type CurrencyValue struct {
 	MaxCountedMinor  *int64           `json:"maxCountedMinor"`
 	Features         []FeatureValue   `json:"features"`
 	Milestones       []MilestoneValue `json:"milestones"`
+	Steps            []StepValue      `json:"steps"`
 	RatePercent      float64          `json:"ratePercent"`
 	MilestonePercent float64          `json:"milestonePercent"`
+	StepPercent      float64          `json:"stepPercent"`
+	// BoostSteps / BoostPercent: the most step-bonus steps an organization can reach (the cap of active
+	// referrals, MaxSteps) and what they add to the rate share in the worst case (RatePercent × steps ×
+	// percent / 100).
+	BoostSteps   int     `json:"boostSteps"`
+	BoostPercent float64 `json:"boostPercent"`
 	TotalPercent     float64          `json:"totalPercent"`
-	MaxValueMinor    *int64           `json:"maxValueMinor"` // the most one referral may be worth (at MaxCounted)
+	MaxValueMinor    *int64           `json:"maxValueMinor"` // the most one referral may be worth (at MaxCounted, step bonus included)
 	Examples         []Example        `json:"examples"`
 	OK               bool             `json:"ok"`
 	Problems         []string         `json:"problems"` // refuse the config
@@ -351,7 +425,7 @@ func evaluate(ctx context.Context, q querier, c Config, s Settings) (Evaluation,
 
 	ev := Evaluation{Config: c, Settings: s, OK: true, Currencies: []CurrencyValue{}}
 	for _, cur := range list {
-		cv := CurrencyValue{Currency: cur, Earns: c.Earns(cur), OK: true, Features: []FeatureValue{}, Milestones: []MilestoneValue{},
+		cv := CurrencyValue{Currency: cur, Earns: c.Earns(cur), OK: true, Features: []FeatureValue{}, Milestones: []MilestoneValue{}, Steps: []StepValue{},
 			Examples: []Example{}, Problems: []string{}, Notes: []string{}}
 		if m, ok := s.MinPayment[cur]; ok {
 			cv.MinPaymentMinor = &m
@@ -403,9 +477,30 @@ func evaluate(ctx context.Context, q querier, c Config, s Settings) (Evaluation,
 			mv.Percent = round2(mv.Percent)
 			cv.Milestones = append(cv.Milestones, mv)
 		}
-		rawRate := cv.RatePercent
-		cv.TotalPercent = round2(cv.RatePercent + cv.MilestonePercent)
-		cv.RatePercent, cv.MilestonePercent = round2(cv.RatePercent), round2(cv.MilestonePercent)
+		for _, f := range RateFeatures {
+			every := c.PerReferrals[f]
+			if every <= 0 {
+				continue
+			}
+			sv := StepValue{Feature: f, Every: every}
+			if u, ok := units[cur][f]; ok {
+				sv.UnitMinor, sv.Priced = math.Round(u*10000)/10000, true
+				if cv.MinPaymentMinor != nil && *cv.MinPaymentMinor > 0 {
+					sv.Percent = u / float64(every) / float64(*cv.MinPaymentMinor) * 100
+					cv.StepPercent += sv.Percent
+				}
+			} else if cv.MinPaymentMinor != nil {
+				cv.Problems = append(cv.Problems, fmt.Sprintf("%s has no feature prices in %s, so its per-referral step can't be valued", f, cur))
+			}
+			sv.Percent = round2(sv.Percent)
+			cv.Steps = append(cv.Steps, sv)
+		}
+		// the step bonus at its worst: every referral of a full organization boosted by the most steps
+		cv.BoostSteps = c.StepBonus.Steps(c.MaxReferrals)
+		boost := cv.RatePercent * float64(cv.BoostSteps*c.StepBonus.Percent) / 100
+		rawRate := cv.RatePercent + boost
+		cv.TotalPercent = round2(cv.RatePercent + boost + cv.MilestonePercent + cv.StepPercent)
+		cv.RatePercent, cv.MilestonePercent, cv.StepPercent, cv.BoostPercent = round2(cv.RatePercent), round2(cv.MilestonePercent), round2(cv.StepPercent), round2(boost)
 		switch {
 		case !cv.Earns:
 			cv.Notes = append(cv.Notes, "no rates in "+cur+": referrals paying in "+cur+" earn nothing")
@@ -497,6 +592,17 @@ func (c Config) validate() error {
 			return fmt.Errorf("%w: the %s milestone must be >= 0 (0 = off)", service.ErrValidation, f)
 		}
 	}
+	for f, n := range c.PerReferrals {
+		if !isRate[f] {
+			return fmt.Errorf("%w: %s can't be a per-referral step (allowed: %s)", service.ErrValidation, f, strings.Join(RateFeatures, ", "))
+		}
+		if n < 0 || n > 1000 {
+			return fmt.Errorf("%w: the %s step must be between 0 and 1000 referrals (0 = off)", service.ErrValidation, f)
+		}
+	}
+	if b := c.StepBonus; b.Every < 0 || b.Every > 1000 || b.Percent < 0 || b.Percent > 1000 || b.MaxSteps < 0 || b.MaxSteps > 100 {
+		return fmt.Errorf("%w: the step bonus needs every 0–1000 referrals, percent 0–1000 and max steps 0–100", service.ErrValidation)
+	}
 	for f, n := range c.Ceiling {
 		if !isRate[f] {
 			return fmt.Errorf("%w: %s has no ceiling (allowed: %s)", service.ErrValidation, f, strings.Join(RateFeatures, ", "))
@@ -510,7 +616,7 @@ func (c Config) validate() error {
 
 // SaveConfig validates the formula, refuses one whose bonus is worth more than referral.max_value_percent
 // of the payment in any currency, and saves it. Existing grants keep their deltas until their next
-// recompute (the invitee's next renewal or plan change).
+// recompute (the invitee's next renewal or plan change) or Resync.
 func SaveConfig(ctx context.Context, c Config, by uuid.UUID) (Evaluation, error) {
 	c.normalize()
 	if err := c.validate(); err != nil {

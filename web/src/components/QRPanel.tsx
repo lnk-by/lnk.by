@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { QRCode } from "../api/types";
 import { useEscape } from "../lib/useEscape";
 import { fmtNum, t } from "../lib/i18n";
+import { BonusHint, UpgradeOrInvite } from "./Upgrade";
 
 type DotType = "square" | "rounded" | "dots" | "classy" | "extra-rounded";
 type CornerType = "square" | "dot" | "extra-rounded";
@@ -391,7 +392,9 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
                 {t("+ Add QR code")}
               </button>
               {atLimit && <span className="muted" style={{ fontSize: 12 }}>{t("Plan limit reached — upgrade for more codes per link.")}</span>}
+              {atLimit && <UpgradeOrInvite field="maxQRCodesPerLink" />}
               {!atLimit && !customRefs && <span className="muted" style={{ fontSize: 12 }}>{t("Refs are numbered for you (qr-2, qr-3, …). Choosing your own is in paid plans.")}</span>}
+              {!atLimit && !customRefs && <BonusHint field="customQRRefs" />}
             </div>
           )}
           {codes && codes.length === 0 && (
@@ -454,6 +457,7 @@ export function QRPanel({ url, shortKey, canBrand, maxCodes = 1, customRefs = fa
               <div className="qr-premium-head">
                 {t("Branding")} {!canBrand && <span className="qr-lock">🔒 {t("upgrade to unlock")}</span>}
               </div>
+              {!canBrand && <div className="limit-nudge" style={{ margin: "4px 0 8px" }}><UpgradeOrInvite field="customQR" /></div>}
               <label className="qr-field">
                 <span>{t("Center logo")}</span>
                 <span style={{ display: "flex", gap: 6 }}>

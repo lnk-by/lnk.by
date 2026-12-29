@@ -1,4 +1,16 @@
 {
+  "+{count} MB for each {unit} a friend pays a month": {
+    "one": "+{count} MB for each {unit} a friend pays a month",
+    "other": "+{count} MB for each {unit} a friend pays a month"
+  },
+  "+{count} bonus": {
+    "one": "+{count} bonus",
+    "other": "+{count} bonus"
+  },
+  "+{count} for each {unit} a friend pays a month": {
+    "one": "+{count} for each {unit} a friend pays a month",
+    "other": "+{count} for each {unit} a friend pays a month"
+  },
   "At least {count} characters": {
     "one": "At least {count} character",
     "other": "At least {count} characters"
@@ -54,6 +66,10 @@
   "Delete {count} submissions?": {
     "one": "Delete {count} submission?",
     "other": "Delete {count} submissions?"
+  },
+  "Friends paying from {amount} a month count, up to {count} at once.": {
+    "one": "Friends paying from {amount} a month count, up to {count} at once.",
+    "other": "Friends paying from {amount} a month count, up to {count} at once."
   },
   "I understand this permanently deletes the organization and removes {count} members.": {
     "one": "I understand this permanently deletes the organization and removes {count} member.",
@@ -131,6 +147,22 @@
     "one": "every day",
     "other": "every {count} days"
   },
+  "free with {count} paying friends": {
+    "one": "free with {count} paying friend",
+    "other": "free with {count} paying friends"
+  },
+  "{count} API tokens": {
+    "one": "{count} API token",
+    "other": "{count} API tokens"
+  },
+  "{count} API tokens · unlimited": {
+    "one": "{count} API token · unlimited",
+    "other": "{count} API tokens · unlimited"
+  },
+  "{count} MB of storage": {
+    "one": "{count} MB of storage",
+    "other": "{count} MB of storage"
+  },
   "{count} active": {
     "one": "{count} active",
     "other": "{count} active"
@@ -143,9 +175,21 @@
     "one": "{count} attempt",
     "other": "{count} attempts"
   },
+  "{count} brand protections": {
+    "one": "{count} brand protection",
+    "other": "{count} brand protections"
+  },
+  "{count} brand protections · unlimited": {
+    "one": "{count} brand protection · unlimited",
+    "other": "{count} brand protections · unlimited"
+  },
   "{count} campaigns": {
     "one": "{count} campaign",
     "other": "{count} campaigns"
+  },
+  "{count} campaigns · unlimited": {
+    "one": "{count} campaign · unlimited",
+    "other": "{count} campaigns · unlimited"
   },
   "{count} days": {
     "one": "{count} day",
@@ -163,6 +207,10 @@
     "one": "{count} landing page",
     "other": "{count} landing pages"
   },
+  "{count} landing pages · unlimited": {
+    "one": "{count} landing page · unlimited",
+    "other": "{count} landing pages · unlimited"
+  },
   "{count} links": {
     "one": "{count} link",
     "other": "{count} links"
@@ -174,6 +222,10 @@
   "{count} links clicked in this period": {
     "one": "{count} link clicked in this period",
     "other": "{count} links clicked in this period"
+  },
+  "{count} links in this campaign · unlimited": {
+    "one": "{count} link in this campaign · unlimited",
+    "other": "{count} links in this campaign · unlimited"
   },
   "{count} links selected": {
     "one": "{count} link selected",
@@ -187,6 +239,10 @@
     "one": "{count} member will lose access:",
     "other": "{count} members will lose access:"
   },
+  "{count} members · unlimited": {
+    "one": "{count} member · unlimited",
+    "other": "{count} members · unlimited"
+  },
   "{count} minutes": {
     "one": "{count} minute",
     "other": "{count} minutes"
@@ -194,6 +250,10 @@
   "{count} notification subscriptions": {
     "one": "{count} notification subscription",
     "other": "{count} notification subscriptions"
+  },
+  "{count} notification subscriptions · unlimited": {
+    "one": "{count} notification subscription · unlimited",
+    "other": "{count} notification subscriptions · unlimited"
   },
   "{count} notifications": {
     "one": "{count} notification",
@@ -223,6 +283,10 @@
     "one": "{count} router",
     "other": "{count} routers"
   },
+  "{count} routers · unlimited": {
+    "one": "{count} router · unlimited",
+    "other": "{count} routers · unlimited"
+  },
   "{count} scans": {
     "one": "{count} scan",
     "other": "{count} scans"
@@ -239,6 +303,10 @@
     "one": "{count} short link",
     "other": "{count} short links"
   },
+  "{count} short links · unlimited": {
+    "one": "{count} short link · unlimited",
+    "other": "{count} short links · unlimited"
+  },
   "{count} texts to translate": {
     "one": "{count} text to translate",
     "other": "{count} texts to translate"
@@ -254,5 +322,21 @@
   "{series}: {unit} over {count} points; use the Table button for values": {
     "one": "{series}: {unit} over {count} point; use the Table button for values",
     "other": "{series}: {unit} over {count} points; use the Table button for values"
+  },
+  "{feature} with {count} paying friends": {
+    "one": "{feature} with {count} paying friend",
+    "other": "{feature} with {count} paying friends"
+  },
+  "{count} more paying friends to +{percent}% on your whole bonus": {
+    "one": "{count} more paying friend to +{percent}% on your whole bonus",
+    "other": "{count} more paying friends to +{percent}% on your whole bonus"
+  },
+  "Re-synced {count} organizations, {changed} changed.": {
+    "one": "Re-synced {count} organization, {changed} changed.",
+    "other": "Re-synced {count} organizations, {changed} changed."
+  },
+  "{count} failed — see the server log.": {
+    "one": "{count} failed — see the server log.",
+    "other": "{count} failed — see the server log."
   }
 }

@@ -71,6 +71,9 @@ const (
 	KeyReferralMaxPerMonth     = "referral.max_per_month"
 	KeyReferralExtraDisposable = "referral.extra_disposable_domains"
 	KeyReferralExtraFreeMail   = "referral.extra_free_mail_domains"
+
+	// Usage meters (docs/USAGE.md): from what share of a limit the meters show Upgrade / Invite a friend.
+	KeyUsageNudgeThreshold = "usage.nudge_threshold_pct"
 )
 
 // Def describes a known setting.
@@ -100,13 +103,14 @@ var Catalog = []Def{
 	{Key: KeyVisitorPeriod, Label: "Visitor counting period (default)", Kind: KindChoice, Options: []string{"day", "week", "month", "quarter", "year"}, Default: "month", Help: "How long an anonymous visitor code stays the same, for organizations that keep the default. Longer counts unique visitors over longer ranges; shorter links less together. Never longer than an organization's plan allows."},
 	{Key: KeyReferralEnabled, Label: "Referral bonus", Kind: KindBool, Default: "on", Help: "Users may invite friends and earn extra capacity when a friend pays. Off: no new invitations, claims or qualifications; earned bonuses keep counting."},
 	{Key: KeyReferralMinPayment, Label: "Referral: minimum qualifying payment", Kind: KindMoneyList, Default: "USD:900", Help: "Per currency, in minor units of the monthly equivalent (annual / 12), e.g. USD:900 = $9/month. A currency not listed never qualifies."},
-	{Key: KeyReferralMaxValuePercent, Label: "Referral: max bonus value, % of payment", Kind: KindPercent, Default: "25", Help: "The bonus editor refuses a formula whose bonus, priced with the feature prices, is worth more than this share of the invitee's payment."},
+	{Key: KeyReferralMaxValuePercent, Label: "Referral: max bonus value, % of payment", Kind: KindPercent, Default: "35", Help: "The bonus editor refuses a formula whose bonus, priced with the feature prices, is worth more than this share of the invitee's payment."},
 	{Key: KeyReferralResumeWindow, Label: "Referral: resume window", Kind: KindDuration, Default: "2160h", Help: "A paused referral whose friend pays again within this time resumes; after it, it ends (2160h = 90 days)."},
 	{Key: KeyReferralInviteTTL, Label: "Referral: invitation lifetime", Kind: KindDuration, Default: "720h", Help: "How long an emailed invitation to lnk.by stays valid (720h = 30 days)."},
 	{Key: KeyReferralInvitesPerDay, Label: "Referral: invitations per user per day", Kind: KindInt, Default: "20", Help: "Emailed invitations a user may send per day."},
 	{Key: KeyReferralMaxPerMonth, Label: "Referral: qualifying referrals per organization per month", Kind: KindInt, Default: "5", Help: "More qualifying referrals than this in a month for one organization wait for a superadmin's review."},
 	{Key: KeyReferralExtraDisposable, Label: "Referral: extra disposable email domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list; invitees with these domains don't qualify."},
 	{Key: KeyReferralExtraFreeMail, Label: "Referral: extra free-mail domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list of public mail providers (same domain as the referrer is not a colleague there)."},
+	{Key: KeyUsageNudgeThreshold, Label: "Usage meters: show Upgrade / Invite a friend from, % used", Kind: KindPercent, Default: "0", Help: "Every usage meter (\"2 of 5 campaigns\") shows the Upgrade and Invite-a-friend buttons once this share of the limit is used. 0 = always; 80 = only when nearly full. A full limit always shows them."},
 	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
 }
 

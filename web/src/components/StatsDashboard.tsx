@@ -4,7 +4,7 @@ import { api } from "../api/client";
 import type { StatsSummary, SummaryParams } from "../api/types";
 import { ExportMenu } from "./ExportMenu";
 import { Gated } from "./Gated";
-import { LockOverlay, UpgradeButton } from "./Upgrade";
+import { LockOverlay, UpgradeOrInvite } from "./Upgrade";
 import { WorldMap } from "./WorldMap";
 import { countryName, flagEmoji } from "./CountryBreakdown";
 import { DeltaChip, RankedCompare, SeriesChart, type RankedRow, type Series } from "./svgcharts";
@@ -380,7 +380,7 @@ export function StatsDashboard({
       {dimLocked(cardDim) ? (
         <div className="locked-wrap">
           <div className="locked-content" aria-hidden="true"><RankedCompare rows={SAMPLE_ROWS} /></div>
-          <LockOverlay note={t("Available on a higher plan")} />
+          <LockOverlay note={t("Available on a higher plan")} field={cardDim === "source" || cardDim === "qr" ? "qrStats" : undefined} />
         </div>
       ) : (
         <RankedCompare
@@ -532,7 +532,7 @@ export function StatsDashboard({
           <div className="card tile">
             <div className="t-label">{t("QR scans")}</div>
             <div className="t-num tnum locked-content" aria-hidden="true">128</div>
-            <div className="t-sub"><UpgradeButton label={t("Upgrade to unlock")} /></div>
+            <div className="t-sub"><UpgradeOrInvite field="qrStats" label={t("Upgrade to unlock")} hint={false} /></div>
           </div>
         )}
         {scope.keys?.length !== 1 && <div className="card tile">

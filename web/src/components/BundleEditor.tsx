@@ -3,7 +3,7 @@ import { useEscape } from "../lib/useEscape";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import type { EntitlementBundle, Entitlements } from "../api/types";
 import { t } from "../lib/i18n";
-import { flagFromBonus, limitParts, limitText } from "../lib/bonus";
+import { BONUS_ICON, flagFromBonus, limitParts, limitText } from "../lib/bonus";
 
 // One editable capability. A row is tri-state: inherit (value null) vs override (a set value); a
 // boolean override is Allowed/Denied, a numeric one may be "Unlimited" (its sentinel: -1, or 0 for TTL).
@@ -54,9 +54,9 @@ const fields = (): Field[] => [
 function fmtEffective(v: number | boolean | string | undefined, f: Field, effective?: Entitlements | null): string {
   if (v === undefined) return "";
   if (f.kind === "text") return String(v);
-  if (f.kind === "bool") return v ? (effective && flagFromBonus(effective, f.key) ? t("allowed (bonus)") : t("allowed")) : t("denied");
+  if (f.kind === "bool") return v ? (effective && flagFromBonus(effective, f.key) ? `${BONUS_ICON} ${t("allowed (bonus)")}` : t("allowed")) : t("denied");
   // a grant (Referral bonus, comp) on top of the plan: "1,000 + 300 bonus"
-  if (effective && limitParts(effective, f.key).bonus > 0) return limitText(effective, f.key);
+  if (effective && limitParts(effective, f.key).bonus > 0) return `${BONUS_ICON} ${limitText(effective, f.key)}`;
   if (f.unlimited !== undefined && v === f.unlimited) return t("unlimited");
   return String(v);
 }

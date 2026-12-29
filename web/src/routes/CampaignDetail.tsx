@@ -7,6 +7,8 @@ import { useStatsAccess } from "../lib/useStatsAccess";
 import { StatsDashboard } from "../components/StatsDashboard";
 import type { ShortURL, StatsSummary } from "../api/types";
 import { fmtNum, t } from "../lib/i18n";
+import { UsageMeter } from "../components/UsageMeter";
+import { useUsage } from "../lib/useUsage";
 
 // Per-campaign analytics (id "none": the links without a campaign), plus the links that make it up
 // with their clicks in the chosen period. A superadmin may open any org's campaign, so they read it
@@ -21,6 +23,7 @@ export default function CampaignDetail() {
   const [clicks, setClicks] = useState<Record<string, number>>({});
   const [shortBase, setShortBase] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const usage = useUsage(id && !ungrouped ? id : undefined);
 
   useEffect(() => {
     let alive = true;
@@ -60,6 +63,7 @@ export default function CampaignDetail() {
       </div>
 
       {error && <div className="err">{error}</div>}
+      {!ungrouped && <UsageMeter field="maxUrlsPerCampaign" state={usage} />}
 
       {!access.ready ? (
         <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>

@@ -345,6 +345,19 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StorageUsage" } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /organizations/{id}/usage:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [organizations]
+      summary: How much of its plan the organization has used, per countable limit (any member; superadmins any). See docs/USAGE.md.
+      parameters:
+        - { name: campaign, in: query, required: false, schema: { type: string, format: uuid }, description: "Also count the links in this campaign of the organization against maxUrlsPerCampaign." }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OrgUsage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /organizations/{id}/plan:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     put:
@@ -3087,6 +3100,28 @@ paths:
         "200": { description: How many referrals changed, content: { application/json: { schema: { type: object, properties: { changed: { type: integer } } } } } }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /admin/referrals/resync:
+    post:
+      tags: [referrals]
+      summary: Apply the current bonus formula to every organization now (superadmin)
+      description: >
+        Organizations otherwise get a new formula at their next referral event. For every organization with
+        referral grants or live referrals, each active referral's rate-based bonus is recomputed from its current
+        payment, then milestones, per-referral steps and the step bonus; waiting referrals fill freed slots. Each
+        organization runs in its own transaction. Idempotent: a second run changes nothing. Audited as referral.resync.
+      responses:
+        "200":
+          description: The result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  organizations: { type: integer, description: Organizations looked at }
+                  changed: { type: integer, description: Organizations whose grants changed }
+                  failed: { type: integer, description: Organizations whose re-sync failed (rolled back; the rest went on) }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /admin/referrals/{id}:
     parameters: [ { $ref: "#/components/parameters/Id" } ]
     get:
@@ -3299,11 +3334,21 @@ components:
         maxCounted: { type: object, additionalProperties: { type: integer }, description: "currency -> the most monthly-equivalent payment counted per referral (minor units)" }
         minPayment: { type: object, additionalProperties: { type: integer }, description: "currency -> minimum qualifying monthly-equivalent payment (minor units)" }
         milestones: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> active referrals needed" }
+        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> +1 for every N active referrals" }
+        stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         resumeDays: { type: integer }
         active: { type: integer }
         waiting: { type: integer }
         bonus: { type: object, additionalProperties: { type: integer } }
         flags: { type: array, items: { type: string } }
+        boostPercent: { type: integer, description: "the step bonus reached now (already included in bonus)" }
+    ReferralStepBonus:
+      type: object
+      description: "+percent on the organization's rate-based Referral bonus for every `every` active referrals (0 = off); maxSteps 0 = no limit of its own"
+      properties:
+        every: { type: integer }
+        percent: { type: integer }
+        maxSteps: { type: integer }
     ReferralLink:
       type: object
       properties:
@@ -3320,6 +3365,8 @@ components:
         rates: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: "currency -> entitlement column -> units per 100 major units" }
         maxCounted: { type: object, additionalProperties: { type: integer } }
         milestones: { type: object, additionalProperties: { type: integer } }
+        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> +1 for every N active referrals (0 = off)" }
+        stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         ceiling: { type: object, additionalProperties: { type: integer } }
     ReferralConfigBody:
       type: object
@@ -3349,8 +3396,12 @@ components:
               maxCountedMinor: { type: integer, nullable: true }
               features: { type: array, items: { type: object, additionalProperties: true } }
               milestones: { type: array, items: { type: object, additionalProperties: true } }
+              steps: { type: array, items: { type: object, additionalProperties: true } }
               ratePercent: { type: number }
               milestonePercent: { type: number }
+              stepPercent: { type: number }
+              boostSteps: { type: integer }
+              boostPercent: { type: number, description: "what the step bonus adds at its worst (a full organization)" }
               totalPercent: { type: number }
               maxValueMinor: { type: integer, nullable: true }
               examples: { type: array, items: { type: object, additionalProperties: true } }
@@ -3366,7 +3417,7 @@ components:
         field: { type: string }
         delta: { type: integer, nullable: true }
         flag: { type: boolean, nullable: true }
-        sourceKind: { type: string, enum: [referral, referral_milestone, superadmin] }
+        sourceKind: { type: string, enum: [referral, referral_milestone, referral_step, referral_boost, superadmin] }
         sourceId: { type: string, format: uuid, nullable: true }
         status: { type: string, enum: [active, suspended, ended, revoked] }
         validUntil: { type: string, format: date-time, nullable: true }
@@ -3948,6 +3999,25 @@ components:
         usedBytes: { type: integer, format: int64, description: "Stored size of the organization's uploads (files stored before migration 0049 are not counted)." }
         storageMb: { type: integer, description: "The plan's storage, MB; -1 = unlimited." }
         maxUploadMb: { type: integer, description: "The plan's largest file, MB." }
+    UsageMeter:
+      type: object
+      properties:
+        used: { type: integer, format: int64, description: "How many are used (storageMb: MB, rounded up)." }
+        plan: { type: integer, description: "What the plan (and overrides) give; -1 = unlimited." }
+        bonus: { type: integer, description: "What additive grants (Referral bonus, superadmin comps) add; 0 when unlimited." }
+        limit: { type: integer, description: "The effective limit, plan + bonus; -1 = unlimited." }
+        usedBytes: { type: integer, format: int64, description: "storageMb only: the exact stored size." }
+    OrgUsage:
+      type: object
+      properties:
+        orgId: { type: string, format: uuid }
+        meters:
+          type: object
+          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb."
+          additionalProperties: { $ref: "#/components/schemas/UsageMeter" }
+        campaign: { allOf: [ { $ref: "#/components/schemas/UsageMeter" } ], description: "Links in the ?campaign= campaign against maxUrlsPerCampaign." }
+        nudgeThresholdPct: { type: integer, minimum: 0, maximum: 100, description: "usage.nudge_threshold_pct: the meters show Upgrade / Invite a friend from this share used; 0 = always." }
+        isAdmin: { type: boolean, description: "The caller administers the organization (may upgrade and earn the bonus); always true for a superadmin, member or not." }
     Member:
       type: object
       properties:

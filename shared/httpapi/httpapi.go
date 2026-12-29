@@ -50,6 +50,7 @@ import (
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
 	"github.com/lnk.by/shared/service/unavailable"
+	"github.com/lnk.by/shared/service/usage"
 	"github.com/lnk.by/shared/transport"
 	"github.com/lnk.by/shared/utils"
 )
@@ -290,6 +291,14 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 		if ok && requireOrgMember(c, orgID) {
 			u, err := landingpage.Usage(c.Request.Context(), orgID)
 			respond(c, http.StatusOK, u, err)
+		}
+	})
+	// How much of its plan the organization has used, per countable limit (docs/USAGE.md) — any member;
+	// ?campaign= adds "links in this campaign".
+	router.GET("/organizations/:id/usage", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if ok && requireOrgMember(c, orgID) {
+			orgUsage(c, orgID)
 		}
 	})
 	// Set the org's plan directly, without payment: a superadmin override (comps, moving an org by
@@ -2421,6 +2430,26 @@ func orgCreateLimitErr(ctx context.Context, uid uuid.UUID) error {
 func orgEntitlements(c *gin.Context, orgID uuid.UUID) {
 	ent, err := entitlement.ForOrg(c.Request.Context(), orgID)
 	respond(c, http.StatusOK, ent, err)
+}
+
+// orgUsage answers GET /organizations/:id/usage.
+func orgUsage(c *gin.Context, orgID uuid.UUID) {
+	var campaign *uuid.UUID
+	if q := c.Query("campaign"); q != "" {
+		id, err := uuid.FromString(q)
+		if err != nil {
+			respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: %q is not a valid campaign id", service.ErrValidation, q))
+			return
+		}
+		campaign = &id
+	}
+	u, err := usage.ForOrg(c.Request.Context(), orgID, campaign)
+	if u != nil {
+		// a superadmin administers every organization, member of it or not (no "Ask an admin" for them)
+		role, _ := orgRoleOf(c, orgID)
+		u.IsAdmin = authzOf(c).IsSuperadmin() || role == membership.RoleAdmin
+	}
+	respond(c, http.StatusOK, u, err)
 }
 
 // setOrgPlan changes an organization's plan level (superadmin only; customers go through billing

@@ -1,6 +1,9 @@
 # Referrals ("friend brings friend")
 
-Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`) behind the
+Status: **implemented** (branch `feature/referrals`, migration `0051_referrals.sql`; the richer default formula
+and usage meters on `feature/usage-promo`, migration `0057_referral_default_more.sql`, see `USAGE.md`; per-friends
+steps, the step bonus and "every limit earnable" on `feature/usage-promo-2`, migration
+`0059_referral_formula_round2.sql`; periodic contests are designed in `REFERRAL_CONTESTS.md`) behind the
 `referral.enabled` setting, default **on** (a superadmin can switch it off in System settings or the
 bonus editor). *Implementation notes* at the end list what was built and where
 it differs from the first design; *Open questions* what remains.
@@ -63,7 +66,8 @@ says "extra, on top", not a discount.
 - Only **platform** invites and referral-link sign-ups can earn a bonus. Hiring someone into your own
   organization brings no new paying customer. A member invited into an organization pays nothing: the
   organization is the billing account and `max_seats` counts members + pending invites (already so).
-- Seats stay composer steps; no per-seat pricing. Seats are **not** a bonus by default (see *Rewardable capabilities*).
+- Seats stay composer steps; no per-seat pricing. Since 0059 a seat **is** earnable, but only as a
+  per-friends step (+1 member for every 10 paying friends), never by payment rate (see *Rewardable capabilities*).
 - A referral link **is** offered, in addition to email invites. Reason: people share links in chats,
   posts and newsletters, where an email-bound invite is useless; email-only would also push users to send
   lots of invite emails from our domain (spam risk). The link is safe because every check happens at
@@ -161,8 +165,9 @@ CREATE TABLE entitlement_grant (
     feature     VARCHAR(64) NOT NULL,      -- entitlement column: 'max_short_urls', 'custom_keys', …
     delta       INT,                       -- numeric capabilities: added amount (> 0)
     flag        BOOLEAN,                   -- boolean capabilities: true = grant
-    source_kind VARCHAR(16) NOT NULL CHECK (source_kind IN ('referral', 'referral_milestone', 'superadmin')),
-    source_id   UUID,                      -- referral.id; NULL for superadmin / milestone
+    source_kind VARCHAR(20) NOT NULL CHECK (source_kind IN ('referral', 'referral_milestone',
+                    'referral_step', 'referral_boost', 'superadmin')),             -- step / boost since 0059
+    source_id   UUID,                      -- referral.id; NULL for superadmin / milestone / step / boost
     status      VARCHAR(10) NOT NULL CHECK (status IN ('active', 'suspended', 'ended', 'revoked')),
     valid_until TIMESTAMPTZ,               -- NULL = while the source holds (superadmin grants may expire)
     note        TEXT,                      -- superadmin only, never shown to the customer
@@ -176,7 +181,7 @@ CREATE INDEX idx_entitlement_grant_org ON entitlement_grant (org_id) WHERE statu
 
 Each referral grant stores its own `delta`, a snapshot of the formula applied to the invitee's price for the
 current period; it is recomputed at the invitee's next renewal or plan change, so config edits apply from
-the next recompute (see *Grandfathering* in *Edge cases*). A side benefit: superadmins get **additive comps**
+the next recompute (see *Grandfathering* in *Edge cases*) or a superadmin's *Re-sync all organizations*. A side benefit: superadmins get **additive comps**
 ("+2,000 links for 3 months") that, unlike overrides, survive an upgrade.
 
 ### Resolution change
@@ -245,12 +250,22 @@ CREATE TABLE referral_config (
 {
   "maxReferrals": 10,                     // cap: referrals with an active bonus at once, per bonus org
   "holdDays": 30,
-  "rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10}},
+  "rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 30, "max_campaigns": 10,
+                    "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
   "maxCounted": {"USD": 10000},           // per-referral cap: at most $100/month of payment counts
-  "milestones": {"custom_keys": 3},       // flag granted while the bonus org has ≥ N active referrals; 0 = off
-  "ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100}  // read-time safety net
+  "milestones": {"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},  // flag while ≥ N active referrals; 0 = off
+  "perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10},     // +1 for every N active referrals; 0 = off
+  "stepBonus": {"every": 10, "percent": 25, "maxSteps": 0},   // +25 % on the rate-based bonus per 10 active referrals
+  "ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
+              "max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
+              "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5}  // read-time safety net
 }
 ```
+
+This is the default since migration `0059`. History: 0051
+seeded links, pages, campaigns and custom keys; 0057 added routers, subscriptions, storage and QR statistics
+where the formula was still 0051's and never saved; 0059 replaces the formula wherever no superadmin ever
+saved it (`updated_by IS NULL`). Both migrations are idempotent and leave a saved formula alone.
 
 The per-referral cap is expressed as a cap on the **counted payment** rather than on the value: the value
 is linear in the payment, so `maxCounted` bounds it exactly and the editor shows the resulting "at most
@@ -263,7 +278,7 @@ bonus editor):
 |-----|---------|---------|
 | `referral.enabled`* | `on` | global switch. Off = no new invitations, claims or qualifications; existing bonuses keep counting and still pause / end. On by default: production takes payments through a real provider, where a fake account costs more than it earns (principle 4); the fake provider is development-only (it refuses to start with `BILLING_LIVE=true`), so bonuses "earned" with it don't matter |
 | `referral.min_payment`* | `USD:900` | minimum qualifying payment, monthly equivalent, per currency (minor units); a currency not listed never qualifies |
-| `referral.max_value_percent`* | `25` | the editor refuses a formula whose bonus is worth more than this share of the payment, in any currency |
+| `referral.max_value_percent`* | `35` (was 25 until 0059; a value a superadmin saved stays) | the editor refuses a formula whose bonus is worth more than this share of the payment, in any currency |
 | `referral.resume_window` | `2160h` (90 d) | suspended → ended |
 | `referral.invite_ttl` | `720h` (30 d) | platform invite lifetime |
 | `referral.invites_per_day` | `20` | email invites per user per day |
@@ -274,59 +289,139 @@ bonus editor):
 
 Seed plans: Free $0 (25 links / 3 pages / 1 campaign), Starter $9 (500 / 25 / 10), Pro $29 (10,000 / 250 /
 100), Enterprise $99 (unlimited). Seed `feature_price` steps (USD/month): links 25 free · 500 $3 · 10,000
-$12; pages 3 free · 25 $2 · 250 $6; campaigns 1 free · 10 $1 · 100 $3; custom keys $2.
+$12; pages 3 free · 25 $2 · 250 $6; campaigns 1 free · 10 $1 · 100 $3; routers 1 free · 10 $2 · 100 $5;
+notification subscriptions 1 free · 5 $2 · 25 $5; storage 100 MB free · 1 GB $2 · 10 GB $6; API tokens 0 ·
+2 $3 · 10 $8; brand protections 0 · 3 $3 · 25 $10; seats 2 free · 5 $3 · 25 $12; custom keys, branded QR,
+password links, QR statistics $2 each.
 
-| Feature | Rate | Unit price* | Share of the payment |
-|---------|------|-------------|----------------------|
-| `max_short_urls` | 10 per $1 (`1000`) | $0.0063 (25→500: $3 / 475) | 6.32 % |
-| `max_landing_pages` | 0.5 per $1 (`50`) | $0.091 (3→25: $2 / 22) | 4.55 % |
-| `max_campaigns` | 0.1 per $1 (`10`) | $0.111 (1→10: $1 / 9) | 1.11 % |
-| **rates total** | | | **11.97 %** |
-| milestone: custom keys at 3 active referrals | | $2 / 3 referrals / $9 minimum | 7.41 % |
-| **total (checked against 25 %)** | | | **19.38 %** |
+| Part | Default | Unit price* | Share of the payment |
+|------|---------|-------------|----------------------|
+| `max_short_urls` rate | 10 per $1 (`1000`) | $0.0063 (25→500: $3 / 475) | 6.32 % |
+| `max_landing_pages` rate | 0.3 per $1 (`30`; was 0.5 — lowered to make room) | $0.091 (3→25: $2 / 22) | 2.73 % |
+| `max_campaigns` rate | 0.1 per $1 (`10`) | $0.111 (1→10: $1 / 9) | 1.11 % |
+| `max_routers` rate | 1 per $20 (`5`) | $0.222 (1→10: $2 / 9) | 1.11 % |
+| `max_notification_subscriptions` rate | 1 per $50 (`2`) | $0.50 (1→5: $2 / 4) | 1.00 % |
+| `storage_mb` rate | 5 MB per $1 (`500`) | $0.0022 (100→1024: $2 / 924) | 1.08 % |
+| **rates** | | | **13.35 %** |
+| step bonus at its worst | +25 % at 10 active (= the cap: 1 step) | 13.35 % × 25 % | 3.34 % |
+| milestone: custom keys at 3 | | $2 / 3 referrals / $9 minimum | 7.41 % |
+| milestones: password links, branded QR, QR statistics at 10 | | $2 / 10 / $9 each | 6.67 % |
+| per friends: +1 API token per 10 | | $1.50 (0→2: $3 / 2) / 10 / $9 | 1.67 % |
+| per friends: +1 brand protection per 10, +1 seat per 10 | | $1 / 10 / $9 each | 2.22 % |
+| **total (checked against 35 %)** | | | **34.65 %** ✓ (`TestEvaluateDefaultConfig`) |
+
+USD is the only currency with rates by default; any other currency earns nothing (the editor notes it), so
+the value check passes there trivially (0 %).
 
 \* **How the value is computed** (live in the editor, `POST /admin/referral-bonus/check`): a feature's unit
 price is the **dearest** per-unit price among its consecutive finite `feature_price` steps in that currency —
 plan-independent and conservative (the real marginal price on a big plan is lower). The share of the
 payment is `rate × unitPrice / 10^minorDigits` (independent of the payment, since the bonus is linear in
-it). A milestone's price is spread over the referrals that unlock it, relative to the minimum payment.
-A rate whose feature has no prices in that currency can't be valued and is refused.
+it). A milestone's price is spread over the referrals that unlock it, relative to the minimum payment; a
+per-friends step the same way (one unit's price / N / minimum payment). The step bonus is counted at its
+worst: the most steps a full organization reaches (`floor(maxReferrals / every)`, capped by `maxSteps`)
+× `percent` × the rate share. A rate or step whose feature has no prices in that currency can't be valued
+and is refused.
 
-Examples (USD, defaults):
+**What the product owner asked for, and what fits.** The ask was password links and branded QR at **1**
+paying friend, +1 API token per **3**, +1 brand protection / seat per **5**, the step bonus, and a bit more
+per $1 — all under 35 %. With today's placeholder prices that set is worth ~83 % of a $9 payment (one $2
+feature for one $9 friend alone is 22 %), so the default keeps every one of those rewards **on** (every
+limited screen can offer 🎁) at thresholds that fit: everything not counted per $1 unlocks at 10 friends
+("10 paying friends: QR statistics, branded QR, password links, +1 API token, +1 seat, +1 brand protection
+and +25 % on everything"), custom keys stay at 3, pages drop to 0.3 per $1. To get the low thresholds,
+either raise `referral.max_value_percent` (password links at 1 instead of 10 alone needs ~55 %) or lower the seed feature
+prices; the editor shows the effect live.
+
+Examples (USD, defaults, one referral; the step bonus comes on top at 10 active):
 
 | Invitee pays (monthly equivalent) | Bonus per referral | Value |
 |-----------------------------------|--------------------|-------|
-| $9 (Starter, the minimum) | +90 links, +4 pages | $0.93 |
-| $10 | +100 links, +5 pages, +1 campaign | $1.20 |
-| $24.07 (Pro yearly ÷ 12) | +240 links, +12 pages, +2 campaigns | — |
-| $29 (Pro) | +290 links, +14 pages, +2 campaigns | — |
-| $100 or more (capped) | +1,000 links, +50 pages, +10 campaigns | $11.97 |
+| $9 (Starter, the minimum) | +90 links, +2 pages, +45 MB | — |
+| $10 | +100 links, +3 pages, +1 campaign, +50 MB | — |
+| $20 | +200 links, +6 pages, +2 campaigns, +1 router, +100 MB | — |
+| $29 (Pro) | +290 links, +8 pages, +2 campaigns, +1 router, +145 MB | — |
+| $100 or more (capped) | +1,000 links, +30 pages, +10 campaigns, +5 routers, +2 subscriptions, +500 MB | $13.35 ($16.68 with the step bonus) |
 
 Why these numbers:
 
-- **A referral is worth at most ~12 % (+ the milestone) of what the invitee pays**, so a fake account always
-  costs more than it earns; at the cap a fraudster pays 10 × ≥ $9/month for ≤ $120/month of capacity they
-  could buy for less.
+- **A referral is worth at most ~35 % of what the invitee pays**, so a fake account always costs more than
+  it earns, even with the step bonus; at the cap a fraudster pays 10 × ≥ $9/month for capacity priced (at
+  the dearest step) below what they pay.
+- **Every limited capability earns** (the product owner: "the more users, the better"; stimulate inviting
+  even before the limit is reached): every meter and lock can honestly say how a friend raises it.
 - **Fair**: a referrer who brings a big customer earns more than one who brings a small one, whatever plan
-  the referrer is on (the user's decision; the earlier per-plan table is gone).
-- **Free referrers are eligible**; +90 links per $9 friend more than quadruples a Free org's links.
-- **Cap 10** active referrals and the $100 counted cap bound our exposure; beyond that it's an affiliate
-  program (later). The ceiling (20,000 links, 500 pages, 100 campaigns) is above the reachable maximum
-  (10 × 1,000 links) and only protects against bugs or manual mistakes.
+  the referrer is on.
+- **Cap 10** active referrals and the $100 counted cap bound our exposure. Ceilings are above the reachable
+  maximum (10 × the per-referral maximum × 1.25 for the step bonus, ×1.2–1.5 headroom) and only protect
+  against bugs or manual mistakes.
 - Values are configuration: change them in the editor, no deploy.
+
+### Per-friends steps
+
+`perReferrals[f] = N` grants **+1 unit of `f` for every N active referrals** of the bonus organization
+(`floor(active / N)`), for numeric capabilities too dear per unit to grant per $1 (API tokens, brand
+protections, seats). One grant row per organization and feature (`source_kind = 'referral_step'`),
+re-synced together with milestones whenever the count of active referrals changes (activation, suspension,
+revocation, refund, a waiting referral filling a slot). Clamped, with the rate grants, by the ceiling.
+Terms text: "+1 API token for every 3 paying friends."
+
+### The step bonus ("on the house")
+
+`stepBonus = {every: 10, percent: 25, maxSteps: 0}`: for every `every` active referrals the organization's
+**rate-based** bonus grows by `percent` (`steps = floor(active / every)`, at most `maxSteps` when > 0; the
+cap of active referrals and the ceiling bound it otherwise).
+
+- **What it boosts**: the sum of the organization's active per-$ grants (`source_kind = 'referral'`), per
+  feature: `boost[f] = floor(Σ referral deltas[f] × steps × percent / 100)`. **Not** milestones (on/off —
+  nothing to multiply) and **not** per-friends steps (already "per N friends"; boosting them would double
+  count the same friends). Stored as one row per organization and feature (`source_kind =
+  'referral_boost'`).
+- **When**: re-synced on every path that changes the active count *or* a referral's deltas — activation,
+  recompute at renewal / plan change / refund, suspension, revocation (`syncOrgBonus`, the same place
+  milestones are synced). Audited `referral.step_bonus_changed` (steps: `referral.step_changed`).
+- **Value check**: the worst case — a full organization at the most steps (see above); default 3.34 %.
+- **Customers see** it in the terms ("Every 10 paying friends: +25 % on your whole bonus, on the house"),
+  the standing ("step bonus +25 % included") and what's next ("3 more paying friends to +25 % on your whole
+  bonus", shown only while the next step is reachable under the cap).
+- With the default cap of 10 the step is reachable once; raising the cap (exposure!) or lowering `every`
+  makes more steps reachable — the value check follows.
+
+### Re-sync all organizations
+
+A saved formula otherwise reaches an organization only at its next referral event (a renewal, plan change,
+refund, activation, suspension). `POST /admin/referrals/resync` (superadmin; `referral.Resync`) applies it to
+everyone at once:
+
+- **Which organizations**: those holding referral grants (`referral`, `referral_milestone`, `referral_step`,
+  `referral_boost`; active or suspended) or earning through a live referral (on hold, active, waiting).
+- **What**: for each active referral, the renewal recompute — its rate-based bonus from the paying
+  organization's live subscription price less refunds ("follow the payment"; the last counted amount if that
+  subscription is already gone), audited `referral.recomputed` when it changes; then milestones, per-friends
+  steps and the step bonus (`syncOrgBonus`); then waiting referrals take slots a raised cap freed.
+- **Each organization in its own transaction**: a failure is logged and counted in `failed`, the rest go on.
+  `changed` counts organizations whose referral grants differ afterwards.
+- **Idempotent**: a second run changes nothing. Audited `referral.resync` (superadmin, platform) with the
+  counts; the per-organization changes keep their usual system `referral` entries.
+- A lowered cap still takes no active slot away (see *Edge cases*).
+
+Periodic **contests** (top referrers of the month/year get a temporary multiplier, overall and per country)
+are a design for later: `REFERRAL_CONTESTS.md`.
 
 ### Rewardable capabilities
 
 | Capability | Default | Why |
 |-----------|---------|-----|
 | `max_short_urls`, `max_landing_pages`, `max_campaigns` | **yes** | org-wide counters; easy to understand, easy to undo (stop creating) |
-| `max_routers`, `max_notification_subscriptions` | configurable, 0 | same kind, less universal |
-| `custom_keys`, `custom_qr`, `qr_stats`, `link_passwords` | milestone, only custom keys on Free | features, not amounts; on/off by active-referral count |
-| `max_seats` | **no** (configurable) | seats are what teams pay for, and members already pay nothing; a seat bonus would turn referrals into free hiring |
+| `max_routers`, `max_notification_subscriptions`, `storage_mb` | **yes** (since 0057) | same kind; routers from $20, subscriptions from $50, 5 MB per $1 |
+| `max_api_tokens`, `max_brand_protections`, `max_seats` | **per-friends step** (+1 per 10 active, since 0059) | dear per unit ($1.50 / $1 / $1 at the first step), so never by rate; "+1 per N friends" is cheap (1.1–1.7 % at N = 10) and lets the API tokens, Brand protection and Members screens offer the invite. Seats were "no" before: they're what teams pay for. The product owner now wants every limit earnable, and one seat per 10 paying friends is far too slow to replace buying seats |
+| `custom_keys`, `qr_stats` | milestone (3 and 10 active referrals) | features, not amounts; on/off by active-referral count |
+| `link_passwords`, `custom_qr` | milestone at 10 (since 0059) | asked for at 1, but $2 for one $9 friend = 22 % alone; at 10 each costs 2.22 % |
+| `smart_routing`, `custom_qr_refs` | milestone, configurable, 0 | $3 / $1; no room left under 35 % with the rest on |
 | `max_owned_organizations` | **no** | per-user; more Free organizations is exactly the abuse we fight |
-| `max_qr_codes_per_link`, `max_urls_per_campaign` | no | per-item limits; "+1 per link" is confusing |
+| `max_qr_codes_per_link`, `max_urls_per_campaign` | no | per-item limits; "+1 per link" is confusing, and the grant layer adds to org-wide values only |
 | `stats_history_days`, `audit_days`, `max_visitor_period_days` | no | retention: revoking them would mean purging data |
-| `max_api_tokens`, `api_token_ttls`, `stats_level`, … | no | access levels, not capacity |
+| `stats_level`, `api_token_ttls`, … | no | access levels, not capacity; the grant layer has no "raise to at least" for levels (open question 11) |
 
 ## Referral records and invitation changes
 
@@ -471,7 +566,9 @@ Superadmin:
 - `GET /admin/referrals?status=&reason=&org=&q=&limit=&offset=` · `GET /admin/referrals/:id` ·
   `POST /admin/referrals/:id/approve` (review queue) · `POST /admin/referrals/:id/revoke` ·
   `POST /admin/referrals/:id/release-hold` (test payment provider only: end the hold now) ·
-  `POST /admin/referrals/run` (run the job now).
+  `POST /admin/referrals/run` (run the job now) ·
+  `POST /admin/referrals/resync` → `{organizations, changed, failed}`: apply the current formula to every
+  organization now (see *Re-sync all organizations*).
 - `GET /organizations/:id/grants` · `POST /organizations/:id/grants {feature, delta | flag, validUntil?,
   note?}` · `DELETE /organizations/:id/grants/:gid` — additive comps (referral grants end with their
   referral).
@@ -492,15 +589,23 @@ Superadmin:
   "bonus", not "Referral bonus", because `bonus` also contains superadmin comps.
 - **Superadmin → Referral bonus** (`/admin/referrals`): the formula editor (switch, cap, hold, max value %,
   rates per currency × feature entered per 1 unit, minimum and counted cap per currency, milestones,
-  ceiling) with the **live value check** (per currency: total % vs the limit in green/red, rate and
-  milestone shares, "at most $X per referral", examples, notes and problems); a **Referrals** tab (filters
-  incl. the review queue, Approve, Revoke, "End hold now (test)", "Run referral job now").
+  per-friends steps, the step bonus, ceiling) with the **live value check** (per currency: total % vs the
+  limit in green/red, rate, milestone, per-friends and step-bonus shares, "at most $X per referral", examples, notes and problems); a **Referrals** tab (filters
+  incl. the review queue, Approve, Revoke, "End hold now (test)", "Run referral job now", "Re-sync all
+  organizations"). After a successful save the editor says "Saved. Organizations get the new formula at
+  their next referral event." with a **Re-sync all now** button; both re-sync buttons ask for confirmation
+  and then show the result ("Re-synced 12 organizations, 3 changed").
 - **Superadmin → Organizations → 🎁 Grants**: an organization's grants (referral, milestone, comps), add a
   comp, end a comp.
 - **Which invitation is which**: the Referral bonus page says the friend gets their own account and organization (not
   a seat in yours) and links to Organizations for teammates; the Organizations invite form says it adds a teammate
   and, while the program is on, links to Referral bonus; the superadmin page links to the personal page.
-- Not built: a QR code for the referral link and a "need more links?" hint on limit errors.
+- **Usage meters and nudges** (`USAGE.md`): "2 of 5 campaigns" on every list that counts against the plan,
+  with Upgrade, "🎁 Get more free — invite a friend" and an always-visible hint line ("🎁 +1 API token for
+  every 10 paying friends"), only for what the formula rewards, the Plan
+  screen's Usage card and promo card, the composer and after-payment lines, and the invite option on limit
+  errors and locked features. The bonus icon 🎁 is one shared constant (`BONUS_ICON` / `<BonusIcon />`).
+- Not built: a QR code for the referral link.
 
 ## Notifications and audit
 
@@ -521,10 +626,10 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 |--------|-------|-----|
 | `referral.invited`, `referral.withdrawn`, `referral.link_rotated` | user | bonus org |
 | `referral.signed_up`, `referral.qualified`, `referral.not_eligible` | system `referral` | bonus org |
-| `referral.activated`, `referral.recomputed` (before/after deltas), `referral.waiting`, `referral.suspended`, `referral.resumed`, `referral.ended`, `referral.milestone_granted`, `referral.milestone_ended` | system `referral` | bonus org |
+| `referral.activated`, `referral.recomputed` (before/after deltas), `referral.waiting`, `referral.suspended`, `referral.resumed`, `referral.ended`, `referral.milestone_granted`, `referral.milestone_ended`, `referral.step_changed`, `referral.step_bonus_changed` (before/after, active count) | system `referral` | bonus org |
 | `referral.revoked`, `referral.approved` | system or superadmin | bonus org |
 | `grant.created`, `grant.ended` (manual) | superadmin | the org |
-| `referral_bonus.updated`, `settings.updated` (`referral.*`) | superadmin | platform |
+| `referral_bonus.updated`, `settings.updated` (`referral.*`), `referral.resync` (counts) | superadmin | platform |
 
 ## Edge cases
 
@@ -537,7 +642,7 @@ Audit (`docs/AUDIT.md`, `audit.Record` inside the same transaction as the change
 | **Referrer org changes plan** | grants add to the new base; unlimited stays unlimited (nothing is shown as bonus there). The formula doesn't depend on the referrer's plan. |
 | **Invitee upgrades / downgrades** a paid plan | the bonus is recomputed from the new price when it takes effect (an upgrade at once, a downgrade at renewal), up or down — still above `min_payment` or not (qualifying is checked once). To Free → suspended. |
 | **Cap reached** | `waiting`, activated first-in-first-out when a slot frees. |
-| **Cap lowered / config changed** (grandfathering) | grants are a snapshot per period: config edits apply to each referral at its **next recompute** (the invitee's next renewal or plan change) or activation; until then its grants keep their deltas. A lowered cap keeps the referrals already active (no slot is taken away); new ones wait. |
+| **Cap lowered / config changed** (grandfathering) | grants are a snapshot per period: config edits apply to each referral at its **next recompute** (the invitee's next renewal or plan change) or activation; until then its grants keep their deltas — unless a superadmin runs **Re-sync all organizations**. A lowered cap keeps the referrals already active (no slot is taken away); new ones wait. |
 | **Refund** of an invitee's payment | see *Refunds*: during the hold → `not_eligible: refunded`; after activation → `revoked: refunded`; partial → the bonus follows what is left. |
 | **Annual invitee** | qualifies and earns on the monthly equivalent (annual ÷ 12, floor); hold is still 30 days. |
 | **A discounted invitee** | the bonus follows what is actually charged (the quote's amount after discounts); a renewal fully covered by a promo recomputes to nothing. |
@@ -660,6 +765,16 @@ not built. 9 `existing_account` reason shown generically.
    accounts whose `email_norm` matches a live account, one Free org per `email_norm`, or only flag.
 7. **Two-sided reward**: a promo code for the invitee (needs promo codes, `BILLING.md` phase 4).
 8. **Affiliates** beyond the cap: cash / revenue share — a separate program.
-9. **The numbers** (rates, `maxCounted`, cap 10, hold 30 days, custom keys at 3) — to be reviewed with
-   final pricing; feature prices are still placeholders, and the value check follows them.
+9. **The numbers** (rates, `maxCounted`, cap 10, hold 30 days, custom keys at 3, everything else at 10)
+   — to be reviewed with final pricing; feature prices are still placeholders, and the value check follows
+   them. The product owner's low thresholds (password links / branded QR at 1, API token per 3, seat and
+   brand protection per 5) need a higher `max_value_percent` or lower prices (see *Default numbers*).
+12. **Formula edits and org-wide grants**: ~~re-synced only on each organization's next referral event~~ —
+    resolved: **Re-sync all organizations** (`POST /admin/referrals/resync`), offered right after saving the
+    formula. Open: run it automatically on save (today it's a deliberate second click, since limits may go
+    down).
+13. **Contests** — `REFERRAL_CONTESTS.md` (design only).
 10. **Unsubscribe / complaint handling** for platform invitation emails, with the production mail provider.
+11. **Levels as a bonus** (a stats level, a longer visitor period): would need a "raise to at least N" grant
+    (today grants add numbers or turn flags on) and a price per level in the value check; worth it if the
+    stats tease should also offer the invite.

@@ -11,6 +11,8 @@ import type { BillingCatalog, BillingPeriod, BillingPreview, Choices, FeatureInf
 import { fmtNum, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
 import { checkoutChoice, ensureOrg, perPeriod, statsLabel } from "../lib/plans";
+import { ComposerFreeLine } from "../components/ReferralPromo";
+import { useBonusContext } from "../lib/useUsage";
 
 const errMsg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
@@ -127,6 +129,7 @@ export default function PlanComposer() {
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState<BillingPreview | null>(null);
   const [busy, setBusy] = useState<null | "save" | "choose" | "pay">(null);
+  const bonus = useBonusContext(); // the referral terms: what a friend could give for free
 
   // the catalog (currencies, the annual discount, the provider)
   useEffect(() => {
@@ -336,6 +339,7 @@ export default function PlanComposer() {
             {quote && quote.period === "year" && quote.listMinor < quote.monthlyMinor * 12 && (
               <div className="plan-price-note">{t("instead of {price}", { price: formatMoney(quote.monthlyMinor * 12, quote.currency) })}</div>
             )}
+            <ComposerFreeLine terms={bonus.terms} features={offered.map((f) => f.feature)} />
 
             {cheaper.length > 0 && (
               <div className="composer-cheaper">

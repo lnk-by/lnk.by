@@ -21,6 +21,9 @@ import { useSession } from "../lib/useSession";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { useEscape } from "../lib/useEscape";
 import { fmtDateTime, t } from "../lib/i18n";
+import { FullActions, UsageMeter } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 // Settings → Notifications: webhooks and chat messages (Slack, Teams, Telegram, Discord) on events of the
 // active organization. Members see them and their delivery logs; admins manage them. docs/NOTIFICATIONS.md.
@@ -144,6 +147,12 @@ export default function Notifications() {
 
   const limit = data?.limit ?? 0;
   const atLimit = data !== null && limit >= 0 && data.used >= limit;
+  const meters = useUsage();
+  const reloadMeters = meters.reload;
+  const usedNow = data?.used;
+  useEffect(() => {
+    if (usedNow !== undefined) reloadMeters();
+  }, [usedNow, reloadMeters]);
   const autoDisabled = data?.subscriptions.filter((s) => s.status === "disabled" && s.disabledReason) ?? [];
 
   async function remove(s: NotificationSubscription) {
@@ -217,15 +226,21 @@ export default function Notifications() {
           <div className="sub">{t("Get a message in Slack, Teams, Telegram or Discord, or call your own webhook, when something happens.")}</div>
         </div>
         <div className="head-actions">
-          {data && <span className="muted">{limit < 0 ? t("{count} notifications", { count: data.used }) : t("{used} of {max}", { used: data.used, max: limit })}</span>}
-          {isAdmin && <button className="btn btn-primary" disabled={!data || atLimit} onClick={() => setEditing("new")}>{t("+ New notification")}</button>}
+          {data && !meters.usage && <span className="muted">{limit < 0 ? t("{count} notifications", { count: data.used }) : t("{used} of {max}", { used: data.used, max: limit })}</span>}
+          {isAdmin && (data && atLimit ? (
+            <FullActions field="maxNotificationSubscriptions" state={meters} />
+          ) : (
+            <button className="btn btn-primary" disabled={!data} onClick={() => setEditing("new")}>{t("+ New notification")}</button>
+          ))}
         </div>
       </div>
+      <UsageMeter field="maxNotificationSubscriptions" state={meters} />
 
       {error && <div className="err">{error}</div>}
+      <LimitNudge error={error} />
       {data && atLimit && isAdmin && (
         <div className="sched-hint" style={{ marginBottom: 12 }}>
-          {limit === 0 ? t("Notifications aren't included in your plan.") : t("Your plan's limit is reached: delete a notification or upgrade the plan.")} <Link to="/plan">{t("See plans")}</Link>
+          {limit === 0 ? t("Notifications aren't included in your plan.") : t("Your plan's limit is reached: delete a notification or upgrade the plan.")}
         </div>
       )}
       {autoDisabled.map((s) => (

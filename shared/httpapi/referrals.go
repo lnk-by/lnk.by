@@ -192,6 +192,13 @@ func registerReferralRoutes(router *gin.Engine) {
 			respond(c, http.StatusOK, gin.H{"changed": n}, err)
 		}
 	})
+	// apply the current formula to every organization now (instead of at its next referral event)
+	router.POST("/admin/referrals/resync", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			res, err := referral.Resync(c.Request.Context(), time.Now())
+			respond(c, http.StatusOK, res, err)
+		}
+	})
 	router.GET("/organizations/:id/grants", func(c *gin.Context) {
 		if org, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
 			gs, err := referral.ListGrants(c.Request.Context(), org)

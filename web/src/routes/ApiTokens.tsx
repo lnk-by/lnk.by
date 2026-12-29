@@ -7,6 +7,9 @@ import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { APIToken, APITokenList } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
+import { FullActions, RewardHintLine, UsageMeter } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
@@ -33,6 +36,8 @@ export default function ApiTokens() {
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<(APIToken & { token: string }) | null>(null);
   const [copied, setCopied] = useState(false);
+  const meters = useUsage();
+  const reloadMeters = meters.reload;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -67,6 +72,7 @@ export default function ApiTokens() {
       setCopied(false);
       setName("");
       setData((d) => (d ? { ...d, used: d.used + 1, tokens: [tok, ...d.tokens] } : d));
+      reloadMeters();
     } catch (e) {
       setError(msg(e, t("Couldn't create the token.")));
     } finally {
@@ -87,6 +93,7 @@ export default function ApiTokens() {
       await api.deleteAPIToken(tok.id);
       setData((d) => (d ? { ...d, used: Math.max(0, d.used - 1), tokens: d.tokens.filter((x) => x.id !== tok.id) } : d));
       if (created?.id === tok.id) setCreated(null);
+      reloadMeters();
     } catch (e) {
       setError(msg(e, t("Couldn't revoke the token.")));
     }
@@ -122,19 +129,25 @@ export default function ApiTokens() {
             <a href={`${apiBase()}/docs`} target="_blank" rel="noreferrer">{t("API reference")}</a>
           </div>
         </div>
-        {data && (
+        {data && !meters.usage && (
           <span className="muted">
             {limit < 0 ? t("{count} tokens", { count: data.used }) : t("{used} of {max}", { used: data.used, max: limit })}
           </span>
         )}
       </div>
+      {!noApi && <UsageMeter field="maxApiTokens" state={meters} />}
 
       {error && <div className="err">{error}</div>}
+      <LimitNudge error={error} />
 
       {noApi ? (
         <div className="card">
           <div className="empty">
             {t("API access isn't included in your plan.")} <Link to="/plan">{t("See plans")}</Link>
+            <div className="limit-nudge" style={{ justifyContent: "center", marginTop: 10 }}>
+              <FullActions field="maxApiTokens" state={meters} />
+            </div>
+            <RewardHintLine field="maxApiTokens" terms={meters.terms} isAdmin={!!meters.usage?.isAdmin} />
           </div>
         </div>
       ) : (
@@ -147,9 +160,13 @@ export default function ApiTokens() {
             <select className="filter-select" value={lifetime || (data?.lifetimes[0] ?? "")} disabled={atLimit} onChange={(e) => setLifetime(e.target.value)} aria-label={t("Expires")}>
               {(data?.lifetimes ?? []).map((l) => <option key={l} value={l}>{lifetimeLabel(l)}</option>)}
             </select>
-            <button className="btn btn-primary" disabled={busy || atLimit || !name.trim()}>
-              {busy ? <span className="spinner" /> : t("Create token")}
-            </button>
+            {atLimit ? (
+              <FullActions field="maxApiTokens" state={meters} />
+            ) : (
+              <button className="btn btn-primary" disabled={busy || !name.trim()}>
+                {busy ? <span className="spinner" /> : t("Create token")}
+              </button>
+            )}
           </div>
           {atLimit && <div className="sched-hint">{t("Your plan's limit is reached: revoke a token or upgrade the plan.")}</div>}
         </form>

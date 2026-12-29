@@ -1,13 +1,14 @@
 // Superadmin: every referral, with filters (status, reason incl. the review queue, email search,
 // organization id), paging and the actions — approve a held referral waiting for review, revoke, end a
-// hold now (test payment provider only) — plus running the referral job on demand.
+// hold now (test payment provider only) — plus running the referral job on demand and re-syncing every
+// organization with the current formula.
 import { useEffect, useMemo, useState } from "react";
 import { api, ApiError } from "../api/client";
 import type { Referral, ReferralStatus } from "../api/types";
 import { useConfirm } from "./Confirm";
 import { deltaList } from "../lib/bonus";
 import { fmtDate, t } from "../lib/i18n";
-import { REFERRAL_REASONS, REFERRAL_STATUSES, referralStatusName, referralStatusPill, referralStatusText } from "../lib/referralText";
+import { REFERRAL_REASONS, REFERRAL_STATUSES, referralStatusName, referralStatusPill, referralStatusText, resyncConfirm, resyncResultText } from "../lib/referralText";
 
 const PAGE = 50;
 const OVER: ReferralStatus[] = ["ended", "not_eligible", "revoked", "expired", "canceled"];
@@ -98,6 +99,21 @@ export default function ReferralAdminList() {
     }
   }
 
+  async function resyncAll() {
+    if (!(await confirm(resyncConfirm()))) return;
+    setBusy("resync");
+    setError(null);
+    setNotice(null);
+    try {
+      setNotice(resyncResultText(await api.resyncReferrals()));
+      setReload((n) => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const set = (k: keyof typeof filters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
   const total = page?.total ?? 0;
   const cols = 8;
@@ -119,6 +135,9 @@ export default function ReferralAdminList() {
         </div>
         <button className="btn btn-sm btn-ghost" disabled={busy === "job"} onClick={() => void runJob()} title={t("Ends due holds, fills free slots, resumes and expires — what the scheduled job does")}>
           {busy === "job" ? <span className="spinner" /> : "▶"} {t("Run referral job now")}
+        </button>
+        <button className="btn btn-sm btn-ghost" disabled={busy === "resync"} onClick={() => void resyncAll()} title={t("Applies the current bonus formula to every organization now, instead of at its next referral event")}>
+          {busy === "resync" ? <span className="spinner" /> : "↻"} {t("Re-sync all organizations")}
         </button>
       </div>
       {badOrg && <div className="err" style={{ margin: "0 16px 12px" }}>{t("The organization filter needs an organization id.")}</div>}

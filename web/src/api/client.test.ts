@@ -125,3 +125,33 @@ describe("statsTotals", () => {
     expect(await api.statsTotals()).toEqual({ totals: {}, limits: {} });
   });
 });
+
+describe("resyncReferrals", () => {
+  it("POSTs the re-sync and returns its counts", async () => {
+    const calls: { url: string; method?: string }[] = [];
+    const body = { organizations: 12, changed: 3, failed: 0 };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+      calls.push({ url, method: init.method });
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    expect(await api.resyncReferrals()).toEqual(body);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toMatch(/\/admin\/referrals\/resync$/);
+    expect(calls[0].method).toBe("POST");
+  });
+});
+
+describe("orgUsage", () => {
+  it("asks for the organization's usage, with the campaign when given", async () => {
+    const urls: string[] = [];
+    const body = { orgId: "o1", meters: { maxCampaigns: { used: 2, plan: 5, bonus: 0, limit: 5 } }, nudgeThresholdPct: 0, isAdmin: true };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      return new Response(JSON.stringify(body), { status: 200 });
+    }));
+    expect(await api.orgUsage("o1")).toEqual(body);
+    await api.orgUsage("o1", "c 1");
+    expect(urls[0]).toMatch(/\/organizations\/o1\/usage$/);
+    expect(urls[1]).toMatch(/\/organizations\/o1\/usage\?campaign=c%201$/);
+  });
+});

@@ -327,6 +327,39 @@ export interface Entitlements {
 }
 
 // An organization's storage use and its plan's upload limits (GET /organizations/:id/storage).
+/** One countable limit (GET /organizations/:id/usage, docs/USAGE.md). limit = plan + bonus; -1 = unlimited. */
+export interface UsageMeter {
+  used: number;
+  plan: number;
+  bonus: number;
+  limit: number;
+  /** storageMb only: the exact stored size (used is MB, rounded up) */
+  usedBytes?: number;
+}
+
+/** The fields usage meters are reported for (entitlement field names). */
+export type UsageField =
+  | "maxShortURLs"
+  | "maxCampaigns"
+  | "maxLandingPages"
+  | "maxRouters"
+  | "maxApiTokens"
+  | "maxSeats"
+  | "maxNotificationSubscriptions"
+  | "maxBrandProtections"
+  | "storageMb";
+
+export interface OrgUsage {
+  orgId: string;
+  meters: Partial<Record<UsageField, UsageMeter>>;
+  /** links in the ?campaign= campaign against maxUrlsPerCampaign */
+  campaign?: UsageMeter;
+  /** the meters show Upgrade / Invite a friend from this share used; 0 = always */
+  nudgeThresholdPct: number;
+  /** the caller administers the organization (may upgrade and earn the bonus) */
+  isAdmin: boolean;
+}
+
 export interface StorageUsage {
   usedBytes: number;
   storageMb: number; // -1 = unlimited
@@ -1162,11 +1195,24 @@ export interface ReferralTerms {
   maxCounted: Record<string, number> | null;
   minPayment: Record<string, number> | null;
   milestones: Record<string, number>;
+  /** field -> +1 for every N active referrals (API tokens, brand protections, seats) */
+  perReferrals?: Record<string, number>;
+  /** +percent on the rate-based bonus for every `every` active referrals; every 0 = off */
+  stepBonus?: ReferralStepBonus;
   resumeDays: number;
   active: number;
   waiting: number;
   bonus: Record<string, number>;
   flags: string[];
+  /** the step bonus reached now, in % (already included in bonus) */
+  boostPercent?: number;
+}
+
+/** The step bonus ("on the house"); maxSteps 0 = no limit of its own (the cap of friends bounds it). */
+export interface ReferralStepBonus {
+  every: number;
+  percent: number;
+  maxSteps: number;
 }
 
 export interface ReferralLink {
@@ -1184,6 +1230,8 @@ export interface ReferralConfig {
   rates: Record<string, Record<string, number>>; // currency -> column -> units per 100 major units
   maxCounted: Record<string, number>; // currency -> minor units of monthly payment counted at most
   milestones: Record<string, number>; // column -> active referrals needed
+  perReferrals: Record<string, number>; // column -> +1 for every N active referrals
+  stepBonus: ReferralStepBonus;
   ceiling: Record<string, number>; // column -> the most referral bonus an organization may have
 }
 
@@ -1205,14 +1253,25 @@ export interface ReferralCurrencyValue {
   maxCountedMinor: number | null;
   features: { feature: string; ratePer100: number; unitMinor: number; percent: number; priced: boolean }[] | null;
   milestones: { feature: string; at: number; priceMinor: number; percent: number; priced: boolean }[] | null;
+  steps?: { feature: string; every: number; unitMinor: number; percent: number; priced: boolean }[] | null;
   ratePercent: number;
   milestonePercent: number;
+  stepPercent?: number;
+  boostSteps?: number;
+  boostPercent?: number;
   totalPercent: number;
   maxValueMinor: number | null;
   examples: { monthlyMinor: number; deltas: Record<string, number> | null; valueMinor: number }[] | null;
   ok: boolean;
   problems: string[] | null;
   notes: string[] | null;
+}
+
+/** POST /admin/referrals/resync: organizations looked at, those whose grants changed, those that failed. */
+export interface ReferralResyncResult {
+  organizations: number;
+  changed: number;
+  failed: number;
 }
 
 export interface ReferralEvaluation {
@@ -1239,7 +1298,7 @@ export interface Grant {
   field: string; // entitlement field name
   delta: number | null;
   flag: boolean | null;
-  sourceKind: "referral" | "referral_milestone" | "superadmin";
+  sourceKind: "referral" | "referral_milestone" | "referral_step" | "referral_boost" | "superadmin";
   sourceId: string | null;
   status: "active" | "suspended" | "ended" | "revoked";
   validUntil: string | null;

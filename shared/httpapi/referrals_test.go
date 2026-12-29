@@ -55,7 +55,7 @@ func enableReferrals(t *testing.T, root string, over map[string]any, extra ...ma
 	status, body := do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(over), "settings": set})
 	require.Equal(t, http.StatusOK, status, body)
 	return func() {
-		status, _ := do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(nil), "settings": map[string]any{"enabled": false, "maxValuePercent": 25}})
+		status, _ := do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(nil), "settings": map[string]any{"enabled": false, "maxValuePercent": 35}})
 		assert.Equal(t, http.StatusOK, status)
 	}
 }
@@ -257,6 +257,68 @@ func TestReferralCapAndMilestone(t *testing.T) {
 	})
 }
 
+// Per-referral steps (+1 API token for every 2 active referrals) and the step bonus (+50 % on the rate-based
+// bonus for every 2) follow the count of active referrals: granted at activation, gone when one stops paying.
+func TestReferralStepsAndStepBonus(t *testing.T) {
+	testdb.WithTables(t, referralTables, func() {
+		root := login(t, "root@test.io")
+		defer enableReferrals(t, root, map[string]any{"maxReferrals": 2, "milestones": map[string]int{},
+			"perReferrals": map[string]int{"max_api_tokens": 2}, "stepBonus": map[string]int{"every": 2, "percent": 50}},
+			map[string]any{"maxValuePercent": 100})()
+		alice := login(t, "alice@steps.test")
+		orgA := createOrg(t, alice, "Steps Co")
+		_, link := do(t, http.MethodGet, "/me/referral-link", alice, orgA, nil)
+		code := link["code"].(string)
+
+		status, terms := do(t, http.MethodGet, "/referral-bonus", alice, orgA, nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, map[string]any{"maxApiTokens": float64(2)}, terms["perReferrals"])
+		assert.Equal(t, map[string]any{"every": float64(2), "percent": float64(50), "maxSteps": float64(0)}, terms["stepBonus"])
+
+		ids, orgs, tokens := []string{}, []string{}, []string{}
+		for _, email := range []string{"one@steps2.test", "two@steps3.test"} {
+			tok := login(t, email)
+			org := createOrg(t, tok, email)
+			status, cl := do(t, http.MethodPost, "/referrals/claim", tok, "", map[string]string{"ref": code})
+			require.Equal(t, http.StatusOK, status)
+			ids = append(ids, cl["referral"].(map[string]any)["id"].(string))
+			buy(t, tok, org, 1, "month")
+			orgs, tokens = append(orgs, org), append(tokens, tok)
+		}
+		// one active referral: its own bonus only
+		status, _ = do(t, http.MethodPost, "/admin/referrals/"+ids[0]+"/release-hold", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		ent := limits(t, alice, orgA)
+		assert.Equal(t, float64(25+90), ent["maxShortURLs"])
+		assert.Equal(t, float64(0), ent["maxApiTokens"])
+
+		// two: +1 API token, and +50 % on the 180 links the two earn
+		status, _ = do(t, http.MethodPost, "/admin/referrals/"+ids[1]+"/release-hold", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		ent = limits(t, alice, orgA)
+		assert.Equal(t, float64(25+180+90), ent["maxShortURLs"])
+		assert.Equal(t, float64(1), ent["maxApiTokens"])
+		_, terms = do(t, http.MethodGet, "/referral-bonus", alice, orgA, nil)
+		assert.Equal(t, float64(50), terms["boostPercent"])
+		assert.Equal(t, float64(270), terms["bonus"].(map[string]any)["maxShortURLs"])
+		assert.Equal(t, float64(1), terms["bonus"].(map[string]any)["maxApiTokens"])
+
+		// the first stops paying → back under the step: the token and the step bonus end
+		status, _ = do(t, http.MethodPost, "/billing/subscription/cancel", tokens[0], orgs[0], nil)
+		require.Equal(t, http.StatusOK, status)
+		status, _ = do(t, http.MethodPost, "/billing/fake/renew/"+orgs[0], root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		ent = limits(t, alice, orgA)
+		assert.Equal(t, float64(25+90), ent["maxShortURLs"])
+		assert.Equal(t, float64(0), ent["maxApiTokens"])
+
+		// a revoke works the same way: nothing left
+		status, _ = do(t, http.MethodPost, "/admin/referrals/"+ids[1]+"/revoke", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, float64(25), limits(t, alice, orgA)["maxShortURLs"])
+	})
+}
+
 func TestReferralAbuseChecks(t *testing.T) {
 	testdb.WithTables(t, referralTables, func() {
 		root := login(t, "root@test.io")
@@ -362,5 +424,56 @@ func TestReferralConfigEditorAndGrants(t *testing.T) {
 		status, gs := doList(t, http.MethodGet, "/organizations/"+orgA+"/grants", root)
 		require.Equal(t, http.StatusOK, status)
 		assert.Len(t, gs, 2)
+	})
+}
+
+// A saved formula reaches organizations at their next referral event — or at once with the re-sync: the
+// rate-based bonus is recomputed from the current payment and the steps follow; a second run changes nothing.
+func TestReferralResync(t *testing.T) {
+	testdb.WithTables(t, referralTables, func() {
+		root := login(t, "root@test.io")
+		defer enableReferrals(t, root, nil, map[string]any{"maxValuePercent": 100})()
+		alice := login(t, "alice@resync.test")
+		orgA := createOrg(t, alice, "Resync Co")
+		_, link := do(t, http.MethodGet, "/me/referral-link", alice, orgA, nil)
+		bob := login(t, "bob@resync2.test")
+		orgB := createOrg(t, bob, "Bob Co")
+		status, cl := do(t, http.MethodPost, "/referrals/claim", bob, "", map[string]string{"ref": link["code"].(string)})
+		require.Equal(t, http.StatusOK, status)
+		buy(t, bob, orgB, 1, "month")
+		status, _ = do(t, http.MethodPost, "/admin/referrals/"+cl["referral"].(map[string]any)["id"].(string)+"/release-hold", root, "", nil)
+		require.Equal(t, http.StatusOK, status)
+		ent := limits(t, alice, orgA)
+		require.Equal(t, float64(25+90), ent["maxShortURLs"])
+		require.Equal(t, float64(0), ent["maxApiTokens"])
+
+		// only a superadmin may re-sync
+		status, _ = do(t, http.MethodPost, "/admin/referrals/resync", alice, "", nil)
+		assert.Equal(t, http.StatusForbidden, status)
+
+		// nothing changed yet: a re-sync looks at alice's organization and changes nothing
+		status, res := do(t, http.MethodPost, "/admin/referrals/resync", root, "", nil)
+		require.Equal(t, http.StatusOK, status, res)
+		assert.Equal(t, map[string]any{"organizations": float64(1), "changed": float64(0), "failed": float64(0)}, res)
+
+		// a new formula: double rates, +1 API token per active referral — organizations keep the old grants
+		status, body := do(t, http.MethodPut, "/admin/referral-bonus", root, "", map[string]any{"config": referralConfig(map[string]any{
+			"rates":        map[string]any{"USD": map[string]int{"max_short_urls": 2000, "max_landing_pages": 50, "max_campaigns": 10}},
+			"perReferrals": map[string]int{"max_api_tokens": 1}})})
+		require.Equal(t, http.StatusOK, status, body)
+		assert.Equal(t, float64(25+90), limits(t, alice, orgA)["maxShortURLs"])
+
+		status, res = do(t, http.MethodPost, "/admin/referrals/resync", root, "", nil)
+		require.Equal(t, http.StatusOK, status, res)
+		assert.Equal(t, map[string]any{"organizations": float64(1), "changed": float64(1), "failed": float64(0)}, res)
+		ent = limits(t, alice, orgA)
+		assert.Equal(t, float64(25+180), ent["maxShortURLs"])
+		assert.Equal(t, float64(1), ent["maxApiTokens"])
+
+		// idempotent
+		status, res = do(t, http.MethodPost, "/admin/referrals/resync", root, "", nil)
+		require.Equal(t, http.StatusOK, status, res)
+		assert.Equal(t, float64(0), res["changed"])
+		assert.Equal(t, float64(25+180), limits(t, alice, orgA)["maxShortURLs"])
 	})
 }

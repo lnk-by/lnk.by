@@ -6,6 +6,9 @@ import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { ProtectedEntry, ProtectionKind } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
+import { FullActions, UsageMeter, meterFull } from "../components/UsageMeter";
+import { LimitNudge } from "../components/LimitNudge";
+import { useUsage } from "../lib/useUsage";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
@@ -27,6 +30,8 @@ export default function BrandProtection() {
   const [kind, setKind] = useState<ProtectionKind>("domain");
   const [value, setValue] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const meters = useUsage();
+  const reloadMeters = meters.reload;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,6 +61,7 @@ export default function BrandProtection() {
       const entry = await api.requestProtection(kind, v);
       setList((p) => [entry, ...p]);
       setValue("");
+      reloadMeters();
     } catch (e) {
       setError(msg(e, t("Couldn't submit the request.")));
     } finally {
@@ -75,6 +81,7 @@ export default function BrandProtection() {
     try {
       await api.deleteProtection(id);
       setList((p) => p.filter((x) => x.id !== id));
+      reloadMeters();
     } catch (e) {
       setError(msg(e, t("Couldn't withdraw the request.")));
     }
@@ -101,7 +108,9 @@ export default function BrandProtection() {
         </div>
       </div>
 
+      <UsageMeter field="maxBrandProtections" state={meters} />
       {error && <div className="err">{error}</div>}
+      <LimitNudge error={error} />
 
       <form className="card create" onSubmit={submit}>
         <div className="create-row">
@@ -119,9 +128,13 @@ export default function BrandProtection() {
               onChange={(e) => setValue(e.target.value)}
             />
           </label>
-          <button className="btn btn-primary" disabled={submitting}>
-            {submitting ? <span className="spinner" /> : t("Request")}
-          </button>
+          {meterFull(meters, "maxBrandProtections") ? (
+            <FullActions field="maxBrandProtections" state={meters} />
+          ) : (
+            <button className="btn btn-primary" disabled={submitting}>
+              {submitting ? <span className="spinner" /> : t("Request")}
+            </button>
+          )}
         </div>
         <div className="sched-hint">
           {kind === "domain"

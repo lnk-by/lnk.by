@@ -1,6 +1,6 @@
 // Display text for referral records (docs/REFERRALS.md, "Referral statuses"). Functions, not constants:
 // the labels are translated in the current UI language.
-import type { Referral, ReferralStatus, ReferralTerms } from "../api/types";
+import type { Referral, ReferralResyncResult, ReferralStatus, ReferralTerms } from "../api/types";
 import { deltaList, featureCount, featureName } from "./bonus";
 import { fmtDate, fmtNum, t } from "./i18n";
 import { currencyDigits, formatMoney } from "./money";
@@ -119,6 +119,25 @@ export function termsSentences(terms: ReferralTerms): string[] {
   out.push(t("The bonus starts {count} days after their first payment and lasts while they pay.", { count: terms.holdDays }));
   const ms = Object.entries(terms.milestones).filter(([, n]) => n > 0).sort((a, b) => a[1] - b[1]);
   for (const [f, n] of ms) out.push(t("With {count} active friends: {feature}.", { count: n, feature: featureName(f) }));
+  out.push(...stepSentences(terms));
+  return out;
+}
+
+/** "+1 API token for every 3 paying friends." per per-referral step, and the step bonus. */
+export function stepSentences(terms: Pick<ReferralTerms, "perReferrals" | "stepBonus">): string[] {
+  const out: string[] = [];
+  const steps = Object.entries(terms.perReferrals ?? {}).filter(([, n]) => n > 0).sort((a, b) => a[1] - b[1]);
+  for (const [f, n] of steps) {
+    out.push(n === 1
+      ? t("+{amount} for each paying friend.", { amount: featureCount(f, 1) })
+      : t("+{amount} for every {every} paying friends.", { amount: featureCount(f, 1), every: n }));
+  }
+  const b = terms.stepBonus;
+  if (b && b.every > 0 && b.percent > 0) {
+    let line = t("Every {every} paying friends: +{percent}% on your whole bonus, on the house (on the capacity their payments earn).", { every: b.every, percent: b.percent });
+    if (b.maxSteps > 0) line += " " + t("Up to +{percent}%.", { percent: b.maxSteps * b.percent });
+    out.push(line);
+  }
   return out;
 }
 
@@ -128,5 +147,23 @@ export function standingText(terms: ReferralTerms): string {
   const b = deltaList(terms.bonus);
   if (b) parts.push(b);
   for (const f of terms.flags ?? []) parts.push(featureName(f));
+  if ((terms.boostPercent ?? 0) > 0) parts.push(t("step bonus +{percent}% included", { percent: terms.boostPercent ?? 0 }));
   return parts.join(" · ");
+}
+
+/** The outcome of "Re-sync all organizations" in one line ("Re-synced 12 organizations, 3 changed."). */
+export function resyncResultText(r: ReferralResyncResult): string {
+  let s = t("Re-synced {count} organizations, {changed} changed.", { count: r.organizations, changed: r.changed });
+  if (r.failed > 0) s += " " + t("{count} failed — see the server log.", { count: r.failed });
+  return s;
+}
+
+/** The confirm dialog before "Re-sync all organizations". */
+export function resyncConfirm() {
+  return {
+    title: t("Re-sync all organizations?"),
+    body: t("Every organization's referral bonus is recomputed with the current formula now — rate-based bonuses from each referral's current payment, milestones, steps and the step bonus. Limits may go up or down."),
+    confirmLabel: t("Re-sync"),
+    cancelLabel: t("Cancel"),
+  };
 }

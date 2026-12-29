@@ -1,5 +1,6 @@
 // Superadmin: the Referral bonus formula (docs/REFERRALS.md, "Referral bonus configuration") — rates per
-// currency and feature, the per-referral cap, slots, hold, milestones, the ceiling and the program settings —
+// currency and feature, the per-referral cap, slots, hold, milestones, per-friends steps, the step bonus,
+// the ceiling and the program settings —
 // with the server's live value check (POST /admin/referral-bonus/check) as you type.
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../api/client";
@@ -7,7 +8,8 @@ import type { ReferralConfig, ReferralCurrencyValue, ReferralEvaluation, Referra
 import { deltaList, featureName, MILESTONE_FEATURES, RATE_FEATURES } from "../lib/bonus";
 import { fmtNum, t } from "../lib/i18n";
 import { currencyDigits, formatMoney } from "../lib/money";
-import { oneUnit } from "../lib/referralText";
+import { oneUnit, resyncConfirm, resyncResultText } from "../lib/referralText";
+import { useConfirm } from "./Confirm";
 
 // A number field that lets you type freely ("0.", "") and reports a number, or null when empty.
 function NumInput({ value, onChange, step = "1", min = 0, width = 90, label }: {
@@ -53,7 +55,10 @@ const toMajor = (minor: number | undefined, cur: string) => (minor === undefined
 const toMinor = (major: number | null, cur: string) => (major === null ? null : Math.round(major * 10 ** currencyDigits(cur)));
 
 function normalize(c: ReferralConfig): ReferralConfig {
-  return { ...c, rates: c.rates ?? {}, maxCounted: c.maxCounted ?? {}, milestones: c.milestones ?? {}, ceiling: c.ceiling ?? {} };
+  return {
+    ...c, rates: c.rates ?? {}, maxCounted: c.maxCounted ?? {}, milestones: c.milestones ?? {}, perReferrals: c.perReferrals ?? {},
+    stepBonus: c.stepBonus ?? { every: 0, percent: 0, maxSteps: 0 }, ceiling: c.ceiling ?? {},
+  };
 }
 
 function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }) {
@@ -72,6 +77,10 @@ function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }
       {v.earns && (
         <div className="muted" style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13, marginTop: 6 }}>
           <span>{t("Rates {rate}% + milestones {milestones}%", { rate: pct(v.ratePercent), milestones: pct(v.milestonePercent) })}</span>
+          {(v.stepPercent ?? 0) > 0 && <span>{t("+ per-friends steps {steps}%", { steps: pct(v.stepPercent ?? 0) })}</span>}
+          {(v.boostPercent ?? 0) > 0 && (
+            <span>{t("+ step bonus {boost}% (at most {steps} steps, a full organization)", { boost: pct(v.boostPercent ?? 0), steps: v.boostSteps ?? 0 })}</span>
+          )}
           {v.maxValueMinor !== null && <span>{t("At most {amount} per referral a month", { amount: formatMoney(v.maxValueMinor, v.currency) })}</span>}
           {v.minPaymentMinor !== null && <span>{t("Qualifies from {amount} a month", { amount: formatMoney(v.minPaymentMinor, v.currency) })}</span>}
           {v.maxCountedMinor !== null && <span>{t("Counted up to {amount} a month", { amount: formatMoney(v.maxCountedMinor, v.currency) })}</span>}
@@ -104,6 +113,7 @@ function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }
 }
 
 export default function ReferralBonusEditor() {
+  const confirm = useConfirm();
   const [cfg, setCfg] = useState<ReferralConfig | null>(null);
   const [st, setSt] = useState<ReferralSettings | null>(null);
   const [currencies, setCurrencies] = useState<string[]>([]);
@@ -114,11 +124,13 @@ export default function ReferralBonusEditor() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [offerResync, setOfferResync] = useState(false);
+  const [resyncing, setResyncing] = useState(false);
   const seq = useRef(0);
 
   function adopt(e: ReferralEvaluation) {
     const c = normalize(e.config);
-    const s: ReferralSettings = { enabled: !!e.settings?.enabled, minPayment: e.settings?.minPayment ?? {}, maxValuePercent: e.settings?.maxValuePercent ?? 25 };
+    const s: ReferralSettings = { enabled: !!e.settings?.enabled, minPayment: e.settings?.minPayment ?? {}, maxValuePercent: e.settings?.maxValuePercent ?? 35 };
     setCfg(c);
     setSt(s);
     const cs = new Set([...Object.keys(c.rates), ...Object.keys(c.maxCounted), ...Object.keys(s.minPayment)]);
@@ -156,11 +168,13 @@ export default function ReferralBonusEditor() {
     setCfg((c) => (c ? f(c) : c));
     setDirty(true);
     setNotice(null);
+    setOfferResync(false);
   };
   const editSt = (f: (s: ReferralSettings) => ReferralSettings) => {
     setSt((s) => (s ? f(s) : s));
     setDirty(true);
     setNotice(null);
+    setOfferResync(false);
   };
   const setRate = (cur: string, feat: string, perOne: number | null) =>
     edit((c) => {
@@ -186,12 +200,14 @@ export default function ReferralBonusEditor() {
     setSaving(true);
     setError(null);
     setNotice(null);
+    setOfferResync(false);
     try {
       const r = await api.saveReferralBonus({ config: cfg, settings: st });
       seq.current++; // a pending check is now stale
       setEv(r);
       setDirty(false);
-      setNotice(t("Saved."));
+      setNotice(t("Saved. Organizations get the new formula at their next referral event."));
+      setOfferResync(true);
     } catch (e) {
       const data = e instanceof ApiError ? (e.data as { evaluation?: ReferralEvaluation } | undefined) : undefined;
       if (data?.evaluation) setEv(data.evaluation);
@@ -201,11 +217,34 @@ export default function ReferralBonusEditor() {
     }
   }
 
+  async function resyncAll() {
+    if (!(await confirm(resyncConfirm()))) return;
+    setResyncing(true);
+    setError(null);
+    try {
+      setNotice(resyncResultText(await api.resyncReferrals()));
+      setOfferResync(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setResyncing(false);
+    }
+  }
+
   const limit = st.maxValuePercent;
   return (
     <div style={{ display: "grid", gap: 16 }}>
       {error && <div className="err" style={{ margin: 0 }}>{error}</div>}
-      {notice && <div className="ok-note" style={{ margin: 0 }}>{notice}</div>}
+      {notice && (
+        <div className="ok-note" style={{ margin: 0, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span>{notice}</span>
+          {offerResync && (
+            <button className="btn btn-sm btn-ghost" disabled={resyncing} onClick={() => void resyncAll()}>
+              {resyncing && <span className="spinner" />} {t("Re-sync all now")}
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="card pad" style={{ display: "grid", gap: 10 }}>
         <div className="chart-head"><h2>{t("Program")}</h2></div>
@@ -299,6 +338,34 @@ export default function ReferralBonusEditor() {
               <NumInput value={cfg.milestones[f] ?? 0} onChange={(v) => edit((c) => ({ ...c, milestones: withKey(c.milestones, f, v && v > 0 ? Math.round(v) : null) }))} />
             </label>
           ))}
+        </div>
+        <div>
+          <div className="chart-head"><h2>{t("Per friends")}</h2></div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{t("+1 for every this many active referrals (for features too dear to grant per payment); 0 = off.")}</div>
+          {RATE_FEATURES.map((f) => (
+            <label key={f} className="field-row" style={{ marginBottom: 6 }}>
+              <span>{featureName(f)}</span>
+              <NumInput value={cfg.perReferrals[f] ?? 0} onChange={(v) => edit((c) => ({ ...c, perReferrals: withKey(c.perReferrals, f, v && v > 0 ? Math.round(v) : null) }))} />
+            </label>
+          ))}
+        </div>
+        <div>
+          <div className="chart-head"><h2>{t("Step bonus")}</h2></div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>
+            {t("On the house: the organization's per-payment bonus grows by this percent for every N active referrals. Milestones and per-friends steps are not boosted. Every 0 = off.")}
+          </div>
+          <label className="field-row" style={{ marginBottom: 6 }}>
+            <span>{t("Every N active referrals")}</span>
+            <NumInput value={cfg.stepBonus.every} onChange={(v) => edit((c) => ({ ...c, stepBonus: { ...c.stepBonus, every: Math.max(0, Math.round(v ?? 0)) } }))} />
+          </label>
+          <label className="field-row" style={{ marginBottom: 6 }}>
+            <span>{t("Percent per step")}</span>
+            <NumInput value={cfg.stepBonus.percent} onChange={(v) => edit((c) => ({ ...c, stepBonus: { ...c.stepBonus, percent: Math.max(0, Math.round(v ?? 0)) } }))} />
+          </label>
+          <label className="field-row" style={{ marginBottom: 6 }}>
+            <span>{t("At most steps (0 = no limit; the slots and the ceiling still bound it)")}</span>
+            <NumInput value={cfg.stepBonus.maxSteps} onChange={(v) => edit((c) => ({ ...c, stepBonus: { ...c.stepBonus, maxSteps: Math.max(0, Math.round(v ?? 0)) } }))} />
+          </label>
         </div>
         <div>
           <div className="chart-head"><h2>{t("Ceiling")}</h2></div>
