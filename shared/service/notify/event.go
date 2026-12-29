@@ -33,10 +33,14 @@ const (
 	TypeLinkClicked      = "link.clicked"
 	TypeTest             = "notification.test"
 	TypeSystemAlert      = "system.alert" // a rule-based alert (docs/INBOX.md); always delivered to the inbox too
+	TypeRequestCreated   = "request.created"   // a request needs a decision (docs/REQUESTS.md)
+	TypeRequestCommented = "request.commented" // a comment in a request's thread
+	TypeRequestDecided   = "request.decided"   // a request was approved, rejected or withdrawn
 )
 
 // EventTypes lists the types a subscription may choose, in display order.
-var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeSystemAlert, TypeTest}
+var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeSystemAlert,
+	TypeRequestCreated, TypeRequestCommented, TypeRequestDecided, TypeTest}
 
 // IsEventType reports whether t is a known event type.
 func IsEventType(t string) bool {
@@ -208,6 +212,31 @@ type AlertData struct {
 	Link     string         `json:"link,omitempty"` // the in-app route to the fix, e.g. "/plan"
 	URL      string         `json:"url,omitempty"`  // the same as an absolute address (APP_BASE_URL), when known
 	Params   map[string]any `json:"params,omitempty"`
+}
+
+// RequestRef is a request as of the event (docs/REQUESTS.md).
+type RequestRef struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`   // more_capacity | custom_plan | blocked_appeal | …
+	Status string `json:"status"` // pending | approved | rejected | withdrawn | expired
+	Title  string `json:"title"`
+	Link   string `json:"link"`          // the in-app route, /requests/<id>
+	URL    string `json:"url,omitempty"` // the same as an absolute address (APP_BASE_URL), when known
+}
+
+// RequestData is the data of request.created, request.commented and request.decided.
+type RequestData struct {
+	Request RequestRef `json:"request"`
+	Actor   Actor      `json:"actor"`             // who created, commented or decided
+	Comment string     `json:"comment,omitempty"` // the comment, or the decision's note
+}
+
+// NewRequestEvent builds a request event; the absolute URL follows APP_BASE_URL like alert links.
+func NewRequestEvent(typ string, orgID uuid.UUID, d RequestData) (Event, error) {
+	if d.Request.URL == "" {
+		d.Request.URL = appURL(d.Request.Link)
+	}
+	return NewEvent(typ, orgID, "/requests/"+d.Request.ID, d)
 }
 
 // FieldsOf converts posted form values (url.Values-like) into Submission.Fields: one value → string,

@@ -17,7 +17,7 @@ import (
 
 var update = flag.Bool("update", false, "rewrite the golden files")
 
-var eventTypes = []string{"form.submitted", "link.created", "link.updated", "link.deleted", "link.limit_reached", "link.clicked", "system.alert", "notification.test"}
+var eventTypes = []string{"form.submitted", "link.created", "link.updated", "link.deleted", "link.limit_reached", "link.clicked", "system.alert", "request.created", "request.commented", "request.decided", "notification.test"}
 
 var vars = Vars{Target: map[string]any{"chatId": "-1001234567890"}, Subscription: map[string]any{"id": "s1", "name": "Sales team"}}
 

@@ -346,3 +346,35 @@ func TestInboxUserWithAdminsInCopy(t *testing.T) {
 	bad.Audience = AudienceUserAdmins
 	assert.Error(t, bad.validate())
 }
+
+// NotifyUsersTx puts a personal item into each named user's inbox (requests, docs/REQUESTS.md), with or
+// without an organization; other users and an organization's members don't see it.
+func TestNotifyUsersTx(t *testing.T) {
+	clean(t)
+	ctx := context.Background()
+	conn, err := shareddb.Get(ctx)
+	require.NoError(t, err)
+	defer conn.Release()
+	org := uuid.Must(uuid.NewV4())
+	a, b, c := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
+
+	require.NoError(t, NotifyUsersTx(ctx, conn, Note{OrgID: &org, UserIDs: []uuid.UUID{a, b, a}, Title: "New request: more links",
+		Body: "Spring sale", Link: "/requests/1", Source: "request.created", Params: map[string]any{"type": "more_capacity"}}))
+	require.NoError(t, NotifyUsersTx(ctx, conn, Note{UserIDs: []uuid.UUID{a}, Severity: SeverityWarning, Title: "Request rejected", Source: "request.decided"}))
+
+	items := list(t, InboxReader{UserID: a, OrgID: &org}, InboxQuery{})
+	require.Len(t, items, 2, "a duplicate id gets one item; the org-less item is personal")
+	assert.Equal(t, "request.decided", items[0].Source)
+	assert.Empty(t, items[0].OrgID)
+	assert.Equal(t, AudienceUser, items[1].Audience)
+	assert.JSONEq(t, `{"type":"more_capacity"}`, string(items[1].Params))
+	assert.Len(t, list(t, InboxReader{UserID: b}, InboxQuery{}), 1, "personal items show without the organization selected")
+	assert.Empty(t, list(t, InboxReader{UserID: c, OrgID: &org, Admin: true}, InboxQuery{}), "not for the organization's members")
+
+	assert.Error(t, NotifyUsersTx(ctx, conn, Note{UserIDs: []uuid.UUID{a}, Title: "x", Source: "Bad Source"}))
+	assert.Error(t, NotifyUsersTx(ctx, conn, Note{UserIDs: []uuid.UUID{a}, Title: " ", Source: "request.created"}))
+	assert.Error(t, NotifyUsersTx(ctx, conn, Note{UserIDs: []uuid.UUID{a}, Title: "x", Source: "request.created", Severity: "fatal"}))
+	// the table still refuses an organization item without an organization
+	_, err = conn.Exec(ctx, `INSERT INTO notify.inbox_item (id, audience, severity, title, source) VALUES ($1, 'members', 'info', 't', 'x')`, uuid.Must(uuid.NewV4()))
+	assert.Error(t, err)
+}

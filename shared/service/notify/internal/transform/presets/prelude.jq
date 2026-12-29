@@ -66,6 +66,15 @@ def lnk_message:
       text: .data.body,
       url: .data.url,
       fields: [ {name: "Severity", value: .data.severity} ] }
+  elif (.type | startswith("request.")) then
+    { icon: ({"request.created": "📨", "request.commented": "💬"}[.type] // ({"approved": "✅", "rejected": "⛔"}[.data.request.status] // "↩️")),
+      title: ( if .type == "request.created" then "New request: \(.data.request.title)"
+               elif .type == "request.commented" then "New comment on: \(.data.request.title)"
+               else "Request \(.data.request.status): \(.data.request.title)" end ),
+      text: (.data.comment // ""),
+      url: .data.request.url,
+      fields: ( [ {name: "Type", value: .data.request.type},
+                  if (.data.actor.email // "") != "" then {name: "By", value: .data.actor.email} else empty end ] ) }
   elif .type == "notification.test" then
     { icon: "✅",
       title: "Test notification from lnk.by",

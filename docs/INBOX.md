@@ -148,8 +148,9 @@ All need a signed-in user; the organization's items need X-Org-Id (membership ch
 1. **E-mail digest** (after SES is set up, docs/AUTH.md mailer): a daily e-mail of unread `warning`/`problem`
    items per user, opt-out per user; `problem` items of `admins` audience could also go at once. Built from the
    same inbox rows (unread, not muted, not resolved), so no new producer is needed.
-2. **Requests with threads**: structured requests (plan change, appeal of a block, access) with a reply thread
-   between a user and admins/superadmins — the inbox becomes their notification surface.
+2. **Requests with threads**: implemented, see [REQUESTS.md](REQUESTS.md). Its personal items (`audience
+   user`, `source` `request.*`, `link` `/requests/<id>`) come from `notify.NotifyUsersTx`; an item about an
+   appeal of a blocked account has no organization (migration 0065 relaxed `inbox_item_org_check`).
 3. **Help / assistant**: contextual help that can also post into the inbox (e.g. "Need a hand with routers?").
 4. An `inbox` subscription preset, so an organization can route other events (form submissions, link
    changes) into the inbox too; per-org mutes by admins; a "snooze" per item.
