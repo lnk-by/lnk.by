@@ -90,7 +90,8 @@ export function SeriesChart({
   labels: string[];
   ticks?: (string | undefined)[];
   series: Series[];
-  kind?: "line" | "bar";
+  /** stacked: filled areas on top of each other (a breakdown whose parts add up); the tooltip shows the total */
+  kind?: "line" | "bar" | "stacked";
   height?: number;
   unit?: string;
   emptyText?: string;
@@ -105,7 +106,12 @@ export function SeriesChart({
   useEffect(() => setHover(null), [labels.length]);
 
   const n = labels.length;
-  const max = Math.max(0, ...series.flatMap((s) => s.values));
+  const stacked = kind === "stacked";
+  // stacked: each series' running total over the series below it (series order, bottom first)
+  const cum = stacked
+    ? series.reduce<number[][]>((acc, s) => [...acc, labels.map((_, i) => (acc[acc.length - 1]?.[i] ?? 0) + (s.values[i] ?? 0))], [])
+    : [];
+  const max = stacked ? Math.max(0, ...(cum[cum.length - 1] ?? [])) : Math.max(0, ...series.flatMap((s) => s.values));
   const { top, step } = niceScale(max);
   const padL = 40, padR = 10, padT = 10, padB = 24;
   const plotW = Math.max(10, width - padL - padR);
@@ -121,7 +127,7 @@ export function SeriesChart({
       {series.map((s) => (
         <span key={s.id} className="chart-legend-item" role="listitem">
           <svg width="18" height="10" aria-hidden="true">
-            {kind === "bar" && !s.compare ? (
+            {kind !== "line" && !s.compare ? (
               <rect x="2" y="1" width="14" height="8" rx="2" fill={color(s)} />
             ) : (
               <line x1="1" y1="5" x2="17" y2="5" stroke={color(s)} strokeWidth="2" strokeDasharray={dashed(s) ? "4 3" : undefined} opacity={s.compare ? 0.6 : 1} />
@@ -222,7 +228,19 @@ export function SeriesChart({
           {kind === "line" && main && series.length === 1 && (
             <path d={`${linePath(main.values)}L${x(n - 1)},${padT + plotH}L${x(0)},${padT + plotH}Z`} fill={color(main)} opacity={0.1} />
           )}
-          {kind === "line"
+          {stacked
+            ? series.map((s, j) => {
+                const upper = cum[j];
+                const lower = j > 0 ? cum[j - 1] : labels.map(() => 0);
+                const back = lower.map((_, i) => lower.length - 1 - i).map((i) => `L${x(i).toFixed(1)},${y(lower[i]).toFixed(1)}`).join("");
+                return (
+                  <g key={s.id}>
+                    <path d={`${linePath(upper)}${back}Z`} fill={color(s)} opacity={s.slot === 0 ? 0.35 : 0.55} />
+                    <path d={linePath(upper)} fill="none" stroke={color(s)} strokeWidth={1.5} strokeLinejoin="round" />
+                  </g>
+                );
+              })
+            : kind === "line"
             ? series.map((s) => (
                 <path key={s.id} d={linePath(s.values)} fill="none" stroke={color(s)} strokeWidth={2} strokeLinejoin="round"
                   strokeLinecap="round" strokeDasharray={dashed(s) ? "5 4" : undefined} opacity={s.compare ? 0.6 : 1} />
@@ -235,11 +253,11 @@ export function SeriesChart({
               )}
           <line x1={padL} x2={width - padR} y1={padT + plotH} y2={padT + plotH} className="baseline" />
 
-          {hover !== null && kind === "line" && (
+          {hover !== null && kind !== "bar" && (
             <g pointerEvents="none">
               <line x1={hx} x2={hx} y1={padT} y2={padT + plotH} className="crosshair" />
-              {series.map((s) => (
-                <circle key={s.id} cx={hx} cy={y(s.values[hover] ?? 0)} r={4} fill={color(s)} stroke="var(--surface)" strokeWidth={2} />
+              {series.map((s, j) => (
+                <circle key={s.id} cx={hx} cy={y(stacked ? cum[j][hover] : s.values[hover] ?? 0)} r={4} fill={color(s)} stroke="var(--surface)" strokeWidth={2} />
               ))}
             </g>
           )}
@@ -260,6 +278,13 @@ export function SeriesChart({
                 <span className="tnum">{fmt(s.values[hover] ?? 0)}</span>
               </div>
             ))}
+            {stacked && (
+              <div className="chart-tip-row">
+                <span className="chart-tip-swatch" style={{ background: "transparent" }} />
+                <span className="chart-tip-label"><strong>{t("Total")}</strong></span>
+                <span className="tnum"><strong>{fmt(cum[cum.length - 1]?.[hover] ?? 0)}</strong></span>
+              </div>
+            )}
           </div>
         )}
       </div>
