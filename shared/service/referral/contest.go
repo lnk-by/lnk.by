@@ -720,15 +720,17 @@ func syncAllContestGrants(ctx context.Context, now time.Time) {
 	if err != nil {
 		return
 	}
+	// Read every row before the connection goes back to the pool: releasing a connection with an unread
+	// result destroys it, and the rows then fail (or not, depending on timing).
 	rows, err := conn.Query(ctx, `SELECT org_id FROM entitlement_grant WHERE source_kind = 'referral_contest' AND status = 'active'
 		UNION SELECT org_id FROM referral_contest_entry WHERE prize_status = 'active' AND prize_until > $1`, now)
+	var orgs []uuid.UUID
+	if err == nil {
+		orgs, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	}
 	conn.Release()
 	if err != nil {
 		slog.Warn("referral contests: failed to list prize holders", "error", err)
-		return
-	}
-	orgs, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil {
 		return
 	}
 	for _, org := range orgs {
