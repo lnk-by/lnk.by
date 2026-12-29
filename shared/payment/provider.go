@@ -9,12 +9,14 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/gofrs/uuid"
 )
 
-// Provider takes money. One provider is active at a time (PAYMENT_PROVIDER); a subscription
-// remembers the provider it was created with.
+// Provider takes money. Every provider whose configuration is present is built at startup (see
+// BuildRegistry); geo rules pick the providers offered at a checkout (rules.go), and a subscription
+// remembers the provider it was created with: its renewals, upgrades and refunds go through that one.
 //
 // The interface also fits a provider with no card page, such as a manual (bank-transfer) invoice:
 // its StartCheckout returns a Checkout without a URL (Message says what happens next), its Charge
@@ -50,6 +52,18 @@ type CheckoutRequest struct {
 	SuccessURL   string
 	CancelURL    string
 	PricesIncTax bool // the price list already includes VAT (currency_setting.prices_include_tax, later)
+	// AppBaseURL is the web app's origin (e.g. https://app.lnk.by), for a provider whose checkout runs on
+	// a lnk.by page (Paddle's default payment link). Empty when unknown.
+	AppBaseURL string
+	// WebhookURL is the absolute URL of this provider's webhook (<API base>/billing/webhook/<name>), for a
+	// provider that takes the notification URL per payment. Empty when unknown.
+	WebhookURL string
+	// Language is the customer's UI language (a BCP-47 primary tag such as "en", "he", "ru"), for the
+	// provider's page. Empty when unknown.
+	Language string
+	// Period is the subscription's billing period ("month" | "year"), for a provider that shows the
+	// customer the recurring terms. Empty when unknown.
+	Period string
 }
 
 // Checkout is where the customer goes to pay. URL is empty for a provider without a payment page
@@ -106,6 +120,10 @@ const (
 	PaymentSucceeded  EventType = "payment.succeeded"
 	PaymentFailed     EventType = "payment.failed"
 	RefundSucceeded   EventType = "refund.succeeded"
+	// RefundFailed: a refund the provider accepted (Refund returned no error) was later rejected or
+	// reversed (e.g. a Paddle refund rejected on review, a PayPal refund that ended FAILED). PaymentID is
+	// our refund's id (RefundRequest.RefundID). Billing marks the refund failed.
+	RefundFailed EventType = "refund.failed"
 )
 
 // Event is a provider's report about one of our payments.
@@ -114,10 +132,47 @@ type Event struct {
 	PaymentID   uuid.UUID // ours
 	ProviderRef string    // for checkout.succeeded: the saved customer / payment method, used by Charge later
 	Message     string
+	// PaymentRef is the provider's reference of this payment when it differs from ProviderRef (a
+	// checkout.succeeded whose ProviderRef is the saved subscription / customer, while refunds need the
+	// transaction). Empty: the payment's reference is ProviderRef.
+	PaymentRef string
 }
 
 // ErrNoWebhooks is returned by ParseWebhook of a provider that reports results directly.
 var ErrNoWebhooks = errors.New("this payment provider has no webhooks")
+
+// ErrIgnored is returned (possibly wrapped) by ParseWebhook for a genuine, verified call that carries
+// nothing for lnk.by (an event type it does not use, or one about a payment it did not start). The webhook
+// answers 200 so the provider stops retrying.
+var ErrIgnored = errors.New("payment event ignored")
+
+// ErrNotConfigured is returned (possibly wrapped) by a Factory whose configuration is absent: the provider
+// is simply not offered. Any other error from a Factory means it is misconfigured (some settings present,
+// some wrong or missing) and startup fails.
+var ErrNotConfigured = errors.New("payment provider not configured")
+
+// Describer is optionally implemented by a provider to name itself to customers; otherwise the
+// registry uses the built-in description of its name (see InfoOf).
+type Describer interface {
+	DisplayName() string
+	// Methods are the payment methods the provider typically offers, e.g. "Card", "PayPal".
+	Methods() []string
+}
+
+// ScheduleSyncer is optionally implemented by a provider whose saved payment method lives in a
+// provider-side subscription with its own billing schedule (Paddle). lnk.by's renewal loop stays the
+// source of truth: after a subscription starts, renews, changes period or ends, billing calls
+// SyncSchedule with the subscription's provider_ref and its next renewal date (nil = the subscription
+// ended), so the provider never bills on its own. Errors are logged, not fatal.
+type ScheduleSyncer interface {
+	SyncSchedule(ctx context.Context, providerRef string, nextRenewal *time.Time) error
+}
+
+// ClientConfigurer is optionally implemented by a provider whose checkout page runs in the browser on a
+// lnk.by page and needs public (non-secret) settings, e.g. Paddle's client-side token and environment.
+type ClientConfigurer interface {
+	ClientConfig() map[string]string
+}
 
 // Factory builds a provider from the environment.
 type Factory func() (Provider, error)
@@ -127,7 +182,8 @@ var (
 	factories = map[string]Factory{}
 )
 
-// Register makes a provider selectable by PAYMENT_PROVIDER=name. Real providers register from init.
+// Register makes a provider known by name (PAYMENT_PROVIDER, the geo rules). Real providers register
+// from init; a Factory returns ErrNotConfigured when its configuration is absent.
 func Register(name string, f Factory) {
 	mu.Lock()
 	defer mu.Unlock()
