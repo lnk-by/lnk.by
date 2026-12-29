@@ -3312,11 +3312,21 @@ components:
         maxCounted: { type: object, additionalProperties: { type: integer }, description: "currency -> the most monthly-equivalent payment counted per referral (minor units)" }
         minPayment: { type: object, additionalProperties: { type: integer }, description: "currency -> minimum qualifying monthly-equivalent payment (minor units)" }
         milestones: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> active referrals needed" }
+        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement field -> +1 for every N active referrals" }
+        stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         resumeDays: { type: integer }
         active: { type: integer }
         waiting: { type: integer }
         bonus: { type: object, additionalProperties: { type: integer } }
         flags: { type: array, items: { type: string } }
+        boostPercent: { type: integer, description: "the step bonus reached now (already included in bonus)" }
+    ReferralStepBonus:
+      type: object
+      description: "+percent on the organization's rate-based Referral bonus for every `every` active referrals (0 = off); maxSteps 0 = no limit of its own"
+      properties:
+        every: { type: integer }
+        percent: { type: integer }
+        maxSteps: { type: integer }
     ReferralLink:
       type: object
       properties:
@@ -3333,6 +3343,8 @@ components:
         rates: { type: object, additionalProperties: { type: object, additionalProperties: { type: integer } }, description: "currency -> entitlement column -> units per 100 major units" }
         maxCounted: { type: object, additionalProperties: { type: integer } }
         milestones: { type: object, additionalProperties: { type: integer } }
+        perReferrals: { type: object, additionalProperties: { type: integer }, description: "entitlement column -> +1 for every N active referrals (0 = off)" }
+        stepBonus: { $ref: "#/components/schemas/ReferralStepBonus" }
         ceiling: { type: object, additionalProperties: { type: integer } }
     ReferralConfigBody:
       type: object
@@ -3362,8 +3374,12 @@ components:
               maxCountedMinor: { type: integer, nullable: true }
               features: { type: array, items: { type: object, additionalProperties: true } }
               milestones: { type: array, items: { type: object, additionalProperties: true } }
+              steps: { type: array, items: { type: object, additionalProperties: true } }
               ratePercent: { type: number }
               milestonePercent: { type: number }
+              stepPercent: { type: number }
+              boostSteps: { type: integer }
+              boostPercent: { type: number, description: "what the step bonus adds at its worst (a full organization)" }
               totalPercent: { type: number }
               maxValueMinor: { type: integer, nullable: true }
               examples: { type: array, items: { type: object, additionalProperties: true } }
@@ -3379,7 +3395,7 @@ components:
         field: { type: string }
         delta: { type: integer, nullable: true }
         flag: { type: boolean, nullable: true }
-        sourceKind: { type: string, enum: [referral, referral_milestone, superadmin] }
+        sourceKind: { type: string, enum: [referral, referral_milestone, referral_step, referral_boost, superadmin] }
         sourceId: { type: string, format: uuid, nullable: true }
         status: { type: string, enum: [active, suspended, ended, revoked] }
         validUntil: { type: string, format: date-time, nullable: true }

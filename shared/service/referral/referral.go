@@ -678,12 +678,15 @@ type Terms struct {
 	Rates        map[string]map[string]int `json:"rates"` // currency -> entitlement JSON name -> units per 100 major units
 	MaxCounted   map[string]int64          `json:"maxCounted"`
 	MinPayment   map[string]int64          `json:"minPayment"`
-	Milestones   map[string]int            `json:"milestones"` // entitlement JSON name -> active referrals needed
+	Milestones   map[string]int            `json:"milestones"`   // entitlement JSON name -> active referrals needed
+	PerReferrals map[string]int            `json:"perReferrals"` // entitlement JSON name -> +1 for every N active referrals
+	StepBonus    StepBonus                 `json:"stepBonus"`    // +percent on the rate-based bonus for every N active referrals
 	ResumeDays   int                       `json:"resumeDays"`
 	Active       int                       `json:"active"`  // slots used
 	Waiting      int                       `json:"waiting"` // qualified, waiting for a slot
 	Bonus        map[string]int            `json:"bonus"`   // what referrals add now, by entitlement JSON name (ceiling not applied)
 	Flags        []string                  `json:"flags"`   // milestones granted now
+	BoostPercent int                       `json:"boostPercent"` // the step bonus reached now (included in bonus)
 }
 
 func jsonName(col string) string {
@@ -701,7 +704,7 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 	}
 	s := GetSettings(ctx)
 	t := &Terms{Enabled: s.Enabled, MaxReferrals: c.MaxReferrals, HoldDays: c.HoldDays, MaxCounted: c.MaxCounted, MinPayment: s.MinPayment,
-		ResumeDays: s.ResumeDays, Rates: map[string]map[string]int{}, Milestones: map[string]int{}, Bonus: map[string]int{}, Flags: []string{}}
+		ResumeDays: s.ResumeDays, Rates: map[string]map[string]int{}, Milestones: map[string]int{}, PerReferrals: map[string]int{}, StepBonus: c.StepBonus, Bonus: map[string]int{}, Flags: []string{}}
 	for cur, rates := range c.Rates {
 		m := map[string]int{}
 		for f, r := range rates {
@@ -718,6 +721,14 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 			t.Milestones[jsonName(f)] = n
 		}
 	}
+	for f, n := range c.PerReferrals {
+		if n > 0 {
+			t.PerReferrals[jsonName(f)] = n
+		}
+	}
+	if c.StepBonus.Every <= 0 || c.StepBonus.Percent <= 0 {
+		t.StepBonus = StepBonus{}
+	}
 	if org == nil {
 		return t, nil
 	}
@@ -731,7 +742,7 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 		return nil, err
 	}
 	rows, err := conn.Query(ctx, `SELECT feature, COALESCE(SUM(delta), 0), COALESCE(bool_or(flag), false) FROM entitlement_grant
-		WHERE org_id = $1 AND status = 'active' AND source_kind IN ('referral', 'referral_milestone') GROUP BY feature`, *org)
+		WHERE org_id = $1 AND status = 'active' AND source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost') GROUP BY feature`, *org)
 	if err != nil {
 		return nil, err
 	}
@@ -749,5 +760,6 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 			t.Bonus[jsonName(f)] = d
 		}
 	}
+	t.BoostPercent = c.StepBonus.BoostPercent(t.Active)
 	return t, rows.Err()
 }

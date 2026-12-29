@@ -61,7 +61,7 @@ func OnPaidTx(ctx context.Context, tx pgx.Tx, p Paid, now time.Time) error {
 			return err
 		}
 		if r.Status == StatusActive {
-			if err := applyDeltas(ctx, tx, r, c.Deltas(p.Currency, monthly), "referral.recomputed"); err != nil {
+			if err := applyDeltas(ctx, tx, r, c, c.Deltas(p.Currency, monthly), "referral.recomputed"); err != nil {
 				return err
 			}
 		}
@@ -274,7 +274,7 @@ func OnRefundedTx(ctx context.Context, tx pgx.Tx, orgID, paymentID uuid.UUID, no
 				return err
 			}
 			if r.Status == StatusActive {
-				if err := applyDeltas(ctx, tx, r, c.Deltas(q.Currency, monthly), "referral.recomputed"); err != nil {
+				if err := applyDeltas(ctx, tx, r, c, c.Deltas(q.Currency, monthly), "referral.recomputed"); err != nil {
 					return err
 				}
 			}
@@ -328,7 +328,7 @@ func moveToOtherSubscription(ctx context.Context, tx pgx.Tx, r *Referral, ending
 	}
 	r.PayingOrgID = &org
 	if r.Status == StatusActive {
-		if err := applyDeltas(ctx, tx, r, c.Deltas(q.Currency, monthly), "referral.recomputed"); err != nil {
+		if err := applyDeltas(ctx, tx, r, c, c.Deltas(q.Currency, monthly), "referral.recomputed"); err != nil {
 			return false, err
 		}
 	}
@@ -442,15 +442,13 @@ func activate(ctx context.Context, tx pgx.Tx, r *Referral, c Config, now time.Ti
 	if err := setStatus(ctx, tx, r, StatusActive, nil, "active", "activated_at = COALESCE(activated_at, $5), suspended_at = NULL", now); err != nil {
 		return err
 	}
-	if err := applyDeltas(ctx, tx, r, deltas, "referral.activated"); err != nil {
-		return err
-	}
-	return syncMilestones(ctx, tx, *r.BonusOrgID, c)
+	return applyDeltas(ctx, tx, r, c, deltas, "referral.activated")
 }
 
-// applyDeltas makes the referral's grants equal deltas (active), ending features that came to 0, and
-// records the change under action.
-func applyDeltas(ctx context.Context, tx pgx.Tx, r *Referral, deltas map[string]int, action string) error {
+// applyDeltas makes the referral's grants equal deltas (active), ending features that came to 0, records
+// the change under action, and re-syncs the organization-wide grants that depend on it (milestones,
+// per-referral steps, the step bonus).
+func applyDeltas(ctx context.Context, tx pgx.Tx, r *Referral, c Config, deltas map[string]int, action string) error {
 	if r.BonusOrgID == nil {
 		return nil
 	}
@@ -490,10 +488,12 @@ func applyDeltas(ctx context.Context, tx pgx.Tx, r *Referral, deltas map[string]
 			return err
 		}
 	}
-	if action == "referral.recomputed" && equalDeltas(before, deltas) {
-		return nil
+	if action != "referral.recomputed" || !equalDeltas(before, deltas) {
+		if err := record(ctx, tx, r, action, systemActor, map[string]any{"before": before, "after": deltas}); err != nil {
+			return err
+		}
 	}
-	return record(ctx, tx, r, action, systemActor, map[string]any{"before": before, "after": deltas})
+	return syncOrgBonus(ctx, tx, *r.BonusOrgID, c)
 }
 
 func equalDeltas(a, b map[string]int) bool {
@@ -537,7 +537,7 @@ func suspend(ctx context.Context, tx pgx.Tx, r *Referral, c Config, status strin
 	if r.BonusOrgID == nil || !wasActive {
 		return nil
 	}
-	if err := syncMilestones(ctx, tx, *r.BonusOrgID, c); err != nil {
+	if err := syncOrgBonus(ctx, tx, *r.BonusOrgID, c); err != nil {
 		return err
 	}
 	return fillSlots(ctx, tx, *r.BonusOrgID, c, now)
@@ -568,12 +568,100 @@ func fillSlots(ctx context.Context, tx pgx.Tx, org uuid.UUID, c Config, now time
 	return nil
 }
 
-// syncMilestones grants (or ends) the milestone flags of an organization by its active referral count.
-func syncMilestones(ctx context.Context, tx pgx.Tx, org uuid.UUID, c Config) error {
+// syncOrgBonus re-syncs the organization-wide grants that follow the count of active referrals (and, for
+// the step bonus, the sum of their rate-based grants): milestones, per-referral steps and the step bonus.
+// Every path that changes either — activation, recompute, suspension, revocation, refund — ends here.
+func syncOrgBonus(ctx context.Context, tx pgx.Tx, org uuid.UUID, c Config) error {
 	var active int
 	if err := tx.QueryRow(ctx, "SELECT count(*) FROM referral WHERE bonus_org_id = $1 AND status = 'active'", org).Scan(&active); err != nil {
 		return err
 	}
+	if err := syncMilestones(ctx, tx, org, c, active); err != nil {
+		return err
+	}
+	steps := map[string]int{}
+	for _, f := range RateFeatures {
+		if n := c.StepUnits(f, active); n > 0 {
+			steps[f] = n
+		}
+	}
+	if err := syncOrgDeltas(ctx, tx, org, "referral_step", steps, active); err != nil {
+		return err
+	}
+	boost := map[string]int{}
+	if pct := c.StepBonus.BoostPercent(active); pct > 0 {
+		rows, err := tx.Query(ctx, "SELECT feature, SUM(delta) FROM entitlement_grant WHERE org_id = $1 AND source_kind = 'referral' AND status = 'active' GROUP BY feature", org)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var f string
+			var sum int64
+			if err := rows.Scan(&f, &sum); err != nil {
+				rows.Close()
+				return err
+			}
+			if n := sum * int64(pct) / 100; n > 0 {
+				boost[f] = int(n)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	return syncOrgDeltas(ctx, tx, org, "referral_boost", boost, active)
+}
+
+// syncOrgDeltas makes an organization's grants of kind (one row per feature) equal deltas: rows of features
+// not in deltas end. Changes are audited as referral.step_changed / referral.step_bonus_changed.
+func syncOrgDeltas(ctx context.Context, tx pgx.Tx, org uuid.UUID, kind string, deltas map[string]int, active int) error {
+	before := map[string]int{}
+	rows, err := tx.Query(ctx, "SELECT feature, delta FROM entitlement_grant WHERE org_id = $1 AND source_kind = $2 AND status = 'active'", org, kind)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var f string
+		var d int
+		if err := rows.Scan(&f, &d); err != nil {
+			rows.Close()
+			return err
+		}
+		before[f] = d
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if equalDeltas(before, deltas) {
+		return nil
+	}
+	for _, f := range RateFeatures {
+		if d := deltas[f]; d > 0 {
+			id, err := uuid.NewV4()
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO entitlement_grant (id, org_id, feature, delta, source_kind, status)
+				VALUES ($1, $2, $3, $4, $5, 'active')
+				ON CONFLICT (org_id, feature, source_kind) WHERE source_kind IN ('referral_step', 'referral_boost')
+				DO UPDATE SET delta = EXCLUDED.delta, status = 'active', updated_at = now()`, id, org, f, d, kind); err != nil {
+				return fmt.Errorf("failed to grant the bonus: %w", err)
+			}
+		} else if before[f] > 0 {
+			if _, err := tx.Exec(ctx, "UPDATE entitlement_grant SET status = 'ended', updated_at = now() WHERE org_id = $1 AND feature = $2 AND source_kind = $3 AND status = 'active'", org, f, kind); err != nil {
+				return err
+			}
+		}
+	}
+	action := map[string]string{"referral_step": "referral.step_changed", "referral_boost": "referral.step_bonus_changed"}[kind]
+	return audit.Record(ctx, tx, audit.Entry{Action: action, OrgID: &org, ObjectType: "entitlement_grant", ObjectID: kind, Actor: systemActor,
+		Changes: audit.Fields(map[string]any{"before": before, "after": deltas, "activeReferrals": active})})
+}
+
+// syncMilestones grants (or ends) the milestone flags of an organization by its active referral count.
+func syncMilestones(ctx context.Context, tx pgx.Tx, org uuid.UUID, c Config, active int) error {
 	for _, f := range MilestoneFeatures {
 		at := c.Milestones[f]
 		if at > 0 && active >= at {

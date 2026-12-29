@@ -1190,8 +1190,8 @@ CREATE TABLE IF NOT EXISTS entitlement_grant (
 	feature     VARCHAR(64) NOT NULL,     -- entitlement column: max_short_urls, custom_keys, …
 	delta       INT,                      -- numeric capabilities: the added amount (> 0)
 	flag        BOOLEAN,                  -- boolean capabilities: true = granted
-	source_kind VARCHAR(20) NOT NULL CHECK (source_kind IN ('referral', 'referral_milestone', 'superadmin')),
-	source_id   UUID,                     -- referral.id; NULL for milestones and superadmin grants
+	source_kind VARCHAR(20) NOT NULL CHECK (source_kind IN ('referral', 'referral_milestone', 'referral_step', 'referral_boost', 'superadmin')),
+	source_id   UUID,                     -- referral.id; NULL for milestones, steps, the step bonus and superadmin grants
 	status      VARCHAR(10) NOT NULL CHECK (status IN ('active', 'suspended', 'ended', 'revoked')),
 	valid_until TIMESTAMPTZ,              -- NULL = while the source holds (superadmin grants may expire)
 	note        TEXT,                     -- superadmin only, never shown to the customer
@@ -1204,6 +1204,9 @@ CREATE INDEX IF NOT EXISTS idx_entitlement_grant_org ON entitlement_grant (org_i
 -- one grant row per referral and feature (recomputed in place), one milestone row per org and feature
 CREATE UNIQUE INDEX IF NOT EXISTS idx_entitlement_grant_referral ON entitlement_grant (source_id, feature) WHERE source_kind = 'referral';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_entitlement_grant_milestone ON entitlement_grant (org_id, feature) WHERE source_kind = 'referral_milestone';
+-- 0059: per-referral steps and the step bonus, one row per org, feature and kind
+CREATE UNIQUE INDEX IF NOT EXISTS idx_entitlement_grant_org_kind ON entitlement_grant (org_id, feature, source_kind)
+	WHERE source_kind IN ('referral_step', 'referral_boost');
 
 -- 3. referrals ----------------------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS referral (
@@ -1255,16 +1258,21 @@ CREATE TABLE IF NOT EXISTS referral_config (
 	updated_by UUID,
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
--- 0057: the default formula also rewards routers, notification subscriptions and storage, and QR statistics
--- at 10 active friends (0057 replaces 0051's seed where a superadmin never saved the formula).
+-- perReferrals: numeric feature -> +1 for every N active referrals (0 = off).
+-- stepBonus: +percent on the rate-based bonus for every `every` active referrals (maxSteps 0 = no own limit).
+-- 0059: every limited capability earnable and the step bonus (0057/0059 replace older seeds where a
+-- superadmin never saved the formula).
 INSERT INTO referral_config (id, config) VALUES ('default', '{
 	"maxReferrals": 10,
 	"holdDays": 30,
-	"rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10,
+	"rates": {"USD": {"max_short_urls": 1000, "max_landing_pages": 30, "max_campaigns": 10,
 	                  "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
 	"maxCounted": {"USD": 10000},
-	"milestones": {"custom_keys": 3, "qr_stats": 10},
-	"ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100,
-	            "max_routers": 50, "max_notification_subscriptions": 20, "storage_mb": 5000}
+	"milestones": {"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},
+	"perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10},
+	"stepBonus": {"every": 10, "percent": 25, "maxSteps": 0},
+	"ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
+	            "max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
+	            "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5}
 }') ON CONFLICT (id) DO NOTHING;
 
