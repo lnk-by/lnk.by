@@ -246,6 +246,13 @@ func TestLinkAndTokenAlerts(t *testing.T) {
 		require.Len(t, exp, 1, "one per organization")
 		assert.Equal(t, "2 links expire within 7 days", exp[0].Title)
 		assert.Equal(t, "soon, soon2", exp[0].Params["keys"])
+		// not on the Free plan: its links all expire after 30 days
+		exec(t, `UPDATE organization SET plan = 0 WHERE id = $1`, org)
+		got, err = linkAlerts(ctx, now)
+		require.NoError(t, err)
+		assert.Empty(t, ofKey(got, KeyLinksExpiring), "no expiry alert on Free")
+		assert.Len(t, ofKey(got, KeyClickLimit), 1, "other link alerts still apply on Free")
+		exec(t, `UPDATE organization SET plan = 3 WHERE id = $1`, org)
 
 		prev := ofKey(got, KeyPreviewFailing)
 		require.Len(t, prev, 1)
@@ -254,7 +261,7 @@ func TestLinkAndTokenAlerts(t *testing.T) {
 		tokens, err := tokenAlerts(ctx, now)
 		require.NoError(t, err)
 		require.Len(t, tokens, 1)
-		assert.Equal(t, notify.AudienceUser, tokens[0].Audience)
+		assert.Equal(t, notify.AudienceUserAdmins, tokens[0].Audience, "the owner, admins in copy")
 		assert.Equal(t, owner, *tokens[0].UserID)
 		assert.Equal(t, "API token “CI” expires in 2 days", tokens[0].Title)
 		assert.Equal(t, "/api-tokens", tokens[0].Link)

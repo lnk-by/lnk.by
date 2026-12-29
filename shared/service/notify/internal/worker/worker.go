@@ -288,7 +288,7 @@ func deliverToInbox(ctx context.Context, tx pgx.Tx, r store.OutboxRow) error {
 	var ev alertEvent
 	err := json.Unmarshal(r.Payload, &ev)
 	d := ev.Data
-	validAudience := (d.Audience == "admins" || d.Audience == "members") && d.UserID == nil || d.Audience == "user" && d.UserID != nil
+	validAudience := (d.Audience == "admins" || d.Audience == "members") && d.UserID == nil || (d.Audience == "user" || d.Audience == "user_admins") && d.UserID != nil
 	validSeverity := d.Severity == "info" || d.Severity == "warning" || d.Severity == "problem"
 	if err != nil || d.Title == "" || d.Key == "" || !validAudience || !validSeverity {
 		slog.Warn("dropping a malformed system alert", "event", r.ID, "error", err)

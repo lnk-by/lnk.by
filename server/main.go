@@ -208,6 +208,7 @@ func run() error {
 
 	// Rule-based system alerts into the inbox and to system.alert subscriptions (docs/INBOX.md).
 	// ALERTS_INTERVAL: a Go duration (default 1h); "0" or "off" disables it.
+	// TODO(aws): not scheduled on AWS yet — see docs/AWS_TODO.md.
 	if every, err := loopInterval("ALERTS_INTERVAL", os.Getenv("ALERTS_INTERVAL"), time.Hour, "1h"); err != nil {
 		return err
 	} else if every > 0 {

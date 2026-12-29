@@ -106,7 +106,7 @@ Every event, and the body a generic webhook receives:
 | `link.deleted` | a short link is deleted | `{link, actor}` |
 | `link.limit_reached` | a click uses up a link's total, daily or hourly limit | `{link, period: "total"\|"day"\|"hour", bucket}`; once per period (`bucket` is the day or hour) |
 | `link.clicked` | clicks, batched | `{count, clicks: [click…]}` |
-| `system.alert` | a rule raised an alert (a problem, a limit nearly or fully used, billing; docs/INBOX.md) — once per alert, not on every check | `{alertId, key, subject?, severity: "info"\|"warning"\|"problem", audience: "admins"\|"members"\|"user", userId?, title, body?, link?, url?, params?}` |
+| `system.alert` | a rule raised an alert (a problem, a limit nearly or fully used, billing; docs/INBOX.md) — once per alert, not on every check | `{alertId, key, subject?, severity: "info"\|"warning"\|"problem", audience: "admins"\|"members"\|"user"\|"user_admins", userId?, title, body?, link?, url?, params?}` |
 | `notification.test` | **Send test** | `{message, subscription: {id, name}}` |
 
 `link`: `{key, shortUrl, target, campaignId?, campaignName?, landingPageId?, routerId?, validFrom?,

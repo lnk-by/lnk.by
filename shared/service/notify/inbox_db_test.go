@@ -319,3 +319,30 @@ func TestMigration0063(t *testing.T) {
 		AND table_name IN ('alert', 'inbox_item', 'inbox_read', 'inbox_mute')`).Scan(&n))
 	assert.Equal(t, 4, n)
 }
+
+// AudienceUserAdmins: one user (a token's owner) with the organization's admins in copy. The owner sees it
+// in any organization, the admins of its organization see it too; members and other organizations don't.
+// An owner who is also an admin gets it once.
+func TestInboxUserWithAdminsInCopy(t *testing.T) {
+	clean(t)
+	orgA, orgB := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
+	owner := uuid.Must(uuid.NewV4())
+	c := newClock()
+
+	a := alertOf(orgA, "api_token.expiring", "t1")
+	a.Audience, a.UserID = AudienceUserAdmins, &owner
+	syncAlerts(t, c.Now(), "api_token.expiring", a)
+	drain(t, inboxWorker(c))
+
+	count := func(r InboxReader) int { return len(list(t, r, InboxQuery{})) }
+	assert.Equal(t, 1, count(InboxReader{UserID: owner, OrgID: &orgB}), "the owner, from another organization")
+	assert.Equal(t, 1, count(InboxReader{UserID: owner, OrgID: &orgA, Admin: true}), "an owner who is also an admin: once")
+	assert.Equal(t, 1, count(InboxReader{UserID: uuid.Must(uuid.NewV4()), OrgID: &orgA, Admin: true}), "an admin in copy")
+	assert.Zero(t, count(InboxReader{UserID: uuid.Must(uuid.NewV4()), OrgID: &orgA}), "a member doesn't see it")
+	assert.Zero(t, count(InboxReader{UserID: uuid.Must(uuid.NewV4()), OrgID: &orgB, Admin: true}), "another organization's admin doesn't")
+
+	// the validation: this audience needs a user
+	bad := alertOf(orgA, "api_token.expiring", "t2")
+	bad.Audience = AudienceUserAdmins
+	assert.Error(t, bad.validate())
+}

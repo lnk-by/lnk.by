@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS notify.alert (
 	key         VARCHAR(64)  NOT NULL,              -- the rule, e.g. router.dead_target
 	subject     VARCHAR(128) NOT NULL DEFAULT '',   -- what it is about: a router id, a link key, a meter; '' = the organization
 	severity    VARCHAR(8)   NOT NULL,
-	audience    VARCHAR(8)   NOT NULL,
-	user_id     UUID,                               -- audience = user
+	audience    VARCHAR(16)  NOT NULL,
+	user_id     UUID,                               -- audience = user | user_admins
 	title       TEXT         NOT NULL,
 	body        TEXT         NOT NULL DEFAULT '',
 	link        TEXT         NOT NULL DEFAULT '',   -- an in-app route to the fix
@@ -30,8 +30,8 @@ CREATE TABLE IF NOT EXISTS notify.alert (
 	seen_at     TIMESTAMPTZ  NOT NULL,              -- the last rule run that found the condition
 	resolved_at TIMESTAMPTZ,                        -- NULL = open
 	CONSTRAINT alert_severity_check CHECK (severity IN ('info', 'warning', 'problem')),
-	CONSTRAINT alert_audience_check CHECK (audience IN ('admins', 'members', 'user')),
-	CONSTRAINT alert_user_check CHECK ((audience = 'user') = (user_id IS NOT NULL)),
+	CONSTRAINT alert_audience_check CHECK (audience IN ('admins', 'members', 'user', 'user_admins')),
+	CONSTRAINT alert_user_check CHECK ((audience IN ('user', 'user_admins')) = (user_id IS NOT NULL)),
 	CONSTRAINT alert_unique UNIQUE (org_id, key, subject)
 );
 CREATE INDEX IF NOT EXISTS idx_notify_alert_key ON notify.alert (key);
@@ -39,8 +39,8 @@ CREATE INDEX IF NOT EXISTS idx_notify_alert_key ON notify.alert (key);
 CREATE TABLE IF NOT EXISTS notify.inbox_item (
 	id          UUID PRIMARY KEY,
 	org_id      UUID,                               -- NULL = platform-wide (an announcement to everyone)
-	audience    VARCHAR(8)   NOT NULL,
-	user_id     UUID,                               -- audience = user
+	audience    VARCHAR(16)  NOT NULL,
+	user_id     UUID,                               -- audience = user | user_admins
 	severity    VARCHAR(8)   NOT NULL,
 	title       VARCHAR(200) NOT NULL,
 	body        TEXT         NOT NULL DEFAULT '',
@@ -52,8 +52,8 @@ CREATE TABLE IF NOT EXISTS notify.inbox_item (
 	created_at  TIMESTAMPTZ  NOT NULL DEFAULT now(),
 	resolved_at TIMESTAMPTZ,                        -- the alert cleared
 	CONSTRAINT inbox_item_severity_check CHECK (severity IN ('info', 'warning', 'problem')),
-	CONSTRAINT inbox_item_audience_check CHECK (audience IN ('admins', 'members', 'user', 'everyone')),
-	CONSTRAINT inbox_item_user_check CHECK ((audience = 'user') = (user_id IS NOT NULL)),
+	CONSTRAINT inbox_item_audience_check CHECK (audience IN ('admins', 'members', 'user', 'user_admins', 'everyone')),
+	CONSTRAINT inbox_item_user_check CHECK ((audience IN ('user', 'user_admins')) = (user_id IS NOT NULL)),
 	CONSTRAINT inbox_item_org_check CHECK ((audience = 'everyone') = (org_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_notify_inbox_item_org ON notify.inbox_item (org_id, created_at DESC);

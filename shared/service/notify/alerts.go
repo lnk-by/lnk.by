@@ -28,10 +28,12 @@ const (
 
 // Audiences of an organization's alert or inbox item.
 const (
-	AudienceAdmins   = "admins"
-	AudienceMembers  = "members"
-	AudienceUser     = "user"
-	AudienceEveryone = "everyone" // announcements only
+	AudienceAdmins  = "admins"
+	AudienceMembers = "members"
+	AudienceUser    = "user"
+	// AudienceUserAdmins: one user (e.g. a token's owner) with the organization's admins in copy.
+	AudienceUserAdmins = "user_admins"
+	AudienceEveryone   = "everyone" // announcements only
 )
 
 // AlertCooldown: a condition that comes back within this time after it was resolved reopens the alert
@@ -44,8 +46,8 @@ type Alert struct {
 	Key      string     // the rule's key, e.g. "router.dead_target"
 	Subject  string     // what it is about within the organization; "" = the organization
 	Severity string     // SeverityInfo | SeverityWarning | SeverityProblem
-	Audience string     // AudienceAdmins | AudienceMembers | AudienceUser
-	UserID   *uuid.UUID // AudienceUser
+	Audience string     // AudienceAdmins | AudienceMembers | AudienceUser | AudienceUserAdmins
+	UserID   *uuid.UUID // AudienceUser, AudienceUserAdmins
 	Title    string     // English, short
 	Body     string     // English, one line
 	Link     string     // in-app route to the fix
@@ -60,10 +62,10 @@ func (a *Alert) validate() error {
 		return fmt.Errorf("alert %s: title required", a.Key)
 	case a.Severity != SeverityInfo && a.Severity != SeverityWarning && a.Severity != SeverityProblem:
 		return fmt.Errorf("alert %s: bad severity %q", a.Key, a.Severity)
-	case a.Audience == AudienceUser && a.UserID == nil, a.Audience != AudienceUser && a.UserID != nil:
-		return fmt.Errorf("alert %s: a user is required exactly for audience %q", a.Key, AudienceUser)
-	case a.Audience != AudienceAdmins && a.Audience != AudienceMembers && a.Audience != AudienceUser:
+	case a.Audience != AudienceAdmins && a.Audience != AudienceMembers && a.Audience != AudienceUser && a.Audience != AudienceUserAdmins:
 		return fmt.Errorf("alert %s: bad audience %q", a.Key, a.Audience)
+	case (a.Audience == AudienceUser || a.Audience == AudienceUserAdmins) != (a.UserID != nil):
+		return fmt.Errorf("alert %s: a user is required exactly for audiences %q and %q", a.Key, AudienceUser, AudienceUserAdmins)
 	case len(a.Subject) > 128:
 		return fmt.Errorf("alert %s: subject too long", a.Key)
 	}

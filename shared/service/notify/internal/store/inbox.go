@@ -160,8 +160,8 @@ type Reader struct {
 }
 
 // visible is the WHERE clause of the items a reader may see ($1 user, $2 org, $3 admin), not muted.
-const visible = `((i.org_id = $2::uuid AND (i.audience = 'members' OR (i.audience = 'admins' AND $3::bool)))
-		OR (i.audience = 'user' AND i.user_id = $1::uuid)
+const visible = `((i.org_id = $2::uuid AND (i.audience = 'members' OR (i.audience IN ('admins', 'user_admins') AND $3::bool)))
+		OR (i.audience IN ('user', 'user_admins') AND i.user_id = $1::uuid)
 		OR i.audience = 'everyone')
 	AND NOT EXISTS (SELECT 1 FROM notify.inbox_mute m WHERE m.user_id = $1::uuid AND m.key = i.source)`
 

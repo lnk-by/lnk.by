@@ -1485,7 +1485,7 @@ export type InboxSeverity = "info" | "warning" | "problem";
 export interface InboxItem {
   id: string;
   orgId?: string; // absent for announcements
-  audience: "admins" | "members" | "user" | "everyone";
+  audience: "admins" | "members" | "user" | "user_admins" | "everyone";
   severity: InboxSeverity;
   title: string; // English (the server's text); the web translates known sources from params
   body?: string;

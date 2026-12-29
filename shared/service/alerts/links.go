@@ -47,9 +47,10 @@ func linkAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 		return nil, fmt.Errorf("click limits: %w", err)
 	}
 
-	// links that expire within Soon: one alert per organization, the soonest first
+	// links that expire within Soon: one alert per organization, the soonest first. Not on the Free plan
+	// (plan 0): its links all expire after 30 days, so the alert would always be there and mean nothing.
 	err = query(ctx, `SELECT s.organization_id, count(*), array_agg(s.key ORDER BY s.valid_until, s.key), min(s.valid_until) FROM shorturl s
-		JOIN organization o ON o.id = s.organization_id AND o.status = 'active'
+		JOIN organization o ON o.id = s.organization_id AND o.status = 'active' AND o.plan <> 0
 		WHERE s.status = 'active' AND s.valid_until > $1 AND s.valid_until <= $2
 		GROUP BY s.organization_id`, []any{now, now.Add(Soon)}, func(r pgx.Rows) error {
 		var org uuid.UUID
@@ -113,7 +114,7 @@ func sample(keys []string) string {
 	return strings.Join(keys, ", ")
 }
 
-// tokenAlerts reports API tokens that expire within Soon, to their owner.
+// tokenAlerts reports API tokens that expire within Soon, to their owner with the organization's admins in copy.
 func tokenAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 	var out []notify.Alert
 	err := query(ctx, `SELECT t.id, t.organization_id, t.customer_id, t.name, t.prefix, t.expires_at FROM api_token t
@@ -127,10 +128,10 @@ func tokenAlerts(ctx context.Context, now time.Time) ([]notify.Alert, error) {
 		}
 		d := days(now, expires)
 		out = append(out, notify.Alert{OrgID: org, Key: KeyTokenExpiring, Subject: id.String(), Severity: notify.SeverityWarning,
-			Audience: notify.AudienceUser, UserID: &owner,
-			Title:    fmt.Sprintf("API token “%s” expires %s", name, inDays(d)),
-			Body:     "Create a new token and switch your integration to it before then.",
-			Link:     "/api-tokens", Params: map[string]any{"name": name, "prefix": prefix, "days": d, "date": expires.UTC().Format(time.RFC3339)}})
+			Audience: notify.AudienceUserAdmins, UserID: &owner,
+			Title: fmt.Sprintf("API token “%s” expires %s", name, inDays(d)),
+			Body:  "Create a new token and switch your integration to it before then.",
+			Link:  "/api-tokens", Params: map[string]any{"name": name, "prefix": prefix, "days": d, "date": expires.UTC().Format(time.RFC3339)}})
 		return nil
 	})
 	if err != nil {

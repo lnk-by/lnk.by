@@ -4550,7 +4550,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         orgId: { type: string, format: uuid, description: "Absent for announcements" }
-        audience: { type: string, enum: [admins, members, user, everyone] }
+        audience: { type: string, enum: [admins, members, user, user_admins, everyone] }
         severity: { type: string, enum: [info, warning, problem] }
         title: { type: string }
         body: { type: string }

@@ -32,7 +32,8 @@ Subscriptions belong to an organization; inbox items are addressed inside it:
 |---|---|
 | `admins` | the organization's admins (superadmins count as admins, as for usage meters) — billing, limits |
 | `members` | every member — router and content problems, links about to expire or out of clicks |
-| `user` | one member — e.g. the owner of an API token that is about to expire |
+| `user` | one member |
+| `user_admins` | one member with the organization's admins in copy — the owner of an API token that is about to expire (an owner who is also an admin gets it once) |
 | `everyone` | every signed-in user, any organization — superadmin announcements (no organization) |
 
 `GET /inbox` returns the items of the **active organization** (X-Org-Id) the caller may see, plus their
@@ -99,8 +100,8 @@ one key.
 | `usage.high` | warning | admins | meter | a usage meter is at 80–99 % of its limit | `/plan` (+ 🎁 invite when the formula rewards that meter) |
 | `usage.full` | problem | admins | meter | a usage meter is at 100 %: the next create is refused | `/plan` (+ 🎁 invite) |
 | `link.click_limit_reached` | warning | members | link | a link used up its **total** click limit | `/?focus=<key>` |
-| `links.expiring` | info | members | — | active links that expire within 7 days (one item per organization, with the count) | `/?focus=<key>` for one link, else `/` |
-| `api_token.expiring` | warning | user (the token's owner) | token | an API token expires within 7 days | `/api-tokens` |
+| `links.expiring` | info | members | — | active links that expire within 7 days (one item per organization, with the count). Not on the Free plan: its links all expire after 30 days, so the item would always be there | `/?focus=<key>` for one link, else `/` |
+| `api_token.expiring` | warning | user_admins (the token's owner, admins in copy) | token | an API token expires within 7 days | `/api-tokens` |
 | `billing.past_due` | problem | admins | — | the subscription is past due (a renewal payment failed; retries pending) | `/plan` |
 | `billing.cancel_at_end` | warning | admins | — | the subscription is set to end at the period end, within 7 days | `/plan` |
 | `billing.term_ending` | info | admins | — | a fixed-term subscription's last paid period ends within 7 days | `/plan` |
@@ -125,7 +126,7 @@ Only active organizations are checked.
 | Deployment | How |
 |---|---|
 | Standalone server | `ALERTS_INTERVAL` (default `1h`; `0`/`off` disables): a goroutine like the billing renewal loop. Several servers may run it: `SyncAlerts` locks per rule key, so a condition raises once. |
-| AWS | not scheduled yet. It would be a lambda (or the notify drain lambda's handler) calling `alerts.RunOnce` on an EventBridge `rate(1 hour)` rule, like `aws_notify_drain_schedule`. No infra change in this branch. |
+| AWS | not scheduled yet. It would be a lambda (or the notify drain lambda's handler) calling `alerts.RunOnce` on an EventBridge `rate(1 hour)` rule, like `aws_notify_drain_schedule`. No infra change in this branch; tracked in [AWS_TODO.md](AWS_TODO.md). |
 
 The worker (in-process, `cmd/notifier` or the drain lambda) turns the events into inbox items, so on AWS the
 inbox fills as soon as the job is scheduled.
