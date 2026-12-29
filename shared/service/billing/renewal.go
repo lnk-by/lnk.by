@@ -34,6 +34,11 @@ func RunRenewalLoop(ctx context.Context, interval time.Duration) {
 		} else if n > 0 {
 			slog.Info("billing renewals", "processed", n)
 		}
+		if n, err := ExpireCheckouts(ctx, time.Now()); err != nil {
+			slog.Warn("billing: expiring abandoned checkouts failed", "error", err)
+		} else if n > 0 {
+			slog.Info("billing: abandoned checkouts expired", "count", n)
+		}
 		if n, err := referral.RunDue(ctx, time.Now()); err != nil {
 			slog.Warn("referral job failed", "error", err, "changed", n)
 		} else if n > 0 {
@@ -90,6 +95,7 @@ func RenewDue(ctx context.Context, now time.Time) (int, error) {
 			continue
 		}
 		orgchange.Changed(sub.OrgID) // renewed, past due or ended: re-check its alerts (docs/INBOX.md)
+		syncProviderSchedule(ctx, sub.OrgID)
 		n++
 	}
 }
@@ -150,6 +156,17 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 		return err
 	}
 	key := renewalKey(sub)
+	// a charge of this renewal attempt is still pending (its result arrives as an event): don't charge
+	// again; look again tomorrow
+	var waiting bool
+	if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM payment WHERE idempotency_key = $1 AND status = 'pending')", key).Scan(&waiting); err != nil {
+		return fmt.Errorf("failed to look for a pending renewal charge: %w", err)
+	}
+	if waiting {
+		slog.Warn("billing: a renewal charge is still pending; not charging again", "subscription", sub.ID, "org", sub.OrgID)
+		_, err := tx.Exec(ctx, "UPDATE subscription SET status = 'past_due', next_retry_at = $2 WHERE id = $1", sub.ID, now.Add(24*time.Hour))
+		return err
+	}
 	pid, err := insertPayment(ctx, tx, sub.OrgID, &sub.ID, KindRenewal, q, q.AmountMinor, prov.Name(), &key, nil)
 	if err != nil {
 		return err
@@ -181,6 +198,35 @@ func renewOne(ctx context.Context, tx pgx.Tx, sub *Subscription, now time.Time) 
 		}
 		return renewalFailed(ctx, tx, sub, now)
 	}
+}
+
+// CheckoutExpiry: a first payment still pending this long after its checkout started is marked failed. A
+// hosted payment page may never report that the customer abandoned it.
+const CheckoutExpiry = 24 * time.Hour
+
+// CheckoutExpiredMessage is the note on an expired checkout payment.
+const CheckoutExpiredMessage = "Checkout expired: no payment result arrived within 24 hours."
+
+// expiredCheckout reports a first payment that ExpireCheckouts marked failed.
+func expiredCheckout(p *Payment) bool {
+	return p.Kind == KindInitial && p.Status == "failed" && p.Message != nil && *p.Message == CheckoutExpiredMessage
+}
+
+// ExpireCheckouts marks first payments pending for longer than CheckoutExpiry as failed. A success that
+// arrives later follows "Late payment results": the payment is finalized and flagged for a refund, and no
+// subscription starts (the customer checks out again). Returns how many expired.
+func ExpireCheckouts(ctx context.Context, now time.Time) (int64, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	tag, err := conn.Exec(ctx, `UPDATE payment SET status = 'failed', message = $2
+		WHERE kind = 'initial' AND status = 'pending' AND created_at < $1`, now.Add(-CheckoutExpiry), CheckoutExpiredMessage)
+	if err != nil {
+		return 0, fmt.Errorf("failed to expire checkouts: %w", err)
+	}
+	return tag.RowsAffected(), nil
 }
 
 // renewalComponent is the system actor of the renewal loop's audit entries.
@@ -267,10 +313,17 @@ func endWith(ctx context.Context, tx pgx.Tx, sub *Subscription, plan int, reason
 	return err
 }
 
-// ExpireNow is a development aid for the fake provider: it makes an organization's renewal (or, past
+// ExpireNow is a development aid for test providers (the subscription's provider must be one): it makes an organization's renewal (or, past
 // due, its next retry) due now and runs the renewals.
 func ExpireNow(ctx context.Context, orgID uuid.UUID, now time.Time) (*Subscription, error) {
-	prov, err := ActiveProvider()
+	cur, err := GetSubscription(ctx, orgID)
+	if err != nil {
+		return nil, err
+	}
+	if cur == nil {
+		return nil, fmt.Errorf("%w: the organization has no paid subscription", service.ErrNotFound)
+	}
+	prov, err := providerFor(cur.Provider)
 	if err != nil {
 		return nil, err
 	}

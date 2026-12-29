@@ -45,44 +45,70 @@ const (
 // ErrPaymentFailed: the provider declined a charge.
 var ErrPaymentFailed = errors.New("payment failed")
 
-// --- the active provider ---
+// --- the payment providers ---
 
 var (
 	provMu   sync.RWMutex
-	provider payment.Provider
+	registry *payment.Registry
 )
 
-// UseProvider sets the active payment provider (the server does it at startup from PAYMENT_PROVIDER).
+// UseRegistry sets the configured payment providers (the server does it at startup with
+// payment.BuildRegistry).
+func UseRegistry(r *payment.Registry) {
+	provMu.Lock()
+	defer provMu.Unlock()
+	registry = r
+}
+
+// UseProvider adds a provider to the registry (replacing one of the same name) and makes it the default.
+// Tests use it; so did startup before several providers could be configured.
 func UseProvider(p payment.Provider) {
 	provMu.Lock()
 	defer provMu.Unlock()
-	provider = p
+	if registry == nil {
+		registry = payment.NewRegistry(p.Name(), p)
+		return
+	}
+	registry = registry.With(p, true)
 }
 
-// ActiveProvider returns the provider set by UseProvider, or builds it from the environment.
-func ActiveProvider() (payment.Provider, error) {
+// Registry returns the configured providers, building them from the environment on first use.
+func Registry() (*payment.Registry, error) {
 	provMu.RLock()
-	p := provider
+	r := registry
 	provMu.RUnlock()
-	if p != nil {
-		return p, nil
+	if r != nil {
+		return r, nil
 	}
-	p, err := payment.FromEnv()
+	r, err := payment.BuildRegistry()
 	if err != nil {
 		return nil, err
 	}
-	UseProvider(p)
-	return p, nil
+	UseRegistry(r)
+	return r, nil
 }
 
-// providerFor returns the provider a subscription was made with; it must be the active one.
-func providerFor(name string) (payment.Provider, error) {
-	p, err := ActiveProvider()
+// ActiveProvider returns the default provider (PAYMENT_PROVIDER, or fake when not live). Checkouts pick
+// their provider by the geo rules (ProvidersFor); the default drives the "Test payments" badge of the
+// catalog and the development aids.
+func ActiveProvider() (payment.Provider, error) {
+	r, err := Registry()
 	if err != nil {
 		return nil, err
 	}
-	if p.Name() != name {
-		return nil, fmt.Errorf("%w: this subscription is billed through %q, which is not the active payment provider (%q)", service.ErrConflict, name, p.Name())
+	return r.Default()
+}
+
+// providerFor returns the provider a subscription or payment was made with, by its stored name. It fails
+// clearly when that provider is no longer configured on this server.
+func providerFor(name string) (payment.Provider, error) {
+	r, err := Registry()
+	if err != nil {
+		return nil, err
+	}
+	p, ok := r.Get(name)
+	if !ok {
+		return nil, fmt.Errorf("%w: this subscription is billed through the payment provider %q, which is not configured on this server (see docs/BILLING.md, \"Payment providers\")", service.ErrConflict, name)
 	}
 	return p, nil
 }
@@ -116,6 +142,9 @@ type Subscription struct {
 	TermThenPlan     *int       `json:"termThenPlan"`
 	TermThenPlanName *string    `json:"termThenPlanName"`
 	TermEndsAt       *time.Time `json:"termEndsAt"`
+	// BillingCountry is the country the customer chose at checkout (ISO-3166 alpha-2); it picked the
+	// provider. Nil for subscriptions from before it was recorded.
+	BillingCountry *string `json:"billingCountry"`
 }
 
 // Live reports a subscription that is still billed (active or past due).
@@ -125,7 +154,7 @@ func (s *Subscription) Live() bool {
 
 const subscriptionCols = `s.id, s.org_id, s.plan, p.name, s.currency, s.period, s.status, s.quote, s.period_start, s.period_end,
 	s.pending_plan, pp.name, s.pending_period, s.provider, s.provider_ref, s.cancel_at_end, s.retry_count, s.next_retry_at,
-	s.periods_billed, s.term_periods, s.term_then_plan, tp.name`
+	s.periods_billed, s.term_periods, s.term_then_plan, tp.name, s.billing_country`
 
 const subscriptionFrom = ` FROM subscription s JOIN plan p ON p.plan = s.plan LEFT JOIN plan pp ON pp.plan = s.pending_plan
 	LEFT JOIN plan tp ON tp.plan = s.term_then_plan`
@@ -136,7 +165,7 @@ func scanSubscription(row pgx.Row) (*Subscription, error) {
 	var pendingPeriod *string
 	err := row.Scan(&s.ID, &s.OrgID, &s.Plan, &s.PlanName, &s.Currency, &s.Period, &s.Status, &quote, &s.PeriodStart, &s.PeriodEnd,
 		&s.PendingPlan, &s.PendingPlanName, &pendingPeriod, &s.Provider, &s.ProviderRef, &s.CancelAtEnd, &s.RetryCount, &s.NextRetryAt,
-		&s.PeriodsBilled, &s.TermPeriods, &s.TermThenPlan, &s.TermThenPlanName)
+		&s.PeriodsBilled, &s.TermPeriods, &s.TermThenPlan, &s.TermThenPlanName, &s.BillingCountry)
 	if err != nil {
 		return nil, err
 	}
@@ -451,10 +480,20 @@ type CheckoutInput struct {
 	Currency   string
 	Period     Period
 	Email      string
-	Country    string
+	Country    string // the organization's expected country (a hint), when BillingCountry is empty
 	SuccessURL string
 	CancelURL  string
 	By         uuid.UUID
+	// BillingCountry is the country the customer is billed in (ISO-3166 alpha-2); the geo rules offer
+	// providers for it. Provider is the one the customer chose among them ("" = the first offered).
+	BillingCountry string
+	Provider       string
+	// AppBaseURL is the web app's origin, for a provider whose checkout runs on a lnk.by page.
+	AppBaseURL string
+	// APIBaseURL is the API's public origin: the provider's webhook is APIBaseURL/billing/webhook/<name>.
+	APIBaseURL string
+	// Language is the customer's UI language, for the provider's page.
+	Language string
 }
 
 // CheckoutResult tells the web app what happened.
@@ -511,20 +550,38 @@ func Checkout(ctx context.Context, in CheckoutInput, now time.Time) (CheckoutRes
 			res.Status = "applied"
 			return res, err
 		}
-		prov, err := ActiveProvider()
+		country := in.BillingCountry
+		if country == "" {
+			country = in.Country
+		}
+		// no country at all (an API client): the default provider list, and no billing country stored
+		var storedCountry *string
+		if strings.TrimSpace(country) != "" {
+			c, ok := payment.NormalizeCountry(country)
+			if !ok {
+				return CheckoutResult{}, fmt.Errorf("%w: %q is not a country code (ISO-3166 alpha-2, e.g. IL)", service.ErrValidation, country)
+			}
+			country, storedCountry = c, &c
+		}
+		prov, err := checkoutProvider(ctx, country, in.Provider)
 		if err != nil {
 			return CheckoutResult{}, err
 		}
 		var pid uuid.UUID
 		if err := withTx(ctx, func(tx pgx.Tx) error {
-			pid, err = insertPayment(ctx, tx, in.OrgID, nil, KindInitial, pv.Quote, pv.Quote.AmountMinor, prov.Name(), nil, by)
+			if pid, err = insertPayment(ctx, tx, in.OrgID, nil, KindInitial, pv.Quote, pv.Quote.AmountMinor, prov.Name(), nil, by); err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, "UPDATE payment SET billing_country = $2 WHERE id = $1", pid, storedCountry)
 			return err
 		}); err != nil {
 			return CheckoutResult{}, err
 		}
 		co, err := prov.StartCheckout(ctx, payment.CheckoutRequest{
 			PaymentID: pid, OrgID: in.OrgID, Amount: pv.Quote.Money(), Description: describe(pv.Quote),
-			Email: in.Email, Country: in.Country, SuccessURL: in.SuccessURL, CancelURL: in.CancelURL,
+			Email: in.Email, Country: country, SuccessURL: in.SuccessURL, CancelURL: in.CancelURL,
+			AppBaseURL: in.AppBaseURL, Period: string(pv.Quote.Period), Language: in.Language,
+			WebhookURL: webhookURL(in.APIBaseURL, prov.Name()),
 		})
 		if err != nil {
 			_ = withTx(ctx, func(tx pgx.Tx) error { return finishPayment(ctx, tx, pid, "failed", "", err.Error()) })
@@ -581,6 +638,14 @@ func Checkout(ctx context.Context, in CheckoutInput, now time.Time) (CheckoutRes
 		}
 	}
 	return CheckoutResult{}, fmt.Errorf("unexpected plan change %q", pv.Change.Kind)
+}
+
+// webhookURL is a provider's webhook address on the API ("" when the API's address is unknown).
+func webhookURL(apiBase, provider string) string {
+	if apiBase == "" {
+		return ""
+	}
+	return strings.TrimRight(apiBase, "/") + "/billing/webhook/" + provider
 }
 
 func describe(q Quote) string {
@@ -640,8 +705,13 @@ func referralPaid(ctx context.Context, tx pgx.Tx, orgID uuid.UUID, pid *uuid.UUI
 func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 	defer referral.FlushNotices(ctx)
 	var org uuid.UUID
+	changed := false
 	defer func() { orgchange.Changed(org) }() // after the commit: re-check the alerts (docs/INBOX.md)
-	return withTx(ctx, func(tx pgx.Tx) error {
+	paymentRef := ev.PaymentRef
+	if paymentRef == "" {
+		paymentRef = ev.ProviderRef
+	}
+	err := withTx(ctx, func(tx pgx.Tx) error {
 		p, err := scanPayment(tx.QueryRow(ctx, "SELECT "+paymentCols+" FROM payment WHERE id = $1 FOR UPDATE", ev.PaymentID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: payment %v", service.ErrNotFound, ev.PaymentID)
@@ -650,9 +720,17 @@ func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 			return err
 		}
 		org = p.OrgID
+		if ev.Type == payment.RefundFailed {
+			return refundFailed(ctx, tx, p, ev, now)
+		}
+		if expiredCheckout(p) && (ev.Type == payment.CheckoutSucceeded || ev.Type == payment.PaymentSucceeded) {
+			// paid after the checkout expired: finalized and flagged for a refund, nothing applied
+			return paidAfterEnd(ctx, tx, p, nil, paymentRef)
+		}
 		if p.Status != "pending" {
 			return nil
 		}
+		changed = true
 		// a renewal or upgrade whose subscription has ended (fixed term, cancellation, refund-and-cancel,
 		// last failed retry) or has moved on to another period since the charge started: the payment is
 		// finalized as reported, but the subscription is left alone
@@ -663,14 +741,14 @@ func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 		switch ev.Type {
 		case payment.CheckoutSucceeded, payment.PaymentSucceeded:
 			if stale {
-				return paidAfterEnd(ctx, tx, p, sub, ev.ProviderRef)
+				return paidAfterEnd(ctx, tx, p, sub, paymentRef)
 			}
-			if err := finishPayment(ctx, tx, p.ID, "succeeded", ev.ProviderRef, ""); err != nil {
+			if err := finishPayment(ctx, tx, p.ID, "succeeded", paymentRef, ""); err != nil {
 				return err
 			}
 			return paid(ctx, tx, p, sub, ev, now)
 		case payment.CheckoutFailed, payment.PaymentFailed:
-			if err := finishPayment(ctx, tx, p.ID, "failed", ev.ProviderRef, ev.Message); err != nil {
+			if err := finishPayment(ctx, tx, p.ID, "failed", paymentRef, ev.Message); err != nil {
 				return err
 			}
 			if p.Kind == KindRenewal && sub != nil && !stale {
@@ -682,6 +760,10 @@ func HandleEvent(ctx context.Context, ev payment.Event, now time.Time) error {
 		}
 		return fmt.Errorf("%w: unknown payment event %q", service.ErrValidation, ev.Type)
 	})
+	if err == nil && changed {
+		syncProviderSchedule(ctx, org) // started, renewed, upgraded or ended: tell a provider with its own schedule
+	}
+	return err
 }
 
 // PaidAfterEndMessage is the note on a payment that succeeded after its subscription had ended (or had
@@ -772,15 +854,15 @@ func paid(ctx context.Context, tx pgx.Tx, p *Payment, sub *Subscription, ev paym
 			return err
 		}
 		var subID uuid.UUID
-		if err := tx.QueryRow(ctx, `INSERT INTO subscription (id, org_id, plan, currency, period, status, quote, period_start, period_end, provider, provider_ref)
-			VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $9, NULLIF($10, ''))
+		if err := tx.QueryRow(ctx, `INSERT INTO subscription (id, org_id, plan, currency, period, status, quote, period_start, period_end, provider, provider_ref, billing_country)
+			VALUES ($1, $2, $3, $4, $5, 'active', $6, $7, $8, $9, NULLIF($10, ''), (SELECT billing_country FROM payment WHERE id = $11))
 			ON CONFLICT (org_id) DO UPDATE SET plan = EXCLUDED.plan, currency = EXCLUDED.currency, period = EXCLUDED.period,
 				status = 'active', quote = EXCLUDED.quote, period_start = EXCLUDED.period_start, period_end = EXCLUDED.period_end,
 				provider = EXCLUDED.provider, provider_ref = EXCLUDED.provider_ref, pending_plan = NULL, pending_period = NULL,
 				cancel_at_end = false, retry_count = 0, next_retry_at = NULL, trial_plan = NULL, trial_end = NULL,
-				periods_billed = 1, term_periods = NULL, term_then_plan = NULL
+				periods_billed = 1, term_periods = NULL, term_then_plan = NULL, billing_country = EXCLUDED.billing_country
 			RETURNING id`,
-			id, p.OrgID, p.Quote.Plan, p.Quote.Currency, string(p.Quote.Period), raw, now, p.Quote.Period.AddTo(now), p.Provider, ev.ProviderRef).Scan(&subID); err != nil {
+			id, p.OrgID, p.Quote.Plan, p.Quote.Currency, string(p.Quote.Period), raw, now, p.Quote.Period.AddTo(now), p.Provider, ev.ProviderRef, p.ID).Scan(&subID); err != nil {
 			return fmt.Errorf("failed to start the subscription: %w", err)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE payment SET subscription = $2 WHERE id = $1", p.ID, subID); err != nil {

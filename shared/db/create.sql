@@ -560,6 +560,8 @@ CREATE INDEX IF NOT EXISTS idx_subscription_due ON subscription (period_end) WHE
 ALTER TABLE subscription ADD COLUMN IF NOT EXISTS periods_billed INT NOT NULL DEFAULT 1 CONSTRAINT subscription_periods_billed_check CHECK (periods_billed >= 1);
 ALTER TABLE subscription ADD COLUMN IF NOT EXISTS term_periods INT CONSTRAINT subscription_term_periods_check CHECK (term_periods >= 1);
 ALTER TABLE subscription ADD COLUMN IF NOT EXISTS term_then_plan INT REFERENCES plan ON DELETE SET NULL;
+-- 0066 payment providers: the billing country chosen at checkout (ISO-3166 alpha-2; picked the provider)
+ALTER TABLE subscription ADD COLUMN IF NOT EXISTS billing_country VARCHAR(2);
 
 CREATE TABLE IF NOT EXISTS payment (
 	id              UUID PRIMARY KEY,
@@ -583,6 +585,8 @@ CREATE INDEX IF NOT EXISTS idx_payment_org ON payment (org_id, created_at DESC);
 ALTER TABLE payment ADD COLUMN IF NOT EXISTS refund_of UUID REFERENCES payment(id) ON DELETE CASCADE;
 ALTER TABLE payment ADD COLUMN IF NOT EXISTS reason TEXT;
 CREATE INDEX IF NOT EXISTS idx_payment_refund_of ON payment (refund_of) WHERE refund_of IS NOT NULL;
+-- 0066: an initial payment's billing country, copied to the subscription it starts.
+ALTER TABLE payment ADD COLUMN IF NOT EXISTS billing_country VARCHAR(2);
 ALTER TABLE payment DROP CONSTRAINT IF EXISTS payment_refund_of_kind;
 ALTER TABLE payment ADD CONSTRAINT payment_refund_of_kind CHECK (refund_of IS NULL OR kind = 'refund');
 
