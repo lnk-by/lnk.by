@@ -32,6 +32,11 @@ type FlowQuery struct {
 	Loc   *time.Location
 	// HistoryDays is how far back the caller may see (-1 = unlimited); From is clamped to it.
 	HistoryDays int
+	// CampaignID / NoCampaign narrow a router's flow to the visits that entered through links of one
+	// campaign (or of none): a hop row is traced back to its entry row (docs/FLOWS.md, "Campaign filter").
+	// Pages can't be narrowed: a page exit can't be traced back to the visit that opened the page.
+	CampaignID *uuid.UUID
+	NoCampaign bool
 }
 
 // FlowReport is where the visits of a router or a page went: its entries, each exit's count, and the
@@ -91,6 +96,29 @@ SELECT x.exit_kind, x.exit_id, (x.ts AT TIME ZONE $3)::date, count(*) FROM exit_
 WHERE x.src_id = $1 AND x.src_kind = $6 AND x.ts >= $4 AND x.ts < $5 AND ($2::uuid IS NULL OR x.org_id = $2)
 GROUP BY 1, 2, 3`
 
+// routerCampaignSQL is flowSQL for a router narrowed to the visits whose entry link is in campaign $7 (or,
+// with $8, in none). A hop row copies its entry row's instant, visitor code, country and device, which pairs
+// it with the entry; a protected branch's exit_event row (no visitor code) is paired by the instant. The
+// entry link's campaign is its current one.
+const routerCampaignSQL = `
+WITH ent AS (
+	SELECT e.ts, e.visitor, e.country, e.device FROM click_event e
+	WHERE e.ts >= $4 AND e.ts < $5 AND NOT e.bot AND e.to_router = $1 AND ($2::uuid IS NULL OR e.org_id = $2)
+	  AND e.key IN (SELECT s.key FROM shorturl s WHERE CASE WHEN $8 THEN s.campaign_id IS NULL ELSE s.campaign_id = $7::uuid END)
+)
+SELECT '' AS kind, '' AS id, (ts AT TIME ZONE $3)::date AS d, count(*) FROM ent GROUP BY 3
+UNION ALL
+SELECT '` + ExitLink + `', h.key, (h.ts AT TIME ZONE $3)::date, count(*) FROM click_event h
+WHERE h.ts >= $4 AND h.ts < $5 AND NOT h.bot AND h.from_router = $1
+  AND EXISTS (SELECT 1 FROM ent WHERE ent.ts = h.ts AND ent.visitor IS NOT DISTINCT FROM h.visitor
+              AND ent.country = h.country AND ent.device = h.device)
+GROUP BY 2, 3
+UNION ALL
+SELECT x.exit_kind, x.exit_id, (x.ts AT TIME ZONE $3)::date, count(*) FROM exit_event x
+WHERE x.src_id = $1 AND x.src_kind = $6 AND x.ts >= $4 AND x.ts < $5 AND ($2::uuid IS NULL OR x.org_id = $2)
+  AND EXISTS (SELECT 1 FROM ent WHERE ent.ts = x.ts)
+GROUP BY 1, 2, 3`
+
 // FlowOf builds a source's FlowReport. level is the plan's stats depth: 1 totals, 2+ per-day series.
 // A source outside the caller's org is ErrNotFound.
 func FlowOf(ctx context.Context, q FlowQuery, level int) (*FlowReport, error) {
@@ -109,6 +137,10 @@ func FlowOf(ctx context.Context, q FlowQuery, level int) (*FlowReport, error) {
 	defer conn.Release()
 
 	var entrySQL, toCol, fromCol string
+	narrowed := q.CampaignID != nil || q.NoCampaign
+	if narrowed && q.Kind != SourceRouter {
+		return nil, fmt.Errorf("%w: only a router's flow can be narrowed by campaign (a page exit can't be traced back to its entry)", service.ErrValidation)
+	}
 	switch q.Kind {
 	case SourceRouter:
 		err = conn.QueryRow(ctx, "SELECT name, mode FROM router WHERE id = $1 AND status IS DISTINCT FROM 'deleted' AND ($2::uuid IS NULL OR organization_id = $2)",
@@ -160,7 +192,12 @@ func FlowOf(ctx context.Context, q FlowQuery, level int) (*FlowReport, error) {
 	}
 
 	args := clickArgs(sq) // [org, campaign, noCampaign, keys, zone, from, to]
-	rows, err := conn.Query(ctx, fmt.Sprintf(flowSQL, toCol, fromCol), q.ID, q.OrgID, args[4], args[5], args[6], q.Kind)
+	var rows pgx.Rows
+	if narrowed {
+		rows, err = conn.Query(ctx, routerCampaignSQL, q.ID, q.OrgID, args[4], args[5], args[6], q.Kind, q.CampaignID, q.NoCampaign)
+	} else {
+		rows, err = conn.Query(ctx, fmt.Sprintf(flowSQL, toCol, fromCol), q.ID, q.OrgID, args[4], args[5], args[6], q.Kind)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to query the flow: %w", err)
 	}

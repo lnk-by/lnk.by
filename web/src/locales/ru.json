@@ -1375,6 +1375,7 @@
   "Only organization admins can add or change notifications.": "Добавлять и изменять уведомления могут только администраторы организации.",
   "Only organization admins can save plans.": "Сохранять планы могут только администраторы организации.",
   "Only organization admins can see the audit log.": "Журнал аудита видят только администраторы организации.",
+  "Only the visits that came in through links of this campaign, and where they were sent": "Только визиты, пришедшие по ссылкам этой кампании, и куда они были направлены",
   "Only when": "Только если",
   "Only with the fake payment provider": "Только с тестовым платёжным провайдером",
   "Open": "Открыть",

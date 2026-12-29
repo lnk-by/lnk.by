@@ -688,14 +688,17 @@ export const api = {
   },
 
   // where the visits of a router or a landing page went (GET /stats/flows/{kind}/{id})
-  flowReport: (kind: FlowKind, id: string, p: { from: string; to: string; tz: string }) => {
+  // campaign: a router's flow narrowed to visits through that campaign's links (a campaign id, or "none")
+  flowReport: (kind: FlowKind, id: string, p: { from: string; to: string; tz: string; campaign?: string }) => {
     const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    if (p.campaign) q.set("campaign", p.campaign);
     return request<FlowReport>(`/stats/flows/${kind}/${encodeURIComponent(id)}?${q}`, { orgScoped: true });
   },
 
   // the same report as CSV rows (date, exit kind, exit, label, clicks)
-  flowCSV: async (kind: FlowKind, id: string, p: { from: string; to: string; tz: string }): Promise<{ blob: Blob; name: string }> => {
+  flowCSV: async (kind: FlowKind, id: string, p: { from: string; to: string; tz: string; campaign?: string }): Promise<{ blob: Blob; name: string }> => {
     const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz, format: "csv" });
+    if (p.campaign) q.set("campaign", p.campaign);
     const headers: Record<string, string> = {};
     if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
     if (session.orgId) headers["X-Org-Id"] = session.orgId;

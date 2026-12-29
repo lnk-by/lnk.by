@@ -118,7 +118,7 @@ func TestRouterSplitFlow(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.True(t, strings.HasPrefix(string(body), "date,exit_kind,exit,label,clicks\n"))
 
-		// another org can't read it; a bad kind or a campaign scope is refused
+		// another org can't read it; a bad kind, keys or a page's campaign scope is refused (a router's is fine)
 		bob := login(t, "bob@splitflow.test")
 		bobOrg := createOrg(t, bob, "BobSplitFlow")
 		status, _ = do(t, http.MethodGet, "/stats/flows/router/"+rid, bob, bobOrg, nil)
@@ -126,6 +126,10 @@ func TestRouterSplitFlow(t *testing.T) {
 		status, _ = do(t, http.MethodGet, "/stats/flows/campaign/"+rid, alice, org, nil)
 		assert.Equal(t, http.StatusBadRequest, status)
 		status, _ = do(t, http.MethodGet, "/stats/flows/router/"+rid+"?campaign=none", alice, org, nil)
+		assert.Equal(t, http.StatusOK, status)
+		status, _ = do(t, http.MethodGet, "/stats/flows/router/"+rid+"?keys=abc", alice, org, nil)
+		assert.Equal(t, http.StatusBadRequest, status)
+		status, _ = do(t, http.MethodGet, "/stats/flows/page/00000000-0000-4000-8000-000000000001?campaign=none", alice, org, nil)
 		assert.Equal(t, http.StatusBadRequest, status)
 		status, _ = do(t, http.MethodGet, "/stats/flows/router/not-a-uuid", alice, org, nil)
 		assert.Equal(t, http.StatusBadRequest, status)

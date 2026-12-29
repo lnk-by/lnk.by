@@ -1782,7 +1782,8 @@ paths:
         without choosing; on an auto router: no branch matched, so the link's own target). A router's exits
         keep its branch order (every current branch is listed); a page's are busiest first, at most 100 URL
         exits with the rest summed as `(other)`. Range and zone as /stats/summary; statsHistoryDays clamps
-        `from`; per-day series need statsLevel 2. A flow is not narrowed by `campaign` or `keys` (400).
+        `from`; per-day series need statsLevel 2. `campaign` narrows a router's flow to the visits through that
+        campaign's links (docs/FLOWS.md, "Campaign filter"); a page's flow can't be narrowed, and `keys` is refused (400).
       parameters:
         - { name: kind, in: path, required: true, schema: { type: string, enum: [router, page] } }
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1792,6 +1793,7 @@ paths:
         - { name: from, in: query, required: false, schema: { type: string, format: date }, description: First local date (default 29 days before `to`) }
         - { name: to, in: query, required: false, schema: { type: string, format: date }, description: Last local date, inclusive (default today) }
         - { name: tz, in: query, required: false, schema: { type: string, default: UTC }, description: IANA time zone }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: "Routers only: a campaign id, or none (links without a campaign)" }
       responses:
         "200":
           description: The flow report (or CSV rows date,exit_kind,exit,label,clicks with format=csv)
