@@ -7,7 +7,7 @@ import { ensureActiveOrg } from "../lib/org";
 import { useSession } from "../lib/useSession";
 import type { APIToken, APITokenList } from "../api/types";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
-import { FullActions, UsageMeter } from "../components/UsageMeter";
+import { FullActions, RewardHintLine, UsageMeter } from "../components/UsageMeter";
 import { LimitNudge } from "../components/LimitNudge";
 import { useUsage } from "../lib/useUsage";
 
@@ -147,6 +147,7 @@ export default function ApiTokens() {
             <div className="limit-nudge" style={{ justifyContent: "center", marginTop: 10 }}>
               <FullActions field="maxApiTokens" state={meters} />
             </div>
+            <RewardHintLine field="maxApiTokens" terms={meters.terms} isAdmin={!!meters.usage?.isAdmin} />
           </div>
         </div>
       ) : (

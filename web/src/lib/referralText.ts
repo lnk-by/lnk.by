@@ -119,6 +119,25 @@ export function termsSentences(terms: ReferralTerms): string[] {
   out.push(t("The bonus starts {count} days after their first payment and lasts while they pay.", { count: terms.holdDays }));
   const ms = Object.entries(terms.milestones).filter(([, n]) => n > 0).sort((a, b) => a[1] - b[1]);
   for (const [f, n] of ms) out.push(t("With {count} active friends: {feature}.", { count: n, feature: featureName(f) }));
+  out.push(...stepSentences(terms));
+  return out;
+}
+
+/** "+1 API token for every 3 paying friends." per per-referral step, and the step bonus. */
+export function stepSentences(terms: Pick<ReferralTerms, "perReferrals" | "stepBonus">): string[] {
+  const out: string[] = [];
+  const steps = Object.entries(terms.perReferrals ?? {}).filter(([, n]) => n > 0).sort((a, b) => a[1] - b[1]);
+  for (const [f, n] of steps) {
+    out.push(n === 1
+      ? t("+{amount} for each paying friend.", { amount: featureCount(f, 1) })
+      : t("+{amount} for every {every} paying friends.", { amount: featureCount(f, 1), every: n }));
+  }
+  const b = terms.stepBonus;
+  if (b && b.every > 0 && b.percent > 0) {
+    let line = t("Every {every} paying friends: +{percent}% on your whole bonus, on the house (on the capacity their payments earn).", { every: b.every, percent: b.percent });
+    if (b.maxSteps > 0) line += " " + t("Up to +{percent}%.", { percent: b.maxSteps * b.percent });
+    out.push(line);
+  }
   return out;
 }
 
@@ -128,5 +147,6 @@ export function standingText(terms: ReferralTerms): string {
   const b = deltaList(terms.bonus);
   if (b) parts.push(b);
   for (const f of terms.flags ?? []) parts.push(featureName(f));
+  if ((terms.boostPercent ?? 0) > 0) parts.push(t("step bonus +{percent}% included", { percent: terms.boostPercent ?? 0 }));
   return parts.join(" · ");
 }

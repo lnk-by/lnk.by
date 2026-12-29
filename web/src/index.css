@@ -1324,6 +1324,9 @@ tr.clickable { cursor: pointer; }
 .usage-full .usage-label { color: var(--bad); font-weight: 600; }
 .usage-bonus { color: var(--good); font-weight: 600; white-space: nowrap; }
 .usage-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-inline-start: auto; }
+.usage-hint { flex-basis: 100%; font-size: 12px; color: var(--good); text-decoration: none; }
+a.usage-hint:hover { text-decoration: underline; }
+.limit-nudge .usage-hint, .locked-overlay .usage-hint { flex-basis: auto; }
 .usage-ask { font-size: 12px; color: var(--slate-2); margin-inline-start: auto; }
 .usage-list { display: flex; flex-direction: column; gap: 2px; }
 .usage-list .usage-meter { margin: 0; padding: 6px 0; border-bottom: 1px solid var(--line-2); }

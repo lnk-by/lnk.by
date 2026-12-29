@@ -6,7 +6,7 @@ import type { ReferralTerms } from "../api/types";
 import { featureName } from "../lib/bonus";
 import { t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
-import { ratesSentence } from "../lib/referralText";
+import { ratesSentence, stepSentences } from "../lib/referralText";
 import { dismissPromo, hintCurrency, promoDismissed, rewardableNames } from "../lib/usage";
 import { BonusIcon } from "./BonusIcon";
 
@@ -27,6 +27,7 @@ export function ReferralPromoCard({ terms }: { terms: ReferralTerms | null }) {
         {milestones.map(([f, n]) => (
           <p key={f}>{t("With {count} active friends: {feature}.", { count: n, feature: featureName(f) })}</p>
         ))}
+        {stepSentences(terms).map((line) => <p key={line}>{line}</p>)}
         <p>
           {min !== undefined && min > 0 && cur ? t("Friends paying from {amount} a month count, up to {count} at once.", { amount: formatMoney(min, cur), count: terms.maxReferrals }) : t("Up to {count} friends at once.", { count: terms.maxReferrals })}{" "}
           {t("The bonus stays on any plan.")}

@@ -5,7 +5,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import type { ReferralTerms, UsageField, UsageMeter as Meter } from "../api/types";
 import { t } from "../lib/i18n";
-import { lockedActions, meterActions, meterLabel, meterLevel, rewardHint, rewardableFields, usedPct, type MeterActions } from "../lib/usage";
+import { lockedActions, meterActions, meterLabel, meterLevel, rewardHint, rewardLine, rewardableFields, usedPct, type MeterActions } from "../lib/usage";
 import type { UsageState } from "../lib/useUsage";
 import { BonusIcon } from "./BonusIcon";
 
@@ -15,6 +15,20 @@ export function InviteButton({ field, terms, small = true, label }: { field?: st
   return (
     <Link to="/referrals" className={"btn btn-ghost btn-bonus" + (small ? " btn-sm" : "")} title={hint ?? undefined}>
       <BonusIcon /> {label ?? t("Get more free — invite a friend")}
+    </Link>
+  );
+}
+
+/**
+ * The always-visible "🎁 +10 short links per $1 your friends pay a month" line: what a paying friend adds to
+ * this feature, from the current formula. Admins only (members can't earn it), nothing when not rewarded.
+ */
+export function RewardHintLine({ field, terms, isAdmin }: { field?: string | null; terms: ReferralTerms | null; isAdmin: boolean }) {
+  const line = isAdmin && field ? rewardLine(terms, field) : null;
+  if (!line) return null;
+  return (
+    <Link to="/referrals" className="usage-hint" title={t("Get more free — invite a friend")}>
+      <BonusIcon /> {line}
     </Link>
   );
 }
@@ -93,6 +107,7 @@ export function UsageMeter({
         </span>
       )}
       {showActions && <NudgeActions actions={actions} field={field} terms={state.terms} orgName={state.orgName} />}
+      {m.limit >= 0 && <RewardHintLine field={field === "maxUrlsPerCampaign" ? null : field} terms={state.terms} isAdmin={state.usage.isAdmin} />}
     </div>
   );
 }

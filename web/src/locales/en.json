@@ -322,5 +322,13 @@
   "{series}: {unit} over {count} points; use the Table button for values": {
     "one": "{series}: {unit} over {count} point; use the Table button for values",
     "other": "{series}: {unit} over {count} points; use the Table button for values"
+  },
+  "{feature} with {count} paying friends": {
+    "one": "{feature} with {count} paying friend",
+    "other": "{feature} with {count} paying friends"
+  },
+  "{count} more paying friends to +{percent}% on your whole bonus": {
+    "one": "{count} more paying friend to +{percent}% on your whole bonus",
+    "other": "{count} more paying friends to +{percent}% on your whole bonus"
   }
 }

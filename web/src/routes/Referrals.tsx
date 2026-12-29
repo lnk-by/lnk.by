@@ -10,6 +10,7 @@ import { useSession } from "../lib/useSession";
 import { fmtDate, t } from "../lib/i18n";
 import { rich } from "../lib/rich";
 import { referralStatusPill, referralStatusText, standingText, termsSentences } from "../lib/referralText";
+import { nextStepText } from "../lib/usage";
 import type { Referral, ReferralLink, ReferralTerms } from "../api/types";
 import { BonusIcon } from "../components/BonusIcon";
 
@@ -233,6 +234,7 @@ export default function Referrals() {
           <div style={{ marginTop: 12, fontWeight: 600 }}>
             {standingText(terms)}
             {terms.waiting > 0 && <span className="muted" style={{ fontWeight: 400 }}> · {t("Waiting for a free slot: {n}", { n: terms.waiting })}</span>}
+            {nextStepText(terms) && <div className="usage-hint" style={{ fontWeight: 400, marginTop: 4 }}><BonusIcon /> {nextStepText(terms)}</div>}
           </div>
         )}
       </div>

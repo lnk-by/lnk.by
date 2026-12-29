@@ -1,11 +1,11 @@
 // Usage meters (docs/USAGE.md): "2 of 5 campaigns" with Upgrade / Invite-a-friend buttons. The rules live
 // here (pure functions, tested in usage.test.ts); components/UsageMeter.tsx draws them.
 //
-// Honesty rule: the invite button appears only for a feature the CURRENT referral formula rewards (a rate
-// above 0 in some currency, or a milestone), and only while the program is on. Never promise what the
-// formula won't give.
+// Honesty rule: the invite button and the hint line appear only for a feature the CURRENT referral formula
+// rewards (a rate above 0 in some currency, a milestone, or a per-referral step), and only while the
+// program is on. Never promise what the formula won't give.
 import type { ReferralTerms, UsageField, UsageMeter } from "../api/types";
-import { featureName, fieldOf } from "./bonus";
+import { featureCount, featureName, fieldOf } from "./bonus";
 import { fmtNum, t } from "./i18n";
 import { formatMoney, currencyDigits } from "./money";
 
@@ -26,14 +26,15 @@ export function meterLevel(m: Pick<UsageMeter, "used" | "limit">): "ok" | "warn"
   return p !== null && p >= 80 ? "warn" : "ok";
 }
 
-/** The fields the current formula rewards (rates > 0 in some currency, or a milestone); empty while off. */
-export function rewardableFields(terms: Pick<ReferralTerms, "enabled" | "rates" | "milestones"> | null | undefined): Set<string> {
+/** The fields the current formula rewards (a rate > 0 in some currency, a milestone or a per-referral step); empty while off. */
+export function rewardableFields(terms: Pick<ReferralTerms, "enabled" | "rates" | "milestones" | "perReferrals"> | null | undefined): Set<string> {
   const out = new Set<string>();
   if (!terms || !terms.enabled) return out;
   for (const rates of Object.values(terms.rates ?? {})) {
     for (const [f, r] of Object.entries(rates)) if (r > 0) out.add(fieldOf(f));
   }
   for (const [f, n] of Object.entries(terms.milestones ?? {})) if (n > 0) out.add(fieldOf(f));
+  for (const [f, n] of Object.entries(terms.perReferrals ?? {})) if (n > 0) out.add(fieldOf(f));
   return out;
 }
 
@@ -149,9 +150,53 @@ export function rewardHint(terms: ReferralTerms | null | undefined, field: strin
       ? t("+1 MB for every {amount} a friend pays a month", { amount: formatMoney(major * 10 ** currencyDigits(cur), cur) })
       : t("+1 for every {amount} a friend pays a month", { amount: formatMoney(major * 10 ** currencyDigits(cur), cur) });
   }
+  const every = Object.entries(terms.perReferrals ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
+  if (every === 1) return t("+1 for each paying friend");
+  if (every > 1) return t("+1 for every {every} paying friends", { every });
   const at = Object.entries(terms.milestones ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
   if (at > 0) return t("free with {count} paying friends", { count: at });
   return null;
+}
+
+/**
+ * The always-visible line under a meter or a locked feature, from the real formula, naming the feature:
+ * "+10 short links per $1 your friends pay a month", "+1 router for every $20 your friends pay a month",
+ * "+1 API token for every 3 paying friends", "Password-protected links with 1 paying friend"; null when
+ * the formula doesn't reward it (or the program is off). The caller adds the bonus icon.
+ */
+export function rewardLine(terms: ReferralTerms | null | undefined, field: string): string | null {
+  if (!terms || !terms.enabled) return null;
+  const f = fieldOf(field);
+  const cur = hintCurrency(terms);
+  const rate = cur ? Object.entries(terms.rates[cur] ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0 : 0;
+  if (cur && rate > 0) {
+    const unit = 10 ** currencyDigits(cur);
+    const perUnit = rate / 100;
+    if (perUnit >= 1) {
+      return t("+{amount} per {unit} your friends pay a month", { amount: featureCount(f, Math.floor(perUnit * 100) / 100), unit: formatMoney(unit, cur) });
+    }
+    return t("+{amount} for every {money} your friends pay a month", { amount: featureCount(f, 1), money: formatMoney(Math.ceil(100 / rate) * unit, cur) });
+  }
+  const every = Object.entries(terms.perReferrals ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
+  if (every === 1) return t("+{amount} for each paying friend", { amount: featureCount(f, 1) });
+  if (every > 1) return t("+{amount} for every {every} paying friends", { amount: featureCount(f, 1), every });
+  const at = Object.entries(terms.milestones ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
+  if (at > 0) return t("{feature} with {count} paying friends", { feature: featureName(f), count: at });
+  return null;
+}
+
+/**
+ * The step bonus ahead of an organization: "3 more paying friends to +25% on your whole bonus", or null
+ * when it's off or out of reach (the most steps reached, or the next step needs more friends than the cap).
+ */
+export function nextStepText(terms: ReferralTerms | null | undefined): string | null {
+  const b = terms?.stepBonus;
+  if (!terms || !terms.enabled || !b || b.every <= 0 || b.percent <= 0) return null;
+  const steps = Math.floor(terms.active / b.every);
+  if (b.maxSteps > 0 && steps >= b.maxSteps) return null;
+  const next = (steps + 1) * b.every;
+  if (next > terms.maxReferrals) return null;
+  return t("{count} more paying friends to +{percent}% on your whole bonus", { count: next - terms.active, percent: (steps + 1) * b.percent });
 }
 
 /** The rewardable features among `fields`, as display names: "Short links, Landing pages, Routers". */
@@ -188,6 +233,9 @@ export function limitErrorField(message: string | null | undefined): string | nu
     [/protected-entry quota/, "maxBrandProtections"],
     [/storage full/, "storageMb"],
     [/qr codes per link quota/, "maxQRCodesPerLink"],
+    [/choosing a qr code's ref is not included/, "customQRRefs"],
+    [/conditional\/transparent routing is not available/, "smartRouting"],
+    [/brand protection is not available/, "brandProtection"],
     [/custom short code is not available/, "customKeys"],
     [/branded qr .*not available/, "customQR"],
     [/password.*not available/, "linkPasswords"],

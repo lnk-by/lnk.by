@@ -380,7 +380,7 @@ export function StatsDashboard({
       {dimLocked(cardDim) ? (
         <div className="locked-wrap">
           <div className="locked-content" aria-hidden="true"><RankedCompare rows={SAMPLE_ROWS} /></div>
-          <LockOverlay note={t("Available on a higher plan")} />
+          <LockOverlay note={t("Available on a higher plan")} field={cardDim === "source" || cardDim === "qr" ? "qrStats" : undefined} />
         </div>
       ) : (
         <RankedCompare
@@ -532,7 +532,7 @@ export function StatsDashboard({
           <div className="card tile">
             <div className="t-label">{t("QR scans")}</div>
             <div className="t-num tnum locked-content" aria-hidden="true">128</div>
-            <div className="t-sub"><UpgradeOrInvite field="qrStats" label={t("Upgrade to unlock")} /></div>
+            <div className="t-sub"><UpgradeOrInvite field="qrStats" label={t("Upgrade to unlock")} hint={false} /></div>
           </div>
         )}
         {scope.keys?.length !== 1 && <div className="card tile">
