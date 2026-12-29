@@ -1,6 +1,7 @@
 # Usage meters and the Referral bonus nudge
 
-Status: **implemented** (branch `feature/usage-promo`). Builds on `REFERRALS.md` (the bonus formula, additive
+Status: **implemented** (branch `feature/usage-promo`; hint lines, per-friends steps and the superadmin rule on
+`feature/usage-promo-2`). Builds on `REFERRALS.md` (the bonus formula, additive
 grants) and `ENTITLEMENTS.md` (what a plan grants).
 
 Every organization sees how much of its plan it has used ("2 of 5 campaigns") wherever the counted things
@@ -55,7 +56,15 @@ wants to be aggressive at the start and may raise it later (e.g. 80).
 - "2 of 5 campaigns", a thin bar (amber from 80 %, red when full), "🎁 +3 bonus" when grants add some.
 - Buttons: **Upgrade** (→ `/plan`) and **🎁 Get more free — invite a friend** (→ `/referrals`; its tooltip
   says what a friend gives, from the formula: "+10 for each $1 a friend pays a month", "+1 for every $20 a
-  friend pays a month", "free with 3 paying friends").
+  friend pays a month", "+1 for every 10 paying friends", "free with 3 paying friends"). With the default
+  threshold 0 they show from 0 used (`meterActions`, tested).
+- **The hint line** (`RewardHintLine`, text from `rewardLine` in `lib/usage.ts`): always visible under the
+  meter, whatever the threshold — "🎁 +10 short links per $1 your friends pay a month", "🎁 +1 router for
+  every $20 your friends pay a month", "🎁 +1 API token for every 10 paying friends", "🎁 Password-protected
+  links with 10 paying friends". Admins only (members keep "Ask an admin"), only when the formula rewards
+  the feature, not on unlimited meters; a link to `/referrals`. The same line follows Upgrade / Invite on
+  locked features and refused creates (`UpgradeOrInvite`, `LockOverlay`, `LimitNudge`; `BonusHint` for
+  the line alone).
 - Plain members see the meter with "Ask an admin of {org} to upgrade" instead of buttons: only admins pay
   or earn the bonus.
 - Placed on: Links (and links in the selected campaign), Campaigns, a campaign's page, Pages, the router
@@ -66,13 +75,42 @@ wants to be aggressive at the start and may raise it later (e.g. 80).
   branded QR, QR statistics, password links) offer Upgrade, plus the invite when the bonus raises or
   unlocks that feature. Stats levels are not rewardable, so they offer Upgrade only.
 
+### Every limited screen (checked on `feature/usage-promo-2`)
+
+| Screen / flow | Limit | Shows (admin) |
+|---------------|-------|---------------|
+| Links | `maxShortURLs`, links in the campaign | meter + Upgrade + 🎁 invite + hint; full → Upgrade/invite instead of Create; refused create → `LimitNudge` |
+| Links → custom code | `customKeys` | 🔒 + Upgrade + 🎁 invite + "Custom short codes with 3 paying friends" |
+| Link → password | `linkPasswords` | Upgrade + 🎁 invite + "Password-protected links with 10 paying friends" |
+| Link → schedule / TTL | `maxTtlSeconds` | message "upgrade your plan" (not rewardable) |
+| QR panel → branding | `customQR` (now the entitlement, not "any paid plan") | 🔒 + Upgrade + 🎁 invite + hint |
+| QR panel → codes per link | `maxQRCodesPerLink` | at the limit: Upgrade (not rewardable) |
+| QR panel → own refs | `customQRRefs` | text + hint only if a superadmin rewards it (0 by default) |
+| Campaigns, a campaign's page | `maxCampaigns`, `maxUrlsPerCampaign` | meter + buttons + hint (campaign links: no hint, not rewardable) |
+| Pages | `maxLandingPages` | meter + buttons + hint, full → buttons |
+| Page editor uploads | `storageMb` | meter + buttons + hint; "storage full" → `LimitNudge` |
+| Router editor | `maxRouters`, `smartRouting` | meter + buttons + hint; "conditional routing not available" → `LimitNudge` (invite only if rewarded) |
+| API tokens | `maxApiTokens` | meter + buttons + "🎁 +1 API token for every 10 paying friends"; no API on the plan → Upgrade/invite + hint |
+| Notifications | `maxNotificationSubscriptions` | meter + buttons + hint |
+| Brand protection | `maxBrandProtections` (+ the `brandProtection` flag) | meter + buttons + "+1 brand protection for every 10 paying friends"; the flag → Upgrade |
+| Organizations → Members / invite | `maxSeats` | meter + buttons + "+1 member for every 10 paying friends"; full → buttons |
+| Analytics: QR scans tile, breakdown by source / QR | `qrStats` | Upgrade + 🎁 invite (+ hint in the overlay) |
+| Analytics: stats levels, visitor period, history | `statsLevel`, `maxVisitorPeriodDays`, `statsHistoryDays` | Upgrade only (levels / retention aren't grants) |
+| Audit log, API usage | `auditDays` | "Upgrade to see…" text (retention, not rewardable) |
+| Plan | all | Usage card (meters with hints), promo card incl. per-friends steps and the step bonus |
+| Referral bonus | — | terms incl. steps and the step bonus; standing "step bonus +25 % included"; "3 more paying friends to +25 % on your whole bonus" |
+
 ### The honesty rule
 
-The invite option appears **only** for a feature the **current** formula rewards — a rate above 0 in some
-currency, or a milestone above 0 — and only while `referral.enabled` is on. It is derived from
-`GET /referral-bonus` (`rates`, `milestones`, `enabled`), never hard-coded, so a superadmin's edit of the
-formula changes the buttons at once. Seats are not rewardable by default, so the Members meter offers
-Upgrade only.
+The invite option and the hint line appear **only** for a feature the **current** formula rewards — a rate
+above 0 in some currency, a milestone above 0, or a per-friends step above 0 — and only while
+`referral.enabled` is on. They are derived from `GET /referral-bonus` (`rates`, `milestones`,
+`perReferrals`, `stepBonus`, `enabled`), never hard-coded, so a superadmin's edit of the formula changes
+them at once. Since 0059 every count- or on/off-limited capability the grant layer supports is rewarded by
+default (seats too: +1 per 10 paying friends), so every such meter and lock offers the invite.
+
+**Superadmins** always count as admins (`isAdmin`), member of the organization or not: they see Upgrade /
+Invite and the hint lines, never "Ask an admin".
 
 ## Promotion on the plan screens
 
