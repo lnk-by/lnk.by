@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import { claimSettled, clearReferral, pendingClaim } from "../lib/referral";
 import { session } from "../lib/session";
@@ -11,10 +11,15 @@ import { UserMenu } from "./UserMenu";
 import { InboxBell } from "./InboxBell";
 import { LanguageSelect } from "./LanguageSelect";
 import { PastDueBanner } from "./PastDueBanner";
-import type { Me, Organization } from "../api/types";
+import type { AssistantAllowance, Me, Organization } from "../api/types";
 import { BONUS_ICON } from "../lib/bonus";
 import { POLL_MS, badgeText } from "../lib/inbox";
 import { REQUESTS_CHANGED } from "../lib/requests";
+import { HelpPanel } from "./HelpPanel";
+import { AssistantPanel } from "./AssistantPanel";
+import { OPEN_ASSISTANT, OPEN_HELP } from "../lib/helpBus";
+import { helpFor } from "../lib/help";
+import { TIP_EVENT, type Tip } from "../lib/struggle";
 
 // The account a pending referral claim was last tried for: once per session (per page load and account).
 let claimTriedFor: string | null = null;
@@ -107,6 +112,26 @@ function PlanBadge() {
   );
 }
 
+// The words of a struggle tip (lib/struggle.ts).
+function tipText(tip: Tip): string {
+  switch (tip.kind) {
+    case "form-error": return t("Having trouble with this form? The help panel has short how-tos for this screen.");
+    case "limit": return t("You've reached a limit of your plan. The help panel explains your options.");
+    case "analytics-empty": return t("Analytics fills up once you have links. Want a quick how-to?");
+    case "router-empty-save": return t("A router needs at least one destination. Want to see how?");
+  }
+}
+
+function TipToast({ tip, onOpen, onClose }: { tip: Tip; onOpen: () => void; onClose: () => void }) {
+  return (
+    <div className="tip-toast" role="status">
+      <span>💡 {tipText(tip)}</span>
+      <button className="btn btn-primary btn-sm" onClick={onOpen}>{t("Open help")}</button>
+      <button className="iconbtn" onClick={onClose} aria-label={t("Dismiss")}>✕</button>
+    </div>
+  );
+}
+
 export default function AppShell() {
   const { isLoggedIn, email } = useSession();
   const navigate = useNavigate();
@@ -117,6 +142,26 @@ export default function AppShell() {
   // Full-window mode: let the app fill the browser window's width instead of the centered max-width.
   const [wide, setWide] = useState(() => localStorage.getItem("lnkby.fullWidth") === "1");
   const isAdmin = me?.superadmin ?? false;
+  const location = useLocation();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
+  const [allowance, setAllowance] = useState<AssistantAllowance | null>(null);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const hasHelp = helpFor(location.pathname) !== null;
+
+  useEffect(() => {
+    const help = () => { setAskOpen(false); setHelpOpen(true); };
+    const ask = () => { setHelpOpen(false); setAskOpen(true); };
+    const onTip = (e: Event) => setTip((e as CustomEvent<Tip>).detail);
+    window.addEventListener(OPEN_HELP, help);
+    window.addEventListener(OPEN_ASSISTANT, ask);
+    window.addEventListener(TIP_EVENT, onTip);
+    return () => {
+      window.removeEventListener(OPEN_HELP, help);
+      window.removeEventListener(OPEN_ASSISTANT, ask);
+      window.removeEventListener(TIP_EVENT, onTip);
+    };
+  }, []);
 
   function toggleCollapsed() {
     setCollapsed((c) => {
@@ -162,6 +207,7 @@ export default function AppShell() {
     }
     api.me().then(setMe).catch(() => setMe(null));
     api.referralTerms().then((r) => setReferrals(r.enabled), () => setReferrals(false));
+    if (session.orgId) api.assistantUsage().then(setAllowance, () => setAllowance(null));
   }, [isLoggedIn]);
 
   useEffect(() => {
@@ -186,6 +232,12 @@ export default function AppShell() {
           </button>
           <LanguageSelect />
           <ThemeSelect />
+          {hasHelp && (
+            <button className="iconbtn help-btn" data-tour="help-button" onClick={() => { setAskOpen(false); setHelpOpen(true); }} title={t("Help for this screen")} aria-label={t("Help")}>?</button>
+          )}
+          {isLoggedIn && allowance?.available && (
+            <button className="btn btn-ghost btn-sm" onClick={() => { setHelpOpen(false); setAskOpen(true); }} title={t("Ask the AI assistant")}>✨ {t("Ask lnk.by")}</button>
+          )}
           {isLoggedIn ? (
             <>
               <OrgSwitcher />
@@ -254,6 +306,11 @@ export default function AppShell() {
       </div>
 
       {toast && <div className="toast" role="status">{toast}</div>}
+      {tip && !helpOpen && <TipToast tip={tip} onOpen={() => { setTip(null); setHelpOpen(true); }} onClose={() => setTip(null)} />}
+      {helpOpen && <HelpPanel allowance={isLoggedIn ? allowance : null} onClose={() => setHelpOpen(false)} onAsk={() => { setHelpOpen(false); setAskOpen(true); }} />}
+      {askOpen && isLoggedIn && allowance?.available && (
+        <AssistantPanel allowance={allowance} onClose={() => setAskOpen(false)} onUsage={setAllowance} />
+      )}
     </div>
   );
 }

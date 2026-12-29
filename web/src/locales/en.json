@@ -402,5 +402,17 @@
   "{count} link previews can't be refreshed": {
     "one": "{count} link preview can't be refreshed",
     "other": "{count} link previews can't be refreshed"
+  },
+  "{count} assistant questions a month": {
+    "one": "{count} assistant question a month",
+    "other": "{count} assistant questions a month"
+  },
+  "{count} assistant questions this month · unlimited": {
+    "one": "{count} assistant question this month · unlimited",
+    "other": "{count} assistant questions this month · unlimited"
+  },
+  "{count} questions left this month": {
+    "one": "{count} question left this month",
+    "other": "{count} questions left this month"
   }
 }

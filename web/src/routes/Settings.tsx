@@ -16,6 +16,7 @@ import { formatBytes, formatQuotaMb } from "../lib/storage";
 import { VISITOR_PERIODS, VISITOR_PERIOD_DAYS, visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
 import { rich } from "../lib/rich";
 import { BonusNote } from "../components/BonusNote";
+import { setTipsEnabled, tipsEnabled } from "../lib/struggle";
 
 // User-level settings: profile, appearance (theme), plan and organizations. Admin/platform
 // configuration lives separately under System settings.
@@ -188,6 +189,7 @@ export default function Settings() {
             </select>
           </label>
           <div className="muted" style={{ fontSize: 12.5, marginTop: 8 }}>{t("System follows your device’s light/dark setting.")}</div>
+          <HelpTipsToggle />
         </div>
 
         <div className="card pad">
@@ -353,5 +355,16 @@ function PreviewRefreshSelect({ value, onChange }: { value: PreviewSettings; onC
       ))}
       <option value="0">{t("Off")}</option>
     </select>
+  );
+}
+
+// The global switch for struggle tips (lib/struggle.ts); stored in this browser.
+function HelpTipsToggle() {
+  const [on, setOn] = useState(tipsEnabled);
+  return (
+    <label className="field-row" style={{ marginTop: 12 }}>
+      <span>{t("Show help tips")}</span>
+      <input type="checkbox" checked={on} onChange={(e) => { setTipsEnabled(e.target.checked); setOn(e.target.checked); }} />
+    </label>
   );
 }

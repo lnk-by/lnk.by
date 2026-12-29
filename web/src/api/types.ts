@@ -320,6 +320,7 @@ export interface Entitlements {
   maxVisitorPeriodDays: number; // longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
   maxUploadMb: number; // the largest file a member may upload, MB (1..100)
   storageMb: number; // total size of the organization's stored uploads, MB; -1 = unlimited
+  assistantQuestionsMonthly: number; // AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited
   // Effective entitlements only (an org's / member's): what additive grants (Referral bonus, superadmin
   // comps) add, by field name — the fields already include it (base = field - bonus[field]).
   bonus?: Record<string, number>;
@@ -347,7 +348,8 @@ export type UsageField =
   | "maxSeats"
   | "maxNotificationSubscriptions"
   | "maxBrandProtections"
-  | "storageMb";
+  | "storageMb"
+  | "assistantQuestionsMonthly";
 
 export interface OrgUsage {
   orgId: string;
@@ -422,6 +424,7 @@ export interface EntitlementBundle {
   maxVisitorPeriodDays: number | null;
   maxUploadMb: number | null;
   storageMb: number | null;
+  assistantQuestionsMonthly: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -1195,8 +1198,10 @@ export interface ReferralTerms {
   maxCounted: Record<string, number> | null;
   minPayment: Record<string, number> | null;
   milestones: Record<string, number>;
-  /** field -> +1 for every N active referrals (API tokens, brand protections, seats) */
+  /** field -> +units for every N active referrals (API tokens, brand protections, seats, assistant questions) */
   perReferrals?: Record<string, number>;
+  /** field -> units each per-friends step adds, listed when above 1 (e.g. assistantQuestionsMonthly: 50) */
+  perReferralUnits?: Record<string, number>;
   /** +percent on the rate-based bonus for every `every` active referrals; every 0 = off */
   stepBonus?: ReferralStepBonus;
   resumeDays: number;
@@ -1230,7 +1235,8 @@ export interface ReferralConfig {
   rates: Record<string, Record<string, number>>; // currency -> column -> units per 100 major units
   maxCounted: Record<string, number>; // currency -> minor units of monthly payment counted at most
   milestones: Record<string, number>; // column -> active referrals needed
-  perReferrals: Record<string, number>; // column -> +1 for every N active referrals
+  perReferrals: Record<string, number>; // column -> +units for every N active referrals
+  perReferralUnits?: Record<string, number>; // column -> units per step (missing or 0 = 1)
   stepBonus: ReferralStepBonus;
   ceiling: Record<string, number>; // column -> the most referral bonus an organization may have
   /** referral contests (docs/REFERRAL_CONTESTS.md); absent = the defaults, switched off */
@@ -1598,4 +1604,40 @@ export interface RequestDecision {
   forward?: boolean; // more_capacity: false = approve without forwarding to lnk.by
   grants?: RequestGrant[]; // custom_plan: superadmin comps
   plan?: number; // custom_plan: move the organization to this plan
+}
+
+// "Ask lnk.by", the AI help assistant (docs/HELP_ASSISTANT.md).
+export interface AssistantAllowance {
+  configured: boolean; // the server has an API key
+  available: boolean; // configured and the organization's allowance is not 0
+  limit: number; // questions a month, bonus included; -1 = unlimited, 0 = not on the plan
+  bonus: number;
+  used: number;
+  remaining: number; // -1 = unlimited
+  month: string; // YYYY-MM (UTC)
+  plan: string;
+}
+
+export interface AssistantTurn {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface AssistantAnswer {
+  answer: string; // Markdown, no HTML
+  handover: boolean; // the assistant couldn't help: offer Contact support
+  used: number;
+  limit: number;
+  remaining: number;
+  toolCalls: number;
+  truncated?: boolean;
+}
+
+export interface AssistantPlatformUsage {
+  configured: boolean;
+  model: string;
+  month: string;
+  questions: number;
+  organizations: number;
+  top: { orgId: string; name: string; questions: number }[];
 }

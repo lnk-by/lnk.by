@@ -121,6 +121,10 @@ import type {
   ContestPeriod,
   ContestRules,
   MyContest,
+  AssistantAllowance,
+  AssistantAnswer,
+  AssistantPlatformUsage,
+  AssistantTurn,
 } from "./types";
 
 // Where the SPA reaches the API. Runtime config (window.__ENV__.apiBase, injected by env-config.js)
@@ -786,6 +790,11 @@ export const api = {
     const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
     return { blob: await res.blob(), name: m?.[1] ?? "lnkby-audit.csv" };
   },
+  // ---- "Ask lnk.by", the AI help assistant (docs/HELP_ASSISTANT.md) ----
+  assistantUsage: () => request<AssistantAllowance>("/assistant/usage", { orgScoped: true }),
+  assistantAsk: (question: string, history: AssistantTurn[], page: string) =>
+    request<AssistantAnswer>("/assistant/ask", { method: "POST", body: { question, history, page }, orgScoped: true }),
+  adminAssistantUsage: () => request<AssistantPlatformUsage>("/admin/assistant-usage"),
   // ---- Referral bonus (docs/REFERRALS.md) ----
   referralTerms: (orgId?: string) =>
     request<ReferralTerms>(`/referral-bonus${orgId ? `?orgId=${encodeURIComponent(orgId)}` : ""}`, { orgScoped: true }),

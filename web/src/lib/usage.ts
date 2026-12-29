@@ -103,6 +103,7 @@ export function meterLabel(field: UsageField | "maxUrlsPerCampaign", m: UsageMet
       case "maxNotificationSubscriptions": return t("{count} notification subscriptions · unlimited", { count: used });
       case "maxBrandProtections": return t("{count} brand protections · unlimited", { count: used });
       case "maxUrlsPerCampaign": return t("{count} links in this campaign · unlimited", { count: used });
+      case "assistantQuestionsMonthly": return t("{count} assistant questions this month · unlimited", { count: used });
     }
   }
   if (m.limit === 0 && used === 0) return t("{feature}: not on your plan", { feature: featureName(field === "maxUrlsPerCampaign" ? "maxShortURLs" : field) });
@@ -117,8 +118,16 @@ export function meterLabel(field: UsageField | "maxUrlsPerCampaign", m: UsageMet
     case "maxNotificationSubscriptions": return t("{used} of {limit} notification subscriptions", { used, limit });
     case "maxBrandProtections": return t("{used} of {limit} brand protections", { used, limit });
     case "maxUrlsPerCampaign": return t("{used} of {limit} links in this campaign", { used, limit });
+    case "assistantQuestionsMonthly": return t("{used} of {limit} assistant questions this month", { used, limit });
   }
   return `${fmtNum(used)} / ${fmtNum(limit)}`;
+}
+
+/** What one per-friends step of a feature adds (perReferralUnits, default 1). */
+export function stepUnits(terms: Pick<ReferralTerms, "perReferralUnits"> | null | undefined, field: string): number {
+  const f = fieldOf(field);
+  const u = Object.entries(terms?.perReferralUnits ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
+  return u > 0 ? u : 1;
 }
 
 /** The currency the hints are given in: USD when it earns, else the first that does. */
@@ -151,8 +160,9 @@ export function rewardHint(terms: ReferralTerms | null | undefined, field: strin
       : t("+1 for every {amount} a friend pays a month", { amount: formatMoney(major * 10 ** currencyDigits(cur), cur) });
   }
   const every = Object.entries(terms.perReferrals ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
-  if (every === 1) return t("+1 for each paying friend");
-  if (every > 1) return t("+1 for every {every} paying friends", { every });
+  const units = stepUnits(terms, f);
+  if (every === 1) return t("+{units} for each paying friend", { units });
+  if (every > 1) return t("+{units} for every {every} paying friends", { units, every });
   const at = Object.entries(terms.milestones ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
   if (at > 0) return t("free with {count} paying friends", { count: at });
   return null;
@@ -178,8 +188,9 @@ export function rewardLine(terms: ReferralTerms | null | undefined, field: strin
     return t("+{amount} for every {money} your friends pay a month", { amount: featureCount(f, 1), money: formatMoney(Math.ceil(100 / rate) * unit, cur) });
   }
   const every = Object.entries(terms.perReferrals ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
-  if (every === 1) return t("+{amount} for each paying friend", { amount: featureCount(f, 1) });
-  if (every > 1) return t("+{amount} for every {every} paying friends", { amount: featureCount(f, 1), every });
+  const units = stepUnits(terms, f);
+  if (every === 1) return t("+{amount} for each paying friend", { amount: featureCount(f, units) });
+  if (every > 1) return t("+{amount} for every {every} paying friends", { amount: featureCount(f, units), every });
   const at = Object.entries(terms.milestones ?? {}).find(([k]) => fieldOf(k) === f)?.[1] ?? 0;
   if (at > 0) return t("{feature} with {count} paying friends", { feature: featureName(f), count: at });
   return null;
@@ -232,6 +243,7 @@ export function limitErrorField(message: string | null | undefined): string | nu
     [/notification subscription quota/, "maxNotificationSubscriptions"],
     [/protected-entry quota/, "maxBrandProtections"],
     [/storage full/, "storageMb"],
+    [/assistant question quota|ai assistant is not available/, "assistantQuestionsMonthly"],
     [/qr codes per link quota/, "maxQRCodesPerLink"],
     [/choosing a qr code's ref is not included/, "customQRRefs"],
     [/conditional\/transparent routing is not available/, "smartRouting"],

@@ -59,7 +59,7 @@ const toMinor = (major: number | null, cur: string) => (major === null ? null : 
 function normalize(c: ReferralConfig): ReferralConfig {
   return {
     ...c, rates: c.rates ?? {}, maxCounted: c.maxCounted ?? {}, milestones: c.milestones ?? {}, perReferrals: c.perReferrals ?? {},
-    stepBonus: c.stepBonus ?? { every: 0, percent: 0, maxSteps: 0 }, ceiling: c.ceiling ?? {},
+    perReferralUnits: c.perReferralUnits ?? {}, stepBonus: c.stepBonus ?? { every: 0, percent: 0, maxSteps: 0 }, ceiling: c.ceiling ?? {},
   };
 }
 
@@ -362,12 +362,13 @@ export default function ReferralBonusEditor() {
         </div>
         <div>
           <div className="chart-head"><h2>{t("Per friends")}</h2></div>
-          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{t("+1 for every this many active referrals (for features too dear to grant per payment); 0 = off.")}</div>
+          <div className="muted" style={{ fontSize: 13, marginBottom: 8 }}>{t("+units (1 when blank) for every this many active referrals (for features too dear to grant per payment); 0 = off.")}</div>
           {RATE_FEATURES.map((f) => (
-            <label key={f} className="field-row" style={{ marginBottom: 6 }}>
+            <div key={f} className="field-row" style={{ marginBottom: 6, gap: 6 }}>
               <span>{featureName(f)}</span>
-              <NumInput value={cfg.perReferrals[f] ?? 0} onChange={(v) => edit((c) => ({ ...c, perReferrals: withKey(c.perReferrals, f, v && v > 0 ? Math.round(v) : null) }))} />
-            </label>
+              <NumInput label={t("Every N active referrals")} value={cfg.perReferrals[f] ?? 0} onChange={(v) => edit((c) => ({ ...c, perReferrals: withKey(c.perReferrals, f, v && v > 0 ? Math.round(v) : null) }))} />
+              <NumInput label={t("Units per step")} width={70} value={cfg.perReferralUnits?.[f] ?? null} onChange={(v) => edit((c) => ({ ...c, perReferralUnits: withKey(c.perReferralUnits ?? {}, f, v && v > 1 ? Math.round(v) : null) }))} />
+            </div>
           ))}
         </div>
         <div>
