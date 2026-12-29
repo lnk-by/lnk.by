@@ -682,10 +682,10 @@ type Terms struct {
 	PerReferrals map[string]int            `json:"perReferrals"` // entitlement JSON name -> +1 for every N active referrals
 	StepBonus    StepBonus                 `json:"stepBonus"`    // +percent on the rate-based bonus for every N active referrals
 	ResumeDays   int                       `json:"resumeDays"`
-	Active       int                       `json:"active"`  // slots used
-	Waiting      int                       `json:"waiting"` // qualified, waiting for a slot
-	Bonus        map[string]int            `json:"bonus"`   // what referrals add now, by entitlement JSON name (ceiling not applied)
-	Flags        []string                  `json:"flags"`   // milestones granted now
+	Active       int                       `json:"active"`       // slots used
+	Waiting      int                       `json:"waiting"`      // qualified, waiting for a slot
+	Bonus        map[string]int            `json:"bonus"`        // what referrals add now, by entitlement JSON name (ceiling not applied)
+	Flags        []string                  `json:"flags"`        // milestones granted now
 	BoostPercent int                       `json:"boostPercent"` // the step bonus reached now (included in bonus)
 }
 
