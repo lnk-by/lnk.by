@@ -10,6 +10,7 @@ periodic job or an infra requirement without the AWS part; remove an item once i
 |---|---|---|---|
 | System alerts: `alerts.RunOnce` (router problems, limits, expiring links/tokens, billing) | `server` loop, `ALERTS_INTERVAL` (1h) | a lambda (or the notify drain lambda's handler) on an EventBridge `rate(1 hour)` rule, like `aws_notify_drain_schedule` | [INBOX.md](INBOX.md) |
 | Referral job: `referral.RunDue` (holds, slots, grants; contest closing on feature/referral-contests) | `server` hourly loop; `POST /admin/referrals/run` by hand | a scheduled lambda on an EventBridge `rate(1 hour)` rule | [REFERRALS.md](REFERRALS.md), [REFERRAL_CONTESTS.md](REFERRAL_CONTESTS.md) |
+| Requests maintenance: `requests.Maintain` (expire pending requests after 30 days, delete closed ones after a year) | `server` loop, `REQUESTS_INTERVAL` (1h) | a scheduled lambda on an EventBridge `rate(1 hour)` rule (could share the alerts lambda); until then a pending request past its expiry still can't be decided (checked at decision time) | [REQUESTS.md](REQUESTS.md) |
 
 ## Configuration and infrastructure
 

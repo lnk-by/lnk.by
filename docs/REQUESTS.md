@@ -148,7 +148,8 @@ Audit entries (`audit.Record`, same transaction): `request.created`, `request.co
 
 Closed requests (approved, rejected, withdrawn, expired) are deleted **365 days** after closing, with their
 thread. The expiry and the purge run in `requests.Maintain`, called hourly by the standalone server's
-`REQUESTS_INTERVAL` loop (default `1h`, `0`/`off` disables). AWS: not scheduled yet (like the alert job).
+`REQUESTS_INTERVAL` loop (default `1h`, `0`/`off` disables). AWS: not scheduled yet — listed in
+[AWS_TODO.md](AWS_TODO.md).
 
 ## API
 

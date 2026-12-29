@@ -2,6 +2,7 @@ package requests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -74,7 +75,7 @@ func without(ids []uuid.UUID, skip uuid.UUID) []uuid.UUID {
 func announce(ctx context.Context, tx pgx.Tx, r *Request, a Actor, e event, comment string) error {
 	var to []uuid.UUID
 	var title, source, severity string
-	params := map[string]any{"requestId": r.ID.String(), "type": r.Type, "status": r.Status, "title": r.Title}
+	params := noteParams(r)
 	switch e {
 	case eventCreated:
 		ds, err := deciders(ctx, tx, r)
@@ -137,6 +138,32 @@ func announce(ctx context.Context, tx pgx.Tx, r *Request, a Actor, e event, comm
 	return notify.PublishTx(ctx, tx, ev)
 }
 
+// noteParams are an inbox item's parameters: enough for the web to word it in the user's language (the type,
+// the status and the payload's short fields), never the free text.
+func noteParams(r *Request) map[string]any {
+	p := map[string]any{"requestId": r.ID.String(), "type": r.Type, "status": r.Status, "title": r.Title}
+	if r.OrgName != "" {
+		p["orgName"] = r.OrgName
+	}
+	var short struct {
+		Meter  string `json:"meter"`
+		Amount int    `json:"amount"`
+		Kind   string `json:"kind"`
+		Value  string `json:"value"`
+	}
+	if json.Unmarshal(r.Payload, &short) == nil {
+		for k, v := range map[string]any{"meter": short.Meter, "kind": short.Kind, "value": clip(short.Value, 200)} {
+			if v != "" {
+				p[k] = v
+			}
+		}
+		if short.Amount > 0 {
+			p["amount"] = short.Amount
+		}
+	}
+	return p
+}
+
 func actorOf(ctx context.Context, q Querier, a Actor) notify.Actor {
 	if a.UserID == uuid.Nil {
 		return notify.Actor{}
@@ -162,7 +189,7 @@ func notifyParent(ctx context.Context, tx pgx.Tx, parent, child *Request) error 
 	return notify.NotifyUsersTx(ctx, tx, notify.Note{
 		OrgID: parent.OrgID, UserIDs: []uuid.UUID{*parent.RequesterID}, Title: clip("Forwarded request "+child.Status+": "+parent.Title, MaxTitleLen),
 		Link: link(parent.ID), Source: SourceDecided,
-		Params: map[string]any{"requestId": parent.ID.String(), "type": parent.Type, "status": child.Status, "title": parent.Title, "forwarded": true},
+		Params: withParams(noteParams(parent), map[string]any{"status": child.Status, "forwarded": true}),
 	})
 }
 
@@ -174,6 +201,13 @@ func notifyExpired(ctx context.Context, tx pgx.Tx, r *Request) error {
 	return notify.NotifyUsersTx(ctx, tx, notify.Note{
 		OrgID: r.OrgID, UserIDs: []uuid.UUID{*r.RequesterID}, Title: clip("Request expired: "+r.Title, MaxTitleLen),
 		Link: link(r.ID), Source: SourceExpired,
-		Params: map[string]any{"requestId": r.ID.String(), "type": r.Type, "status": StatusExpired, "title": r.Title},
+		Params: withParams(noteParams(r), map[string]any{"status": StatusExpired}),
 	})
+}
+
+func withParams(p, more map[string]any) map[string]any {
+	for k, v := range more {
+		p[k] = v
+	}
+	return p
 }

@@ -258,7 +258,7 @@ func approveCustomPlan(ctx context.Context, tx pgx.Tx, r *Request, d Decision) (
 	}
 	res["followUp"] = map[string]string{
 		"plans":    "/admin/plans",
-		"limits":   "/organizations?org=" + org.String(),
+		"limits":   "/organizations",
 		"payments": "/admin/payments?org=" + org.String(),
 	}
 	note := "Approved: the price or plan is arranged by hand (Plan catalog, Limits, Payments)."
