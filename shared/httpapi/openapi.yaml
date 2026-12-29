@@ -3222,6 +3222,44 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "503": { description: AUDIT_ARCHIVE is not configured }
 
+  /organizations/{id}/audit/archives:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [audit]
+      summary: The organization's archived months (its admins), as far back as the plan's auditDays window reaches
+      responses:
+        "200":
+          description: The organization's archive files, newest month first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  files: { type: array, items: { $ref: "#/components/schemas/AuditArchiveFile" } }
+                  configured: { type: boolean }
+                  windowDays: { type: integer, description: "The plan's audit window (-1 = unlimited)" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /organizations/{id}/audit/archives/{file}/download:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: file, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [audit]
+      summary: Download one of the organization's archive files
+      description: For an organization's admin, a copy with support staff masked as in the log view (so no recorded checksum); for a superadmin, the stored file with `X-Checksum-Sha256`.
+      responses:
+        "200":
+          description: The gzip JSON Lines file (one audit entry per line)
+          content:
+            application/gzip:
+              schema: { type: string, format: binary }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: Not an admin of the organization, or the month is outside the plan's window }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { description: AUDIT_ARCHIVE is not configured }
+
   /referral-bonus:
     get:
       tags: [referrals]

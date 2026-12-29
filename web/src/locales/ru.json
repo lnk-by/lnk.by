@@ -1215,6 +1215,7 @@
   "Monthly × yearly held at once ({multiplier}): {percent}% — shown, not refused": "Месячный × годовой одновременно ({multiplier}): {percent}% — показано, не отклоняется",
   "Monthly × yearly prizes at most": "Месячный × годовой приз — не более",
   "Months": "Месяцы",
+  "Months older than the log keeps in the database, as gzip JSON Lines files (one entry per line).": "Месяцы старше тех, что журнал хранит в базе данных, — файлы gzip JSON Lines (одна запись на строку).",
   "More capacity": "Больше ресурсов",
   "More of": "Больше чего",
   "More share options": "Другие способы поделиться",

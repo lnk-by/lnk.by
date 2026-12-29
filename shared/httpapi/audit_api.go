@@ -63,7 +63,22 @@ func registerAuditRoutes(router *gin.Engine) {
 	})
 	router.GET("/audit/archives/:id/download", func(c *gin.Context) {
 		if id, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
-			downloadAuditArchive(c, id)
+			downloadAuditArchive(c, id, nil, false)
+		}
+	})
+	// an organization's own archived months, for its admins: within the plan window, support staff masked
+	router.GET("/organizations/:id/audit/archives", func(c *gin.Context) {
+		if orgID, ok := parseUUIDParam(c, "id"); ok && requireOrgAdmin(c, orgID) {
+			listOrgAuditArchives(c, orgID, !authzOf(c).IsSuperadmin())
+		}
+	})
+	router.GET("/organizations/:id/audit/archives/:file/download", func(c *gin.Context) {
+		orgID, ok := parseUUIDParam(c, "id")
+		if !ok || !requireOrgAdmin(c, orgID) {
+			return
+		}
+		if id, ok := parseUUIDParam(c, "file"); ok {
+			downloadAuditArchive(c, id, &orgID, !authzOf(c).IsSuperadmin())
 		}
 	})
 }
@@ -229,13 +244,61 @@ func listAuditArchives(c *gin.Context) {
 	respond(c, http.StatusOK, gin.H{"files": files, "configured": store != nil && serr == nil}, err)
 }
 
-// downloadAuditArchive streams an archive file (gzip JSON Lines) from the configured store.
-func downloadAuditArchive(c *gin.Context, id uuid.UUID) {
+// archiveInWindow reports whether an archived month ends after notBefore (nil = no limit), so an org admin
+// sees the archive only as far back as the plan's audit window reaches.
+func archiveInWindow(f audit.ArchiveFile, notBefore *time.Time) bool {
+	if notBefore == nil {
+		return true
+	}
+	m, err := time.Parse("2006-01", f.Month)
+	return err == nil && m.AddDate(0, 1, 0).After(*notBefore)
+}
+
+// listOrgAuditArchives lists one organization's archive files. orgAdmin applies the plan window (archived
+// months are older than the retention, so in practice only an unlimited window shows them).
+func listOrgAuditArchives(c *gin.Context, orgID uuid.UUID, orgAdmin bool) {
+	windowDays, notBefore, ok := auditWindow(c, &orgID, orgAdmin)
+	if !ok {
+		return
+	}
+	files, err := audit.ListArchives(c.Request.Context(), &orgID)
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	visible := make([]audit.ArchiveFile, 0, len(files))
+	for _, f := range files {
+		if archiveInWindow(f, notBefore) {
+			visible = append(visible, f)
+		}
+	}
+	store, serr := auditStore()
+	respond(c, http.StatusOK, gin.H{"files": visible, "configured": store != nil && serr == nil, "windowDays": windowDays}, nil)
+}
+
+// downloadAuditArchive streams an archive file (gzip JSON Lines) from the configured store. org (an
+// organization's own download) requires the file to be that organization's; orgAdmin also applies the plan
+// window and serves a copy with support staff masked, as the organization's log view does.
+func downloadAuditArchive(c *gin.Context, id uuid.UUID, org *uuid.UUID, orgAdmin bool) {
 	ctx := c.Request.Context()
 	f, err := audit.GetArchive(ctx, id)
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
+	}
+	if org != nil {
+		if f.OrgID == nil || *f.OrgID != *org {
+			abort(c, http.StatusNotFound, "no such archive file in this organization")
+			return
+		}
+		_, notBefore, ok := auditWindow(c, org, orgAdmin)
+		if !ok {
+			return
+		}
+		if !archiveInWindow(f, notBefore) {
+			abort(c, http.StatusForbidden, "this month is older than the organization's plan shows")
+			return
+		}
 	}
 	store, err := auditStore()
 	if err != nil || store == nil {
@@ -259,16 +322,23 @@ func downloadAuditArchive(c *gin.Context, id uuid.UUID) {
 	}
 	c.Header("Content-Type", "application/gzip")
 	c.Header("Content-Disposition", `attachment; filename="`+name+`.jsonl.gz"`)
-	c.Header("Content-Length", strconv.FormatInt(f.Bytes, 10))
-	c.Header("X-Checksum-Sha256", f.SHA256)
 	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
-	c.Status(http.StatusOK)
-	if _, err := io.Copy(c.Writer, r); err != nil {
+	if orgAdmin {
+		// a re-encoded copy: its size and checksum differ from the archived file's
+		c.Status(http.StatusOK)
+		err = audit.CopyMasked(c.Writer, r)
+	} else {
+		c.Header("Content-Length", strconv.FormatInt(f.Bytes, 10))
+		c.Header("X-Checksum-Sha256", f.SHA256)
+		c.Status(http.StatusOK)
+		_, err = io.Copy(c.Writer, r)
+	}
+	if err != nil {
 		slog.Warn("audit archive download interrupted", "error", err)
 		return
 	}
 	audit.Log(context.WithoutCancel(ctx), audit.Entry{
-		Action: "audit.archive_downloaded", ObjectType: "audit_archive", ObjectID: f.ID.String(),
+		Action: "audit.archive_downloaded", OrgID: org, ObjectType: "audit_archive", ObjectID: f.ID.String(),
 		ObjectLabel: strings.TrimPrefix(name, "audit-"),
 	})
 }

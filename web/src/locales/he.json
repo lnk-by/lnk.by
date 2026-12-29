@@ -1198,6 +1198,7 @@
   "Monthly × yearly held at once ({multiplier}): {percent}% — shown, not refused": "חודשי × שנתי בבת אחת ({multiplier}): {percent}% — מוצג, לא נדחה",
   "Monthly × yearly prizes at most": "פרס חודשי × שנתי לכל היותר",
   "Months": "חודשים",
+  "Months older than the log keeps in the database, as gzip JSON Lines files (one entry per line).": "חודשים ישנים מאלה שהיומן שומר במסד הנתונים, כקובצי gzip JSON Lines (רשומה אחת בכל שורה).",
   "More capacity": "יותר משאבים",
   "More of": "יותר מ",
   "More share options": "אפשרויות שיתוף נוספות",

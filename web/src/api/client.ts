@@ -878,8 +878,15 @@ export const api = {
     }),
   auditArchives: (orgId?: string) =>
     request<{ files: AuditArchiveFile[]; configured: boolean }>(`/audit/archives${orgId ? `?org=${encodeURIComponent(orgId)}` : ""}`),
-  auditArchiveDownload: async (f: AuditArchiveFile): Promise<Blob> => {
-    const res = await fetch(`${BASE}/audit/archives/${encodeURIComponent(f.id)}/download`, { headers: authHeaders() });
+  // an organization's own archived months (its admins, within the plan window)
+  orgAuditArchives: (orgId: string) =>
+    request<{ files: AuditArchiveFile[]; configured: boolean; windowDays: number }>(`/organizations/${encodeURIComponent(orgId)}/audit/archives`, { orgScoped: true }),
+  // orgId: download through the organization's route (support staff masked for its admins)
+  auditArchiveDownload: async (f: AuditArchiveFile, orgId?: string): Promise<Blob> => {
+    const path = orgId
+      ? `/organizations/${encodeURIComponent(orgId)}/audit/archives/${encodeURIComponent(f.id)}/download`
+      : `/audit/archives/${encodeURIComponent(f.id)}/download`;
+    const res = await fetch(`${BASE}${path}`, { headers: authHeaders() });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new ApiError(res.status, (body as { error?: string }).error || t("Download failed."));

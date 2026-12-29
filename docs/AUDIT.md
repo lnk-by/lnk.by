@@ -186,6 +186,16 @@ the files, the files are recorded in `audit_archive` (month, organization, locat
 bytes) and the partition is dropped. Any failure keeps the partition and the next run retries the whole
 month (files are overwritten; `audit_archive` rows are upserted), so the job is safe to re-run.
 
+### An organization's own archive
+
+`GET /organizations/:id/audit/archives` lists the organization's own files (never the platform file) for its
+admins, and `…/archives/:file/download` serves one. Both follow the plan window: a month shows only when it
+ends inside `audit_days` (archived months are older than the retention, so in practice an unlimited
+window). An admin gets a re-encoded copy with support staff masked (as in the log view), so it has no
+recorded checksum; a superadmin through the same route gets the stored file with `X-Checksum-Sha256`. The
+Audit log page shows the card only when there are files. Downloads are recorded
+(`audit.archive_downloaded`, with the organization).
+
 ### S3 setup
 
 The server uses its usual AWS credentials (role / environment). It needs on the prefix:
@@ -349,4 +359,3 @@ actor, object and changes (redacted as in the log), never the client IP or user 
   signed monthly manifests, on top of append-only + Object Lock.
 - **Notifications of platform actions** (sign-in failures, superadmin grants): subscriptions belong to an
   organization, so these need a platform-level destination (superadmins' inbox or email) first.
-- Archive listing per organization for its own admins (today superadmins only).
