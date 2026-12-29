@@ -119,9 +119,10 @@ func TestEvaluateDefaultConfig(t *testing.T) {
 	assert.InDelta(t, 3.34, usd.BoostPercent, 0.005)
 	// custom keys ($2) at 3 referrals of $9 = 7.41%; password links, branded QR, QR statistics ($2 each) at 10 = 2.22% each
 	assert.InDelta(t, 14.07, usd.MilestonePercent, 0.01)
-	// +1 API token ($1.50) / brand protection ($1) / seat ($1) per 10 referrals of $9 = 1.67 + 1.11 + 1.11
-	assert.InDelta(t, 3.89, usd.StepPercent, 0.01)
-	assert.InDelta(t, 34.65, usd.TotalPercent, 0.005)
+	// +1 API token ($1.50) / brand protection ($1) / seat ($1) per 10 referrals of $9 = 1.67 + 1.11 + 1.11, and
+	// +50 assistant questions (0.5¢ each, the dearest feature-price step: 200 for $1) per 10 = 0.28
+	assert.InDelta(t, 4.17, usd.StepPercent, 0.01)
+	assert.InDelta(t, 34.93, usd.TotalPercent, 0.005)
 	assert.LessOrEqual(t, usd.TotalPercent, 35.0)
 	require.NotNil(t, usd.MaxValueMinor)
 	assert.Equal(t, int64(1668), *usd.MaxValueMinor, "at most $16.68 of capacity per referral ($100 counted, step bonus included)")
@@ -168,7 +169,7 @@ func config0057() Config {
 	return Config{MaxReferrals: 10, HoldDays: 30,
 		Rates: map[string]map[string]int{"USD": {"max_short_urls": 1000, "max_landing_pages": 50, "max_campaigns": 10,
 			"max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
-		MaxCounted: map[string]int64{"USD": 10000}, Milestones: map[string]int{"custom_keys": 3, "qr_stats": 10}, PerReferrals: map[string]int{},
+		MaxCounted: map[string]int64{"USD": 10000}, Milestones: map[string]int{"custom_keys": 3, "qr_stats": 10}, PerReferrals: map[string]int{}, PerReferralUnits: map[string]int{},
 		Ceiling: map[string]int{"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 100,
 			"max_routers": 50, "max_notification_subscriptions": 20, "storage_mb": 5000}}
 }
@@ -224,6 +225,15 @@ func mustJSON(t *testing.T, v any) []byte {
 	return b
 }
 
+// config0059 is the formula 0059 seeded (before 0064 added the assistant questions), as loadConfig reads it.
+func config0059() Config {
+	c := DefaultConfig()
+	delete(c.PerReferrals, "assistant_questions_monthly")
+	delete(c.Ceiling, "assistant_questions_monthly")
+	c.PerReferralUnits = map[string]int{}
+	return c
+}
+
 // Migration 0059 replaces a formula no superadmin saved (the 0057 seed) with the new default, leaves a saved
 // one alone, allows the new grant kinds, and is idempotent.
 func TestMigration0059(t *testing.T) {
@@ -252,7 +262,7 @@ func TestMigration0059(t *testing.T) {
 		require.NoError(t, err)
 		c, err = loadConfig(ctx, conn)
 		require.NoError(t, err)
-		assert.Equal(t, DefaultConfig(), c)
+		assert.Equal(t, config0059(), c)
 	}
 
 	// saved by a superadmin (even with the 0057 numbers) → left alone, twice
@@ -287,4 +297,57 @@ func restoreGrantKinds(t *testing.T, exec func(ctx context.Context, sql string, 
 	require.NotEmpty(t, all, "create.sql defines entitlement_grant_source_kind_check")
 	_, err = exec(context.Background(), string(all[len(all)-1]))
 	require.NoError(t, err)
+}
+
+// Migration 0064 adds the assistant questions step to the untouched 0059 seed, leaves an edited formula
+// alone, and is idempotent; the assistant step is valued with its units.
+func TestMigration0064(t *testing.T) {
+	ctx := context.Background()
+	conn, err := shareddb.Get(ctx)
+	require.NoError(t, err)
+	defer conn.Release()
+	sql, err := os.ReadFile("../../db/migrations/0064_help_assistant.sql")
+	require.NoError(t, err)
+	defer func() {
+		_, _ = conn.Exec(ctx, "DELETE FROM referral_config")
+		_, _ = conn.Exec(ctx, "INSERT INTO referral_config (id, config) VALUES ('default', $1)", mustJSON(t, DefaultConfig()))
+	}()
+
+	// fresh install (create.sql) holds the new default; running 0064 on it twice changes nothing
+	for range 2 {
+		_, err = conn.Exec(ctx, string(sql))
+		require.NoError(t, err)
+		c, err := loadConfig(ctx, conn)
+		require.NoError(t, err)
+		assert.Equal(t, DefaultConfig(), c)
+	}
+
+	// the untouched 0059 seed → the new default, twice
+	_, err = conn.Exec(ctx, "UPDATE referral_config SET config = $1, updated_by = NULL WHERE id = 'default'", mustJSON(t, config0059()))
+	require.NoError(t, err)
+	for range 2 {
+		_, err = conn.Exec(ctx, string(sql))
+		require.NoError(t, err)
+		c, err := loadConfig(ctx, conn)
+		require.NoError(t, err)
+		assert.Equal(t, DefaultConfig(), c)
+	}
+
+	// edited by a superadmin → left alone
+	_, err = conn.Exec(ctx, "UPDATE referral_config SET config = $1, updated_by = gen_random_uuid() WHERE id = 'default'", mustJSON(t, config0059()))
+	require.NoError(t, err)
+	_, err = conn.Exec(ctx, string(sql))
+	require.NoError(t, err)
+	c, err := loadConfig(ctx, conn)
+	require.NoError(t, err)
+	assert.Equal(t, config0059(), c)
+
+	// the step: +50 at 10 active referrals, +100 at 20; one unit by default elsewhere
+	d := DefaultConfig()
+	assert.Equal(t, 0, d.StepUnits("assistant_questions_monthly", 9))
+	assert.Equal(t, 50, d.StepUnits("assistant_questions_monthly", 10))
+	assert.Equal(t, 100, d.StepUnits("assistant_questions_monthly", 20))
+	assert.Equal(t, 1, d.StepUnits("max_api_tokens", 10))
+	_, err = CheckConfig(ctx, Config{PerReferralUnits: map[string]int{"custom_keys": 5}}, nil)
+	assert.Error(t, err, "units only for numeric features")
 }

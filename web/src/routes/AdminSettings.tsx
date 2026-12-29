@@ -7,7 +7,7 @@ import { BundleEditor } from "../components/BundleEditor";
 import { getAuthConfig } from "../lib/config";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 import { visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
-import type { Customer, Entitlements, Organization, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
+import type { AssistantPlatformUsage, Customer, Entitlements, Organization, PendingSuperadminInvite, Setting, Superadmin } from "../api/types";
 
 function msg(e: unknown, fallback: string): string {
   return e instanceof Error ? e.message : fallback;
@@ -365,6 +365,7 @@ export default function AdminSettings() {
           <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>{t("Approve brand/short-code protections and review auto-blocked links.")}</div>
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/admin/safety")}>{t("Open Safety review →")}</button>
         </div>
+        <AssistantUsageCard />
         <div className="card pad">
           <div className="chart-head"><h2>{t("Plan catalog")}</h2></div>
           <div className="muted" style={{ fontSize: 13, marginBottom: 12 }}>{t("Define the plan tiers and their entitlements.")}</div>
@@ -393,5 +394,37 @@ export default function AdminSettings() {
         />
       )}
     </>
+  );
+}
+
+// "Ask lnk.by" this month: configured or not, the model, questions and the busiest organizations.
+function AssistantUsageCard() {
+  const [u, setU] = useState<AssistantPlatformUsage | null>(null);
+  useEffect(() => {
+    api.adminAssistantUsage().then(setU, () => setU(null));
+  }, []);
+  return (
+    <div className="card pad">
+      <div className="chart-head"><h2>{t("AI assistant")}</h2></div>
+      {!u ? (
+        <div className="muted" style={{ fontSize: 13 }}>{t("Loading…")}</div>
+      ) : (
+        <div style={{ fontSize: 13 }}>
+          {u.configured ? (
+            <div className="muted" style={{ marginBottom: 8 }}>{t("Model:")} <span className="mono" dir="ltr">{u.model}</span></div>
+          ) : (
+            <div className="muted" style={{ marginBottom: 8 }}>
+              {t("Not configured: set the environment variable")} <span className="mono" dir="ltr">ANTHROPIC_API_KEY</span>.
+            </div>
+          )}
+          <div>{t("This month ({month}): questions {questions}, organizations {orgs}", { questions: u.questions, month: u.month, orgs: u.organizations })}</div>
+          {u.top.length > 0 && (
+            <ul style={{ margin: "8px 0 0", paddingInlineStart: 18 }}>
+              {u.top.map((o) => <li key={o.orgId}>{o.name}: {o.questions}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

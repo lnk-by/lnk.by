@@ -1404,3 +1404,31 @@ a.usage-hint:hover { text-decoration: underline; }
 .req-decision { display: grid; gap: 8px; border-top: 1px solid var(--line-2); padding-top: 10px; }
 .req-grant { display: grid; grid-template-columns: 1fr 120px auto; gap: 8px; align-items: center; }
 .req-plan { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; font-size: 13px; }
+
+/* Help panel, Ask lnk.by and struggle tips (docs/HELP_ASSISTANT.md) */
+.help-btn { font-weight: 700; min-width: 30px; }
+.slideover-overlay { position: fixed; inset: 0; z-index: 90; background: rgba(10, 12, 18, 0.35); }
+.slideover { position: absolute; top: 0; bottom: 0; inset-inline-end: 0; width: min(420px, 100vw); background: var(--surface); border-inline-start: 1px solid var(--line); box-shadow: var(--shadow); display: flex; flex-direction: column; }
+.slideover .modal-body { flex: 1; overflow: auto; }
+.help-body h3 { font-size: 13.5px; margin: 16px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--slate); }
+.help-body ul { padding-inline-start: 18px; margin: 0; }
+.help-body li { margin-bottom: 6px; line-height: 1.45; }
+.help-related { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.help-ask { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.assistant-body { display: flex; flex-direction: column; gap: 10px; }
+.assistant-msg { padding: 8px 12px; border-radius: 10px; line-height: 1.5; max-width: 92%; }
+.assistant-msg p { margin: 0 0 6px; }
+.assistant-msg p:last-child { margin-bottom: 0; }
+.assistant-msg.user { align-self: flex-end; background: var(--surface-2); border: 1px solid var(--line); white-space: pre-wrap; }
+.assistant-msg.assistant { align-self: flex-start; }
+.md ul, .md ol { padding-inline-start: 18px; margin: 4px 0 6px; }
+.md pre { background: var(--surface-2); padding: 8px; border-radius: 6px; overflow: auto; font-size: 12.5px; }
+.assistant-ask { display: flex; gap: 8px; padding: 10px 18px; border-top: 1px solid var(--line); align-items: flex-end; }
+.assistant-ask textarea { flex: 1; resize: vertical; }
+.assistant-privacy { font-size: 11.5px; padding: 0 18px 12px; margin: 0; }
+.tip-toast { position: fixed; bottom: 22px; inset-inline-end: 22px; z-index: 60; max-width: min(460px, calc(100vw - 44px)); display: flex; gap: 10px; align-items: center; background: var(--pop-bg); color: var(--pop-fg); padding: 10px 14px; border-radius: 12px; box-shadow: var(--shadow); font-size: 13px; }
+.tip-toast .iconbtn { color: inherit; }
+.lnkby-tour.driver-popover { max-width: 320px; }
+.lnkby-tour .driver-popover-footer button.lnkby-tour-skip { background: none; border-color: transparent; text-shadow: none; color: #6b6b6b; }
+.lnkby-tour .lnkby-tour-extra { margin-top: 8px; text-align: end; }
+.lnkby-tour .lnkby-tour-off { background: none; border: 0; padding: 0; font-size: 12px; color: #6b6b6b; text-decoration: underline; cursor: pointer; }

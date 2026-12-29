@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	max_visitor_period_days INT,    -- longest visitor counting period, days: 1 day, 7 week, 31 month, 92 3 months, 366 year
 	max_upload_mb         INT,      -- largest file a member may upload, MB (1..100)
 	storage_mb            INT,      -- total size of an organization's stored uploads, MB; -1 = unlimited
+	assistant_questions_monthly INT, -- AI assistant ("Ask lnk.by") questions per calendar month (UTC); 0 = not available, -1 = unlimited
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -63,17 +64,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100, 0),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -631,7 +632,9 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('max_visitor_period_days', '92', '3 months', 3), ('max_visitor_period_days', '366', 'A year', 4),
 	('max_upload_mb', '10', '10 MB', 0), ('max_upload_mb', '25', '25 MB', 1), ('max_upload_mb', '50', '50 MB', 2), ('max_upload_mb', '100', '100 MB', 3),
 	('storage_mb', '100', '100 MB', 0), ('storage_mb', '1024', '1 GB', 1), ('storage_mb', '10240', '10 GB', 2), ('storage_mb', '102400', '100 GB', 3),
-	('storage_mb', '-1', 'Unlimited', 4)
+	('storage_mb', '-1', 'Unlimited', 4),
+	('assistant_questions_monthly', '0', NULL, 0), ('assistant_questions_monthly', '200', NULL, 1), ('assistant_questions_monthly', '1000', NULL, 2),
+	('assistant_questions_monthly', '2000', NULL, 3), ('assistant_questions_monthly', '-1', 'Unlimited', 4)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -663,7 +666,9 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('max_visitor_period_days', '92', 'USD', 300), ('max_visitor_period_days', '366', 'USD', 500),
 	('max_upload_mb', '10', 'USD', 0), ('max_upload_mb', '25', 'USD', 100), ('max_upload_mb', '50', 'USD', 200), ('max_upload_mb', '100', 'USD', 400),
 	('storage_mb', '100', 'USD', 0), ('storage_mb', '1024', 'USD', 200), ('storage_mb', '10240', 'USD', 600), ('storage_mb', '102400', 'USD', 2000),
-	('storage_mb', '-1', 'USD', 4000)
+	('storage_mb', '-1', 'USD', 4000),
+	('assistant_questions_monthly', '0', 'USD', 0), ('assistant_questions_monthly', '200', 'USD', 100), ('assistant_questions_monthly', '1000', 'USD', 400),
+	('assistant_questions_monthly', '2000', 'USD', 700), ('assistant_questions_monthly', '-1', 'USD', 1500)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -1325,8 +1330,10 @@ CREATE TABLE IF NOT EXISTS referral_config (
 );
 -- perReferrals: numeric feature -> +1 for every N active referrals (0 = off).
 -- stepBonus: +percent on the rate-based bonus for every `every` active referrals (maxSteps 0 = no own limit).
--- 0059: every limited capability earnable and the step bonus (0057/0059 replace older seeds where a
--- superadmin never saved the formula).
+-- perReferralUnits: numeric feature -> units per step (default 1), e.g. +50 assistant questions a month for
+-- every 10 active referrals.
+-- 0059: every limited capability earnable and the step bonus; 0064: AI assistant questions per 10 friends
+-- (0057/0059/0064 replace older seeds where a superadmin never saved the formula).
 INSERT INTO referral_config (id, config) VALUES ('default', '{
 	"maxReferrals": 10,
 	"holdDays": 30,
@@ -1334,11 +1341,12 @@ INSERT INTO referral_config (id, config) VALUES ('default', '{
 	                  "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
 	"maxCounted": {"USD": 10000},
 	"milestones": {"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},
-	"perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10},
+	"perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10, "assistant_questions_monthly": 10},
+	"perReferralUnits": {"assistant_questions_monthly": 50},
 	"stepBonus": {"every": 10, "percent": 25, "maxSteps": 0},
 	"ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
 	            "max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
-	            "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5}
+	            "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5, "assistant_questions_monthly": 50}
 }') ON CONFLICT (id) DO NOTHING;
 
 
@@ -1443,3 +1451,15 @@ CREATE TABLE IF NOT EXISTS request_comment (
 	CONSTRAINT request_comment_body_check CHECK (char_length(body) BETWEEN 1 AND 2000)
 );
 CREATE INDEX IF NOT EXISTS idx_request_comment_request ON request_comment (request_id, created_at);
+
+-- 7. AI assistant ("Ask lnk.by", docs/HELP_ASSISTANT.md) ----------------------------------------------------
+-- Questions asked per organization and calendar month (UTC), against entitlement.assistant_questions_monthly.
+-- Only the count is stored: no question, answer or transcript is kept on the server.
+CREATE TABLE IF NOT EXISTS assistant_usage (
+	organization_id UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	month           DATE NOT NULL,              -- the first day of the month, UTC
+	questions       INT  NOT NULL DEFAULT 0 CHECK (questions >= 0),
+	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (organization_id, month)
+);
+

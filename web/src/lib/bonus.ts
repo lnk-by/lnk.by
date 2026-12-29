@@ -15,6 +15,7 @@ const COLUMN_TO_FIELD: Record<string, string> = {
   max_api_tokens: "maxApiTokens",
   max_brand_protections: "maxBrandProtections",
   storage_mb: "storageMb",
+  assistant_questions_monthly: "assistantQuestionsMonthly",
   custom_keys: "customKeys",
   custom_qr: "customQR",
   qr_stats: "qrStats",
@@ -28,7 +29,7 @@ export const fieldOf = (key: string): string => COLUMN_TO_FIELD[key] ?? key;
 
 /** Numeric features the bonus formula may reward, as columns (docs/REFERRALS.md, "Rewardable capabilities"). */
 export const RATE_FEATURES = ["max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
-  "storage_mb", "max_api_tokens", "max_brand_protections", "max_seats"];
+  "storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly"];
 /** On/off features a milestone may grant, as columns. */
 export const MILESTONE_FEATURES = ["custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"];
 
@@ -52,6 +53,7 @@ export function featureName(key: string): string {
     case "maxApiTokens": return t("API tokens");
     case "maxBrandProtections": return t("Brand protections");
     case "storageMb": return t("Storage, MB");
+    case "assistantQuestionsMonthly": return t("AI assistant questions a month");
     case "customKeys": return t("Custom short codes");
     case "customQR": return t("Branded QR (logo)");
     case "qrStats": return t("QR statistics");
@@ -74,6 +76,7 @@ export function featureCount(key: string, count: number): string {
     case "maxApiTokens": return t("{count} API tokens", { count });
     case "maxBrandProtections": return t("{count} brand protections", { count });
     case "storageMb": return t("{count} MB of storage", { count });
+    case "assistantQuestionsMonthly": return t("{count} assistant questions a month", { count });
     default: return `${featureName(key)}: ${fmtNum(count)}`;
   }
 }

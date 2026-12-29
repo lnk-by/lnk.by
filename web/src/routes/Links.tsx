@@ -22,6 +22,7 @@ import { ThumbHover } from "../components/ThumbHover";
 import { LinkPreviewEditor } from "../components/LinkPreviewEditor";
 import { ImportLinks } from "../components/ImportLinks";
 import { useEscape } from "../lib/useEscape";
+import { maybeStartTour } from "../lib/tours";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, fmtDateTime, fmtNum, t } from "../lib/i18n";
 import type { ShareContent } from "../lib/share";
@@ -257,6 +258,8 @@ export default function Links() {
 
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
+  // the first-run tour, once the list has rendered
+  useEffect(() => (loading ? undefined : maybeStartTour("links")), [isLoggedIn, loading]);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [customKey, setCustomKey] = useState("");
@@ -483,6 +486,7 @@ export default function Links() {
 
   async function create(e: FormEvent) {
     e.preventDefault();
+    setError(null); // a repeated error is a new one (struggle tips count them)
 
     // Destination is either a pasted URL or one of the org's landing pages. When a page is
     // chosen we still send a target (its public path) as the post-detach fallback; the server
@@ -972,7 +976,7 @@ export default function Links() {
               </select>
             </label>
           )}
-          <label className="field" aria-label={t("URL to shorten")}>
+          <label className="field" aria-label={t("URL to shorten")} data-tour="create-url">
             <span className="glyph">↳</span>
             <input
               type="text"
@@ -996,7 +1000,7 @@ export default function Links() {
           </div>
         )}
 
-        <div className="schedule">
+        <div className="schedule" data-tour="create-options">
           {customAllowed ? (
             <label className="sched-field">
               <span>{t("Custom code")}</span>
@@ -1057,7 +1061,7 @@ export default function Links() {
       {error && <div className="err">{error}</div>}
       {isLoggedIn && <LimitNudge error={error} target={attempted} />}
 
-      <div className="card">
+      <div className="card" data-tour="links-list">
         {loading ? (
           <div className="empty">
             <span className="spinner" /> {t("Loading…")}

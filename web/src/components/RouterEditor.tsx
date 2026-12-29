@@ -8,6 +8,9 @@ import { splitConditions, splitTotals } from "../lib/split";
 import { useEscape } from "../lib/useEscape";
 import type { ShortURL } from "../api/types";
 import { t } from "../lib/i18n";
+import { maybeStartTour } from "../lib/tours";
+import { report } from "../lib/struggle";
+import { session } from "../lib/session";
 import { UsageMeter } from "./UsageMeter";
 import { LimitNudge } from "./LimitNudge";
 import { useUsage } from "../lib/useUsage";
@@ -52,6 +55,7 @@ export function RouterEditor({
   const [rows, setRows] = useState<Row[]>([]);
   const [links, setLinks] = useState<ShortURL[]>([]);
   const [loading, setLoading] = useState(true);
+  useEffect(() => (loading ? undefined : maybeStartTour("router", 300)), [loading]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const meters = useUsage();
@@ -113,6 +117,7 @@ export function RouterEditor({
 
   async function save() {
     const clean = rows.filter((r) => r.targetKey);
+    if (clean.length === 0) report(session.email ?? "", { kind: "router-empty-save", screen: window.location.pathname });
     if (mode === "pick" && clean.some((r) => !r.label.trim())) {
       setError(t("Give every button a label."));
       return;
@@ -186,6 +191,7 @@ export function RouterEditor({
             <div className="empty"><span className="spinner" /> {t("Loading…")}</div>
           ) : (
             <>
+              <div data-tour="router-rows">
               {rows.length === 0 && <div className="empty">{mode === "auto" ? t("No rules yet — add your first below.") : t("No links yet — add your first below.")}</div>}
               {rows.map((row, i) => (
                 <div className="branch" key={i}>
@@ -237,7 +243,8 @@ export function RouterEditor({
                   )}
                 </div>
               ))}
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} data-tour="router-add">
                 <button className="btn btn-ghost btn-sm" onClick={addRow}>{mode === "auto" ? t("+ Add rule") : t("+ Add link")}</button>
                 {mode === "auto" && (
                   <button className="btn btn-ghost btn-sm" onClick={toggleSplit} aria-pressed={splitting}>
@@ -264,7 +271,7 @@ export function RouterEditor({
             </Link>
           )}
           <button className="btn btn-ghost" onClick={onClose}>{t("Cancel")}</button>
-          <button className="btn btn-primary" onClick={() => void save()} disabled={saving || loading}>
+          <button className="btn btn-primary" onClick={() => void save()} disabled={saving || loading} data-tour="router-save">
             {saving ? <span className="spinner" /> : t("Save")}
           </button>
         </div>

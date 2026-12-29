@@ -11,6 +11,9 @@ import type { FraudDay } from "../lib/fraudTrend";
 import { localZone } from "../lib/period";
 import type { Campaign, ShortURL, StatsSummary } from "../api/types";
 import { fmtNum, t } from "../lib/i18n";
+import { maybeStartTour } from "../lib/tours";
+import { report } from "../lib/struggle";
+import { session } from "../lib/session";
 
 // A tri-state checkbox (checked / unchecked / indeterminate) — React can't set indeterminate
 // via a prop, so it goes through a ref.
@@ -43,6 +46,10 @@ export default function Analytics() {
   const [separately, setSeparately] = useState(false);
   const [shortBase, setShortBase] = useState("");
   const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false); // links loaded at least once (the tour and the empty tip wait)
+  useEffect(() => {
+    if (!loading) setReady(true);
+  }, [loading]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   // clicks per link / campaign in the dashboard's period, for the whole scope (not just the selection)
@@ -103,6 +110,16 @@ export default function Analytics() {
     },
     [platform, selKey], // selKey stands for the selection's contents
   );
+
+  const empty = ready && !platform && links.length === 0;
+  useEffect(() => {
+    if (!isLoggedIn || !ready || !access.ready) return;
+    if (empty) {
+      report(session.email ?? "", { kind: "analytics-empty", screen: "/analytics" });
+      return;
+    }
+    return maybeStartTour("analytics");
+  }, [isLoggedIn, ready, empty, access.ready]);
 
   if (!isLoggedIn) {
     return (
@@ -222,7 +239,9 @@ export default function Analytics() {
         <div className="card"><div className="empty">{t("No links yet — make one on the Links page first.")}</div></div>
       ) : (
         <>
-          <StatsDashboard scope={scope} items={items} level={access.level} onSummary={onSummary} />
+          <div data-tour="analytics-dashboard">
+            <StatsDashboard scope={scope} items={items} level={access.level} onSummary={onSummary} />
+          </div>
 
           {platform ? (
             <div className="card">
@@ -305,7 +324,7 @@ export default function Analytics() {
                 </div>
               )}
 
-              <div className="card">
+              <div className="card" data-tour="analytics-links">
                 <div className="list-toolbar">
                   <h2 style={{ margin: 0, fontSize: 15 }}>{t("By link")}</h2>
                   <input className="search" type="search" placeholder={t("Search short or long URL…")} value={query} onChange={(e) => setQuery(e.target.value)} />

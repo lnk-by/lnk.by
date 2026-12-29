@@ -4,6 +4,7 @@ import type { Referral, ReferralResyncResult, ReferralStatus, ReferralTerms } fr
 import { deltaList, featureCount, featureName } from "./bonus";
 import { fmtDate, fmtNum, t } from "./i18n";
 import { currencyDigits, formatMoney } from "./money";
+import { stepUnits } from "./usage";
 
 /** Why a referral doesn't qualify, in plain words. */
 export function notEligibleReason(reason: string | null): string {
@@ -124,13 +125,14 @@ export function termsSentences(terms: ReferralTerms): string[] {
 }
 
 /** "+1 API token for every 3 paying friends." per per-referral step, and the step bonus. */
-export function stepSentences(terms: Pick<ReferralTerms, "perReferrals" | "stepBonus">): string[] {
+export function stepSentences(terms: Pick<ReferralTerms, "perReferrals" | "perReferralUnits" | "stepBonus">): string[] {
   const out: string[] = [];
   const steps = Object.entries(terms.perReferrals ?? {}).filter(([, n]) => n > 0).sort((a, b) => a[1] - b[1]);
   for (const [f, n] of steps) {
+    const units = stepUnits(terms, f);
     out.push(n === 1
-      ? t("+{amount} for each paying friend.", { amount: featureCount(f, 1) })
-      : t("+{amount} for every {every} paying friends.", { amount: featureCount(f, 1), every: n }));
+      ? t("+{amount} for each paying friend.", { amount: featureCount(f, units) })
+      : t("+{amount} for every {every} paying friends.", { amount: featureCount(f, units), every: n }));
   }
   const b = terms.stepBonus;
   if (b && b.every > 0 && b.percent > 0) {

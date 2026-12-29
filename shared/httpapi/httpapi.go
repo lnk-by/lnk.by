@@ -1084,6 +1084,7 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 
 	registerAPITokenRoutes(router)
 	registerAuditRoutes(router)
+	registerAssistantRoutes(router)
 
 	// API docs — served by every transport that runs this router (public).
 	router.GET("/openapi.yaml", func(c *gin.Context) {
@@ -2842,6 +2843,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		over("maxVisitorPeriodDays", b.MaxVisitorPeriodDays, org.MaxVisitorPeriodDays),
 		over("maxUploadMb", b.MaxUploadMB, org.MaxUploadMB),
 		over("storageMb", b.StorageMB, org.StorageMB),
+		over("assistantQuestionsMonthly", b.AssistantQuestionsMonthly, org.AssistantQuestionsMonthly),
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),

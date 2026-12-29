@@ -679,14 +679,16 @@ type Terms struct {
 	MaxCounted   map[string]int64          `json:"maxCounted"`
 	MinPayment   map[string]int64          `json:"minPayment"`
 	Milestones   map[string]int            `json:"milestones"`   // entitlement JSON name -> active referrals needed
-	PerReferrals map[string]int            `json:"perReferrals"` // entitlement JSON name -> +1 for every N active referrals
-	StepBonus    StepBonus                 `json:"stepBonus"`    // +percent on the rate-based bonus for every N active referrals
-	ResumeDays   int                       `json:"resumeDays"`
-	Active       int                       `json:"active"`       // slots used
-	Waiting      int                       `json:"waiting"`      // qualified, waiting for a slot
-	Bonus        map[string]int            `json:"bonus"`        // what referrals add now, by entitlement JSON name (ceiling not applied)
-	Flags        []string                  `json:"flags"`        // milestones granted now
-	BoostPercent int                       `json:"boostPercent"` // the step bonus reached now (included in bonus)
+	PerReferrals map[string]int            `json:"perReferrals"` // entitlement JSON name -> +units for every N active referrals
+	// PerReferralUnits: entitlement JSON name -> units each step adds (only those above 1 are listed)
+	PerReferralUnits map[string]int `json:"perReferralUnits"`
+	StepBonus        StepBonus      `json:"stepBonus"` // +percent on the rate-based bonus for every N active referrals
+	ResumeDays       int            `json:"resumeDays"`
+	Active           int            `json:"active"`       // slots used
+	Waiting          int            `json:"waiting"`      // qualified, waiting for a slot
+	Bonus            map[string]int `json:"bonus"`        // what referrals add now, by entitlement JSON name (ceiling not applied)
+	Flags            []string       `json:"flags"`        // milestones granted now
+	BoostPercent     int            `json:"boostPercent"` // the step bonus reached now (included in bonus)
 }
 
 func jsonName(col string) string {
@@ -704,7 +706,7 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 	}
 	s := GetSettings(ctx)
 	t := &Terms{Enabled: s.Enabled, MaxReferrals: c.MaxReferrals, HoldDays: c.HoldDays, MaxCounted: c.MaxCounted, MinPayment: s.MinPayment,
-		ResumeDays: s.ResumeDays, Rates: map[string]map[string]int{}, Milestones: map[string]int{}, PerReferrals: map[string]int{}, StepBonus: c.StepBonus, Bonus: map[string]int{}, Flags: []string{}}
+		ResumeDays: s.ResumeDays, Rates: map[string]map[string]int{}, Milestones: map[string]int{}, PerReferrals: map[string]int{}, PerReferralUnits: map[string]int{}, StepBonus: c.StepBonus, Bonus: map[string]int{}, Flags: []string{}}
 	for cur, rates := range c.Rates {
 		m := map[string]int{}
 		for f, r := range rates {
@@ -724,6 +726,9 @@ func TermsFor(ctx context.Context, org *uuid.UUID) (*Terms, error) {
 	for f, n := range c.PerReferrals {
 		if n > 0 {
 			t.PerReferrals[jsonName(f)] = n
+			if u := c.UnitsPerStep(f); u > 1 {
+				t.PerReferralUnits[jsonName(f)] = u
+			}
 		}
 	}
 	if c.StepBonus.Every <= 0 || c.StepBonus.Percent <= 0 {

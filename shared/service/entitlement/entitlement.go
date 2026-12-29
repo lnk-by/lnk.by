@@ -82,6 +82,9 @@ type Entitlements struct {
 	MaxUploadMB int `json:"maxUploadMb"`
 	// StorageMB: the total size of the organization's stored uploads, in MB; -1 = unlimited
 	StorageMB int `json:"storageMb"`
+	// AssistantQuestionsMonthly: questions the organization may ask the AI assistant ("Ask lnk.by") per
+	// calendar month (UTC); 0 = not available, -1 = unlimited (docs/HELP_ASSISTANT.md)
+	AssistantQuestionsMonthly int `json:"assistantQuestionsMonthly"`
 
 	// Bonus is what additive grants (Referral bonus, superadmin comps) add to the numeric fields above, by
 	// JSON field name; the fields already include it, so base = field - bonus. Only ForOrg / ForMember
@@ -106,12 +109,12 @@ const resolveCapsSQL = `
 WITH RECURSIVE chain AS (
     SELECT id, parent_id, 0 AS depth,
            max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
-           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb
+           max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly
       FROM entitlement WHERE id = $1
   UNION ALL
     SELECT e.id, e.parent_id, c.depth + 1,
            e.max_short_urls, e.custom_keys, e.max_campaigns, e.max_urls_per_campaign, e.max_ttl_seconds, e.stats_level, e.smart_routing,
-           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords, e.max_notification_subscriptions, e.audit_days, e.max_visitor_period_days, e.max_upload_mb, e.storage_mb
+           e.max_seats, e.max_owned_organizations, e.max_landing_pages, e.max_routers, e.max_brand_protections, e.custom_qr, e.form_relay, e.brand_protection, e.max_blocked_attempts, e.max_qr_codes_per_link, e.stats_history_days, e.custom_qr_refs, e.max_api_tokens, e.api_token_ttls, e.qr_stats, e.preview_refresh_min_days, e.link_passwords, e.max_notification_subscriptions, e.audit_days, e.max_visitor_period_days, e.max_upload_mb, e.storage_mb, e.assistant_questions_monthly
       FROM entitlement e JOIN chain c ON e.id = c.parent_id
      WHERE c.depth < 16
 )
@@ -144,7 +147,8 @@ SELECT
     COALESCE((SELECT audit_days FROM chain WHERE audit_days IS NOT NULL ORDER BY depth LIMIT 1), 0),
     COALESCE((SELECT max_visitor_period_days FROM chain WHERE max_visitor_period_days IS NOT NULL ORDER BY depth LIMIT 1), 1),
     COALESCE((SELECT max_upload_mb FROM chain WHERE max_upload_mb IS NOT NULL ORDER BY depth LIMIT 1), 10),
-    COALESCE((SELECT storage_mb FROM chain WHERE storage_mb IS NOT NULL ORDER BY depth LIMIT 1), 100)
+    COALESCE((SELECT storage_mb FROM chain WHERE storage_mb IS NOT NULL ORDER BY depth LIMIT 1), 100),
+    COALESCE((SELECT assistant_questions_monthly FROM chain WHERE assistant_questions_monthly IS NOT NULL ORDER BY depth LIMIT 1), 0)
 `
 
 // capQuerier is satisfied by both *pgxpool.Conn and pgx.Tx, so resolution works inside a tx.
@@ -159,7 +163,7 @@ func resolveCaps(ctx context.Context, q capQuerier, startID string, e *Entitleme
 		&e.MaxTTLSeconds, &e.StatsLevel, &e.SmartRouting,
 		&e.MaxSeats, &e.MaxOwnedOrganizations, &e.MaxLandingPages, &e.MaxRouters,
 		&e.MaxBrandProtections, &e.CustomQR, &e.FormRelay, &e.BrandProtection, &e.MaxBlockedAttempts,
-		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords, &e.MaxNotificationSubscriptions, &e.AuditDays, &e.MaxVisitorPeriodDays, &e.MaxUploadMB, &e.StorageMB)
+		&e.MaxQRCodesPerLink, &e.StatsHistoryDays, &e.CustomQRRefs, &e.MaxAPITokens, &e.APITokenTTLs, &e.QRStats, &e.PreviewRefreshMinDays, &e.LinkPasswords, &e.MaxNotificationSubscriptions, &e.AuditDays, &e.MaxVisitorPeriodDays, &e.MaxUploadMB, &e.StorageMB, &e.AssistantQuestionsMonthly)
 }
 
 // clampSQL picks the plan $1 itself when it exists. A missing plan below 1000 (the hand-numbered

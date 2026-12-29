@@ -67,6 +67,9 @@ var counters = []counter{
 	{"maxNotificationSubscriptions", "", func(e *entitlement.Entitlements) int { return e.MaxNotificationSubscriptions }, notify.CountSubscriptions},
 	{"maxBrandProtections", "SELECT count(*) FROM protected_entry WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxBrandProtections }, nil},
 	{"storageMb", "SELECT COALESCE(SUM(bytes), 0)::bigint FROM upload WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.StorageMB }, nil},
+	// AI assistant questions asked this calendar month (UTC) — the same row POST /assistant/ask counts in
+	{"assistantQuestionsMonthly", `SELECT COALESCE((SELECT questions FROM assistant_usage WHERE organization_id = $1
+		AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)`, func(e *entitlement.Entitlements) int { return e.AssistantQuestionsMonthly }, nil},
 }
 
 // Fields are the meters Usage reports, in display order.

@@ -201,6 +201,7 @@ export function featureName(f: string): string {
     max_visitor_period_days: t("Longest visitor counting period, days"),
     max_upload_mb: t("Largest upload, MB"),
     storage_mb: t("Storage, MB"),
+    assistant_questions_monthly: t("AI assistant questions a month"),
   };
   return names[f] ?? f;
 }

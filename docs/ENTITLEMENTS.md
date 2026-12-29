@@ -284,6 +284,7 @@ the set was frozen (migration 0021):
 | `audit_days` | int | org | `GET /organizations/:id/audit`: how many days back the org's admins see (0 = no audit view, -1 = unlimited; Free 0, Starter 30, Pro 365, Enterprise -1; superadmins always see everything; migration 0044, docs/AUDIT.md) |
 | `max_upload_mb` | int | org | every upload (`POST /images`, `POST /shorturls/:id/preview/image`, `POST /uploads`): the largest file, MB, checked before the body is read (413); 1..100, the platform ceiling. Free 10, Starter 25, Pro 50, Enterprise 100 (migration 0049, docs/UPLOADS.md) |
 | `storage_mb` | int | org | every upload: the total stored size of the organization's uploads, MB (413 when full; -1 = unlimited). Free 100, Starter 1024, Pro 10240, Enterprise -1 (migration 0049, docs/UPLOADS.md) |
+| `assistant_questions_monthly` | int | org | `POST /assistant/ask`: AI assistant questions per calendar month (UTC), counted in `assistant_usage`; 0 = not available, -1 = unlimited. Free 0, Starter 0, Pro 200, Enterprise 2000; composable 0/200/1000/2000/unlimited; Referral bonus +50 per 10 paying friends (migration 0064, docs/HELP_ASSISTANT.md) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,
 Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pricing is settled.
