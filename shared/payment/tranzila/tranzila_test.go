@@ -524,7 +524,7 @@ func TestFactory(t *testing.T) {
 	}
 	t.Setenv("BILLING_LIVE", "")
 	t.Setenv("TRANZILA_TERMINAL", "bad/name")
-	if _, err := FromEnv(); !errors.Is(err, ErrNotConfigured) {
+	if _, err := FromEnv(); err == nil || errors.Is(err, ErrNotConfigured) {
 		t.Errorf("bad terminal: err = %v", err)
 	}
 }
@@ -556,5 +556,24 @@ func TestHelpers(t *testing.T) {
 	long := dcValue("c", strings.Repeat("k", 300))
 	if len(long) > 254 || long != dcValue("c", strings.Repeat("k", 300)) {
 		t.Errorf("dcValue long = %q", long)
+	}
+}
+
+// Without TRANZILA_NOTIFY_URL the page notifies the URL billing computed.
+func TestStartCheckoutNotifyURLFromBilling(t *testing.T) {
+	_, srv := newFake(t)
+	p := newProvider(t, srv, func(c *Config) { c.NotifyURL = "" })
+	req := checkoutReq()
+	req.WebhookURL = "https://api.billing.test/billing/webhook/tranzila"
+	co, err := p.StartCheckout(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(co.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := u.Query().Get("notify_url_address"); got != req.WebhookURL {
+		t.Errorf("notify_url_address = %q, want billing's %q", got, req.WebhookURL)
 	}
 }

@@ -16,7 +16,10 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
-	_ "github.com/lnk.by/shared/payment/paddle" // registers the Paddle provider (PADDLE_* env)
+	_ "github.com/lnk.by/shared/payment/cardcom"  // registers the Cardcom provider (CARDCOM_* env)
+	_ "github.com/lnk.by/shared/payment/paddle"   // registers the Paddle provider (PADDLE_* env)
+	_ "github.com/lnk.by/shared/payment/paypal"   // registers the PayPal provider (PAYPAL_* env)
+	_ "github.com/lnk.by/shared/payment/tranzila" // registers the Tranzila provider (TRANZILA_* env)
 	"github.com/lnk.by/shared/service/billing"
 )
 

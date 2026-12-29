@@ -64,11 +64,11 @@ const (
 )
 
 // ErrNotConfigured is returned by the factory when the required environment is missing.
-var ErrNotConfigured = errors.New("tranzila is not configured")
+var ErrNotConfigured = payment.ErrNotConfigured
 
 // ErrIgnored is returned by ParseWebhook for a verified call that needs no action: a declined attempt
 // on the payment page, where the customer may still try another card. Answer it 200 and do nothing.
-var ErrIgnored = errors.New("tranzila: nothing to do for this notification")
+var ErrIgnored = payment.ErrIgnored
 
 func init() {
 	payment.Register(Name, func() (payment.Provider, error) {
@@ -86,7 +86,7 @@ type Config struct {
 	TokenTerminal string // TRANZILA_TOKEN_TERMINAL: the terminal for token charges, if Tranzila gave a separate one (default Terminal)
 	AppKey        string // TRANZILA_APP_KEY (required): API public key
 	Secret        string // TRANZILA_SECRET (required): API secret key
-	NotifyURL     string // TRANZILA_NOTIFY_URL: <API base>/billing/webhook/tranzila (else set it in my.tranzila)
+	NotifyURL     string // TRANZILA_NOTIFY_URL (optional): overrides CheckoutRequest.WebhookURL
 	Handshake     bool   // TRANZILA_HANDSHAKE=true: lock the amount with a handshake token (needs it enabled on the terminal)
 	APIBase       string // TRANZILA_API_BASE (tests), default DefaultAPIBase
 	DirectBase    string // TRANZILA_DIRECT_BASE (tests), default DefaultDirectBase
@@ -132,14 +132,17 @@ func New(cfg Config) (*Provider, error) {
 	if cfg.Secret == "" {
 		missing = append(missing, "TRANZILA_SECRET")
 	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: set %s", ErrNotConfigured, strings.Join(missing, ", "))
+	switch {
+	case len(missing) == 3:
+		return nil, fmt.Errorf("tranzila: %w", ErrNotConfigured)
+	case len(missing) > 0: // partly configured: a mistake, not "off"
+		return nil, fmt.Errorf("tranzila: set %s", strings.Join(missing, ", "))
 	}
 	if cfg.TokenTerminal == "" {
 		cfg.TokenTerminal = cfg.Terminal
 	}
 	if !terminalRe.MatchString(cfg.Terminal) || !terminalRe.MatchString(cfg.TokenTerminal) {
-		return nil, fmt.Errorf("%w: a terminal name has letters, digits, - and _ only", ErrNotConfigured)
+		return nil, errors.New("tranzila: a terminal name has letters, digits, - and _ only")
 	}
 	if cfg.APIBase == "" {
 		cfg.APIBase = DefaultAPIBase
@@ -548,7 +551,11 @@ func (p *Provider) StartCheckout(ctx context.Context, req payment.CheckoutReques
 	}
 	set("success_url_address", req.SuccessURL)
 	set("fail_url_address", req.CancelURL)
-	set("notify_url_address", p.cfg.NotifyURL)
+	notify := p.cfg.NotifyURL // TRANZILA_NOTIFY_URL overrides the URL billing computed
+	if notify == "" {
+		notify = req.WebhookURL
+	}
+	set("notify_url_address", notify)
 	set("email", req.Email)
 	set("pdesc", truncate(req.Description, 100))
 	set("lang", p.lang(req.Country))

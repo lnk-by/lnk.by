@@ -22,7 +22,8 @@ periodic job or an infra requirement without the AWS part; remove an item once i
 - Payment providers ([BILLING.md](BILLING.md), "Payment providers", "Paddle"): set on the API lambda `PAYMENT_PROVIDER`,
   `BILLING_LIVE=true` (production), `API_BASE_URL` (the API's public origin, used for provider webhook URLs) and, for
   Paddle, `PADDLE_API_KEY`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_CLIENT_TOKEN`, `PADDLE_ENVIRONMENT` (optional
-  `PADDLE_TAX_MODE`, `PADDLE_TAX_CATEGORY`) — secrets from SSM/Secrets Manager. The webhook route
+  `PADDLE_TAX_MODE`, `PADDLE_TAX_CATEGORY`), and the `PAYPAL_*`, `CARDCOM_*`, `TRANZILA_*` variables of the providers in use
+  ([payments/PAYPAL.md](payments/PAYPAL.md), [payments/ISRAEL.md](payments/ISRAEL.md)) — secrets from SSM/Secrets Manager. The webhook route
   `POST /billing/webhook/{provider}` must reach the API lambda without auth (API Gateway: no authorizer on it) with
   the **raw body** unchanged (signatures are over the exact bytes; no body mapping templates, no base64 surprises),
   and the `Paddle-Signature` header passed through. The API lambda timeout must cover the 25 s webhook deadline.

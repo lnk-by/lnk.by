@@ -118,7 +118,7 @@ logged and never put into an error message, and nor is any other card data.
 | `PAYMENT_PROVIDER` | `cardcom` | |
 | `CARDCOM_TERMINAL` | required | terminal number (מספר מסוף) |
 | `CARDCOM_API_NAME` | required | API user name ("ApiName", שם משתמש API) |
-| `CARDCOM_WEBHOOK_URL` | required | `https://<API host>/billing/webhook/cardcom` |
+| `CARDCOM_WEBHOOK_URL` | optional | overrides the webhook URL billing computes (`API_BASE_URL` + `/billing/webhook/cardcom`) |
 | `CARDCOM_API_PASSWORD` | for refunds | API password ("ApiPassword"). Without it, every refund fails with a clear message |
 | `CARDCOM_DOCUMENTS` | optional | `true`: Cardcom issues the tax document for each charge (below) |
 | `CARDCOM_LANGUAGE` | optional | page language `he` / `en` / `ru` / `sp`. Default: `he` for IL customers, else `en` |
@@ -134,14 +134,14 @@ logged and never put into an error message, and nor is any other card data.
 | `TRANZILA_APP_KEY` | required | API public key |
 | `TRANZILA_SECRET` | required | API secret key. Also signs the checkout reference |
 | `TRANZILA_TOKEN_TERMINAL` | optional | the terminal for token charges, if Tranzila gave you a separate one (often `<name>tok`). Default `TRANZILA_TERMINAL` |
-| `TRANZILA_NOTIFY_URL` | recommended | `https://<API host>/billing/webhook/tranzila`, sent with each page. Alternatively, set it in my.tranzila |
+| `TRANZILA_NOTIFY_URL` | optional | overrides the notify URL billing computes (`API_BASE_URL` + `/billing/webhook/tranzila`), sent with each page |
 | `TRANZILA_HANDSHAKE` | recommended | `true`: lock the page's amount with a handshake. Enable it on the terminal first |
 | `TRANZILA_LANG` | optional | page language (`il`, `ru`, `es`, …). Default: `il` for IL customers, else English |
 | `TRANZILA_TEST` | optional | `true` on a test terminal: "Test payments" badge, and a refusal to start when `BILLING_LIVE=true` |
 | `TRANZILA_API_BASE`, `TRANZILA_DIRECT_BASE` | tests | default `https://api.tranzila.com`, `https://direct.tranzila.com` |
 
-When required variables are missing, the factory returns the package's `ErrNotConfigured` and the server
-doesn't start with that provider. A test terminal (Cardcom `1000`, `CARDCOM_TEST`, `TRANZILA_TEST`) refuses
+With none of the required variables set, the provider is simply not offered (`payment.ErrNotConfigured`).
+With only some set, or an invalid terminal, the server refuses to start. A test terminal (Cardcom `1000`, `CARDCOM_TEST`, `TRANZILA_TEST`) refuses
 to start when `BILLING_LIVE=true`, like the fake provider.
 
 ## Setup, step by step
@@ -156,7 +156,7 @@ to start when `BILLING_LIVE=true`, like the fake provider.
      (below).
 2. Ask Cardcom for the **test credentials**: the public test terminal is `1000`, but ask them for its current
    ApiName and the **test card numbers**.
-3. Set the environment (above). `CARDCOM_WEBHOOK_URL` must be reachable from the internet. For a local test,
+3. Set the environment (above). The webhook URL (`API_BASE_URL` + `/billing/webhook/cardcom`) must be reachable from the internet. For a local test,
    use a tunnel (for example `cloudflared tunnel --url http://localhost:8080`) and point the variable at
    `https://<tunnel>/billing/webhook/cardcom`.
 4. In the Cardcom panel, check that the terminal allows **3-D Secure** as you want it. The adapter leaves
@@ -299,16 +299,19 @@ Tranzila:
 - **Apple Pay / Google Pay / Bit** on the providers' pages save no token for later charges, so they don't fit
   subscriptions. The adapters don't enable them.
 
-## Integration notes (for whoever wires these in)
+## Integration
 
-- Blank-import both packages in the server and the lambda that serve billing
-  (`_ "github.com/lnk.by/shared/payment/cardcom"`), or register them centrally.
-- `ParseWebhook` can return the package's `ErrIgnored`: answer **200** and do nothing. Today the webhook
-  handler answers 400 to any error, and the provider would then retry.
-- Map each package's `ErrNotConfigured` to the shared sentinel.
-- `CheckoutRequest` has no webhook URL, so the adapters read it from `CARDCOM_WEBHOOK_URL` /
-  `TRANZILA_NOTIFY_URL`. A `WebhookURL` field filled by billing (API base + `/billing/webhook/<name>`) would
-  remove that setting.
-- The checkout language follows `Country` (IL → Hebrew). A `Language` field on `CheckoutRequest` would be
-  better.
+Done:
+- `server/main.go` and `aws/api/main.go` import both packages, so `cardcom` and `tranzila` are registered.
+- The package `ErrIgnored` / `ErrNotConfigured` are the shared `payment.ErrIgnored` / `payment.ErrNotConfigured`:
+  the webhook answers **200** to an ignored notification.
+- The webhook / notify URL comes from `CheckoutRequest.WebhookURL` (billing: `API_BASE_URL` +
+  `/billing/webhook/<name>`); `CARDCOM_WEBHOOK_URL` / `TRANZILA_NOTIFY_URL` only override it.
+- Cardcom's checkout event reports the card as `ProviderRef` (kept on the subscription) and only the deal
+  (`x=<id>`) as `PaymentRef`, so card tokens are not copied onto payment rows. Tranzila's refund needs the
+  card again, so its payment rows keep the full ref; refs are masked in superadmin views and exports.
+- Abandoned or declined pages: billing expires checkout payments still pending after 24 hours.
+
+Remaining:
+- The checkout language follows `Country` (IL → Hebrew); `CheckoutRequest.Language` is not used yet.
 - Neither provider reports token charges or refunds later, so `Charge` never returns `pending`.

@@ -147,7 +147,7 @@ func (p *Provider) translate(ctx context.Context, ev webhookEvent) (payment.Even
 			if err := p.do(ctx, http.MethodGet, "/v2/checkout/orders/"+url.PathEscape(orderID), "", nil, &o); err != nil {
 				return payment.Event{}, fmt.Errorf("paypal: failed to read order %s: %w", orderID, err)
 			}
-			return payment.Event{Type: payment.CheckoutSucceeded, PaymentID: pid, ProviderRef: ref{Vault: o.vaultID(), Capture: c.ID}.String()}, nil
+			return payment.Event{Type: payment.CheckoutSucceeded, PaymentID: pid, ProviderRef: o.vaultID(), PaymentRef: c.ID}, nil
 		}
 		return payment.Event{}, ignored(ev)
 
@@ -193,12 +193,12 @@ func (p *Provider) captureCheckout(ctx context.Context, pid uuid.UUID, orderID s
 	}
 	switch captureStatus(c.Status) {
 	case payment.StatusSucceeded:
-		return payment.Event{Type: payment.CheckoutSucceeded, PaymentID: pid, ProviderRef: ref{Vault: o.vaultID(), Capture: c.ID}.String()}, nil
+		return payment.Event{Type: payment.CheckoutSucceeded, PaymentID: pid, ProviderRef: o.vaultID(), PaymentRef: c.ID}, nil
 	case payment.StatusPending:
 		// reported by PAYMENT.CAPTURE.COMPLETED / DECLINED later
 		return payment.Event{}, fmt.Errorf("%w: capture %s of order %s is pending (%s)", ErrIgnored, c.ID, orderID, c.StatusDetails.Reason)
 	}
-	return payment.Event{Type: payment.CheckoutFailed, PaymentID: pid, ProviderRef: ref{Capture: c.ID}.String(), Message: c.failureMessage()}, nil
+	return payment.Event{Type: payment.CheckoutFailed, PaymentID: pid, ProviderRef: c.ID, Message: c.failureMessage()}, nil
 }
 
 func failedMessage(c *capture) string {

@@ -435,8 +435,12 @@ func TestFactory(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotConfigured", err)
 	}
 	t.Setenv("CARDCOM_TERMINAL", "abc")
-	if _, err := FromEnv(); !errors.Is(err, ErrNotConfigured) {
-		t.Fatalf("bad terminal: err = %v", err)
+	if _, err := FromEnv(); err == nil || errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("bad terminal is a misconfiguration: err = %v", err)
+	}
+	t.Setenv("CARDCOM_TERMINAL", "1000")
+	if _, err := FromEnv(); err == nil || errors.Is(err, ErrNotConfigured) {
+		t.Fatalf("partly configured (no API name) is a misconfiguration: err = %v", err)
 	}
 
 	t.Setenv("CARDCOM_TERMINAL", "1000")
@@ -482,5 +486,29 @@ func TestRefRoundTrip(t *testing.T) {
 	}
 	if got := safe("card 4580 1234 1234 1234 refused"); strings.Contains(got, "1234") {
 		t.Errorf("safe = %q", got)
+	}
+}
+
+// Without CARDCOM_WEBHOOK_URL the page reports to the URL billing computed; with neither, no page.
+func TestStartCheckoutWebhookURLFromBilling(t *testing.T) {
+	f, srv := newFake(t)
+	f.on("/api/v11/LowProfile/Create", func(map[string]any) (int, any) {
+		return 200, map[string]any{"ResponseCode": 0, "LowProfileId": "lp-1", "Url": "https://secure.cardcom.solutions/x"}
+	})
+	p := newProvider(t, srv, func(c *Config) { c.WebhookURL = "" })
+	req := payment.CheckoutRequest{
+		PaymentID: pid, Amount: payment.Money{AmountMinor: 4990, Currency: "ILS"}, Description: "Pro, monthly",
+		SuccessURL: "https://app.test/ok", CancelURL: "https://app.test/cancel",
+		WebhookURL: "https://api.billing.test/billing/webhook/cardcom",
+	}
+	if _, err := p.StartCheckout(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.last("/api/v11/LowProfile/Create")["WebHookUrl"]; got != req.WebhookURL {
+		t.Errorf("WebHookUrl = %v, want billing's %s", got, req.WebhookURL)
+	}
+	req.WebhookURL = ""
+	if _, err := p.StartCheckout(context.Background(), req); err == nil {
+		t.Error("a page without any webhook URL must be refused")
 	}
 }

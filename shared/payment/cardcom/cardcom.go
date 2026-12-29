@@ -53,11 +53,11 @@ const TestTerminal = 1000
 const DefaultAPIBase = "https://secure.cardcom.solutions"
 
 // ErrNotConfigured is returned by the factory when the required environment is missing.
-var ErrNotConfigured = errors.New("cardcom is not configured")
+var ErrNotConfigured = payment.ErrNotConfigured
 
 // ErrIgnored is returned by ParseWebhook for a verified call that needs no action, e.g. a deal that
 // is still open on Cardcom's page (the customer may still pay). Answer it 200 and do nothing.
-var ErrIgnored = errors.New("cardcom: nothing to do for this notification")
+var ErrIgnored = payment.ErrIgnored
 
 func init() {
 	payment.Register(Name, func() (payment.Provider, error) {
@@ -74,7 +74,7 @@ type Config struct {
 	Terminal    int    // CARDCOM_TERMINAL (required)
 	APIName     string // CARDCOM_API_NAME (required)
 	APIPassword string // CARDCOM_API_PASSWORD (refunds only)
-	WebhookURL  string // CARDCOM_WEBHOOK_URL (required): <API base>/billing/webhook/cardcom
+	WebhookURL  string // CARDCOM_WEBHOOK_URL (optional): overrides CheckoutRequest.WebhookURL
 	APIBase     string // CARDCOM_API_BASE (tests), default DefaultAPIBase
 	Documents   bool   // CARDCOM_DOCUMENTS=true: Cardcom issues the Israeli tax document for each charge
 	Test        bool   // CARDCOM_TEST=true (also implied by TestTerminal)
@@ -102,7 +102,7 @@ func FromEnv() (*Provider, error) {
 	if t := strings.TrimSpace(os.Getenv("CARDCOM_TERMINAL")); t != "" {
 		n, err := strconv.Atoi(t)
 		if err != nil || n <= 0 {
-			return nil, fmt.Errorf("%w: CARDCOM_TERMINAL must be a terminal number", ErrNotConfigured)
+			return nil, errors.New("cardcom: CARDCOM_TERMINAL must be a terminal number")
 		}
 		cfg.Terminal = n
 	}
@@ -118,11 +118,11 @@ func New(cfg Config) (*Provider, error) {
 	if cfg.APIName == "" {
 		missing = append(missing, "CARDCOM_API_NAME")
 	}
-	if cfg.WebhookURL == "" {
-		missing = append(missing, "CARDCOM_WEBHOOK_URL")
-	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: set %s", ErrNotConfigured, strings.Join(missing, ", "))
+	switch {
+	case len(missing) == 2 && cfg.APIPassword == "":
+		return nil, fmt.Errorf("cardcom: %w", ErrNotConfigured)
+	case len(missing) > 0: // partly configured: a mistake, not "off"
+		return nil, fmt.Errorf("cardcom: set %s", strings.Join(missing, ", "))
 	}
 	if cfg.APIBase == "" {
 		cfg.APIBase = DefaultAPIBase
@@ -425,13 +425,20 @@ func (p *Provider) StartCheckout(ctx context.Context, req payment.CheckoutReques
 	if req.SuccessURL == "" || req.CancelURL == "" {
 		return payment.Checkout{}, fmt.Errorf("cardcom: success and cancel URLs are required")
 	}
+	webhookURL := p.cfg.WebhookURL // CARDCOM_WEBHOOK_URL overrides the URL billing computed
+	if webhookURL == "" {
+		webhookURL = req.WebhookURL
+	}
+	if webhookURL == "" {
+		return payment.Checkout{}, fmt.Errorf("cardcom: no webhook URL (set API_BASE_URL or CARDCOM_WEBHOOK_URL)")
+	}
 	in := createLowProfile{
 		TerminalNumber: p.cfg.Terminal, APIName: p.cfg.APIName,
 		Operation:          "ChargeAndCreateToken",
 		ReturnValue:        req.PaymentID.String(),
 		Amount:             a,
 		SuccessRedirectURL: req.SuccessURL, FailedRedirectURL: req.CancelURL, CancelRedirectURL: req.CancelURL,
-		WebHookURL:  p.cfg.WebhookURL,
+		WebHookURL:  webhookURL,
 		ProductName: truncate(req.Description, 250),
 		Language:    p.language(req.Country),
 		ISOCoinID:   coin,
@@ -540,7 +547,10 @@ func (p *Provider) ParseWebhook(r *http.Request) (payment.Event, error) {
 		// money was taken but renewals would be impossible: refuse rather than report a failure
 		return payment.Event{}, fmt.Errorf("cardcom: the deal for payment %v has no card token (is Operation ChargeAndCreateToken enabled on the terminal?)", pid)
 	}
-	return payment.Event{Type: payment.CheckoutSucceeded, PaymentID: pid, ProviderRef: ref.String()}, nil
+	// the subscription keeps the card (for Charge); the payment only needs its deal (for Refund), so the
+	// token is not copied onto payment rows
+	return payment.Event{Type: payment.CheckoutSucceeded, PaymentID: pid, ProviderRef: ref.String(),
+		PaymentRef: Ref{Tran: ref.Tran}.String()}, nil
 }
 
 // uniqTranID is the ExternalUniqTranId for an idempotency key: the key itself when short, else a

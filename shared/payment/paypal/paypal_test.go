@@ -208,7 +208,7 @@ func TestFromEnv(t *testing.T) {
 		wantBase string
 	}{
 		{name: "nothing", env: map[string]string{}, notConf: true},
-		{name: "no webhook", env: map[string]string{"PAYPAL_CLIENT_ID": "a", "PAYPAL_CLIENT_SECRET": "b"}, notConf: true},
+		{name: "partly configured", env: map[string]string{"PAYPAL_CLIENT_ID": "a", "PAYPAL_CLIENT_SECRET": "b"}, wantErr: true},
 		{name: "default sandbox", env: map[string]string{"PAYPAL_CLIENT_ID": "a", "PAYPAL_CLIENT_SECRET": "b", "PAYPAL_WEBHOOK_ID": "w"}, wantTest: true, wantBase: sandboxBase},
 		{name: "live", env: map[string]string{"PAYPAL_CLIENT_ID": "a", "PAYPAL_CLIENT_SECRET": "b", "PAYPAL_WEBHOOK_ID": "w", "PAYPAL_ENVIRONMENT": "live"}, wantBase: liveBase},
 		{name: "bad env", env: map[string]string{"PAYPAL_CLIENT_ID": "a", "PAYPAL_CLIENT_SECRET": "b", "PAYPAL_WEBHOOK_ID": "w", "PAYPAL_ENVIRONMENT": "prod-ish"}, wantErr: true},
@@ -449,18 +449,18 @@ func TestWebhookEvents(t *testing.T) {
 		requestID   string
 	}{
 		{name: "approved → capture", event: approvedEvent(co), vault: "VAULTED",
-			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "vault:VAULT1|capture:CAP1"}, requestID: "capture-ORDER1"},
+			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "VAULT1", PaymentRef: "CAP1"}, requestID: "capture-ORDER1"},
 		{name: "approved, not vaulted", event: approvedEvent(co), vault: "",
-			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "capture:CAP1"}},
+			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, PaymentRef: "CAP1"}},
 		{name: "approved, already captured", event: approvedEvent(co), captureCode: "already", vault: "VAULTED",
-			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "vault:VAULT1|capture:CAP1"}},
+			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "VAULT1", PaymentRef: "CAP1"}},
 		{name: "approved, declined", event: approvedEvent(co), captureCode: "declined",
 			want: payment.Event{Type: payment.CheckoutFailed, PaymentID: checkoutPID, Message: "PayPal declined the payment method (INSTRUMENT_DECLINED)"}},
 		{name: "approved, pending", event: approvedEvent(co), captureCode: "pending", ignored: true},
 		{name: "approved, outage", event: approvedEvent(co), captureCode: "500", wantErr: true},
 		{name: "approved, not ours", event: approvedEvent("something-else"), ignored: true},
 		{name: "checkout capture completed", event: captureEvent("PAYMENT.CAPTURE.COMPLETED", co, "COMPLETED"), vault: "VAULTED",
-			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "vault:VAULT1|capture:CAP1"}},
+			want: payment.Event{Type: payment.CheckoutSucceeded, PaymentID: checkoutPID, ProviderRef: "VAULT1", PaymentRef: "CAP1"}},
 		{name: "checkout capture declined", event: captureEvent("PAYMENT.CAPTURE.DECLINED", co, "DECLINED"),
 			want: payment.Event{Type: payment.CheckoutFailed, PaymentID: checkoutPID, ProviderRef: "CAP1", Message: "PayPal declined the payment"}},
 		{name: "charge completed", event: captureEvent("PAYMENT.CAPTURE.COMPLETED", ch, "COMPLETED"),

@@ -385,6 +385,10 @@ lnk.by owns the subscription, the price and every discount. A provider only take
 provider doesn't touch any of the rules above. Several providers can be configured at once; geo rules pick
 the ones a checkout offers (below).
 
+Built in: the fake provider (development), **Paddle** (below), **PayPal**
+([payments/PAYPAL.md](payments/PAYPAL.md)), and the Israeli **Cardcom** and **Tranzila**
+([payments/ISRAEL.md](payments/ISRAEL.md)). Each is offered only when its environment is set.
+
 ```go
 package payment
 

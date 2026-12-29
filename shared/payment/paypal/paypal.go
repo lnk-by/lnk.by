@@ -37,13 +37,14 @@ const (
 	liveBase    = "https://api-m.paypal.com"
 )
 
-// ErrNotConfigured is returned by the factory when the PAYPAL_* environment is missing.
-var ErrNotConfigured = errors.New("paypal: not configured")
+// ErrNotConfigured is returned by the factory when no PAYPAL_* credential is set (the provider is then
+// not offered); it is payment.ErrNotConfigured.
+var ErrNotConfigured = payment.ErrNotConfigured
 
 // ErrIgnored is returned by ParseWebhook for a correctly signed notification that carries no billing
 // result (a pending capture, an event type we don't use, a refund made outside lnk.by). The HTTP
 // handler should answer 2xx to it, or PayPal keeps redelivering the notification.
-var ErrIgnored = errors.New("paypal: event ignored")
+var ErrIgnored = payment.ErrIgnored
 
 func init() { payment.Register(Name, func() (payment.Provider, error) { return FromEnv() }) }
 
@@ -79,8 +80,11 @@ func FromEnv() (*Provider, error) {
 	if cfg.WebhookID == "" {
 		missing = append(missing, "PAYPAL_WEBHOOK_ID")
 	}
-	if len(missing) > 0 {
-		return nil, fmt.Errorf("%w: set %s", ErrNotConfigured, strings.Join(missing, ", "))
+	switch {
+	case len(missing) == 3:
+		return nil, fmt.Errorf("paypal: %w", ErrNotConfigured)
+	case len(missing) > 0: // partly configured: a mistake, not "off"
+		return nil, fmt.Errorf("paypal: set %s", strings.Join(missing, ", "))
 	}
 	switch env := strings.ToLower(strings.TrimSpace(os.Getenv("PAYPAL_ENVIRONMENT"))); env {
 	case "", "sandbox":
@@ -233,8 +237,8 @@ func (p *Provider) Charge(ctx context.Context, req payment.ChargeRequest) (payme
 	return payment.Result{Status: captureStatus(c.Status), ProviderRef: c.ID, Message: c.failureMessage()}, nil
 }
 
-// Refund refunds (part of) a capture. PaymentRef is the payment's provider_ref: a capture id, or the
-// composite ref of a checkout payment (see providerRef).
+// Refund refunds (part of) a capture. PaymentRef is the payment's provider_ref: its capture id (a
+// composite ref from before Event.PaymentRef existed is still read).
 // https://developer.paypal.com/docs/api/payments/v2/#captures_refund
 func (p *Provider) Refund(ctx context.Context, req payment.RefundRequest) (string, error) {
 	if req.IdempotencyKey == "" {
@@ -271,11 +275,9 @@ func (p *Provider) Refund(ctx context.Context, req payment.RefundRequest) (strin
 	return "", fmt.Errorf("refund declined: PayPal refund %s is %s", r.ID, r.Status)
 }
 
-// ref is what lnk.by stores as provider_ref. A checkout payment needs two PayPal ids: the vault id
-// (the subscription's provider_ref, for Charge) and the capture id (the payment's provider_ref, for
-// Refund), but billing stores the one Event.ProviderRef in both. So that ref is composite,
-// "vault:<id>|capture:<id>" ("capture:<id>" when PayPal saved no account); Charge reads the vault part,
-// Refund the capture part. A bare id (a renewal's capture, from Result.ProviderRef) is used as either.
+// ref reads a stored provider_ref. Checkout events report the vault id as Event.ProviderRef (the
+// subscription's, for Charge) and the capture id as Event.PaymentRef (the payment's, for Refund), so
+// stored refs are bare ids, used as either. The composite "vault:<id>|capture:<id>" form is still read.
 type ref struct{ Vault, Capture string }
 
 func (r ref) String() string {

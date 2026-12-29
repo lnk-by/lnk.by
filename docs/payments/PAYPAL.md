@@ -66,16 +66,11 @@ order.
 
 ### Provider refs
 
-A checkout payment needs two PayPal ids: the **vault id**, used by later charges (the subscription's
-`provider_ref`), and the **capture id**, used by refunds (the payment's `provider_ref`). Billing stores
-the single `Event.ProviderRef` of `checkout.succeeded` in **both** places. So that ref is composite:
-
-```
-vault:<vault id>|capture:<capture id>      (capture:<capture id> when PayPal saved no account)
-```
-
-`Charge` reads the vault part and `Refund` reads the capture part. Renewal and upgrade payments store the
-bare capture id (from `Result.ProviderRef` / `payment.succeeded`).
+A checkout payment needs two PayPal ids: the **vault id**, used by later charges, and the **capture id**,
+used by refunds. `checkout.succeeded` reports the vault id as `Event.ProviderRef` (billing stores it on the
+subscription) and the capture id as `Event.PaymentRef` (stored on the payment). When PayPal saved no account,
+`ProviderRef` is empty and renewals fail with "no saved PayPal account". Renewal and upgrade payments store
+the bare capture id. `parseRef` still reads the older composite form `vault:<id>|capture:<id>`.
 
 ### Currencies
 
@@ -97,7 +92,7 @@ as `"15"`; 15.50 HUF is an error). BRL, CNY and MYR work only for in-country Pay
 | `PAYPAL_BRAND_NAME` | no | name on PayPal's pages (default `lnk.by`) |
 | `PAYPAL_API_BASE` | no | overrides `https://api-m.sandbox.paypal.com` / `https://api-m.paypal.com` (tests) |
 
-Without the client id, secret or webhook id, the factory returns `paypal.ErrNotConfigured`.
+With none of the client id, secret and webhook id set, the provider is not offered (`payment.ErrNotConfigured`); with only some set, the server refuses to start.
 
 ## Setup (sandbox)
 
@@ -193,20 +188,16 @@ Without the client id, secret or webhook id, the factory returns `paypal.ErrNotC
   *customer-present* vaulted payments. lnk.by's vaulted payments are merchant-initiated, so it is not
   sent.
 
-## Notes for the integrator
+## Integration (done)
 
-- **Import the package** so its `init()` registers `paypal`, for example
-  `import _ "github.com/lnk.by/shared/payment/paypal"` in the server and lambda mains.
-- **`paypal.ErrIgnored`**: `ParseWebhook` returns it (wrapped) for a correctly signed notification with
-  nothing to report. The webhook handler currently answers 400 to any error, which makes PayPal retry for
-  days and eventually mark the webhook as failing. Map `errors.Is(err, paypal.ErrIgnored)` (or a shared
-  sentinel) to **200**.
-- **`paypal.ErrNotConfigured`** should be mapped to the shared "not configured" sentinel.
-- **Composite provider ref** (above). If `payment.Event` gains a separate payment ref (capture id) next to
-  the saved-method ref, the adapter can drop the composite. `parseRef` already accepts bare ids.
-- **Charge errors**: a network error or a PayPal 5xx is returned as an error. Billing treats it as a
-  failed renewal, but PayPal may still have charged. The next retry uses a new idempotency key (the
-  attempt number is in it), so a double charge is possible in that rare case. A safer core would keep the
-  same key for a retry after an *error* (as opposed to a decline), or query by key before retrying.
+- `server/main.go` and `aws/api/main.go` import the package, so `paypal` is registered.
+- `paypal.ErrIgnored` and `paypal.ErrNotConfigured` are the shared `payment.ErrIgnored` /
+  `payment.ErrNotConfigured`: the webhook answers **200** to an ignored event, and with no `PAYPAL_*`
+  credential the provider is simply not offered. **Some but not all** of client id, secret and webhook id
+  set is a misconfiguration: the server refuses to start.
+- **Charge errors** (remaining risk): a network error or a PayPal 5xx is returned as an error. Billing
+  treats it as a failed renewal, but PayPal may still have charged. The next retry uses a new idempotency
+  key (the attempt number is in it), so a double charge is possible in that rare case.
 - `refund.succeeded` from the webhook carries **our refund id** as `PaymentID`. That row is already
-  finalized by the synchronous `Refund` call, so `HandleEvent` ignores it.
+  finalized by the synchronous `Refund` call, so `HandleEvent` ignores it. A pending refund that PayPal
+  later fails is not yet reported as `refund.failed` (TODO: map `PAYMENT.REFUND.FAILED`).
