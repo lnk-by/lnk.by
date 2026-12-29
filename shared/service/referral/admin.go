@@ -131,54 +131,11 @@ type GrantInput struct {
 // AddGrant records a superadmin comp on an organization. Unlike an entitlement override it adds to the
 // plan and survives plan changes.
 func AddGrant(ctx context.Context, org uuid.UUID, in GrantInput, by uuid.UUID, now time.Time) (*Grant, error) {
-	f, ok := entitlement.GrantFeatureByColumn(in.Feature)
-	if !ok {
-		for _, x := range entitlement.GrantFeatures {
-			if x.JSON == in.Feature {
-				f, ok = x, true
-			}
-		}
-	}
-	if !ok {
-		return nil, fmt.Errorf("%w: %q can't be granted", service.ErrValidation, in.Feature)
-	}
-	if f.Bool {
-		if in.Delta != nil {
-			return nil, fmt.Errorf("%w: %s is on/off: give flag, not delta", service.ErrValidation, f.Column)
-		}
-		t := true
-		in.Flag = &t
-	} else {
-		if in.Delta == nil || *in.Delta <= 0 || in.Flag != nil {
-			return nil, fmt.Errorf("%w: %s needs a delta > 0", service.ErrValidation, f.Column)
-		}
-	}
-	if in.ValidUntil != nil && !in.ValidUntil.After(now) {
-		return nil, fmt.Errorf("%w: validUntil must be in the future", service.ErrValidation)
-	}
-	id, err := uuid.NewV4()
-	if err != nil {
-		return nil, err
-	}
-	var note *string
-	if s := strings.TrimSpace(in.Note); s != "" {
-		note = &s
-	}
-	var createdBy any
-	if by != uuid.Nil {
-		createdBy = by
-	}
-	err = withTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO entitlement_grant (id, org_id, feature, delta, flag, source_kind, status, valid_until, note, created_by)
-			VALUES ($1, $2, $3, $4, $5, 'superadmin', 'active', $6, $7, $8)`, id, org, f.Column, in.Delta, in.Flag, in.ValidUntil, note, createdBy); err != nil {
-			var pgErr interface{ SQLState() string }
-			if errors.As(err, &pgErr) && pgErr.SQLState() == "23503" {
-				return fmt.Errorf("%w: organization %v", service.ErrNotFound, org)
-			}
-			return fmt.Errorf("failed to add the grant: %w", err)
-		}
-		return audit.Record(ctx, tx, audit.Entry{Action: "grant.created", OrgID: &org, ObjectType: "entitlement_grant", ObjectID: id.String(),
-			Changes: audit.Fields(map[string]any{"feature": f.Column, "delta": in.Delta, "flag": in.Flag, "validUntil": in.ValidUntil, "note": note})})
+	var id uuid.UUID
+	err := withTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		id, err = AddGrantTx(ctx, tx, org, in, by, now)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -193,6 +150,58 @@ func AddGrant(ctx context.Context, org uuid.UUID, in GrantInput, by uuid.UUID, n
 		}
 	}
 	return nil, fmt.Errorf("%w: grant %v", service.ErrNotFound, id)
+}
+
+// AddGrantTx is AddGrant inside the caller's transaction (an approved custom-plan request applies its comps
+// with the decision, docs/REQUESTS.md), with its grant.created audit entry. It returns the new grant's id.
+func AddGrantTx(ctx context.Context, tx pgx.Tx, org uuid.UUID, in GrantInput, by uuid.UUID, now time.Time) (uuid.UUID, error) {
+	f, ok := entitlement.GrantFeatureByColumn(in.Feature)
+	if !ok {
+		for _, x := range entitlement.GrantFeatures {
+			if x.JSON == in.Feature {
+				f, ok = x, true
+			}
+		}
+	}
+	if !ok {
+		return uuid.Nil, fmt.Errorf("%w: %q can't be granted", service.ErrValidation, in.Feature)
+	}
+	if f.Bool {
+		if in.Delta != nil {
+			return uuid.Nil, fmt.Errorf("%w: %s is on/off: give flag, not delta", service.ErrValidation, f.Column)
+		}
+		t := true
+		in.Flag = &t
+	} else {
+		if in.Delta == nil || *in.Delta <= 0 || in.Flag != nil {
+			return uuid.Nil, fmt.Errorf("%w: %s needs a delta > 0", service.ErrValidation, f.Column)
+		}
+	}
+	if in.ValidUntil != nil && !in.ValidUntil.After(now) {
+		return uuid.Nil, fmt.Errorf("%w: validUntil must be in the future", service.ErrValidation)
+	}
+	id, err := uuid.NewV4()
+	if err != nil {
+		return uuid.Nil, err
+	}
+	var note *string
+	if s := strings.TrimSpace(in.Note); s != "" {
+		note = &s
+	}
+	var createdBy any
+	if by != uuid.Nil {
+		createdBy = by
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO entitlement_grant (id, org_id, feature, delta, flag, source_kind, status, valid_until, note, created_by)
+		VALUES ($1, $2, $3, $4, $5, 'superadmin', 'active', $6, $7, $8)`, id, org, f.Column, in.Delta, in.Flag, in.ValidUntil, note, createdBy); err != nil {
+		var pgErr interface{ SQLState() string }
+		if errors.As(err, &pgErr) && pgErr.SQLState() == "23503" {
+			return uuid.Nil, fmt.Errorf("%w: organization %v", service.ErrNotFound, org)
+		}
+		return uuid.Nil, fmt.Errorf("failed to add the grant: %w", err)
+	}
+	return id, audit.Record(ctx, tx, audit.Entry{Action: "grant.created", OrgID: &org, ObjectType: "entitlement_grant", ObjectID: id.String(),
+		Changes: audit.Fields(map[string]any{"feature": f.Column, "delta": in.Delta, "flag": in.Flag, "validUntil": in.ValidUntil, "note": note})})
 }
 
 // EndGrant ends a superadmin grant now. Referral grants are managed through their referral (revoke it).

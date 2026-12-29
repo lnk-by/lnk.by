@@ -6,12 +6,14 @@ package blocked
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/urlrisk"
@@ -141,16 +143,26 @@ func List(ctx context.Context, status string) ([]*Attempt, error) {
 // SetStatus overrides a block to 'allowed' (false positive) or re-blocks it, recording the
 // reviewer and an optional human note.
 func SetStatus(ctx context.Context, id uuid.UUID, status string, reviewer uuid.UUID, note string) error {
-	if status != StatusAllowed && status != StatusBlocked {
-		return fmt.Errorf("%w: status must be 'allowed' or 'blocked'", service.ErrValidation)
-	}
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Release()
+	return SetStatusIn(ctx, conn, id, status, reviewer, note)
+}
 
-	tag, err := conn.Exec(ctx, "UPDATE blocked_attempt SET status = $2, reviewed_by = $3, review_note = $4, updated_at = now() WHERE id = $1", id, status, reviewer, note)
+// Execer runs a statement (a pooled connection or a transaction).
+type Execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// SetStatusIn is SetStatus inside the caller's connection or transaction (an approved appeal allows the
+// value in the decision's transaction, docs/REQUESTS.md).
+func SetStatusIn(ctx context.Context, ex Execer, id uuid.UUID, status string, reviewer uuid.UUID, note string) error {
+	if status != StatusAllowed && status != StatusBlocked {
+		return fmt.Errorf("%w: status must be 'allowed' or 'blocked'", service.ErrValidation)
+	}
+	tag, err := ex.Exec(ctx, "UPDATE blocked_attempt SET status = $2, reviewed_by = $3, review_note = $4, updated_at = now() WHERE id = $1", id, status, reviewer, note)
 	if err != nil {
 		return fmt.Errorf("failed to update blocked attempt: %w", err)
 	}
@@ -158,4 +170,28 @@ func SetStatus(ctx context.Context, id uuid.UUID, status string, reviewer uuid.U
 		return fmt.Errorf("%w: blocked attempt %v", service.ErrNotFound, id)
 	}
 	return nil
+}
+
+// Querier reads one row (a pooled connection or a transaction).
+type Querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Find returns the logged block of a value (matched like screening matches it: a lowercased target URL, the
+// confusable skeleton of a short code), or ErrNotFound.
+func Find(ctx context.Context, q Querier, kind, value string) (*Attempt, error) {
+	if kind != KindTarget && kind != KindShortcode {
+		return nil, fmt.Errorf("%w: kind must be %q or %q", service.ErrValidation, KindTarget, KindShortcode)
+	}
+	var a Attempt
+	err := q.QueryRow(ctx, `SELECT id, kind, value, reason, detector, organization_id, attempts, status, created_at, updated_at
+		FROM blocked_attempt WHERE kind = $1 AND norm = $2`, kind, norm(kind, value)).
+		Scan(&a.ID, &a.Kind, &a.Value, &a.Reason, &a.Detector, &a.OrganizationID, &a.Attempts, &a.Status, &a.CreatedAt, &a.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("%w: no block of this %s", service.ErrNotFound, kind)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the blocked attempt: %w", err)
+	}
+	return &a, nil
 }
