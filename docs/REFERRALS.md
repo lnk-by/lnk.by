@@ -254,11 +254,14 @@ CREATE TABLE referral_config (
                     "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
   "maxCounted": {"USD": 10000},           // per-referral cap: at most $100/month of payment counts
   "milestones": {"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},  // flag while ≥ N active referrals; 0 = off
-  "perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10},     // +1 for every N active referrals; 0 = off
+  "perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10,
+                   "assistant_questions_monthly": 10},  // +units for every N active referrals; 0 = off
+  "perReferralUnits": {"assistant_questions_monthly": 50}, // units per step (missing = 1; since 0064)
   "stepBonus": {"every": 10, "percent": 25, "maxSteps": 0},   // +25 % on the rate-based bonus per 10 active referrals
   "ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
               "max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
-              "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5}  // read-time safety net
+              "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5,
+              "assistant_questions_monthly": 50}  // read-time safety net
 }
 ```
 
@@ -308,7 +311,8 @@ password links, QR statistics $2 each.
 | milestones: password links, branded QR, QR statistics at 10 | | $2 / 10 / $9 each | 6.67 % |
 | per friends: +1 API token per 10 | | $1.50 (0→2: $3 / 2) / 10 / $9 | 1.67 % |
 | per friends: +1 brand protection per 10, +1 seat per 10 | | $1 / 10 / $9 each | 2.22 % |
-| **total (checked against 35 %)** | | | **34.65 %** ✓ (`TestEvaluateDefaultConfig`) |
+| per friends: +50 assistant questions a month per 10 (0064) | | 0.5¢ (0→200: $1 / 200) × 50 / 10 / $9 | 0.28 % |
+| **total (checked against 35 %)** | | | **34.93 %** ✓ (`TestEvaluateDefaultConfig`) |
 
 USD is the only currency with rates by default; any other currency earns nothing (the editor notes it), so
 the value check passes there trivially (0 %).
@@ -359,9 +363,10 @@ Why these numbers:
 
 ### Per-friends steps
 
-`perReferrals[f] = N` grants **+1 unit of `f` for every N active referrals** of the bonus organization
-(`floor(active / N)`), for numeric capabilities too dear per unit to grant per $1 (API tokens, brand
-protections, seats). One grant row per organization and feature (`source_kind = 'referral_step'`),
+`perReferrals[f] = N` grants **+U units of `f` for every N active referrals** of the bonus organization
+(`floor(active / N) × U`; `U = perReferralUnits[f]`, 1 when missing — since 0064), for numeric capabilities
+too dear per unit to grant per $1 (API tokens, brand protections, seats) or counted in large numbers
+(assistant questions: +50 a month per 10 friends). The value check multiplies the step's value by `U`. One grant row per organization and feature (`source_kind = 'referral_step'`),
 re-synced together with milestones whenever the count of active referrals changes (activation, suspension,
 revocation, refund, a waiting referral filling a slot). Clamped, with the rate grants, by the ceiling.
 Terms text: "+1 API token for every 3 paying friends."
@@ -414,6 +419,7 @@ are in `REFERRAL_CONTESTS.md` (migration 0060, switched off by default; a supera
 |-----------|---------|-----|
 | `max_short_urls`, `max_landing_pages`, `max_campaigns` | **yes** | org-wide counters; easy to understand, easy to undo (stop creating) |
 | `max_routers`, `max_notification_subscriptions`, `storage_mb` | **yes** (since 0057) | same kind; routers from $20, subscriptions from $50, 5 MB per $1 |
+| `assistant_questions_monthly` | **per-friends step** (+50 per 10 active, since 0064) | "Ask lnk.by" for Free/Starter organizations that bring friends (docs/HELP_ASSISTANT.md); a question costs us ~0.1–0.5¢, valued at the dearest composable step (0.5¢), so 50 questions per 10 friends is 0.28 % of a $9 payment |
 | `max_api_tokens`, `max_brand_protections`, `max_seats` | **per-friends step** (+1 per 10 active, since 0059) | dear per unit ($1.50 / $1 / $1 at the first step), so never by rate; "+1 per N friends" is cheap (1.1–1.7 % at N = 10) and lets the API tokens, Brand protection and Members screens offer the invite. Seats were "no" before: they're what teams pay for. The product owner now wants every limit earnable, and one seat per 10 paying friends is far too slow to replace buying seats |
 | `custom_keys`, `qr_stats` | milestone (3 and 10 active referrals) | features, not amounts; on/off by active-referral count |
 | `link_passwords`, `custom_qr` | milestone at 10 (since 0059) | asked for at 1, but $2 for one $9 friend = 22 % alone; at 10 each costs 2.22 % |
