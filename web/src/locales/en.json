@@ -338,5 +338,53 @@
   "{count} failed — see the server log.": {
     "one": "{count} failed — see the server log.",
     "other": "{count} failed — see the server log."
+  },
+  "{count} days left": {
+    "one": "{count} day left",
+    "other": "{count} days left"
+  },
+  "{count} places, at least {min} paying friends; live, not final.": {
+    "one": "{count} place, at least {min} paying friends; live, not final.",
+    "other": "{count} places, at least {min} paying friends; live, not final."
+  },
+  "You're #{rank} this year ({count} paying friends)": {
+    "one": "You're #{rank} this year ({count} paying friend)",
+    "other": "You're #{rank} this year ({count} paying friends)"
+  },
+  "You're #{rank} this month ({count} paying friends)": {
+    "one": "You're #{rank} this month ({count} paying friend)",
+    "other": "You're #{rank} this month ({count} paying friends)"
+  },
+  "You're {where} this year ({count} paying friends)": {
+    "one": "You're {where} this year ({count} paying friend)",
+    "other": "You're {where} this year ({count} paying friends)"
+  },
+  "You're {where} this month ({count} paying friends)": {
+    "one": "You're {where} this month ({count} paying friend)",
+    "other": "You're {where} this month ({count} paying friends)"
+  },
+  "{count} more to qualify": {
+    "one": "{count} more to qualify",
+    "other": "{count} more to qualify"
+  },
+  "{count} more to reach #{rank}": {
+    "one": "{count} more to reach #{rank}",
+    "other": "{count} more to reach #{rank}"
+  },
+  "What counts: friends who became confirmed paying users — their first payment stood for {count} days (a payment refunded in that time doesn't count). A friend counts in the month their first {count} paid days complete.": {
+    "one": "What counts: friends who became confirmed paying users — their first payment stood for {count} day (a payment refunded in that time doesn't count). A friend counts in the month their first {count} paid day completes.",
+    "other": "What counts: friends who became confirmed paying users — their first payment stood for {count} days (a payment refunded in that time doesn't count). A friend counts in the month their first {count} paid days complete."
+  },
+  "{contest}: the top {count} organizations with at least {min} paying friends win {prizes}.": {
+    "one": "{contest}: the organization with the most paying friends (at least {min}) wins {prizes}.",
+    "other": "{contest}: the top {count} organizations with at least {min} paying friends win {prizes}."
+  },
+  "A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them, and the prize may move to the next organization.": {
+    "one": "A friend removed within {count} day after the results (refund, chargeback, abuse) is taken out of them, and the prize may move to the next organization.",
+    "other": "A friend removed within {count} days after the results (refund, chargeback, abuse) is taken out of them, and the prize may move to the next organization."
+  },
+  "{count} paying friends": {
+    "one": "{count} paying friend",
+    "other": "{count} paying friends"
   }
 }

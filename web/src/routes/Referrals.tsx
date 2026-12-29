@@ -13,6 +13,7 @@ import { referralStatusPill, referralStatusText, standingText, termsSentences } 
 import { nextStepText } from "../lib/usage";
 import type { Referral, ReferralLink, ReferralTerms } from "../api/types";
 import { BonusIcon } from "../components/BonusIcon";
+import ContestCard from "../components/ContestCard";
 
 interface OrgOption {
   id: string;
@@ -238,6 +239,8 @@ export default function Referrals() {
           </div>
         )}
       </div>
+
+      {orgId && <ContestCard orgId={orgId} orgName={orgs.find((o) => o.id === orgId)?.name ?? ""} />}
 
       <div className="card pad" style={{ marginBottom: 16, display: "grid", gap: 14 }}>
         <div style={{ display: "grid", gap: 4, fontSize: 14 }}>

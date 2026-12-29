@@ -10,6 +10,8 @@ import { fmtNum, t } from "../lib/i18n";
 import { currencyDigits, formatMoney } from "../lib/money";
 import { oneUnit, resyncConfirm, resyncResultText } from "../lib/referralText";
 import { useConfirm } from "./Confirm";
+import ContestRulesEditor from "./ContestRulesEditor";
+import { fmtMultiplier } from "../lib/contestText";
 
 // A number field that lets you type freely ("0.", "") and reports a number, or null when empty.
 function NumInput({ value, onChange, step = "1", min = 0, width = 90, label }: {
@@ -105,6 +107,20 @@ function CurrencyCheck({ v, limit }: { v: ReferralCurrencyValue; limit: number }
             ))}
           </tbody>
         </table>
+      )}
+      {(v.prizes?.length ?? 0) > 0 && (
+        <div className="muted" style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 13, marginTop: 6 }}>
+          {v.prizes!.map((p) => (
+            <span key={p.period + p.place} style={{ color: p.ok ? undefined : "var(--bad)" }}>
+              {t("Contest prize {period} #{place} ({multiplier}): {percent}%", {
+                period: p.period === "year" ? t("Year") : t("Month"), place: p.place, multiplier: fmtMultiplier(p.multiplier), percent: pct(p.percent),
+              })}
+            </span>
+          ))}
+          {v.prizeStacked && (
+            <span>{t("Monthly × yearly held at once ({multiplier}): {percent}% — shown, not refused", { multiplier: fmtMultiplier(v.prizeStacked.multiplier), percent: pct(v.prizeStacked.percent) })}</span>
+          )}
+        </div>
       )}
       {v.problems?.map((p, i) => <div key={"p" + i} className="err" style={{ margin: "8px 0 0" }} dir="ltr">{p}</div>)}
       {v.notes?.map((n, i) => <div key={"n" + i} className="muted" style={{ fontSize: 13, marginTop: 6 }} dir="ltr">ⓘ {n}</div>)}
@@ -378,6 +394,8 @@ export default function ReferralBonusEditor() {
           ))}
         </div>
       </div>
+
+      <ContestRulesEditor value={cfg.contests} onChange={(x) => edit((c) => ({ ...c, contests: x }))} />
 
       <div>
         <div style={{ display: "flex", gap: 10, alignItems: "center", marginBottom: 8 }}>
