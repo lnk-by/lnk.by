@@ -41,6 +41,7 @@ var GrantFeatures = []GrantFeature{
 	{Column: "custom_keys", JSON: "customKeys", Bool: true, flag: func(e *Entitlements) *bool { return &e.CustomKeys }},
 	{Column: "custom_qr", JSON: "customQR", Bool: true, flag: func(e *Entitlements) *bool { return &e.CustomQR }},
 	{Column: "qr_stats", JSON: "qrStats", Bool: true, flag: func(e *Entitlements) *bool { return &e.QRStats }},
+	{Column: "city_stats", JSON: "cityStats", Bool: true, flag: func(e *Entitlements) *bool { return &e.CityStats }},
 	{Column: "link_passwords", JSON: "linkPasswords", Bool: true, flag: func(e *Entitlements) *bool { return &e.LinkPasswords }},
 	{Column: "smart_routing", JSON: "smartRouting", Bool: true, flag: func(e *Entitlements) *bool { return &e.SmartRouting }},
 	{Column: "custom_qr_refs", JSON: "customQRRefs", Bool: true, flag: func(e *Entitlements) *bool { return &e.CustomQRRefs }},

@@ -234,13 +234,10 @@ func formPassword(req events.APIGatewayV2HTTPRequest) string {
 }
 
 func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL, flow router.Resolution) error {
-	// MaxMind + the DB live in the stats-record lambda, not here, so we only pass through an edge
-	// geo header (if the deployment sets GEO_COUNTRY_HEADER) and the org id; the stats lambda
-	// finishes the country resolution (IP geo, org hint) when Country is still empty.
-	var edgeCountry string
-	if h := os.Getenv("GEO_COUNTRY_HEADER"); h != "" {
-		edgeCountry = strings.ToUpper(strings.TrimSpace(req.Headers[strings.ToLower(h)]))
-	}
+	// The GeoIP database and the DB live in the stats-record lambda, not here, so we only pass through the
+	// edge geo headers (GEO_COUNTRY_HEADER, GEO_REGION_HEADER, GEO_CITY_HEADER, when the deployment sets
+	// them) and the org id; the stats lambda finishes the resolution (IP geo, org hint).
+	edge := stats.EdgeLocation(func(h string) string { return req.Headers[strings.ToLower(h)] })
 	event := stats.Event{
 		Key:       key,
 		IP:        req.RequestContext.HTTP.SourceIP,
@@ -249,7 +246,9 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 		Timestamp: time.Now().UTC(),
 		Language:  req.Headers["accept-language"],
 		OrgID:     url.OrganizationID,
-		Country:   edgeCountry,
+		Country:   edge.Country,
+		Region:    edge.Region,
+		City:      edge.City,
 		Host:      req.RequestContext.DomainName,
 		// for notifications (link.clicked, link.limit_reached): a snapshot of the link and the limits this click uses up
 		ShortURL:      shortURLBase(req) + "/" + key,

@@ -46,6 +46,7 @@ var Features = []Feature{
 	{"stats_level", KindLevel, func(e entitlement.Entitlements) string { return itoa(e.StatsLevel) }},
 	{"stats_history_days", KindCount, func(e entitlement.Entitlements) string { return itoa(e.StatsHistoryDays) }},
 	{"qr_stats", KindBool, func(e entitlement.Entitlements) string { return btoa(e.QRStats) }},
+	{"city_stats", KindBool, func(e entitlement.Entitlements) string { return btoa(e.CityStats) }},
 	{"smart_routing", KindBool, func(e entitlement.Entitlements) string { return btoa(e.SmartRouting) }},
 	{"max_seats", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxSeats) }},
 	{"max_landing_pages", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxLandingPages) }},

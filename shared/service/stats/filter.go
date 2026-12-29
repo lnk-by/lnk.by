@@ -25,6 +25,7 @@ type Filters map[string][]string
 var dimExprs = map[string]string{
 	DimReferrer:    "referrer::text",
 	DimCountry:     "country::text",
+	DimCity:        cityExpr,
 	DimDevice:      "device::text",
 	DimOS:          "os::text",
 	DimBrowser:     "browser::text",
@@ -35,6 +36,9 @@ var dimExprs = map[string]string{
 	DimUTMMedium:   "utm_medium::text",
 	DimUTMCampaign: "utm_campaign::text",
 }
+
+// cityExpr is DimCity's value (CityValue in SQL); NULL for a click without a city.
+const cityExpr = "CASE WHEN city IS NOT NULL THEN country || '" + CitySep + "' || COALESCE(region, '') || '" + CitySep + "' || city END"
 
 // IsDim reports whether d is a breakdown dimension (one that can be filtered on or charted over time).
 func IsDim(d string) bool {

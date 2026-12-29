@@ -154,8 +154,8 @@ FROM cv GROUP BY 1, 2 ORDER BY 1, 2`, args...)
 		rows, err = conn.Query(ctx, with+`
 SELECT to_char(c.lt, 'YYYY-MM-DD') AS day, c.key, d.dim, d.value, count(*)::int AS n, count(DISTINCT c.visitor)::int
 FROM c `+dimsLateral+`
-WHERE NOT c.bot AND d.value IS NOT NULL
-GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, n DESC, 4`, args...)
+WHERE NOT c.bot AND d.value IS NOT NULL AND ($`+fmt.Sprint(len(args)+1)+`::bool OR d.dim <> '`+DimCity+`')
+GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3, n DESC, 4`, append(args, q.CityStats)...)
 	default:
 		return fmt.Errorf("unknown export table %q", table)
 	}

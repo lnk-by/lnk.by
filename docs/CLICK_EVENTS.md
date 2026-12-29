@@ -77,6 +77,7 @@ Schema (`shared/db/migrations/0045_click_events.sql`, mirrored in `create.sql`):
 | `country`, `referrer`, `device`, `os`, `browser` | normalized as before (`ClickOf`); the referrer is a host |
 | `qr` | a QR scan's ref; a ref not registered on the link is stored as `(unknown)`; NULL = not a QR scan |
 | `ref`, `utm_source`, `utm_medium`, `utm_campaign` | visitor-supplied tags, sanitized and bounded to 64 characters |
+| `region`, `city` | the visitor's first subdivision and city, English names (migration 0067, docs/ANALYTICS.md "Cities"); NULL = unknown; never coordinates |
 
 Indexes are `(key, ts)` and `(org_id, ts)`. Partitions are created with
 `autovacuum_vacuum_insert_scale_factor = 0.02`.

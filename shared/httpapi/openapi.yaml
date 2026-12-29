@@ -1640,7 +1640,8 @@ paths:
         Humans only (bot clicks are counted in `bots`). Every series, breakdowns included, is in the viewer's
         time zone. The org's plan sets the depth (statsLevel: 1 totals,
         2 +days, 3 +hours and breakdowns; the qrStats switch adds the QR breakdowns, source and qr, per day at
-        any level) and how far back it may look (statsHistoryDays; `historyFrom` is set
+        any level; the cityStats switch adds the city breakdown at any level, and without it a city filter or
+        series is a 403) and how far back it may look (statsHistoryDays; `historyFrom` is set
         when the range was clamped). A superadmin must send X-Org-Id or platform=1.
       parameters:
         - { $ref: "#/components/parameters/OrgId" }
@@ -1655,7 +1656,7 @@ paths:
         - name: series
           in: query
           required: false
-          description: "One breakdown over time in `series` (statsLevel 3): referrer, country, device, os, browser, source, qr, ref, utm_source, utm_medium or utm_campaign. Unknown: 400."
+          description: "One breakdown over time in `series` (statsLevel 3): referrer, country, city (needs cityStats, else 403), device, os, browser, source, qr, ref, utm_source, utm_medium or utm_campaign. Unknown: 400."
           schema: { type: string }
         - { name: seriesTop, in: query, required: false, schema: { type: integer, default: 5, maximum: 10 }, description: How many of the series dimension's values to chart; the rest is summed into (other) }
       responses:
@@ -1785,7 +1786,7 @@ paths:
       description: |
         Tables: `links` (each link with its target, campaign, status, creation time, clicks, bots and, at
         statsLevel 3 or with qrStats, QR scans), `daily` (local date × link), `hourly` (local hour × link, with QR scans) and `breakdowns`
-        (local date × link × dimension × value). Links, daily and hourly rows also have `visitors` and `returning`,
+        (local date × link × dimension × value; `city` rows, value `country|region|city`, only with the plan's cityStats). Links, daily and hourly rows also have `visitors` and `returning`,
         breakdowns `visitors`, counted per row as in the summary (rows don't add up: a visitor of two rows is in
         both). The plan's statsLevel decides which tables are allowed (1 links,
         2 +daily, 3 +hourly and breakdowns) and statsHistoryDays clamps `from`. `format=csv` returns one table
@@ -1812,6 +1813,18 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+
+  /stats/geo:
+    get:
+      tags: [shorturls]
+      summary: The GeoIP database behind country and city statistics
+      description: |
+        Whether this server collects cities (a City database loaded, GEO_CITY not off), and whose data it is, so
+        the Analytics page can show the attribution the database licence asks for and explain an empty Cities
+        breakdown. Any signed-in user; the file path is shown to a superadmin only.
+      responses:
+        "200": { description: The database status, content: { application/json: { schema: { $ref: "#/components/schemas/GeoStatus" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
 
   /stats/flows/{kind}/{id}:
     get:
@@ -3756,9 +3769,10 @@ components:
       explode: true
       description: |
         Drill-down filter `dimension:value`, repeatable: dimensions are ANDed, values of one dimension ORed
-        (`filter=country:DE&filter=country:FR&filter=device:mobile`). Dimensions: referrer, country, device, os,
-        browser, source (link|qr), qr, ref, utm_source, utm_medium, utm_campaign. Unknown dimension or malformed: 400;
-        at most 20; needs statsLevel 3 (403 below).
+        (`filter=country:DE&filter=country:FR&filter=device:mobile`). Dimensions: referrer, country, city, device, os,
+        browser, source (link|qr), qr, ref, utm_source, utm_medium, utm_campaign. A city value is
+        `country|region|city` as the breakdown lists it (`city:IL|Tel Aviv District|Tel Aviv`). Unknown dimension or
+        malformed: 400; at most 20; needs statsLevel 3 (403 below), and a city filter the plan's cityStats (403 without).
       schema: { type: array, items: { type: string } }
     ListScope:
       name: scope
@@ -4667,6 +4681,7 @@ components:
         maxUploadMb: { type: integer, minimum: 1, maximum: 100, description: "The largest file a member may upload, in MB." }
         storageMb: { type: integer, description: "Total size of the organization's stored uploads, in MB; -1 = unlimited." }
         assistantQuestionsMonthly: { type: integer, description: "AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited." }
+        cityStats: { type: boolean, description: "The Cities breakdown of click statistics (approximate city and region from the local GeoIP database), at any statsLevel." }
     EntitlementBundle:
       type: object
       description: >-
@@ -4689,6 +4704,20 @@ components:
         maxUploadMb: { type: integer, nullable: true, minimum: 1, maximum: 100, description: "Largest file, MB; null = inherit." }
         storageMb: { type: integer, nullable: true, description: "Total stored uploads, MB; -1 = unlimited; null = inherit." }
         assistantQuestionsMonthly: { type: integer, nullable: true, description: "AI assistant questions a month; 0 = none, -1 = unlimited; null = inherit." }
+        cityStats: { type: boolean, nullable: true, description: "The Cities breakdown; null = inherit." }
+    GeoStatus:
+      type: object
+      description: The GeoIP database behind country and city statistics (docs/ANALYTICS.md, "Cities").
+      properties:
+        resolver: { type: boolean, description: "This server resolves click locations itself. False where another process does (the AWS API lambda): then nothing below but vendor is known." }
+        loaded: { type: boolean, description: A database is loaded }
+        path: { type: string, description: The database file (superadmin only) }
+        type: { type: string, description: "The database's own type, e.g. GeoLite2-City, DBIP-City-Lite" }
+        vendor: { type: string, enum: [maxmind, dbip], description: Whose data it is, for the attribution its licence asks for }
+        built: { type: string, format: date-time, description: When the vendor built the database }
+        hasCities: { type: boolean, description: The database carries cities (a City edition) }
+        city: { type: boolean, description: Cities are collected (hasCities and GEO_CITY not off) }
+        cityDisabled: { type: boolean, description: GEO_CITY=off }
     AssistantAllowance:
       type: object
       properties:
@@ -5144,7 +5173,7 @@ components:
         byHourDate: { type: object, additionalProperties: { type: array, items: { type: integer } }, description: Local date -> 24 clicks per hour }
         dims:
           type: object
-          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, device, os, browser) -> value -> clicks; at most 100 values each, the rest as (other). At level 3 also visitors -> {unique, returning} (visitor counts, not clicks), with the same series in dimsByDay, dimsByHourDate and dimsByHour."
+          description: "Dimension (referrer, source, qr, ref, utm_source, utm_medium, utm_campaign, country, city, device, os, browser) -> value -> clicks; city only with the plan's cityStats, its value `country|region|city` (region may be empty; clicks without a known city are left out, the counts are approximate); at most 100 values each, the rest as (other). At level 3 also visitors -> {unique, returning} (visitor counts, not clicks), with the same series in dimsByDay, dimsByHourDate and dimsByHour."
           additionalProperties: { type: object, additionalProperties: { type: integer } }
         dimsByDay:
           type: object
@@ -5188,3 +5217,4 @@ components:
           additionalProperties: { type: array, items: { type: integer } }
         byAgent: { type: object, additionalProperties: { type: integer }, description: "device_*, os_*, browser_* -> human clicks; device_bot -> the bot clicks of the same window (the only bucket that counts bots)" }
         byCountry: { type: object, additionalProperties: { type: integer }, description: Country code or UNKNOWN -> human clicks }
+        byCity: { type: object, additionalProperties: { type: integer }, description: "`country|region|city` -> human clicks; only with the plan's cityStats (omitted otherwise), clicks without a known city left out. In the CSV as `city` rows." }

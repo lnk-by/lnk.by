@@ -27,7 +27,7 @@ var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaign
 	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly"}
 
 // MilestoneFeatures are the on/off capabilities a milestone may grant.
-var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "link_passwords", "smart_routing", "custom_qr_refs"}
+var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "city_stats", "link_passwords", "smart_routing", "custom_qr_refs"}
 
 // Config is the single global bonus formula (referral_config 'default').
 type Config struct {

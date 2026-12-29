@@ -249,8 +249,8 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
 				max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts,
-				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly)
-			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
+				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats)
+			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32)
 			ON CONFLICT (id) DO UPDATE SET
 				max_short_urls = EXCLUDED.max_short_urls, custom_keys = EXCLUDED.custom_keys,
 				max_campaigns = EXCLUDED.max_campaigns, max_urls_per_campaign = EXCLUDED.max_urls_per_campaign,
@@ -259,10 +259,10 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 				max_landing_pages = EXCLUDED.max_landing_pages, max_routers = EXCLUDED.max_routers,
 				max_brand_protections = EXCLUDED.max_brand_protections, custom_qr = EXCLUDED.custom_qr,
 				form_relay = EXCLUDED.form_relay, brand_protection = EXCLUDED.brand_protection, max_blocked_attempts = EXCLUDED.max_blocked_attempts,
-				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens, api_token_ttls = EXCLUDED.api_token_ttls, qr_stats = EXCLUDED.qr_stats, preview_refresh_min_days = EXCLUDED.preview_refresh_min_days, link_passwords = EXCLUDED.link_passwords, max_notification_subscriptions = EXCLUDED.max_notification_subscriptions, audit_days = EXCLUDED.audit_days, max_visitor_period_days = EXCLUDED.max_visitor_period_days, max_upload_mb = EXCLUDED.max_upload_mb, storage_mb = EXCLUDED.storage_mb, assistant_questions_monthly = EXCLUDED.assistant_questions_monthly`,
+				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens, api_token_ttls = EXCLUDED.api_token_ttls, qr_stats = EXCLUDED.qr_stats, preview_refresh_min_days = EXCLUDED.preview_refresh_min_days, link_passwords = EXCLUDED.link_passwords, max_notification_subscriptions = EXCLUDED.max_notification_subscriptions, audit_days = EXCLUDED.audit_days, max_visitor_period_days = EXCLUDED.max_visitor_period_days, max_upload_mb = EXCLUDED.max_upload_mb, storage_mb = EXCLUDED.storage_mb, assistant_questions_monthly = EXCLUDED.assistant_questions_monthly, city_stats = EXCLUDED.city_stats`,
 			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting,
 			e.MaxSeats, e.MaxOwnedOrganizations, e.MaxLandingPages, e.MaxRouters, e.MaxBrandProtections, e.CustomQR, e.FormRelay, e.BrandProtection, e.MaxBlockedAttempts,
-			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens, e.APITokenTTLs, e.QRStats, e.PreviewRefreshMinDays, e.LinkPasswords, e.MaxNotificationSubscriptions, e.AuditDays, e.MaxVisitorPeriodDays, e.MaxUploadMB, e.StorageMB, e.AssistantQuestionsMonthly)
+			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens, e.APITokenTTLs, e.QRStats, e.PreviewRefreshMinDays, e.LinkPasswords, e.MaxNotificationSubscriptions, e.AuditDays, e.MaxVisitorPeriodDays, e.MaxUploadMB, e.StorageMB, e.AssistantQuestionsMonthly, e.CityStats)
 		if err != nil {
 			return fmt.Errorf("failed to upsert default bundle %q: %w", id, err)
 		}
