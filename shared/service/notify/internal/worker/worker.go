@@ -41,6 +41,7 @@ type Config struct {
 	DisableAfter       time.Duration    // a subscription failing this long … (72h)
 	DisableMinFailures int              // … with at least this many failed attempts is disabled (10)
 	Retention          time.Duration    // finished deliveries are kept this long (30 days)
+	InboxRetention     time.Duration    // inbox items (and resolved alerts) are kept this long (90 days)
 }
 
 // Worker delivers notifications.
@@ -90,6 +91,9 @@ func New(cfg Config) *Worker {
 	if cfg.Retention <= 0 {
 		cfg.Retention = 30 * 24 * time.Hour
 	}
+	if cfg.InboxRetention <= 0 {
+		cfg.InboxRetention = 90 * 24 * time.Hour
+	}
 	return &Worker{cfg: cfg}
 }
 
@@ -133,11 +137,15 @@ func (w *Worker) RunOnce(ctx context.Context) (int, error) {
 		if _, err := store.PurgeDeliveries(ctx, now.Add(-w.cfg.Retention)); err != nil {
 			errs = append(errs, err)
 		}
+		if _, err := store.PurgeInbox(ctx, now.Add(-w.cfg.InboxRetention)); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return n1 + n2 + n3, errors.Join(errs...)
 }
 
-// DispatchEvents fans pending events out to matching subscriptions (and page relays) as deliveries.
+// DispatchEvents fans pending events out to matching subscriptions (and page relays) as deliveries, and
+// puts system alerts into the organization's inbox (the built-in "inbox" delivery, docs/INBOX.md).
 func (w *Worker) DispatchEvents(ctx context.Context) (int, error) {
 	n := 0
 	err := store.InTx(ctx, func(tx pgx.Tx) error {
@@ -155,6 +163,11 @@ func (w *Worker) DispatchEvents(ctx context.Context) (int, error) {
 		for _, r := range rows {
 			if r.Relay != nil {
 				if err := store.InsertDelivery(ctx, tx, &store.Delivery{OrgID: r.OrgID, EventID: r.ID, EventType: r.Type, Payload: r.Payload, Relay: r.Relay, NextAttemptAt: now}); err != nil {
+					return err
+				}
+			}
+			if r.Type == store.InboxEventType {
+				if err := deliverToInbox(ctx, tx, r); err != nil {
 					return err
 				}
 			}
@@ -250,6 +263,48 @@ func (w *Worker) BatchClicks(ctx context.Context) (int, error) {
 		}
 	}
 	return total, nil
+}
+
+// alertEvent is the part of a system.alert envelope the inbox keeps (notify.AlertData).
+type alertEvent struct {
+	ID   uuid.UUID `json:"id"`
+	Time time.Time `json:"time"`
+	Data struct {
+		AlertID  *uuid.UUID      `json:"alertId"`
+		Key      string          `json:"key"`
+		Severity string          `json:"severity"`
+		Audience string          `json:"audience"`
+		UserID   *uuid.UUID      `json:"userId"`
+		Title    string          `json:"title"`
+		Body     string          `json:"body"`
+		Link     string          `json:"link"`
+		Params   json.RawMessage `json:"params"`
+	} `json:"data"`
+}
+
+// deliverToInbox stores a system.alert as an inbox item of its organization. A malformed event is
+// logged and dropped (it can't become valid by retrying).
+func deliverToInbox(ctx context.Context, tx pgx.Tx, r store.OutboxRow) error {
+	var ev alertEvent
+	err := json.Unmarshal(r.Payload, &ev)
+	d := ev.Data
+	validAudience := (d.Audience == "admins" || d.Audience == "members") && d.UserID == nil || d.Audience == "user" && d.UserID != nil
+	validSeverity := d.Severity == "info" || d.Severity == "warning" || d.Severity == "problem"
+	if err != nil || d.Title == "" || d.Key == "" || !validAudience || !validSeverity {
+		slog.Warn("dropping a malformed system alert", "event", r.ID, "error", err)
+		return nil
+	}
+	org := r.OrgID
+	eventID := r.ID
+	params := []byte(ev.Data.Params)
+	if len(params) == 0 || string(params) == "null" {
+		params = nil
+	}
+	return store.InsertInboxItem(ctx, tx, &store.InboxItem{
+		OrgID: &org, Audience: ev.Data.Audience, UserID: ev.Data.UserID, Severity: ev.Data.Severity,
+		Title: ev.Data.Title, Body: ev.Data.Body, Link: ev.Data.Link, Source: ev.Data.Key, Params: params,
+		AlertID: ev.Data.AlertID, EventID: &eventID, CreatedAt: ev.Time,
+	})
 }
 
 func nonNil(v []json.RawMessage) []json.RawMessage {

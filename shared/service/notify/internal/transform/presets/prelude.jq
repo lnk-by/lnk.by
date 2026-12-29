@@ -60,6 +60,12 @@ def lnk_message:
       title: (if .data.count == 1 then "1 new click" else "\(.data.count) new clicks" end),
       fields: ( [ .data.clicks[:10][] | {name: (.time | tostring | .[11:19]), value: lnk_click} ]
                 + if (.data.clicks | length) > 10 then [{name: "…", value: "and \((.data.clicks | length) - 10) more"}] else [] end ) }
+  elif .type == "system.alert" then
+    { icon: ({"problem": "🛑", "warning": "⚠️"}[.data.severity] // "ℹ️"),
+      title: .data.title,
+      text: .data.body,
+      url: .data.url,
+      fields: [ {name: "Severity", value: .data.severity} ] }
   elif .type == "notification.test" then
     { icon: "✅",
       title: "Test notification from lnk.by",

@@ -32,6 +32,11 @@ var byType = map[string]string{
 {"key":"spring","shortUrl":"https://lnk.by/spring","target":"https://example.com/sale","time":"2026-12-20T12:00:03Z","country":"DE","device":"mobile","os":"ios","browser":"Safari","qr":"flyer","utmSource":"newsletter"},
 {"key":"spring","shortUrl":"https://lnk.by/spring","target":"https://example.com/sale","time":"2026-12-20T12:00:41Z","country":"US","device":"desktop","os":"windows","browser":"Chrome","referrer":"news.ycombinator.com"}]}}`,
 
+	"system.alert": `{"id":"8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e","type":"system.alert","specVersion":"1.0","time":"2026-12-20T13:00:00Z","orgId":"` + orgID + `","source":"/alerts/usage.full",
+"data":{"alertId":"9c0d1e2f-3a4b-4c5d-8e6f-7a8b9c0d1e2f","key":"usage.full","subject":"maxShortURLs","severity":"problem","audience":"admins",
+"title":"Short links: 25 of 25 used","body":"Creating more is refused until you upgrade or free some up.","link":"/plan","url":"https://app.lnk.by/plan",
+"params":{"meter":"maxShortURLs","used":25,"limit":25}}}`,
+
 	"notification.test": `{"id":"7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d","type":"notification.test","specVersion":"1.0","time":"2026-12-20T12:00:00Z","orgId":"` + orgID + `","source":"/notifications",
 "data":{"message":"If you can read this, notifications from lnk.by reach this destination.","subscription":"Sales team"}}`,
 }

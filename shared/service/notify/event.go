@@ -32,10 +32,11 @@ const (
 	TypeLinkLimitReached = "link.limit_reached"
 	TypeLinkClicked      = "link.clicked"
 	TypeTest             = "notification.test"
+	TypeSystemAlert      = "system.alert" // a rule-based alert (docs/INBOX.md); always delivered to the inbox too
 )
 
 // EventTypes lists the types a subscription may choose, in display order.
-var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeTest}
+var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeSystemAlert, TypeTest}
 
 // IsEventType reports whether t is a known event type.
 func IsEventType(t string) bool {
@@ -192,6 +193,21 @@ type FormData struct {
 type TestData struct {
 	Message      string `json:"message"`
 	Subscription string `json:"subscription"` // the tested subscription's name
+}
+
+// AlertData is the data of system.alert: an alert raised by a rule (docs/INBOX.md).
+type AlertData struct {
+	AlertID  string         `json:"alertId"`
+	Key      string         `json:"key"`               // the rule, e.g. "router.dead_target", "usage.full"
+	Subject  string         `json:"subject,omitempty"` // what it is about: a router id, a link key, a meter name
+	Severity string         `json:"severity"`          // info | warning | problem
+	Audience string         `json:"audience"`          // admins | members | user
+	UserID   string         `json:"userId,omitempty"`  // audience user
+	Title    string         `json:"title"`
+	Body     string         `json:"body,omitempty"`
+	Link     string         `json:"link,omitempty"` // the in-app route to the fix, e.g. "/plan"
+	URL      string         `json:"url,omitempty"`  // the same as an absolute address (APP_BASE_URL), when known
+	Params   map[string]any `json:"params,omitempty"`
 }
 
 // FieldsOf converts posted form values (url.Values-like) into Submission.Fields: one value → string,

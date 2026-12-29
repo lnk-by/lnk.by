@@ -1,0 +1,37 @@
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "🛑 *Short links: 25 of 25 used*",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "text": {
+        "text": "Creating more is refused until you upgrade or free some up.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "fields": [
+        {
+          "text": "*Severity*\nproblem",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "<https://app.lnk.by/plan|https://app.lnk.by/plan>",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "🛑 Short links: 25 of 25 used"
+}
