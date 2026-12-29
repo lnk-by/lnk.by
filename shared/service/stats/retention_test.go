@@ -15,13 +15,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/lnk.by/shared/service/audit"
+	"github.com/lnk.by/shared/service/blocked"
 	testdb "github.com/lnk.by/shared/test/db"
 )
 
 // TestRetention: a month past the longest finite plan history (+ grace) is folded into archived_clicks (its
 // bots into archived_bot_clicks too, so totals and total limits keep counting humans only) and dropped; an unlimited plan's clicks are archived first, and without an archive the month is kept.
 func TestRetention(t *testing.T) {
-	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "exit_event", "click_archive"}, func() {
+	testdb.WithTables(t, []string{"shorturl", "organization", "click_event", "exit_event", "click_archive", "blocked_event"}, func() {
 		ctx := context.Background()
 		free, unlimited := uuid.Must(uuid.NewV4()), uuid.Must(uuid.NewV4())
 		exec(t, `INSERT INTO organization (id, name, plan, status) VALUES ($1, 'Free', 0, 'active'), ($2, 'Enterprise', 3, 'active')`, free, unlimited)
@@ -48,9 +49,14 @@ func TestRetention(t *testing.T) {
 		exitRow(t, 1, old.Add(time.Hour), free, SourcePage, uuid.Must(uuid.NewV4()), ExitURL, "tel:+2", "")
 		exitRow(t, 1, recent, unlimited, SourcePage, page, ExitURL, "tel:+1", "Call")
 
+		// the job also purges the flagged-attempt events past their window (docs/FRAUD_EVENTS.md)
+		exec(t, `INSERT INTO blocked_event (ts, kind) VALUES ($1, 'target'), ($2, 'target')`,
+			now.AddDate(0, 0, -blocked.EventRetentionDays-1), recent)
+
 		// no archive: the June month holds an unlimited plan's clicks, so it is kept
 		rep, err := RunRetention(ctx, RetentionConfig{AheadMonths: 2}, now)
 		require.NoError(t, err)
+		assert.Equal(t, 1, testdb.ScanInt(t, "SELECT count(*) FROM blocked_event"))
 		assert.Equal(t, []string{old.Format("2006-01")}, rep.Kept)
 		assert.Equal(t, 6, testdb.ScanInt(t, "SELECT count(*) FROM "+oldName))
 		fKeys := Scope{Keys: []string{"f"}}

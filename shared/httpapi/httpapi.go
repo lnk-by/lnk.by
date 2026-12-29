@@ -6,6 +6,7 @@ package httpapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -205,11 +206,17 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			listAdminUsers(c)
 		}
 	})
-	// Platform-wide daily flagged-attempt trend (?days=N, default 30) for the superadmin abuse chart.
+	// Platform-wide daily flagged-attempt trend for the superadmin abuse chart (docs/FRAUD_EVENTS.md):
+	// ?days=N (default 30), ?tz= (IANA, default UTC), ?by=detector|kind (a per-day breakdown).
 	router.GET("/admin/fraud-trend", func(c *gin.Context) {
 		if requireSuperadmin(c) {
 			days, _ := strconv.Atoi(c.Query("days"))
-			series, err := blocked.Trend(c.Request.Context(), days)
+			loc, err := time.LoadLocation(cmp.Or(c.Query("tz"), "UTC"))
+			if err != nil {
+				respond(c, http.StatusOK, nil, fmt.Errorf("%w: unknown time zone %q", service.ErrValidation, c.Query("tz")))
+				return
+			}
+			series, err := blocked.Trend(c.Request.Context(), days, loc, c.Query("by"))
 			respond(c, http.StatusOK, series, err)
 		}
 	})

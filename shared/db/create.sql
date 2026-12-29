@@ -236,6 +236,22 @@ CREATE TABLE IF NOT EXISTS blocked_attempt (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_blocked_attempt_norm ON blocked_attempt (kind, norm);
 
+-- One raw row per flagged attempt (migration 0061, docs/FRAUD_EVENTS.md): the platform-wide fraud trend is
+-- aggregated from it on read, in the viewer's time zone and by detector/kind. blocked_attempt is deduplicated
+-- per value and can't give a time series. A plain table (small volume): rows older than 400 days are deleted
+-- by the click job.
+CREATE TABLE IF NOT EXISTS blocked_event (
+	ts          TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	kind        VARCHAR(16)  NOT NULL CHECK (kind IN ('target', 'shortcode')),
+	detector    VARCHAR(32)  NOT NULL DEFAULT '',  -- heuristic | webrisk | parse | reservation; '' = not recorded (history)
+	reason      VARCHAR(255) NOT NULL DEFAULT '',
+	org_id      UUID REFERENCES organization(id) ON DELETE SET NULL,
+	customer_id UUID REFERENCES customer(id) ON DELETE SET NULL,  -- the submitter (null = anonymous)
+	attempt_id  UUID REFERENCES blocked_attempt(id) ON DELETE SET NULL,  -- its row in the dedup log
+	n           INT          NOT NULL DEFAULT 1 CHECK (n > 0)  -- attempts in the row: 1, or a day's count from history
+);
+CREATE INDEX IF NOT EXISTS idx_blocked_event_ts ON blocked_event (ts);
+
 CREATE TABLE IF NOT EXISTS campaign (
 	id UUID PRIMARY KEY,
 	name VARCHAR(255) NOT NULL,
@@ -836,27 +852,6 @@ CREATE TABLE IF NOT EXISTS click_archive (
 	UNIQUE (month, org_id)
 );
 
-
-
--- Platform-wide daily count of flagged (phishing/abuse) URL submissions — a global trend for the
--- superadmin: one row per year/month with a column per day, counting every flagged attempt
--- including anonymous. See shared/service/blocked/trend.go.
-CREATE TABLE IF NOT EXISTS fraud_daily (
-	yr  INT NOT NULL,
-	mon INT NOT NULL,
-	d01 INT NOT NULL DEFAULT 0, d02 INT NOT NULL DEFAULT 0, d03 INT NOT NULL DEFAULT 0,
-	d04 INT NOT NULL DEFAULT 0, d05 INT NOT NULL DEFAULT 0, d06 INT NOT NULL DEFAULT 0,
-	d07 INT NOT NULL DEFAULT 0, d08 INT NOT NULL DEFAULT 0, d09 INT NOT NULL DEFAULT 0,
-	d10 INT NOT NULL DEFAULT 0, d11 INT NOT NULL DEFAULT 0, d12 INT NOT NULL DEFAULT 0,
-	d13 INT NOT NULL DEFAULT 0, d14 INT NOT NULL DEFAULT 0, d15 INT NOT NULL DEFAULT 0,
-	d16 INT NOT NULL DEFAULT 0, d17 INT NOT NULL DEFAULT 0, d18 INT NOT NULL DEFAULT 0,
-	d19 INT NOT NULL DEFAULT 0, d20 INT NOT NULL DEFAULT 0, d21 INT NOT NULL DEFAULT 0,
-	d22 INT NOT NULL DEFAULT 0, d23 INT NOT NULL DEFAULT 0, d24 INT NOT NULL DEFAULT 0,
-	d25 INT NOT NULL DEFAULT 0, d26 INT NOT NULL DEFAULT 0, d27 INT NOT NULL DEFAULT 0,
-	d28 INT NOT NULL DEFAULT 0, d29 INT NOT NULL DEFAULT 0, d30 INT NOT NULL DEFAULT 0,
-	d31 INT NOT NULL DEFAULT 0,
-	PRIMARY KEY (yr, mon)
-);
 
 
 

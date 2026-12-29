@@ -1,6 +1,6 @@
 import { t } from "../lib/i18n";
 
-// A from/to date picker with presets (UTC dates), used by the fraud trend chart.
+// A from/to date picker with presets (UTC dates unless the caller passes its own `max` day).
 
 const DAY_MS = 86_400_000;
 const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
@@ -22,14 +22,17 @@ export function RangePicker({
   setFrom,
   setTo,
   presets,
+  max,
 }: {
   from: string;
   to: string;
   setFrom: (s: string) => void;
   setTo: (s: string) => void;
   presets?: Preset[];
+  /** the latest selectable day (default: today in UTC) */
+  max?: string;
 }) {
-  const today = todayUTC();
+  const today = max ?? todayUTC();
   return (
     <div className="range-bar">
       <label className="range-field">

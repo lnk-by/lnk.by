@@ -1244,10 +1244,30 @@ paths:
   /admin/fraud-trend:
     get:
       tags: [admin]
-      summary: Platform-wide daily count of flagged (phishing/abuse) URL submissions for the superadmin trend chart (superadmin)
-      parameters: [ { name: days, in: query, required: false, schema: { type: integer, default: 30 } } ]
+      summary: Platform-wide daily count of flagged (phishing/abuse) URL-creation attempts for the superadmin trend chart (superadmin)
+      description: >-
+        Aggregated from blocked_event, one raw row per flagged attempt (docs/FRAUD_EVENTS.md): the last `days`
+        days ending today in `tz`, oldest first, zero-filled. With `by`, each day also carries its count per
+        detector (heuristic, webrisk, parse, reservation; "" = history from before the breakdown) or per kind
+        (target, shortcode).
+      parameters:
+        - { name: days, in: query, required: false, schema: { type: integer, default: 30, minimum: 1, maximum: 366 } }
+        - { name: tz, in: query, required: false, description: IANA time zone the days are counted in, schema: { type: string, default: UTC } }
+        - { name: by, in: query, required: false, description: a per-day breakdown, schema: { type: string, enum: [detector, kind] } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: object, properties: { date: { type: string }, count: { type: integer } } } } } } }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    date: { type: string, description: "YYYY-MM-DD in tz" }
+                    count: { type: integer }
+                    by: { type: object, additionalProperties: { type: integer }, description: "detector or kind -> count; present only with ?by=" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
   /admin/anonymous-flagged:

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useConfirm, usePrompt } from "../components/Confirm";
 import { TrendChart } from "../components/TrendChart";
+import type { FraudDay } from "../lib/fraudTrend";
+import { localZone } from "../lib/period";
 import type { AccountStatus, AdminOrg, AdminUser } from "../api/types";
 import { fmtNum, t } from "../lib/i18n";
 
@@ -41,7 +43,8 @@ export default function AdminUsers() {
   const [tab, setTab] = useState<"users" | "orgs">("users");
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [orgs, setOrgs] = useState<AdminOrg[] | null>(null);
-  const [trend, setTrend] = useState<{ date: string; count: number }[]>([]);
+  const [trend, setTrend] = useState<FraudDay[]>([]);
+  const trendTZ = localZone(); // the zone fraudTrend counts days in by default
   const [anonFlagged, setAnonFlagged] = useState(0);
   const [forbidden, setForbidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -184,7 +187,7 @@ export default function AdminUsers() {
         <Stat label={t("Total flagged attempts")} value={totalFlagged} warn />
       </div>
 
-      <div style={{ marginBottom: 16 }}><TrendChart data={trend} /></div>
+      <div style={{ marginBottom: 16 }}><TrendChart data={trend} tz={trendTZ} /></div>
 
       <div className="card">
         <div className="list-toolbar" style={{ gap: 10 }}>

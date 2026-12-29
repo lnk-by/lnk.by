@@ -178,7 +178,8 @@ Operations:
 
 * The click job runs in the standalone server every `STATS_PURGE_INTERVAL` (default `24h`; `off`
   disables it). It creates partitions ahead, folds expired months into `archived_clicks`, archives them
-  where needed and drops them.
+  where needed and drops them. It also deletes the flagged-attempt events older than 400 days
+  (`blocked_event`, docs/FRAUD_EVENTS.md).
 * `CLICK_ARCHIVE`: `s3://bucket/prefix/` or `file:///absolute/dir/` (the same store types as
   `AUDIT_ARCHIVE`). Files are `clicks/YYYY/MM/org-<id>.jsonl.gz`.
 * On AWS the lambda `aws/stats/retention` runs the same job once per invocation, on an EventBridge

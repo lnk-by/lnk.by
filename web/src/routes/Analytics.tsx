@@ -7,6 +7,8 @@ import { getShortUrlBase, shortUrl } from "../lib/config";
 import { StatsDashboard, type CompareItem, type Scope } from "../components/StatsDashboard";
 import { SignInPrompt } from "../components/SignInPrompt";
 import { TrendChart } from "../components/TrendChart";
+import type { FraudDay } from "../lib/fraudTrend";
+import { localZone } from "../lib/period";
 import type { Campaign, ShortURL, StatsSummary } from "../api/types";
 import { fmtNum, t } from "../lib/i18n";
 
@@ -46,11 +48,12 @@ export default function Analytics() {
   // clicks per link / campaign in the dashboard's period, for the whole scope (not just the selection)
   const [table, setTable] = useState<StatsSummary | null>(null);
   // Superadmin-only: the platform-wide flagged-URL (fraud) trend, shown above the click analytics.
-  const [fraud, setFraud] = useState<{ date: string; count: number }[] | null>(null);
+  const [fraud, setFraud] = useState<FraudDay[] | null>(null);
+  const fraudTZ = localZone(); // the viewer's days, as the other analytics
 
   useEffect(() => {
-    if (access.superadmin) api.fraudTrend(365).then(setFraud).catch(() => {});
-  }, [access.superadmin]);
+    if (access.superadmin) api.fraudTrend(365, fraudTZ).then(setFraud).catch(() => {});
+  }, [access.superadmin, fraudTZ]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -200,7 +203,7 @@ export default function Analytics() {
 
       {error && <div className="err">{error}</div>}
 
-      {fraud && platform && <div style={{ marginBottom: 16 }}><TrendChart data={fraud} /></div>}
+      {fraud && platform && <div style={{ marginBottom: 16 }}><TrendChart data={fraud} tz={fraudTZ} /></div>}
 
       {!platform && selected.size > 0 && (
         <div className="card pad sel-bar" style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>

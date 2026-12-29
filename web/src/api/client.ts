@@ -7,6 +7,7 @@ import { localZone } from "../lib/period";
 import type { VisitorPeriod } from "../lib/visitors";
 import { encodeFilters, type StatsFilters } from "../lib/statsFilters";
 import type { ClickCounts } from "../lib/clickLimits";
+import type { FraudDay } from "../lib/fraudTrend";
 import type {
   FlowKind,
   FlowReport,
@@ -346,7 +347,9 @@ export const api = {
   listCustomers: () => request<Customer[]>("/customers"),
 
   // --- account / org moderation (superadmin) ---
-  fraudTrend: (days = 30) => request<{ date: string; count: number }[]>(`/admin/fraud-trend?days=${days}`),
+  // daily flagged attempts in tz, split by detector (docs/FRAUD_EVENTS.md)
+  fraudTrend: (days = 30, tz = localZone()) =>
+    request<FraudDay[]>(`/admin/fraud-trend?${new URLSearchParams({ days: String(days), tz, by: "detector" })}`),
   anonymousFlagged: () => request<{ count: number }>("/admin/anonymous-flagged"),
   listUsers: (status?: string) => request<AdminUser[]>(`/admin/users${status ? `?status=${encodeURIComponent(status)}` : ""}`),
   listAdminOrgs: (status?: string) => request<AdminOrg[]>(`/admin/organizations${status ? `?status=${encodeURIComponent(status)}` : ""}`),

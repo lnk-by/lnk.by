@@ -85,9 +85,10 @@ func IsAllowed(ctx context.Context, kind, value string) bool {
 	return err == nil && status == StatusAllowed
 }
 
-// Record logs a block (upsert per kind+norm, bumping the attempt count). It never flips an
-// existing 'allowed' override back to blocked. Best-effort: errors are returned but callers
-// typically ignore them (the block itself already happened).
+// Record logs a block: the dedup row per kind+norm (bumping its attempt count) and, in the same
+// statement, one blocked_event for the time series (events.go). It never flips an existing 'allowed'
+// override back to blocked, and an overridden value adds no event (it was let through). Best-effort:
+// errors are returned but callers typically ignore them (the block itself already happened).
 func Record(ctx context.Context, kind, value, reason, detector string, orgID, userID *uuid.UUID) error {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -98,12 +99,16 @@ func Record(ctx context.Context, kind, value, reason, detector string, orgID, us
 	// On a repeat of the same URL we also refresh customer_id to the latest submitter, so the log
 	// reflects who most recently tried it.
 	_, err = conn.Exec(ctx,
-		`INSERT INTO blocked_attempt (id, kind, value, norm, reason, detector, organization_id, customer_id)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		 ON CONFLICT (kind, norm) DO UPDATE
-		 SET attempts = blocked_attempt.attempts + 1, reason = $5, detector = $6,
-		     organization_id = $7, customer_id = $8, updated_at = now()
-		 WHERE blocked_attempt.status = 'blocked'`,
+		`WITH a AS (
+			INSERT INTO blocked_attempt (id, kind, value, norm, reason, detector, organization_id, customer_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (kind, norm) DO UPDATE
+			SET attempts = blocked_attempt.attempts + 1, reason = $5, detector = $6,
+			    organization_id = $7, customer_id = $8, updated_at = now()
+			WHERE blocked_attempt.status = 'blocked'
+			RETURNING id)
+		 INSERT INTO blocked_event (kind, detector, reason, org_id, customer_id, attempt_id)
+		 SELECT $2, $6, left($5, 255), $7, $8, a.id FROM a`,
 		service.UUID(), kind, value, norm(kind, value), reason, detector, orgID, userID)
 	return err
 }

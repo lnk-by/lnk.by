@@ -3,7 +3,8 @@
 // the lambda counterpart of the standalone server's RunRetentionLoop. It creates click_event partitions
 // ahead, folds months past the longest plan history into the links' lifetime totals, archives the clicks of
 // plans that keep stats without limit to CLICK_ARCHIVE (s3://bucket/prefix/; unset: those months are kept)
-// before dropping them, and wipes expired visitor secrets.
+// before dropping them, wipes expired visitor secrets and deletes flagged-attempt events past their 400 days
+// (docs/FRAUD_EVENTS.md).
 package main
 
 import (
