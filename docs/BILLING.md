@@ -382,7 +382,8 @@ the existing **Refund…** action. A notification to superadmins belongs with th
 ## Payment providers
 
 lnk.by owns the subscription, the price and every discount. A provider only takes money. Changing
-provider doesn't touch any of the rules above.
+provider doesn't touch any of the rules above. Several providers can be configured at once; geo rules pick
+the ones a checkout offers (below).
 
 ```go
 package payment
@@ -410,8 +411,105 @@ type Provider interface {
 success and cancel URLs, and whether prices include tax. `Event` is one of `checkout.succeeded`,
 `checkout.failed`, `payment.succeeded`, `payment.failed`, `refund.succeeded`, with our payment id.
 
-**Selection**: `PAYMENT_PROVIDER` (`fake` when empty). One provider is active at a time; a subscription
-remembers its provider, so switching providers later only affects new subscriptions.
+**Selection** (since 0066): several providers can be configured at once, and geo rules choose which ones a
+checkout offers. A subscription remembers its provider, so changing the rules only affects new subscriptions.
+See "The provider registry", "Geo rules" and "Billing country" below.
+
+### The provider registry
+
+Providers register by name from their package's `init` (`payment.Register(name, factory)`); the server and
+the API lambda import them (blank imports in `server/main.go` and `aws/api/main.go`) and build them all at
+startup with `payment.BuildRegistry`:
+
+- A factory returns `payment.ErrNotConfigured` (possibly wrapped) when none of its settings is present: the
+  provider is simply not offered. Any other error means it is **misconfigured** (some settings present, some
+  missing or wrong) and **startup fails**.
+- The fake provider is always available **unless `BILLING_LIVE=true`**.
+- `PAYMENT_PROVIDER` still works: it names the **default provider** (empty = `fake` when not live). It must be
+  configured, or startup fails.
+- **`BILLING_LIVE=true`**: a real provider in test mode (`Test()` true — Paddle with
+  `PADDLE_ENVIRONMENT=sandbox`) refuses to start, and so does a deployment whose `PAYMENT_PROVIDER` is empty,
+  `fake`, or not a configured live provider.
+- Startup logs every configured provider (and warns about test ones), and warns about geo rules none of
+  whose providers is configured.
+
+Every code path that moves money for an existing subscription or payment — renewals (the loop), upgrades
+(proration), refunds (the billing manager), late results, fixed-term renewals, the webhook — looks the
+provider up **by the name stored on the subscription / payment** (`billing.providerFor`). When that provider
+is no longer configured, the action fails with a clear conflict ("billed through the payment provider X,
+which is not configured on this server") instead of using another provider.
+
+Webhooks: one route per provider, `POST /billing/webhook/:provider` (e.g. `/billing/webhook/paddle`); an
+unconfigured name is 404. Answers: **200** for an applied event and for one the provider's `ParseWebhook`
+returns as `payment.ErrIgnored` (verified, but nothing for lnk.by: an event type not used, an object lnk.by
+didn't create) — so the provider stops redelivering; **400** when verification fails; **404** when the payment
+is not known (yet — e.g. a renewal charge whose database transaction has not committed); **5xx** on a
+transient failure. On 404/5xx providers retry. The request gets a 25-second deadline (`ParseWebhook` may call
+the provider's API with the request context) and `ParseWebhook` never runs inside a database transaction.
+
+Optional interfaces a provider may implement (all additive to `payment.Provider`):
+
+| Interface | What for |
+|---|---|
+| `payment.Describer` (`DisplayName()`, `Methods()`) | its name and typical methods at checkout; otherwise the built-in description of its name (`payment.InfoOf`; `payment.Describe` overrides it) |
+| `payment.ScheduleSyncer` (`SyncSchedule(ctx, providerRef, nextRenewal *time.Time)`) | a provider whose saved method lives in a provider-side subscription with its own schedule (Paddle): billing calls it after a subscription starts, renews, changes period or ends (nil) |
+| `payment.ClientConfigurer` (`ClientConfig()`) | public browser settings for a checkout page on lnk.by (`GET /billing/providers/:provider/client-config`) |
+
+Extra fields: `CheckoutRequest.AppBaseURL` (the web app's origin), `Period`, `WebhookURL` (the absolute
+`<API base>/billing/webhook/<name>`; the API base is `API_BASE_URL`, else the origin the request reached) and
+`Language` (the customer's UI language from `Accept-Language`); `Event.PaymentRef` (the provider's id of this
+payment, stored on the payment row — used later by `Refund` — when it differs from `ProviderRef`, which for
+`checkout.succeeded` is the saved method stored on the subscription; empty = `ProviderRef`, as before).
+Event `refund.failed` (`payment.RefundFailed`, `PaymentID` = our refund's id): a refund the provider accepted
+was later rejected; billing marks the refund `failed` with the message, the payment becomes refundable again
+by that amount, the Referral bonus follows, and it is audited as `billing.refund_failed`. A subscription ended
+by "refund and cancel" stays ended (a superadmin decides).
+
+**Abandoned checkouts.** A hosted payment page may never report that the customer left. The renewal loop
+marks a first payment still pending 24 hours after the checkout started as failed ("Checkout expired …",
+`billing.ExpireCheckouts`). A success that arrives later follows "Late payment results": the payment is
+finalized as succeeded, flagged *"Paid after the subscription ended; nothing was applied. Refund this
+payment."*, audited as `billing.payment_after_end`, and no subscription starts.
+
+**A pending renewal is charged once.** While a renewal attempt's charge is still pending (its result arrives as
+an event), the loop does not charge that attempt again; it looks again a day later.
+
+**Provider references** may carry card tokens (Cardcom, Tranzila keep a token in a query-string reference).
+The billing manager's JSON and CSV show them through `payment.MaskRef` ("saved card …1234" for anything
+query-string-like, composite or long; plain ids such as `txn_…` / `sub_…` as they are), and they are never
+logged.
+
+### Geo rules
+
+The platform setting `billing.provider_rules` (JSON, edited in **System settings → Payment providers**;
+`GET`/`PUT /billing/provider-rules`, superadmin, audited as `billing.provider_rules_changed`):
+
+```json
+{ "rules": [ { "country": "IL", "providers": ["cardcom", "tranzila", "paypal"] } ], "default": ["paddle"] }
+```
+
+That is also the built-in default while the setting is absent. A billing country (ISO-3166 alpha-2) gets the
+providers of its rule, in order, **keeping only configured ones**; when none of them is configured, the default
+list (configured ones); when none of those either, `PAYMENT_PROVIDER`'s provider; when not live, the fake
+provider. On a live deployment with nothing usable the checkout fails with "payments are not available for
+this billing country yet". Saving refuses unknown provider names, invalid or repeated countries and empty
+rules. A stored value that no longer parses (a provider removed from the code) falls back to the default with a
+warning.
+
+The editor lists every provider lnk.by knows (registered or described) with its status: configured (and test
+or live), not configured, or not built into this server.
+
+### Billing country
+
+At checkout of a first paid plan the dialog asks for the **billing country**, pre-filled by
+`GET /billing/payment-options` (the request's geo country through the usual client-IP / edge-header
+detection, else the organization's expected country, else the browser language). Changing it reloads the
+providers offered. With more than one, the customer picks one (radio buttons with the provider's name and its
+typical methods, e.g. Paddle: "Card, PayPal, Apple Pay, Google Pay"); with one there is no choice. `POST
+/billing/checkout` takes `billingCountry` and `provider`; the server checks that the provider is offered for
+that country. The country is stored on the first payment and on the subscription it starts
+(`payment.billing_country`, `subscription.billing_country`, migration `0066_payment_providers.sql`; NULL for
+older rows). Upgrades and renewals don't ask: they use the subscription's provider.
 
 ### The fake provider
 
@@ -424,6 +522,94 @@ remembers its provider, so switching providers later only affects new subscripti
 - The UI shows a "Test payments" badge at checkout.
 - **It refuses to start when `BILLING_LIVE=true`**, which production deployments set. A missing real
   provider in production is then a startup error, not free plans.
+
+### Paddle
+
+`shared/payment/paddle`, name `paddle`. Paddle Billing (https://developer.paddle.com) is a **merchant of
+record**: it sells to the customer, collects VAT / sales tax worldwide, handles chargebacks and pays lnk.by
+out. It offers card, PayPal, Apple Pay and Google Pay in its checkout. Only stdlib HTTP; no SDK.
+
+**The mapping.** lnk.by owns the renewal schedule and the price, but Paddle only charges a saved method through
+a Paddle subscription. We keep **our renewal loop as the source of truth** and use the Paddle subscription only
+as the vault of the payment method:
+
+| lnk.by | Paddle |
+|---|---|
+| First payment (`StartCheckout`) | `POST /transactions` with one **non-catalog recurring price** (our quote's amount, our period, a non-catalog product) and `custom_data` `{lnk_payment_id, lnk_org_id, lnk_kind: checkout}` on the transaction and the price; `checkout.url` = `<app>/billing/paddle/checkout`, so the payment link is `<app>/billing/paddle/checkout?_ptxn=txn_…`. That web page loads Paddle.js with the client-side token (`GET /billing/providers/paddle/client-config`) and opens the checkout of the transaction; on completion it returns to `/plan?checkout=success`. Paying creates a Paddle subscription |
+| `checkout.succeeded` | `transaction.completed` (with `subscription_id`) or `subscription.created` → our subscription's `provider_ref` = `sub_…`, the payment's = `txn_…` |
+| Renewal / upgrade (`Charge`) | `POST /subscriptions/{sub}/charge` with `effective_from: immediately`, a **one-time non-catalog price** of the amount, `custom_data` `{lnk_payment_id, lnk_kind: charge}` on the price, `on_payment_failure: prevent_change`. Returns **pending**; `transaction.completed` → `payment.succeeded`, `transaction.payment_failed` → `payment.failed`. A decline Paddle reports at once (`400 subscription_payment_declined`) is a failed result |
+| Keeping Paddle's own renewal away (`SyncSchedule`) | after every start, renewal, period change: `PATCH /subscriptions/{sub}` `next_billed_at` = our renewal date + 21 days (more than the 1/3/7-day retry window), `proration_billing_mode: do_not_bill`; when ours ends: `POST /subscriptions/{sub}/cancel` `effective_from: immediately` |
+| Refund | `POST /adjustments` `action: refund` on the payment's transaction: `type: full` when the amount equals the item's subtotal, else `partial` with the item id. The reason carries `[lnk.by refund <our refund id>]`, which makes a retry find its adjustment (`GET /adjustments?transaction_id=…`; Paddle has no idempotency keys) and maps `adjustment.updated` back to our refund |
+| Refund rejected | `adjustment.updated` with status `rejected` / `reversed` → `refund.failed` |
+| Webhook | `Paddle-Signature: ts=…;h1=…` — HMAC-SHA256 of `ts:rawbody` with the destination's secret, any `h1` may match (secret rotation), timestamps older than 5 minutes rejected |
+
+Why this mapping: the alternative — letting Paddle renew on its own schedule and pushing every quote change into
+the Paddle subscription ahead of time — would split the source of truth (pending downgrades, promo expiry, the
+annual discount, fixed terms, retries and catalog price changes would all need pre-renewal syncing, and Paddle's
+renewal would race our loop by minutes). One-time charges keep every amount computed by our quote engine at
+the moment we charge, correlate exactly through our payment id, and reuse the existing pending/late-result
+handling. Costs: the Paddle subscription shows a misleading "next payment" in Paddle's customer emails/portal
+(the recurring price from checkout, 21 days after our renewal), and if `SyncSchedule` fails for weeks Paddle
+bills the old price on its own: that transaction (`origin: subscription_recurring`) is not applied, it is logged
+as a warning and must be refunded in Paddle.
+
+**Taxes.** `PADDLE_TAX_MODE` (`account_setting` by default — Paddle's per-currency "prices include tax"
+setting; `external` adds tax on top of our price; `internal` includes it). `PADDLE_TAX_CATEGORY` (default
+`standard`; `saas` needs Paddle's approval of the category).
+
+**Configuration** (env, secrets never logged):
+
+| Variable | |
+|---|---|
+| `PADDLE_API_KEY` | API key (Paddle > Developer tools > Authentication). Sandbox keys start `pdl_sdbx_`, live `pdl_live_`. Permissions: transaction write/read, subscription write/read, adjustment write/read |
+| `PADDLE_WEBHOOK_SECRET` | the notification destination's secret key |
+| `PADDLE_CLIENT_TOKEN` | client-side token (Developer tools > Authentication > Client-side tokens; `test_…` / `live_…`), public: the checkout page sends it to Paddle.js |
+| `PADDLE_ENVIRONMENT` | `sandbox` (Test(): "Test payments", refused when `BILLING_LIVE=true`) or `production`. Required |
+| `PADDLE_TAX_MODE`, `PADDLE_TAX_CATEGORY` | optional, above |
+| `PADDLE_API_BASE` | optional override of the API base (tests) |
+
+None set → not offered. Some set → startup fails. A key or token of the other environment → startup fails.
+
+**Setup (sandbox first):**
+
+1. Create a sandbox account at https://sandbox-vendors.paddle.com/signup.
+2. Developer tools > Authentication: create an API key with the permissions above → `PADDLE_API_KEY`; create a
+   client-side token → `PADDLE_CLIENT_TOKEN`.
+3. Checkout > Checkout settings: set the **default payment link** to `<APP_BASE_URL>/billing/paddle/checkout`
+   (in production the domain must first be approved: Paddle > Settings > Website approval; the sandbox needs no
+   approval). Without it Paddle returns no checkout URL and the checkout fails with a clear error.
+4. Developer tools > Notifications: **New destination**, URL `<API base>/billing/webhook/paddle`
+   (`API_BASE_URL`, e.g. `https://api.lnk.by/billing/webhook/paddle`; locally a public tunnel to the server),
+   events: `transaction.completed`, `transaction.payment_failed`, `subscription.created`,
+   `adjustment.updated`. Copy its secret key → `PADDLE_WEBHOOK_SECRET`.
+5. Env: the four variables above with `PADDLE_ENVIRONMENT=sandbox`; restart. The log says
+   `payment provider configured provider=paddle test=true`.
+6. System settings → Payment providers: Paddle shows as configured (test). The default rules already route
+   every country but IL to Paddle.
+7. End to end: choose a paid plan with a non-IL billing country, pay on the Paddle checkout with a test card
+   (https://developer.paddle.com/concepts/payment-methods/credit-debit-card — `4242 4242 4242 4242`, any name,
+   any future expiry, any CVC; `4000 0038 0000 0446` asks for 3-D Secure; `4000 0000 0000 0002` is declined).
+   The plan applies when `transaction.completed` arrives. Then: superadmin "Renew now" (with a test provider)
+   bills a one-time charge. To test a failed renewal, check out with `4000 0027 6000 3184` ("initial success,
+   subsequent decline"). A refund from the billing manager creates an adjustment (sandbox refunds are approved
+   automatically every ten minutes).
+8. Production: a live account (business verification), domain approval, the same steps with live keys,
+   `PADDLE_ENVIRONMENT=production`, `PAYMENT_PROVIDER=paddle` (or another live provider), `BILLING_LIVE=true`.
+
+**To verify in the sandbox** (marked `TODO(sandbox)` in the code — can't be checked without an account):
+
+- whether `transaction.completed` of a checkout carries `subscription_id` (otherwise `subscription.created`
+  completes the checkout) and whether the subscription's `custom_data` is copied from the transaction;
+- that an immediate one-time charge with `on_payment_failure: prevent_change` answers
+  `400 subscription_payment_declined` on a decline, and whether a declined charge leaves the Paddle subscription
+  `past_due` (Paddle then refuses further charges and `next_billed_at` changes until it is settled);
+- that `next_billed_at` accepts a date more than one billing cycle ahead (a monthly Paddle subscription after
+  an upgrade to annual), and the error code of canceling an already canceled subscription;
+- the partial refund's tax treatment with `PADDLE_TAX_MODE=account_setting`, and the `transaction_id` /
+  `action` filters of `GET /adjustments`;
+- the time from charge to `transaction.completed` (a renewal stays `past_due` until it arrives; a webhook that
+  races the renewal transaction's commit gets 404 and is redelivered — the sandbox retries only 3 times in
+  about two minutes, live up to 60 times over two days).
 
 ## Who may do what
 
