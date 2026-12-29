@@ -42,6 +42,22 @@ free by inviting friends** (the Referral bonus).
 - `isAdmin`: the caller administers the organization; **superadmins always count as admins** (member of it
   or not), so they get Upgrade / Invite, never "Ask an admin".
 
+## Alerts at 80 % and 100 %
+
+The hourly alert job (docs/INBOX.md) checks every active organization's meters with the same counts
+(`usage.ForOrg`) and raises, for the organization's **admins**:
+
+- `usage.high` (warning) when a meter is at 80–99 % of its limit: "Short links: 20 of 25 used";
+- `usage.full` (problem) at 100 %: "Campaigns: 1 of 1 used — creating more is refused until the plan grows".
+
+One alert per meter (the subject), so a meter going from 85 % to 90 % only refreshes the text; reaching 100 %
+resolves `usage.high` and raises `usage.full`; freeing some up or upgrading resolves it. Unlimited meters and
+limits of 0 (not on the plan) never alert. They appear in the inbox (bell) and reach `system.alert`
+subscriptions (Slack, Teams…). In the inbox an alert offers **Upgrade** (→ `/plan`) and, for admins, the
+**🎁 invite** when the current formula rewards that meter — the same honesty rule as the meters
+(`offersInvite` in `web/src/lib/inbox.ts`, from `rewardableFields`). The server text never promises the
+bonus.
+
 ## The threshold
 
 Platform setting `usage.nudge_threshold_pct` (System settings, *Usage meters: show Upgrade / Invite a friend

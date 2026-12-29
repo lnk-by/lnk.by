@@ -6,7 +6,9 @@ clicked. Organization admins set them up in **Settings → Notifications** (`/se
 or through the API (`/notifications/...`, documented in `shared/httpapi/openapi.yaml`).
 
 The same machinery delivers a form page's answers to the page's own **Submit URL** (the "form relay"),
-with retries; see [Form submissions](#form-submissions).
+with retries; see [Form submissions](#form-submissions). It also feeds the **in-app inbox**: every
+`system.alert` (rule-based alerts about problems and limits) is delivered to the organization's inbox
+without any subscription, and to the subscriptions that chose it; see [INBOX.md](INBOX.md).
 
 ## Architecture: a module that can become a service
 
@@ -24,6 +26,7 @@ code that produces events.
                                                           │ worker: jq transform, signed HTTP, retries
                                                           ▼
                                                      Slack / Teams / Telegram / Discord / your webhook
+                                                     (+ system.alert → notify.inbox_item: the built-in inbox delivery)
 ```
 
 * **One API for producers.** Other code only calls `notify.Publish`, `notify.PublishTx` (inside the
@@ -35,7 +38,8 @@ code that produces events.
   (the link, the page and the answers, the clicks). The worker never reads another domain's tables, so
   it can run anywhere that can reach the `notify` schema.
 * **Its own schema.** `notify.subscription`, `notify.outbox`, `notify.delivery` (migration
-  `0043_notifications.sql`). No foreign keys to other domains (`org_id` is a plain UUID); organization
+  `0043_notifications.sql`), and the inbox: `notify.alert`, `notify.inbox_item`, `notify.inbox_read`,
+  `notify.inbox_mute` (migration `0063_inbox_alerts.sql`, docs/INBOX.md). No foreign keys to other domains (`org_id` is a plain UUID); organization
   deletion calls `notify.DeleteOrg`.
 * **Boundary rules, enforced by a test** (`shared/service/notify/boundary_test.go`): no Go file outside
   `shared/service/notify` may name a `notify.<table>` in SQL, or import `notify/internal/...`.
@@ -102,6 +106,7 @@ Every event, and the body a generic webhook receives:
 | `link.deleted` | a short link is deleted | `{link, actor}` |
 | `link.limit_reached` | a click uses up a link's total, daily or hourly limit | `{link, period: "total"\|"day"\|"hour", bucket}`; once per period (`bucket` is the day or hour) |
 | `link.clicked` | clicks, batched | `{count, clicks: [click…]}` |
+| `system.alert` | a rule raised an alert (a problem, a limit nearly or fully used, billing; docs/INBOX.md) — once per alert, not on every check | `{alertId, key, subject?, severity: "info"\|"warning"\|"problem", audience: "admins"\|"members"\|"user", userId?, title, body?, link?, url?, params?}` |
 | `notification.test` | **Send test** | `{message, subscription: {id, name}}` |
 
 `link`: `{key, shortUrl, target, campaignId?, campaignName?, landingPageId?, routerId?, validFrom?,
@@ -127,6 +132,19 @@ Examples of every type are in `shared/service/notify/internal/samples/samples.go
   delivery per subscription with up to 100 clicks**; more clicks make more deliveries.
 * A subscription's filter is applied to **each click** (as a single-click event: `data` is one click),
   so `data.country == "DE"` keeps only German clicks.
+
+### System alerts and the inbox
+
+`system.alert` is the one event type written to the outbox even when no subscription listens: the worker
+always delivers it to the **inbox** of its organization (`notify.inbox_item`, read state per user), the
+built-in delivery that needs no setup. Subscriptions that choose `system.alert` get it too, through their
+filter and preset as usual: `data.severity == "problem"`, `data.key.startsWith("billing.")`,
+`data.key in ["usage.full", "router.dead_target"]`. `link` is the in-app route to the fix; `url` is the same
+made absolute with `APP_BASE_URL` (first entry) when that is set — the chat presets link to it.
+
+The alerts themselves (rules, dedup per organization × key × subject, auto-resolve, 24-hour cool-down) are
+described in [INBOX.md](INBOX.md). The inbox keeps items 90 days (purged in the worker's hourly pass, with
+the delivery log).
 
 ## Subscriptions
 
@@ -281,7 +299,9 @@ existing ones keep working.
 
 * WhatsApp (see Presets), e-mail as a destination.
 * At-rest encryption of secrets.
-* More events: router decisions, QR scans as their own type, member/plan/billing events, page
-  published, protection decisions.
+* More events: router decisions, QR scans as their own type, member/plan events, page published,
+  protection decisions. (Billing problems, router configuration problems and limits arrive as
+  `system.alert`.)
+* An `inbox` preset, to route other events into the inbox.
 * Server-side i18n of chat messages (they are English).
 * A UI for the raw outbox; per-subscription rate limits; ordering guarantees.
