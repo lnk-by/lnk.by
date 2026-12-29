@@ -1479,3 +1479,37 @@ export interface Grant {
   note?: string;
   createdAt: string;
 }
+
+// The in-app inbox (docs/INBOX.md): system alerts and announcements.
+export type InboxSeverity = "info" | "warning" | "problem";
+export interface InboxItem {
+  id: string;
+  orgId?: string; // absent for announcements
+  audience: "admins" | "members" | "user" | "everyone";
+  severity: InboxSeverity;
+  title: string; // English (the server's text); the web translates known sources from params
+  body?: string;
+  link?: string; // in-app route to the fix
+  source: string; // the alert key, or "announcement"
+  params?: Record<string, unknown>;
+  read: boolean;
+  resolved: boolean;
+  resolvedAt?: string;
+  createdAt: string;
+}
+export interface InboxPage {
+  items: InboxItem[];
+  nextBefore?: string;
+}
+export interface InboxQuery {
+  unread?: boolean;
+  severity?: InboxSeverity | "";
+  before?: string;
+  limit?: number;
+}
+export interface InboxAnnouncement {
+  severity?: "info" | "warning";
+  title: string;
+  body?: string;
+  link?: string;
+}

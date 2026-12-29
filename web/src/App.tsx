@@ -32,6 +32,7 @@ import ExtensionConnect from "./routes/ExtensionConnect";
 import FakeCheckout from "./routes/FakeCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import Notifications from "./routes/Notifications";
+import Inbox from "./routes/Inbox";
 import Referrals from "./routes/Referrals";
 import ContestRules from "./routes/ContestRules";
 import Join from "./routes/Join";
@@ -82,6 +83,7 @@ export default function App() {
         <Route path="/organizations" element={<Organizations />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/settings/notifications" element={<Notifications />} />
+        <Route path="/inbox" element={<Inbox />} />
         <Route path="/protections" element={<BrandProtection />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/referrals" element={<Referrals />} />

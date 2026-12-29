@@ -42,6 +42,10 @@ import type {
   APITokenList,
   FormSubmission,
   NotificationDelivery,
+  InboxAnnouncement,
+  InboxItem,
+  InboxPage,
+  InboxQuery,
   NotificationEventType,
   NotificationList,
   NotificationPresetInfo,
@@ -323,6 +327,23 @@ export const api = {
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true }),
   /** How much of its plan the organization has used (docs/USAGE.md); campaign adds "links in this campaign". */
+  // The in-app inbox (docs/INBOX.md): the active organization's items the caller may see + personal ones.
+  inbox: (q: InboxQuery = {}) => {
+    const p = new URLSearchParams();
+    if (q.unread) p.set("unread", "true");
+    if (q.severity) p.set("severity", q.severity);
+    if (q.before) p.set("before", q.before);
+    if (q.limit) p.set("limit", String(q.limit));
+    const qs = p.toString();
+    return request<InboxPage>(`/inbox${qs ? `?${qs}` : ""}`, { orgScoped: true });
+  },
+  inboxUnreadCount: () => request<{ count: number }>("/inbox/unread-count", { orgScoped: true }).then((r) => r.count),
+  markInboxRead: (id: string) => request<void>(`/inbox/${encodeURIComponent(id)}/read`, { method: "POST", orgScoped: true }),
+  markInboxAllRead: () => request<void>("/inbox/read-all", { method: "POST", orgScoped: true }),
+  inboxMutes: () => request<{ keys: string[] }>("/inbox/mutes").then((r) => r.keys),
+  muteInbox: (key: string) => request<void>("/inbox/mute", { method: "POST", body: { key } }),
+  unmuteInbox: (key: string) => request<void>("/inbox/unmute", { method: "POST", body: { key } }),
+  postAnnouncement: (a: InboxAnnouncement) => request<InboxItem>("/inbox/announcements", { method: "POST", body: a }),
   orgUsage: (orgId: string, campaign?: string) =>
     request<OrgUsage>(`/organizations/${orgId}/usage${campaign ? `?campaign=${encodeURIComponent(campaign)}` : ""}`, { orgScoped: true }),
   storageUsage: (orgId: string) => request<StorageUsage>(`/organizations/${orgId}/storage`, { orgScoped: true }),

@@ -8,6 +8,7 @@ import { useTheme } from "../lib/useTheme";
 import { setTheme, themes, type ThemeChoice } from "../lib/theme";
 import { t } from "../lib/i18n";
 import { UserMenu } from "./UserMenu";
+import { InboxBell } from "./InboxBell";
 import { LanguageSelect } from "./LanguageSelect";
 import { PastDueBanner } from "./PastDueBanner";
 import type { Me, Organization } from "../api/types";
@@ -187,6 +188,7 @@ export default function AppShell() {
             <>
               <OrgSwitcher />
               <PlanBadge />
+              <InboxBell />
               {me ? (
                 <UserMenu me={me} referrals={referrals} onSignOut={() => { session.signOut(); navigate("/"); }} />
               ) : (

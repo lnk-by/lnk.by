@@ -394,5 +394,13 @@
   "When a winner's friend is removed within {count} days after the close (refund, chargeback, abuse) and the winner no longer wins, the contest is re-ranked and the organization now in that place gets the prize. Off: the winner still loses the prize, but nobody else gets it — the place stays vacant. Applies to contests closed from now on.": {
     "one": "When a winner's friend is removed within {count} day after the close (refund, chargeback, abuse) and the winner no longer wins, the contest is re-ranked and the organization now in that place gets the prize. Off: the winner still loses the prize, but nobody else gets it — the place stays vacant. Applies to contests closed from now on.",
     "other": "When a winner's friend is removed within {count} days after the close (refund, chargeback, abuse) and the winner no longer wins, the contest is re-ranked and the organization now in that place gets the prize. Off: the winner still loses the prize, but nobody else gets it — the place stays vacant. Applies to contests closed from now on."
+  },
+  "{count} links expire within 7 days": {
+    "one": "{count} link expires within 7 days",
+    "other": "{count} links expire within 7 days"
+  },
+  "{count} link previews can't be refreshed": {
+    "one": "{count} link preview can't be refreshed",
+    "other": "{count} link previews can't be refreshed"
   }
 }
