@@ -142,6 +142,27 @@ func TestParseFallbacks(t *testing.T) {
 	}
 }
 
+// The card icon is the largest declared icon: an apple-touch-icon (180px unless sized) beats a 16px
+// favicon, explicit sizes win, SVG and mask-icon are skipped (the card can't draw them).
+func TestParseIconPicksLargest(t *testing.T) {
+	base, _ := url.Parse("https://site.test/page")
+	cases := []struct{ name, links, want string }{
+		{"apple beats favicon", `<link rel="icon" href="/fav.ico"><link rel="apple-touch-icon" href="/apple.png">`, "https://site.test/apple.png"},
+		{"sizes win", `<link rel="icon" sizes="16x16 32x32" href="/32.png"><link rel="icon" sizes="192x192" href="/192.png"><link rel="apple-touch-icon" href="/apple.png">`, "https://site.test/192.png"},
+		{"first of equals", `<link rel="icon" href="/a.ico"><link rel="shortcut icon" href="/b.ico">`, "https://site.test/a.ico"},
+		{"svg skipped", `<link rel="icon" type="image/svg+xml" href="/i.svg"><link rel="icon" href="/fav.ico">`, "https://site.test/fav.ico"},
+		{"svg by extension skipped", `<link rel="icon" sizes="any" href="/i.svg?v=2"><link rel="icon" href="/fav.png">`, "https://site.test/fav.png"},
+		{"mask-icon skipped", `<link rel="mask-icon" href="/mask.png"><link rel="icon" href="/fav.ico">`, "https://site.test/fav.ico"},
+		{"only svg: default", `<link rel="icon" href="/i.svg">`, "https://site.test/favicon.ico"},
+	}
+	for _, c := range cases {
+		m := parse(strings.NewReader(`<html><head><title>X</title>`+c.links+`</head></html>`), base)
+		if m.Favicon != c.want {
+			t.Errorf("%s: favicon = %q, want %q", c.name, m.Favicon, c.want)
+		}
+	}
+}
+
 // renderCard composes a fallback preview thumbnail: a valid 1200x630 JPEG under the messenger size cap,
 // for both the monogram path (no icon) and an embedded favicon.
 func TestRenderCard(t *testing.T) {

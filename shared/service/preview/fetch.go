@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -96,10 +97,41 @@ func Fetch(ctx context.Context, target string) (Meta, error) {
 }
 
 // parse pulls og:/twitter:/standard tags from a page's <head>, resolving relative image/favicon URLs
-// against the final URL. Precedence: og:image > twitter:image > <link rel=icon> > /favicon.ico.
+// against the final URL. Precedence: og:image > twitter:image. The card icon is the largest declared
+// <link rel=…icon> (apple-touch-icon counts as 180px when it gives no size; SVG is skipped, the card can't
+// draw it), else /favicon.ico.
+// iconRank scores a <link> as the card icon: its declared size (the largest of "sizes"), 180 for an
+// apple-touch-icon without one, 16 for a plain icon without one; 0 = not a usable icon (not an icon link,
+// no href, a mask-icon, SVG).
+func iconRank(rel, href, sizes, typ string) int {
+	if href == "" || !strings.Contains(rel, "icon") || strings.Contains(rel, "mask-icon") {
+		return 0
+	}
+	if strings.Contains(strings.ToLower(typ), "svg") || strings.HasSuffix(strings.ToLower(strings.SplitN(href, "?", 2)[0]), ".svg") {
+		return 0
+	}
+	best := 0
+	for _, sz := range strings.Fields(strings.ToLower(sizes)) {
+		if w, _, ok := strings.Cut(sz, "x"); ok {
+			if n, err := strconv.Atoi(w); err == nil && n > best {
+				best = n
+			}
+		}
+	}
+	switch {
+	case best > 0:
+		return best
+	case strings.Contains(rel, "apple-touch-icon"):
+		return 180
+	default:
+		return 16
+	}
+}
+
 func parse(r io.Reader, base *url.URL) Meta {
 	var m Meta
 	var title, metaDesc, favicon string
+	iconSize := 0
 	z := html.NewTokenizer(r)
 	for {
 		tt := z.Next()
@@ -150,17 +182,21 @@ func parse(r io.Reader, base *url.URL) Meta {
 				title = strings.TrimSpace(z.Token().Data)
 			}
 		case "link":
-			var rel, href string
+			var rel, href, sizes, typ string
 			for _, a := range t.Attr {
 				switch a.Key {
 				case "rel":
 					rel = strings.ToLower(a.Val)
 				case "href":
 					href = a.Val
+				case "sizes":
+					sizes = a.Val
+				case "type":
+					typ = a.Val
 				}
 			}
-			if favicon == "" && strings.Contains(rel, "icon") {
-				favicon = href
+			if n := iconRank(rel, href, sizes, typ); n > iconSize {
+				favicon, iconSize = href, n
 			}
 		}
 	}
