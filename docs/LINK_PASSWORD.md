@@ -32,6 +32,9 @@ The order of checks on `/go/:id` (server) and the redirect lambda is the same:
 
 1. The link must resolve: unknown, deleted, not-yet-active or **expired** → 404 (never a form).
 2. Click limits: exhausted → 429 (never a form).
+
+   A browser gets 1 and 2 as the "link unavailable" visitor page, an API client as JSON (docs/CLICK_EVENTS.md,
+   "When a link can't redirect").
 3. Password gate (`linkpassword.Gate`), only for protected links:
    - a social/messenger crawler (`preview.IsCrawler`) → a neutral "Protected link" OG page (no target
      title, description or image, no redirect);

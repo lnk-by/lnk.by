@@ -111,6 +111,11 @@ A request with no credentials proceeds as anonymous; one with present-but-invali
 credentials is rejected with `401`. Public endpoints (e.g. `/go/:key` redirects)
 work without authentication.
 
+A short link that can't redirect (unknown, expired, not active yet, click limit used up, server error)
+answers a browser (`Accept: text/html`) with a small "link unavailable" page in its language and
+everyone else with the usual JSON error, with the same status (404 / 429 + `Retry-After` / 500). See
+docs/CLICK_EVENTS.md, "When a link can't redirect".
+
 #### Local login without AWS (`AUTH_MODE=dev`)
 
 To exercise authenticated flows offline (no Cognito), run the server in dev mode:

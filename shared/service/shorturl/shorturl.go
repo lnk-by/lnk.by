@@ -22,6 +22,7 @@ import (
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/linkpassword"
 	"github.com/lnk.by/shared/service/utm"
+	"github.com/lnk.by/shared/service/visitorlang"
 	"github.com/lnk.by/shared/utils"
 )
 
@@ -714,7 +715,7 @@ func insert(ctx context.Context, url *ShortURL) (*ShortURL, error) {
 }
 
 // limitMessages are the visitor-facing texts of a refused click (429), in the languages the web app ships.
-// Like the password page (linkpassword), they pick a language from Accept-Language until server-side i18n
+// Like the password page (linkpassword), they pick a language from Accept-Language (visitorlang.Pick) until server-side i18n
 // (docs/I18N.md, phase I8) lands.
 var limitMessages = map[string]map[string]string{
 	"en": {
@@ -746,17 +747,60 @@ const (
 // and the seconds until it may succeed (-1: never, the lifetime total). "" = not refused. The longest wait
 // wins: total, then day, then hour. Days and hours are UTC, as the limits count them.
 func GetLimitExceededMessage(url *ShortURL, acceptLanguage string) (string, int) {
-	t := time.Now().UTC()
-	msgs := limitMessages[linkpassword.PickLanguage(acceptLanguage)]
+	period, reset := LimitExceeded(url, time.Now())
+	if period == "" {
+		return "", 0
+	}
+	msg := limitMessages[visitorlang.Pick(acceptLanguage)][period]
+	if reset.IsZero() {
+		return msg, -1
+	}
+	return msg, seconds(reset)
+}
+
+// LimitExceeded is the limit (LimitTotal, LimitDay, LimitHour; "" = none) that refuses a click on url
+// (as RetrieveValidSQL reads it) at now, and the UTC instant it resets (zero for the lifetime total,
+// which never does). The longest wait wins: total, then day, then hour.
+func LimitExceeded(url *ShortURL, now time.Time) (string, time.Time) {
+	t := now.UTC()
 	switch {
 	case url.TotalLimit <= 0:
-		return msgs[LimitTotal], -1
+		return LimitTotal, time.Time{}
 	case url.DailyLimit <= 0:
-		return msgs[LimitDay], seconds(time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC))
+		return LimitDay, time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, time.UTC)
 	case url.HourlyLimit <= 0:
-		return msgs[LimitHour], seconds(t.Truncate(time.Hour).Add(time.Hour))
+		return LimitHour, t.Truncate(time.Hour).Add(time.Hour)
 	}
-	return "", 0
+	return "", time.Time{}
+}
+
+// State is what LookupState reads of a link the redirect couldn't resolve.
+type State struct {
+	Status     utils.Status
+	ValidFrom  time.Time
+	ValidUntil time.Time
+	Now        time.Time // the database clock, the one RetrieveValidSQL compares the validity window with
+}
+
+// LookupState reads the status and validity window of a link by key, whatever they are, so the redirect
+// can tell a visitor why the link didn't resolve (expired, not active yet, disabled). service.ErrNotFound
+// when there is no such link. Only the redirect's failure path calls it: a working redirect never pays it.
+func LookupState(ctx context.Context, key string) (*State, error) {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get DB connection: %w", err)
+	}
+	defer conn.Release()
+	var st State
+	err = conn.QueryRow(ctx, "SELECT status, valid_from, valid_until, now() FROM shorturl WHERE key = $1", key).
+		Scan(&st.Status, &st.ValidFrom, &st.ValidUntil, &st.Now)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, service.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to read short URL state: %w", err)
+	}
+	return &st, nil
 }
 
 // LimitsUsedUp lists the click limits ("total", "day", "hour") that the click being redirected uses up:

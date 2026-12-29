@@ -49,6 +49,7 @@ import (
 	"github.com/lnk.by/shared/service/shorturl"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/tenant"
+	"github.com/lnk.by/shared/service/unavailable"
 	"github.com/lnk.by/shared/transport"
 	"github.com/lnk.by/shared/utils"
 )
@@ -59,7 +60,6 @@ const (
 	accessControlAllowHeadersHeader = "Access-Control-Allow-Headers"
 	authorizationHeader             = "Authorization"
 	contentTypeHeader               = "Content-Type"
-	retryAfterHeader                = "Retry-After"
 )
 
 const contentTypeJSON = "application/json"
@@ -3410,15 +3410,15 @@ func redirect(c *gin.Context) {
 		if preview.IsCrawler(c.Request.UserAgent()) {
 			go preview.CleanupExpired(key)
 		}
-		respond(c, http.StatusOK, nil, err)
+		// A browser gets a page saying why (unknown, expired, not active yet, disabled), the rest the
+		// JSON it always got; the extra lookup that tells them apart runs only here (docs/CLICK_EVENTS.md).
+		slog.Warn("request failed", "error", err)
+		writeUnavailable(c, unavailable.ForLookupError(c.Request.Context(), key, err, redirectVisitor(c)))
 		return
 	}
 
-	if limitExceeded, retryAfter := shorturl.GetLimitExceededMessage(url, c.GetHeader("Accept-Language")); limitExceeded != "" {
-		if retryAfter > 0 { // the lifetime total never resets: no Retry-After
-			c.Header(retryAfterHeader, strconv.Itoa(retryAfter))
-		}
-		c.JSON(http.StatusTooManyRequests, gin.H{"error": limitExceeded})
+	if resp, refused := unavailable.ForLimit(url, redirectVisitor(c), time.Now()); refused {
+		writeUnavailable(c, resp)
 		return
 	}
 
@@ -3491,6 +3491,24 @@ func redirect(c *gin.Context) {
 	c.Redirect(status, dest)
 }
 
+// redirectVisitor is what of a redirect request its "can't redirect" answer depends on (unavailable).
+func redirectVisitor(c *gin.Context) unavailable.Visitor {
+	return unavailable.Visitor{
+		Accept:         c.GetHeader("Accept"),
+		AcceptLanguage: c.GetHeader("Accept-Language"),
+		AppBase:        unavailable.AppBase(appBaseURL(c)), // APP_BASE_URL's first entry, else this origin
+	}
+}
+
+// writeUnavailable sends a redirect's "can't redirect" answer (a visitor page or the JSON error).
+func writeUnavailable(c *gin.Context, resp unavailable.Response) {
+	for k, v := range resp.Headers {
+		c.Header(k, v)
+	}
+	c.Header(accessControlAllowOriginHeader, allowAnyOrigin)
+	c.String(resp.Status, resp.Body)
+}
+
 // visitorID returns the visitor id from the lnk_v cookie, or a fresh one (fresh=true) when there is none.
 func visitorID(c *gin.Context) (id string, fresh bool) {
 	if v, err := c.Cookie(routing.VisitorCookie); err == nil && routing.ValidVisitorID(v) {
@@ -3510,7 +3528,8 @@ func isHTTPS(c *gin.Context) bool {
 func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, bool) {
 	lock, err := shorturl.PasswordLock(c.Request.Context(), url.Key)
 	if err != nil {
-		respond(c, http.StatusOK, nil, err)
+		slog.Warn("request failed", "error", err)
+		writeUnavailable(c, unavailable.ForError(err, redirectVisitor(c)))
 		return linkpassword.Result{}, false
 	}
 	cookie, _ := c.Cookie(linkpassword.CookieName(url.Key))

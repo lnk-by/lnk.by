@@ -138,8 +138,9 @@ A link's `totalLimit`, `dailyLimit` and `hourlyLimit` (0 on input = none, stored
   redirect reveals it, and it can be bookmarked), while counting bots let messenger and search crawlers
   eat a limit meant for people, and made "312 of 1,000 used" disagree with Analytics.
 * **The 429 text** comes in the visitor's language (Accept-Language; en/ru/he, `limitMessages` in
-  `shorturl`, the same pick as the password page until server i18n lands). The longest wait wins: total
-  (no `Retry-After`), then day (until UTC midnight), then hour.
+  `shorturl`, picked by `visitorlang.Pick` like the password page until server i18n lands). The longest
+  wait wins: total (no `Retry-After`), then day (until UTC midnight), then hour. That JSON text is what an
+  API client gets; a browser gets the visitor page instead (below), with the same status and `Retry-After`.
 * **Dropped months keep bots apart.** When retention drops a month it adds `count(*)` of the month to
   `shorturl.archived_clicks` and `count(*) FILTER (WHERE bot)` to `archived_bot_clicks` (migration 0058).
   Total limits, their usage and lifetime totals (`Counts`, the per-link stats' `total`)
@@ -185,6 +186,45 @@ Operations:
   archive is the GitHub environment variable `CLICK_ARCHIVE` (`s3://bucket/prefix/`). Use a private
   bucket: the deployment's `S3_BUCKET` is publicly readable. The deploy grants the lambda's own role
   GetObject/PutObject on that prefix (docs/AWS_IAM.md). Unset, the months of unlimited-history plans are kept.
+
+
+### When a link can't redirect (visitor page)
+
+`shared/service/unavailable` answers every visit that can't redirect, for both entry points (the
+server's `/go/:id` gin route and the AWS redirect lambda), so they behave the same.
+
+**Content negotiation.** A request whose `Accept` names `text/html` (a browser) gets a small
+self-contained HTML page; anything else (curl, API clients, integrations) gets exactly the JSON body it
+always got. The status is the same either way:
+
+| Case | Status | Page (en) | JSON body |
+|---|---|---|---|
+| unknown code (or a deleted link) | 404 | Link not found | `{"error":"no … found"}` |
+| expired (past `validUntil`) | 404 | This link has expired | same |
+| not active yet (before `validFrom`) | 404 | This link isn't active yet — It will start working at *time* | same |
+| turned off (status `cancelled`) | 404 | This link is unavailable | same |
+| hourly / daily limit used up | 429 + `Retry-After` | This link is resting — It will work again at *time* (= the `Retry-After` instant) | the 429 text above |
+| lifetime limit used up | 429 | This link has reached its click limit | the 429 text above |
+| server error | 500 | Something went wrong on our side. Please try again. | `{"error":"…"}` |
+
+Links have no moderation state today (URL risk screening refuses an unsafe target when the link is
+created; the `shorturl.status` CHECK has no `blocked`); `Classify` would show a blocked one as "unavailable".
+
+* **One extra lookup, only on the failure path.** The redirect's query (`RetrieveValidSQL`) can't say why
+  it found nothing, so a browser's 404 runs one more query (`shorturl.LookupState`: status and validity
+  window, compared with the database clock). A working redirect and an API client never pay it. The
+  target and the owner are never read or shown.
+* **Times in the visitor's time zone.** The instant is a `<time datetime="…Z">` with a UTC fallback text;
+  a tiny inline script formats it with `Intl.DateTimeFormat` in the page language (time only when it is
+  today, else date and time). No template data goes into the script.
+* **The page.** One embedded `html/template` (everything escaped), inline CSS, light and dark
+  (`prefers-color-scheme`), mobile-friendly, `lang` + `dir` (`rtl` for he), `<meta name="robots"
+  content="noindex">`, `Cache-Control: no-store`. en/ru/he strings (`catalog` in `unavailable/page.go`),
+  language by `visitorlang.Pick` (shared with the password page and the 429 text).
+* **Footer growth hook.** "Make your own short links free — lnk.by", linking to the web app: the first
+  `APP_BASE_URL` entry, else the request's own origin. On every plan for now. **Future paid perk:** remove
+  the footer, or show an org-branded "unavailable" page (the org's own landing page, like a custom password
+  page) — not built.
 
 ## Flows (migration 0048)
 

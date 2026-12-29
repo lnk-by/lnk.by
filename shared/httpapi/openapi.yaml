@@ -2722,6 +2722,9 @@ paths:
         A password-protected link (hasPassword) answers with an HTML password form (200) until the visitor unlocks
         it; social/messenger crawlers get a neutral "protected link" page without the target's preview. API
         clients that follow redirects therefore receive the form page, not the target. See docs/LINK_PASSWORD.md.
+        When the link can't redirect (404 unknown / expired / not active yet / turned off, 429 click limit, 500),
+        a request whose Accept names text/html (a browser) gets a small "link unavailable" HTML page in its
+        language saying why; any other client gets the JSON error, with the same status. See docs/CLICK_EVENTS.md.
       security: []
       responses:
         "200": { description: "Password-protected link: the password form (text/html), or the crawler card" }
@@ -2733,8 +2736,18 @@ paths:
             Query `from=p.<page id>` marks the click as an exit of that landing page (kept only when the page
             is active and in the link's organization); like `qr` and `ref` it is consumed, never forwarded to
             the target. See docs/FLOWS.md.
-        "404": { $ref: "#/components/responses/NotFound" }
-        "429": { description: Rate/usage limit exceeded }
+        "404":
+          description: "No such link, or expired / not active yet / turned off. JSON error, or the visitor page for Accept: text/html."
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+            text/html: { schema: { type: string } }
+        "429":
+          description: "A click limit is used up. Retry-After (seconds) unless it is the lifetime total. JSON error, or the visitor page for Accept: text/html."
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+            text/html: { schema: { type: string } }
     post:
       tags: [redirect]
       summary: Submit the password of a protected short link

@@ -4,16 +4,14 @@ import (
 	"bytes"
 	"html/template"
 	"net/url"
-	"sort"
-	"strconv"
-	"strings"
 
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/visitorlang"
 )
 
 // Server-side i18n (docs/I18N.md, phase I8) isn't built yet, so the password page carries its own
-// small catalog in the languages the web app ships (en, ru, he) and picks one from Accept-Language.
-// Fold it into the shared server catalog when I8 lands.
+// small catalog in the languages the web app ships (visitorlang.Supported) and picks one from
+// Accept-Language (visitorlang.Pick). Fold it into the shared server catalog when I8 lands.
 
 type msgKey int
 
@@ -58,44 +56,10 @@ var catalog = map[string]map[msgKey]string{
 	},
 }
 
-var rtl = map[string]bool{"he": true}
-
-// PickLanguage returns the best supported language for an Accept-Language header ("en" by default).
-// Tags are ranked by q-value (ties keep header order); only the primary subtag is matched.
+// PickLanguage returns the best supported language for an Accept-Language header ("en" by default):
+// visitorlang.Pick, shared by every page a short link's visitor sees.
 func PickLanguage(acceptLanguage string) string {
-	type cand struct {
-		lang string
-		q    float64
-		pos  int
-	}
-	var cs []cand
-	for i, part := range strings.Split(acceptLanguage, ",") {
-		fields := strings.Split(strings.TrimSpace(part), ";")
-		tag := strings.ToLower(strings.TrimSpace(fields[0]))
-		if tag == "" {
-			continue
-		}
-		q := 1.0
-		for _, f := range fields[1:] {
-			if v, ok := strings.CutPrefix(strings.TrimSpace(f), "q="); ok {
-				if p, err := strconv.ParseFloat(v, 64); err == nil {
-					q = p
-				}
-			}
-		}
-		primary, _, _ := strings.Cut(tag, "-")
-		if primary == "iw" { // legacy code for Hebrew
-			primary = "he"
-		}
-		cs = append(cs, cand{primary, q, i})
-	}
-	sort.SliceStable(cs, func(a, b int) bool { return cs[a].q > cs[b].q })
-	for _, c := range cs {
-		if _, ok := catalog[c.lang]; ok && c.q > 0 {
-			return c.lang
-		}
-	}
-	return "en"
+	return visitorlang.Pick(acceptLanguage)
 }
 
 var formTmpl = template.Must(template.New("form").Parse(`<!doctype html>
@@ -159,10 +123,7 @@ func FormPage(lang string, errMsg msgKey) string {
 	if !ok {
 		lang, m = "en", catalog["en"]
 	}
-	dir := "ltr"
-	if rtl[lang] {
-		dir = "rtl"
-	}
+	dir := visitorlang.Dir(lang)
 	data := map[string]string{
 		"Lang": lang, "Dir": dir,
 		"Title": m[msgTitle], "Lead": m[msgLead], "Label": m[msgLabel], "Show": m[msgShow], "Submit": m[msgSubmit],
