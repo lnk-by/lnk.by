@@ -259,7 +259,7 @@ export default function Links() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   // the first-run tour, once the list has rendered
-  useEffect(() => (isLoggedIn && !loading ? maybeStartTour("links") : undefined), [isLoggedIn, loading]);
+  useEffect(() => (loading ? undefined : maybeStartTour("links")), [isLoggedIn, loading]);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [customKey, setCustomKey] = useState("");

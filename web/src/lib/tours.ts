@@ -1,6 +1,8 @@
 // First-run guided tours (docs/HELP_ASSISTANT.md) with driver.js (MIT), loaded only when a tour runs. A
-// tour is shown once per user (a localStorage mark) and can be restarted from the help panel. Steps point
-// at data-tour="…" attributes; a step whose element is not on the screen is skipped.
+// signed-in user sees a tour once (a localStorage mark per email). A guest sees it on every visit (a
+// sessionStorage mark, so not again on each navigation in the same tab) until they press "Don't show
+// again". Every tour can be skipped and restarted from the help panel. Steps point at data-tour="…"
+// attributes; a step whose element is not on the screen is skipped.
 import { t } from "./i18n";
 import { session } from "./session";
 
@@ -36,11 +38,22 @@ export function tourSteps(id: TourId): TourStep[] {
   }
 }
 
+// A signed-in user's mark lasts (localStorage); a guest's lasts for the visit (sessionStorage), and only
+// "Don't show again" (offKey) stops the tour for good.
+const seenStore = () => (session.email ? localStorage : sessionStorage);
 const seenKey = (id: TourId) => `lnkby.tour.${id}.${session.email ?? "guest"}`;
+const offKey = (id: TourId) => `lnkby.tour.${id}.guest.off`;
 
-export const tourSeen = (id: TourId) => localStorage.getItem(seenKey(id)) === "1";
-export const markTourSeen = (id: TourId) => localStorage.setItem(seenKey(id), "1");
-export const resetTour = (id: TourId) => localStorage.removeItem(seenKey(id));
+export const tourOff = (id: TourId) => !session.email && localStorage.getItem(offKey(id)) === "1";
+export const tourSeen = (id: TourId) => tourOff(id) || seenStore().getItem(seenKey(id)) === "1";
+export const markTourSeen = (id: TourId) => seenStore().setItem(seenKey(id), "1");
+/** Clears the mark so the tour runs again the next time (not a guest's "Don't show again"). */
+export const resetTour = (id: TourId) => seenStore().removeItem(seenKey(id));
+/** A guest's "Don't show again". A signed-in user never sees a tour twice anyway. */
+export const turnTourOff = (id: TourId) => {
+  if (session.email) markTourSeen(id);
+  else localStorage.setItem(offKey(id), "1");
+};
 
 const selector = (el: string) => `[data-tour="${el}"]`;
 
@@ -50,6 +63,15 @@ export function presentSteps(id: TourId, doc: Document = document): TourStep[] {
 }
 
 let running = false;
+
+function tourButton(label: string, className: string, onClick: () => void): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  b.textContent = label;
+  b.addEventListener("click", onClick);
+  return b;
+}
 
 /** Runs a tour now if its elements are on the screen; false when they aren't (it then runs next time). */
 export async function startTour(id: TourId): Promise<boolean> {
@@ -70,6 +92,20 @@ export async function startTour(id: TourId): Promise<boolean> {
       doneBtnText: t("Done"),
       popoverClass: "lnkby-tour",
       onDestroyed: () => { running = false; },
+      onPopoverRender: (popover, { state }) => {
+        const last = state.activeIndex === steps.length - 1;
+        if (!last) {
+          const skip = tourButton(t("Skip tour"), "lnkby-tour-skip", () => d.destroy());
+          popover.footerButtons.prepend(skip);
+        }
+        if (!session.email) {
+          const off = tourButton(t("Don't show again"), "lnkby-tour-off", () => { turnTourOff(id); d.destroy(); });
+          const row = document.createElement("div");
+          row.className = "lnkby-tour-extra";
+          row.append(off);
+          popover.wrapper.append(row);
+        }
+      },
       steps: steps.map((s) => ({ element: selector(s.element), popover: { title: s.title, description: s.description } })),
     });
     d.drive();
@@ -80,9 +116,9 @@ export async function startTour(id: TourId): Promise<boolean> {
   }
 }
 
-/** Runs a tour the first time a signed-in user sees the screen (after its elements render). */
+/** Runs a tour when the screen's elements render: once for a signed-in user, each visit for a guest. */
 export function maybeStartTour(id: TourId, delayMs = 600): () => void {
-  if (!session.email || tourSeen(id)) return () => {};
+  if (tourSeen(id)) return () => {};
   const timer = window.setTimeout(() => {
     if (!tourSeen(id) && presentSteps(id).length > 0) void startTour(id);
   }, delayMs);

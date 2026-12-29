@@ -37,8 +37,10 @@ First-run tours with **driver.js** (MIT, ~16 KB gzip + 2 KB CSS, its own chunk l
 | `analytics` | Analytics, when there are links | `analytics-dashboard`, `analytics-links`, `help-button` |
 | `router` | the router editor (smart link / link hub), after it loads | `router-rows`, `router-add`, `router-save` |
 
-Shown **once per user** (localStorage `lnkby.tour.<id>.<email>`), only to signed-in users; steps whose
-element isn't on the screen are skipped. The help panel restarts the screen's tour; if its elements aren't
+A signed-in user sees each tour **once** (localStorage `lnkby.tour.<id>.<email>`). A guest (the anonymous
+Links screen) sees it **on every visit** (sessionStorage `lnkby.tour.<id>.guest`, so not again on each
+navigation in the same tab) until they press **Don't show again** (localStorage `lnkby.tour.<id>.guest.off`).
+Every step but the last has **Skip tour** next to Next. Steps whose element isn't on the screen are skipped. The help panel restarts the screen's tour; if its elements aren't
 there (the router editor is closed) the mark is cleared and it runs the next time.
 
 ## 3. Struggle tips
