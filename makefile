@@ -15,10 +15,12 @@
 #   make build         compile every package
 #   make vet           run go vet
 #   make test          run all Go tests (shared with coverage, then aws + server)
-#   make coverage      true per-file coverage of the shared logic (merged, incl. go func total)
+#   make coverage      both coverage reports below: Go, then web
+#   make coverage_go   true per-file coverage of the shared logic (merged, incl. go func total)
+#   make coverage_web  per-file coverage of the web app (vitest + v8; ~1 min, reruns the web tests)
 #   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/
 #   make extension     check the browser extension's messages and pack it into bin/lnkby-extension.zip
-#   make clean         remove bin/ and coverage.out
+#   make clean         remove bin/, coverage.out and web/coverage
 
 MODULES = ./shared/... ./aws/... ./server/...
 
@@ -29,7 +31,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci run_split run_unified stop db_migrate db_status db_baseline build vet test coverage artifacts extension clean
+.PHONY: help all backend web lint ci run_split run_unified stop db_migrate db_status db_baseline build vet test coverage coverage_go coverage_web artifacts extension clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -109,11 +111,18 @@ test:
 	@go tool cover -func=coverage.out | tail -n 1
 	go test ./aws/... ./server/...
 
+coverage: coverage_go coverage_web
+
 # True per-file coverage of the shared logic, merged across all tests
 # (go tool cover correctly unions the -coverpkg profile; raw summing does not).
-coverage:
+coverage_go:
 	@go test -coverpkg=github.com/lnk.by/shared/... -coverprofile=coverage.out $(MODULES) >/dev/null 2>&1
 	@go tool cover -func=coverage.out
+
+# Web coverage: the unit tests (vitest) with v8 coverage, a per-file table and a summary. Not in `make web`
+# or `make ci`: it reruns all the web tests. Settings in web/vitest.config.ts; output also in web/coverage/.
+coverage_web:
+	cd web && { [ -d node_modules ] || npm ci; } && npm run test:coverage
 
 artifacts:
 	mkdir -p $(BINS_DIR)
@@ -132,4 +141,4 @@ extension:
 	@echo "$(BINS_DIR)/lnkby-extension.zip: upload it in the Chrome Web Store developer dashboard"
 
 clean:
-	rm -rf $(BINS_DIR) coverage.out
+	rm -rf $(BINS_DIR) coverage.out web/coverage
