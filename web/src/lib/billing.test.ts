@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { minorToInput, noBillingFilters, parseMinorAmount, refundState, termEnd, termText, toQuery } from "./billing";
+import { minorToInput, noBillingFilters, parseMinorAmount, paymentKindLabel, paymentStatusLabel, refundState, refundStateLabel, subscriptionStatusLabel, termEnd, termText, toQuery } from "./billing";
 
 describe("billing manager filters", () => {
   it("drops empty filters", () => {
@@ -80,5 +80,15 @@ describe("fixed-term subscriptions", () => {
     expect(termEnd("2026-01-31T00:00:00Z", "month", 1, 2)?.toISOString()).toBe("2026-03-03T00:00:00.000Z"); // like Go's AddDate
     expect(termEnd("2026-04-01T10:00:00Z", "month", 4, 3)).toBeNull();
     expect(termEnd("2026-04-01T10:00:00Z", "month", 0, 3)).toBeNull();
+  });
+});
+
+describe("billing labels", () => {
+  it("names payment kinds, statuses and subscription statuses", () => {
+    expect(["initial", "renewal", "proration", "refund"].map((k) => paymentKindLabel(k as never))).toEqual(["First payment", "Renewal", "Upgrade", "Refund"]);
+    expect(["succeeded", "failed", "pending"].map((s) => paymentStatusLabel(s as never))).toEqual(["Paid", "Failed", "Pending"]);
+    expect(["active", "past_due", "canceled", "trialing"].map((s) => subscriptionStatusLabel(s as never))).toEqual(["Active", "Past due", "Ended", "Trial"]);
+    expect(refundStateLabel("full")).toBe("Refunded");
+    expect(refundStateLabel("partial")).toBe("Partially refunded");
   });
 });

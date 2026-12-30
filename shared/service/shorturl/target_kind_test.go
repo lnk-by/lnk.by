@@ -155,3 +155,56 @@ func TestCreateInternalTargetsFollowTheSetting(t *testing.T) {
 		assert.ErrorIs(t, create("javascript:alert(1)"), service.ErrUnsafeURL, "the setting doesn't open hostile schemes")
 	})
 }
+
+// A CSV import reports a non-web target as that row's error and imports the rest. None of them is a
+// strike or goes to the moderation log, a script scheme included: a file counts at most one strike
+// (for a target the screening flags), and a bad cell in a spreadsheet is far likelier a paste error
+// than an attack. A deliberate choice: a single create of javascript:... is a strike.
+func TestBulkImportNonWebTargetsAreRowErrors(t *testing.T) {
+	db.WithTables(t, append(bulkTables, "platform_setting"), func() {
+		ctx := context.Background()
+		t.Setenv("URL_INTERNAL_TARGETS", "")
+		org := newOrg(t, "ImportTargets", 0)
+		u, err := service.Create(ctx, customer.CreateSQL, []byte(`{"email":"import-targets@test.io","name":"I"}`))
+		require.NoError(t, err)
+
+		res, err := BulkCreate(ctx, parseRows(t, "target\n"+
+			"https://example.com/good\n"+
+			"javascript:alert(1)\n"+
+			"example.com/no-scheme\n"+
+			"http://10.0.0.5/admin\n"+
+			"http://wiki\n"+
+			"https://example.123\n"+
+			"https://example.org/also-good\n"), BulkOptions{OrgID: org, UserID: &u.ID})
+		require.NoError(t, err)
+		require.Len(t, res, 7)
+
+		codes := map[string]string{}
+		for _, r := range res {
+			codes[r.Target] = r.Code
+		}
+		assert.Equal(t, map[string]string{
+			"https://example.com/good":      "",
+			"javascript:alert(1)":           CodeInvalidURL, // refused before the screening: not http(s)
+			"example.com/no-scheme":         CodeInvalidURL,
+			"http://10.0.0.5/admin":         CodeInvalid, // http(s), refused by the target rules (shorturl/screening.go)
+			"http://wiki":                   CodeInvalid,
+			"https://example.123":           CodeInvalid,
+			"https://example.org/also-good": "",
+		}, codes)
+		for _, r := range res[3:6] {
+			assert.Contains(t, r.Reason, "web address", r.Target)
+		}
+
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		defer conn.Release()
+		var strikes, logged, links int
+		require.NoError(t, conn.QueryRow(ctx, "SELECT blocked_attempts FROM customer WHERE id = $1", u.ID).Scan(&strikes))
+		require.NoError(t, conn.QueryRow(ctx, "SELECT count(*) FROM blocked_attempt WHERE customer_id = $1", u.ID).Scan(&logged))
+		require.NoError(t, conn.QueryRow(ctx, "SELECT count(*) FROM shorturl WHERE customer_id = $1", u.ID).Scan(&links))
+		assert.Zero(t, strikes, "no strike for any of them")
+		assert.Zero(t, logged, "nor a moderation entry")
+		assert.Equal(t, 2, links, "the good rows are imported")
+	})
+}

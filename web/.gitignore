@@ -5,3 +5,6 @@ dist-ssr
 .env
 .vite
 *.tsbuildinfo
+
+# Unit-test coverage reports (npm run test:coverage)
+coverage

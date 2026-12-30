@@ -44,8 +44,14 @@ build_web() {
     fi
     echo "==> web: build (tsc --noEmit + vite)"
     npm run build
-    echo "==> web: unit tests (vitest)"
-    npm test
+    # WEB_COVERAGE=1 (CI): the same tests with coverage, failing below the minimums in vitest.config.ts.
+    if [ "${WEB_COVERAGE:-}" = 1 ]; then
+      echo "==> web: unit tests with coverage (vitest)"
+      npm run test:coverage
+    else
+      echo "==> web: unit tests (vitest)"
+      npm test
+    fi
   )
 }
 

@@ -30,5 +30,19 @@ jobs:
       # Runs the same build.sh step used locally: npm install + tsc type-check + vite bundle + vitest.
       # (Once web/package-lock.json is committed, build.sh uses `npm ci` and you can add
       #  `cache: npm` + `cache-dependency-path: web/package-lock.json` above for faster installs.)
+      # WEB_COVERAGE=1: the unit tests run with coverage and fail below the minimums in vitest.config.ts.
       - name: Build web
-        run: ./build.sh web
+        run: WEB_COVERAGE=1 ./build.sh web
+
+      - name: Coverage on the run's summary page
+        if: ${{ !cancelled() && hashFiles('web/coverage/coverage-summary.json') != '' }}
+        run: |
+          node -e '
+            const t = require("./web/coverage/coverage-summary.json").total;
+            const row = (k, label) => `| ${label} | ${t[k].pct}% | ${t[k].covered} / ${t[k].total} |`;
+            console.log(["### Web test coverage: " + t.statements.pct + "% of statements", "",
+              "| | Covered | |", "|---|---|---|",
+              row("statements", "Statements"), row("branches", "Branches"),
+              row("functions", "Functions"), row("lines", "Lines"), "",
+              "Minimums in `web/vitest.config.ts`; per file: `make coverage_web`."].join("\n"));
+          ' >> "$GITHUB_STEP_SUMMARY"

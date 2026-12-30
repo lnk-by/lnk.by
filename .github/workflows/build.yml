@@ -33,15 +33,28 @@ jobs:
         path: ~/.embedded-postgres-go
         key: embedded-postgres-${{ runner.os }}-${{ hashFiles('shared/test/db/db.go') }}
 
+    # Every Go test, with coverage merged across modules (a service's code exercised by the HTTP API
+    # tests counts too); fails below the minimum COVERAGE_GO_MIN in the makefile.
     - name: Run tests with coverage
-      run: make test
+      run: make coverage_go
 
-    - name: Upload coverage to GitHub summary
+    - name: Coverage on the run's summary page
+      if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
       run: |
         go tool cover -func=coverage.out > coverage.txt
-        cat coverage.txt
-        echo '### Coverage Report' >> $GITHUB_STEP_SUMMARY
-        cat coverage.txt >> $GITHUB_STEP_SUMMARY
+        total=$(awk '/^total:/ {print $NF}' coverage.txt)
+        {
+          echo "### Go test coverage: $total"
+          echo
+          echo "Merged across all Go tests (\`make coverage_go\`). Per function:"
+          echo
+          echo '<details><summary>Per-function coverage</summary>'
+          echo
+          echo '```'
+          cat coverage.txt
+          echo '```'
+          echo '</details>'
+        } >> "$GITHUB_STEP_SUMMARY"
 
     - name: Build binaries
       run: make artifacts

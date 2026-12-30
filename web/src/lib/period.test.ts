@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addYears, compareRange, datesIn, daysBetween, granularityOf, hourOfDay, points } from "./period";
+import { addDays, addYears, compareRange, datesIn, daysBetween, granularityOf, hourOfDay, localZone, points, presetLabel, presetRange, PRESETS, todayIn } from "./period";
 
 describe("period", () => {
   it("does calendar arithmetic across month/year ends", () => {
@@ -52,5 +52,33 @@ describe("period", () => {
     expect(v).toHaveLength(24);
     expect(v[0]).toBe(1);
     expect(v[23]).toBe(4);
+  });
+});
+
+describe("period presets and zones", () => {
+  it("labels presets", () => {
+    expect(PRESETS.map((p) => presetLabel(p.id))).toEqual(["Today", "7d", "30d", "90d", "12m"]);
+    expect(presetLabel("custom")).toBe("custom");
+  });
+
+  it("gives today in a zone and falls back on a bad zone", () => {
+    expect(todayIn("UTC")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(todayIn("Not/AZone")).toBe(new Date().toISOString().slice(0, 10));
+    expect(localZone()).not.toBe("");
+  });
+
+  it("builds preset ranges ending today", () => {
+    const today = todayIn("UTC");
+    expect(presetRange({ id: "today", days: 1 }, "UTC")).toEqual({ from: today, to: today });
+    const r = presetRange({ id: "7d", days: 7 }, "UTC");
+    expect(r.to).toBe(today);
+    expect(daysBetween(r.from, r.to)).toBe(6);
+  });
+
+  it("thins day ticks but always labels the last day", () => {
+    const d = points({ from: "2026-01-01", to: "2026-01-31" }, "day");
+    expect(d.ticks[0]).toBe("01-01");
+    expect(d.ticks[30]).toBe("01-31");
+    expect(d.ticks.filter(Boolean).length).toBeLessThan(15);
   });
 });

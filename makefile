@@ -11,14 +11,16 @@
 #   make db_status     list applied and pending migrations of the local DB
 #   make db_baseline   once per existing DB: record migrations up to UPTO=00NN as applied without running them
 #   make lint          golangci-lint per module, as the CI lint job runs it
-#   make ci            what GitHub runs: lint, tests (uncached), artifacts, web + local-state warnings
+#   make ci            what GitHub runs: lint, tests + coverage minimums (uncached), artifacts, web + local-state warnings
 #   make build         compile every package
 #   make vet           run go vet
 #   make test          run all Go tests (shared with coverage, then aws + server)
-#   make coverage      true per-file coverage of the shared logic (merged, incl. go func total)
+#   make coverage      both coverage reports below: Go, then web
+#   make coverage_go   true per-file coverage of the shared logic (merged, incl. go func total)
+#   make coverage_web  per-file coverage of the web app (vitest + v8; ~1 min, reruns the web tests)
 #   make artifacts     cross-compile deployment binaries (all lambdas + server) into bin/
 #   make extension     check the browser extension's messages and pack it into bin/lnkby-extension.zip
-#   make clean         remove bin/ and coverage.out
+#   make clean         remove bin/, coverage.out and web/coverage
 
 MODULES = ./shared/... ./aws/... ./server/...
 
@@ -29,7 +31,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci run_split run_unified stop db_migrate db_status db_baseline build vet test coverage artifacts extension clean
+.PHONY: help all backend web lint ci run_split run_unified stop db_migrate db_status db_baseline build vet test coverage coverage_go coverage_web artifacts extension clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -64,9 +66,9 @@ ci:
 	@n=$$(node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'); [ "$$n" = "$(CI_NODE_MAJOR)" ] || \
 		echo "WARNING: Node $${n:-missing} here, CI's web build uses Node $(CI_NODE_MAJOR)"
 	$(MAKE) lint
-	GOFLAGS=-count=1 $(MAKE) test
+	GOFLAGS=-count=1 $(MAKE) coverage_go
 	$(MAKE) artifacts
-	$(MAKE) web
+	WEB_COVERAGE=1 $(MAKE) web
 	@echo "==> make ci: passed"
 
 # Prints the target list from the comment block at the top of this file.
@@ -109,11 +111,31 @@ test:
 	@go tool cover -func=coverage.out | tail -n 1
 	go test ./aws/... ./server/...
 
+coverage: coverage_go coverage_web
+
 # True per-file coverage of the shared logic, merged across all tests
-# (go tool cover correctly unions the -coverpkg profile; raw summing does not).
-coverage:
-	@go test -coverpkg=github.com/lnk.by/shared/... -coverprofile=coverage.out $(MODULES) >/dev/null 2>&1
+# (go tool cover correctly unions the -coverpkg profile; raw summing does not). Runs every Go test; on a
+# failure it prints the failing tests' output (a green run stays quiet). Fails below COVERAGE_GO_MIN (%),
+# set a little under the current total: raise it as coverage grows. CI runs this (build.yml).
+COVERAGE_GO_MIN ?= 84
+
+coverage_go:
+	@log=$$(mktemp); \
+	if ! go test -coverpkg=github.com/lnk.by/shared/... -coverprofile=coverage.out $(MODULES) >$$log 2>&1; then \
+		grep -vE '^(ok|\?) ' $$log | grep -vE 'coverage: [0-9.]+% of statements' | tail -n 300; \
+		rm -f $$log; echo "coverage_go: tests failed (output above)"; exit 1; \
+	fi; rm -f $$log
 	@go tool cover -func=coverage.out
+	@total=$$(go tool cover -func=coverage.out | awk '/^total:/ {sub("%","",$$NF); print $$NF}'); \
+	if awk -v t="$$total" -v m="$(COVERAGE_GO_MIN)" 'BEGIN {exit !(t < m)}'; then \
+		echo "coverage_go: total $$total% is below the minimum $(COVERAGE_GO_MIN)%"; exit 1; \
+	fi; echo "coverage_go: total $$total% (minimum $(COVERAGE_GO_MIN)%)"
+
+# Web coverage: the unit tests (vitest) with v8 coverage, a per-file table and a summary; fails below the
+# minimums in web/vitest.config.ts (coverage.thresholds). Output also in web/coverage/. CI runs it in the web
+# build instead of the plain unit tests (WEB_COVERAGE=1 ./build.sh web, see web.yml).
+coverage_web:
+	cd web && { [ -d node_modules ] || npm ci; } && npm run test:coverage
 
 artifacts:
 	mkdir -p $(BINS_DIR)
@@ -132,4 +154,4 @@ extension:
 	@echo "$(BINS_DIR)/lnkby-extension.zip: upload it in the Chrome Web Store developer dashboard"
 
 clean:
-	rm -rf $(BINS_DIR) coverage.out
+	rm -rf $(BINS_DIR) coverage.out web/coverage
