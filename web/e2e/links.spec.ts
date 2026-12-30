@@ -36,8 +36,8 @@ test("a new link shows its creation date at once", async ({ page, shorten }) => 
   await expect(row).not.toContainText("1/1/1", { timeout: 2_000 });
 });
 
-// A malformed target counts as a flagged submission, and a few of those auto-block the account
-// (shorturl/screening.go), so this runs on an account of its own.
+// Before fix/url-safety a malformed target counted as a flagged submission (a few auto-block the
+// account), so this runs on an account of its own; the message changed with that fix too.
 test.describe("a fresh account", () => {
   test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -47,7 +47,7 @@ test.describe("a fresh account", () => {
     const input = page.getByRole("textbox", { name: "URL to shorten" });
     await input.fill("not a url");
     await page.getByRole("button", { name: "Shorten" }).click();
-    await expect(page.locator(".err")).toContainText("not a valid URL");
+    await expect(page.locator(".err")).toContainText(/not a valid URL|full web address/);
     await expect(input).toHaveValue("not a url"); // kept for correcting; a success clears it
     await expect(page.getByText("No links yet")).toBeVisible();
   });
