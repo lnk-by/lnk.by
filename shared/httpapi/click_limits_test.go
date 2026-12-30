@@ -94,3 +94,38 @@ func TestClickLimits(t *testing.T) {
 			"…but the hourly limit's use is still there")
 	})
 }
+
+// A link whose total is nearly used up by archived (dropped months') human clicks: the redirect counts
+// only what is left of the cap after them, so one more human click goes through and the next is refused;
+// archived bot clicks never count.
+func TestClickLimitWithArchivedClicks(t *testing.T) {
+	tables := []string{"customer", "organization", "membership", "platform_role", "shorturl", "campaign", "click_event"}
+	testdb.WithTables(t, tables, func() {
+		alice := login(t, "alice@archived-limits.test")
+		org := createOrg(t, alice, "ArchivedLimitsCorp")
+		status, su := do(t, http.MethodPost, "/shorturls", alice, org, map[string]any{"target": "https://example.com/a", "totalLimit": 5})
+		require.Equal(t, http.StatusCreated, status)
+		key := su["key"].(string)
+		// 4 archived human clicks and 6 archived bot clicks
+		sqlExec(t, "UPDATE shorturl SET archived_clicks = 10, archived_bot_clicks = 6 WHERE key = $1", key)
+
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		click := func() (int, string) {
+			t.Helper()
+			req, err := http.NewRequest(http.MethodGet, srv.URL+"/go/"+key, nil)
+			require.NoError(t, err)
+			req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36")
+			resp, err := noFollow.Do(req)
+			require.NoError(t, err)
+			defer func() { _ = resp.Body.Close() }()
+			return resp.StatusCode, resp.Header.Get("Location")
+		}
+		status, location := click()
+		assert.Equal(t, http.StatusFound, status, "4 of 5 used: one click left")
+		assert.Equal(t, "https://example.com/a", location)
+		status, _ = click()
+		assert.Equal(t, http.StatusTooManyRequests, status, "the total is used up")
+		status, _ = click()
+		assert.Equal(t, http.StatusTooManyRequests, status, "and stays used up")
+	})
+}
