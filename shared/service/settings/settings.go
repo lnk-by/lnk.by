@@ -51,6 +51,7 @@ const (
 	KeyInviteTTLSuperadmin = "invite.ttl.superadmin"
 	KeySupportEmail        = "support.email"
 	KeyURLScreening        = "url.screening"
+	KeyURLInternalTargets  = "url.internal_targets"
 	KeyShortURLBase        = "shorturl.base"
 
 	// Billing (docs/BILLING.md).
@@ -97,6 +98,7 @@ var Catalog = []Def{
 	{Key: KeyInviteTTLSuperadmin, Label: "Superadmin invitation lifetime", Kind: KindDuration, EnvKey: "INVITE_TTL_SUPERADMIN", Default: "12h", Help: "How long a superadmin invite link stays valid."},
 	{Key: KeySupportEmail, Label: "Support / appeal email", Kind: KindEmail, EnvKey: "SUPPORT_EMAIL", Default: "support@lnk.by", Help: "Shown to users when a link is auto-blocked, for appeals."},
 	{Key: KeyURLScreening, Label: "URL screening", Kind: KindBool, EnvKey: "URL_SCREENING", Default: "on", Help: "Phishing/malware screening of target URLs at create time."},
+	{Key: KeyURLInternalTargets, Label: "Allow internal addresses as link targets", Kind: KindBool, EnvKey: "URL_INTERNAL_TARGETS", Default: "off", Help: "Off: a link must point to the public internet; http://wiki, localhost, *.local, *.internal and private IP addresses are refused as mistakes. On: for a server inside a company network, whose links may lead to its intranet."},
 	{Key: KeyShortURLBase, Label: "Short-URL base domain", Kind: KindString, EnvKey: "SHORT_URL_BASE", Default: "", Help: "The domain shown in short links, e.g. lnk.by."},
 	{Key: KeyAnnualDiscount, Label: "Annual billing discount, %", Kind: KindPercent, Default: "17", Help: "How much less a year costs than 12 months; 17% is shown as \"2 months free\"."},
 	{Key: KeyMaxCombinedDiscount, Label: "Max combined discount, %", Kind: KindPercent, Optional: true, Default: "", Help: "Cap on the total discount when a personal price and a promo code both apply. Empty = no cap."},

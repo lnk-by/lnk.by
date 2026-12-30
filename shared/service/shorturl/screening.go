@@ -3,10 +3,15 @@ package shorturl
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/gofrs/uuid"
+	"github.com/lnk.by/shared/netguard"
 	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/blocked"
@@ -14,6 +19,7 @@ import (
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/organization"
 	"github.com/lnk.by/shared/service/protection"
+	"github.com/lnk.by/shared/service/settings"
 	"github.com/lnk.by/shared/service/urlrisk"
 	"github.com/lnk.by/shared/utils"
 )
@@ -92,6 +98,25 @@ func supportContact() string {
 // submission (autoModerate); a bulk import counts a flagged FILE once, so one messy spreadsheet can't
 // auto-block a legitimate user (every flagged row is still logged for review).
 func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UUID, moderate func(ctx context.Context, orgID, userID *uuid.UUID, reason string)) error {
+	// A link points at a web page. What isn't one is refused before the screening, in two ways: a
+	// script or local-content scheme is an attack attempt and is counted like a flagged target (it
+	// is never a typo); anything else (no https://, mailto:, plain text) is a mistake to correct, so
+	// it is a validation error that nobody is penalized for.
+	switch targetKind(target) {
+	case targetWeb:
+	case targetInternal:
+		if !settings.Bool(ctx, settings.KeyURLInternalTargets) {
+			return fmt.Errorf("%w: the target must be a public web address; this one only works inside a private network (a name without a domain, localhost, .local, .internal or a private IP address)", service.ErrValidation)
+		}
+		// Allowed: a server inside a company network. The screening judges public-internet links
+		// (lookalike domains, raw IPs, reputation lists) and would only flag an intranet's addresses.
+		return nil
+	case targetHostile:
+		return refuse(ctx, target, urlrisk.Verdict{Risk: urlrisk.Suspicious, Scope: urlrisk.ScopeURL, Detector: "scheme",
+			Reason: "a link can only point to a web page (http or https)"}, orgID, userID, moderate)
+	default:
+		return fmt.Errorf("%w: the target must be a full web address that starts with https:// or http://", service.ErrValidation)
+	}
 	if !screeningEnabled() {
 		return nil
 	}
@@ -103,6 +128,11 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
 		return nil
 	}
+	return refuse(ctx, target, v, orgID, userID, moderate)
+}
+
+// refuse logs a flagged target and counts it against the submitter, then returns the refusal.
+func refuse(ctx context.Context, target string, v urlrisk.Verdict, orgID, userID *uuid.UUID, moderate func(ctx context.Context, orgID, userID *uuid.UUID, reason string)) error {
 	// Log the block for superadmin review (attributed to the submitter + org) and as an event of the
 	// platform-wide fraud trend, count it against the submitter + org, and auto-block a repeat
 	// offender; then refuse.
@@ -117,6 +147,88 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
 		service.ErrUnsafeURL, v.Reason, supportContact())
+}
+
+type targetClass int
+
+const (
+	targetWeb      targetClass = iota // http(s) on a public host: goes on to the risk screening
+	targetInternal                    // http(s) on a host only a private network reaches (the url.internal_targets setting)
+	targetHostile                     // a scheme that runs script or shows local content
+	targetInvalid                     // anything else: a mistake, not an attack
+)
+
+// internalSuffixes are names that never resolve on the public internet: reserved for loopback and
+// local networks (RFC 6761, 6762, 8375) or in common use for them.
+var internalSuffixes = []string{"localhost", "local", "internal", "intranet", "lan", "home.arpa", "corp", "home", "localdomain"}
+
+// hostileSchemes run code or show content that isn't a web page when a browser opens them; no one
+// shortens one by accident. Matching the scheme alone also catches javascript://host%0A... tricks,
+// which parse with a host.
+var hostileSchemes = map[string]bool{
+	"javascript": true, "vbscript": true, "data": true, "file": true, "blob": true,
+	"filesystem": true, "view-source": true, "jar": true,
+}
+
+func targetKind(raw string) targetClass {
+	raw = strings.TrimSpace(raw)
+	// The scheme is what precedes the first ':', whether or not the rest parses: a browser treats
+	// "javascript:..." as script however malformed the rest is.
+	if i := strings.IndexByte(raw, ':'); i > 0 && hostileSchemes[strings.ToLower(raw[:i])] {
+		return targetHostile
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return targetInvalid
+	}
+	if s := strings.ToLower(u.Scheme); s != "http" && s != "https" {
+		return targetInvalid
+	}
+	return hostKind(u.Hostname())
+}
+
+// hostKind sorts an http(s) target's host: a public IP or a domain name with a plausible top-level
+// domain is on the internet; a private IP, a name without a dot or an internal-only suffix is not; a
+// name whose last label can't be a top-level domain (example.123, foo.c) is a mistake. Whether the
+// domain exists is not checked: a lookup would make shortening slow and flaky, and a link may be made
+// before its domain goes live.
+func hostKind(host string) targetClass {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if ip := net.ParseIP(host); ip != nil {
+		if netguard.IsPublicIP(ip) {
+			return targetWeb
+		}
+		return targetInternal
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) == 1 {
+		return targetInternal // http://wiki, http://xxx
+	}
+	for _, suf := range internalSuffixes {
+		if host == suf || strings.HasSuffix(host, "."+suf) {
+			return targetInternal
+		}
+	}
+	if !plausibleTLD(labels[len(labels)-1]) {
+		return targetInvalid
+	}
+	return targetWeb
+}
+
+// plausibleTLD: two or more letters, or an internationalized one in its xn-- form. Unicode letters
+// pass as well, since a target may be typed with a native-script TLD (.рф, .中国).
+func plausibleTLD(tld string) bool {
+	if strings.HasPrefix(tld, "xn--") && len(tld) > 4 {
+		return true
+	}
+	n := 0
+	for _, r := range tld {
+		if !unicode.IsLetter(r) {
+			return false
+		}
+		n++
+	}
+	return n >= 2
 }
 
 // ScreenTarget is the create-time target screening for a link update that changes its target.

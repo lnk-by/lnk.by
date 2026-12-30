@@ -50,12 +50,15 @@ func ResolveOAuth(ctx context.Context, ext ExternalIdentity) (*Account, error) {
 		if !ext.EmailVerified {
 			return nil, ErrLinkRequired
 		}
-		// Provider proved the user controls this inbox → safe to link to the existing account.
+		// Provider proved the user controls this inbox → safe to link to the existing account. An
+		// unverified one is claimed first: whoever made it never proved the inbox (claimUnverified).
+		if !existing.EmailVerified {
+			if err := claimUnverified(ctx, existing.ID); err != nil {
+				return nil, err
+			}
+		}
 		if err := linkIdentity(ctx, existing.ID, ext); err != nil {
 			return nil, err
-		}
-		if !existing.EmailVerified {
-			_ = MarkVerified(ctx, existing.ID)
 		}
 		return ByID(ctx, existing.ID)
 	}
@@ -89,7 +92,9 @@ func ResolveEmailLogin(ctx context.Context, email string) (*Account, error) {
 	}
 	if existing != nil {
 		if !existing.EmailVerified {
-			_ = MarkVerified(ctx, existing.ID)
+			if err := claimUnverified(ctx, existing.ID); err != nil {
+				return nil, err
+			}
 		}
 		return ByID(ctx, existing.ID)
 	}
@@ -103,6 +108,41 @@ func ResolveEmailLogin(ctx context.Context, email string) (*Account, error) {
 	}
 	_ = MarkVerified(ctx, created.ID)
 	return ByID(ctx, created.ID)
+}
+
+// claimUnverified hands an unverified account to the person who just proved they own its email (a
+// provider-verified social login, or a one-time code), and marks it verified.
+//
+// Anyone can sign up with someone else's address; the account then waits unverified. What was attached
+// to it before the owner proved the inbox is the signer-up's, not the owner's, so it goes: the password
+// (and with pw_changed_at, every reset link issued for it) and any social logins linked to it (rule 5
+// of ResolveOAuth links a provider that didn't verify the email). Otherwise whoever pre-registered the
+// address would still sign in to the account the real owner now uses. The owner can set a password
+// with a reset.
+func claimUnverified(ctx context.Context, id uuid.UUID) error {
+	conn, err := db.Get(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx,
+		`UPDATE customer SET email_verified = true, password_hash = NULL, pw_changed_at = now()
+		 WHERE id = $1 AND NOT email_verified`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil // verified meanwhile (a concurrent claim): nothing left to take over
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM auth_identity WHERE customer_id = $1", id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // LinkToAccount attaches a provider identity to an already-authenticated account (explicit linking).
