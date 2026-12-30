@@ -88,3 +88,70 @@ func TestCreateRefusesNonWebTargets(t *testing.T) {
 		assert.Equal(t, utils.StatusActive, status)
 	})
 }
+
+func TestTargetKindHosts(t *testing.T) {
+	for raw, want := range map[string]targetClass{
+		"http://xxx":                    targetInternal,
+		"https://wiki/page":             targetInternal,
+		"http://localhost:8080/admin":   targetInternal,
+		"http://app.localhost":          targetInternal,
+		"http://printer.local":          targetInternal,
+		"https://db.internal":           targetInternal,
+		"https://intranet.corp/x":       targetInternal,
+		"http://router.home.arpa":       targetInternal,
+		"http://127.0.0.1/":             targetInternal,
+		"http://10.1.2.3":               targetInternal,
+		"http://192.168.0.10:8080":      targetInternal,
+		"http://169.254.169.254/latest": targetInternal,
+		"http://[::1]:3000":             targetInternal,
+		"http://[fd00::1]":              targetInternal,
+		"https://example.123":           targetInvalid,
+		"https://foo.c":                 targetInvalid,
+		"https://foo.c0m":               targetInvalid,
+		"https://8.8.8.8/":              targetWeb, // a public IP: screening judges it
+		"https://example.com.":          targetWeb, // the fully qualified form
+		"https://xn--80ak6aa92e.com":    targetWeb,
+		"https://пример.рф/путь":        targetWeb,
+		"https://example.xn--p1ai":      targetWeb,
+		"https://sub.domain.co.uk/x":    targetWeb,
+		"https://localhost.example.com": targetWeb, // "localhost" only as a whole name or suffix
+		"https://my-local.dev":          targetWeb,
+	} {
+		assert.Equal(t, want, targetKind(raw), "%q", raw)
+	}
+}
+
+// Internal hosts are a mistake on a public server (400, not counted) and allowed where the setting
+// says the server lives inside a company network.
+func TestCreateInternalTargetsFollowTheSetting(t *testing.T) {
+	db.WithTables(t, append(bulkTables, "platform_setting"), func() {
+		ctx := context.Background()
+		org := newOrg(t, "Intranet", 0)
+		u, err := service.Create(ctx, customer.CreateSQL, []byte(`{"email":"intra@test.io","name":"I"}`))
+		require.NoError(t, err)
+		create := func(target string) error {
+			body, _ := json.Marshal(map[string]string{"target": target})
+			_, err := CreateShortURL(ctx, body, &org, &u.ID)
+			return err
+		}
+
+		t.Setenv("URL_INTERNAL_TARGETS", "")
+		for _, target := range []string{"http://xxx", "http://wiki.local/page", "http://10.0.0.5/"} {
+			err := create(target)
+			assert.ErrorIs(t, err, service.ErrValidation, target)
+			assert.Contains(t, err.Error(), "public web address", target)
+		}
+		var strikes int
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		require.NoError(t, conn.QueryRow(ctx, "SELECT blocked_attempts FROM customer WHERE id = $1", u.ID).Scan(&strikes))
+		conn.Release()
+		assert.Zero(t, strikes, "an internal address is a mistake, not a strike")
+
+		t.Setenv("URL_INTERNAL_TARGETS", "on")
+		assert.NoError(t, create("http://wiki.local/page"))
+		assert.NoError(t, create("http://10.0.0.5/"))
+		assert.ErrorIs(t, create("https://example.123"), service.ErrValidation, "still not a web address")
+		assert.ErrorIs(t, create("javascript:alert(1)"), service.ErrUnsafeURL, "the setting doesn't open hostile schemes")
+	})
+}

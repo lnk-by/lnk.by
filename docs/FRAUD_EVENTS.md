@@ -36,7 +36,11 @@ the user gets. A value a superadmin overrode (`allowed`) is let through and adds
 local-content scheme (`javascript:`, `vbscript:`, `data:`, `file:`, `blob:`…) is never a typo, so it is
 flagged (`scheme`) and counts towards the auto-block like a phishing URL. Anything else that isn't an
 `http(s)` URL with a host (no `https://`, `mailto:`, plain text) is a mistake: a validation error (400), not
-logged, not counted, so a user who mistypes a few times isn't auto-blocked. Every flagged attempt, anonymous included, of both kinds. `fraud_daily` counted only
+logged, not counted, so a user who mistypes a few times isn't auto-blocked. So is a host the public internet
+can't reach (`http://xxx`, `localhost`, `*.local`, `*.internal`, a private IP) and a last label that can't be a
+top-level domain (`example.123`). The `url.internal_targets` setting (env `URL_INTERNAL_TARGETS`, off) allows
+the internal ones, for a server inside a company network; they then skip the screening, which judges
+public-internet links only. Whether a domain exists is not checked. Every flagged attempt, anonymous included, of both kinds. `fraud_daily` counted only
 targets; a reserved short code that a stranger tries to register is an impersonation attempt too, and the
 detector breakdown shows it apart (`reservation`), so it now counts. Totals from before 0061 are targets only.
 
