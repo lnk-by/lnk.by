@@ -22,7 +22,7 @@ blocked_event (ts, kind, detector, reason, org_id, customer_id, attempt_id, n)  
 |---|---|
 | `ts` | when the attempt was refused |
 | `kind` | `target` (a phishing/malware URL) or `shortcode` (a brand-reserved short code), as `blocked_attempt` |
-| `detector` | `heuristic` (lookalike/typosquat), `webrisk` (Google Web Risk), `parse` (not a valid URL), `reservation` (reserved short code); `''` = not recorded (history copied from `fraud_daily`) |
+| `detector` | `heuristic` (lookalike/typosquat), `webrisk` (Google Web Risk), `scheme` (a `javascript:`, `data:`, `file:`… target), `parse` (not a valid URL; only before typos stopped counting, see below), `reservation` (reserved short code); `''` = not recorded (history copied from `fraud_daily`) |
 | `reason` | the user-facing reason, at most 255 characters |
 | `org_id`, `customer_id` | the submitter's organization and account; NULL = anonymous "quick shorten". `ON DELETE SET NULL`: deleting an org or an account keeps the platform's count |
 | `attempt_id` | the attempt's row in `blocked_attempt` (`ON DELETE SET NULL`) |
@@ -32,7 +32,11 @@ blocked_event (ts, kind, detector, reason, org_id, customer_id, attempt_id, n)  
 data-modifying CTE), so the two never disagree. Best-effort as before: a failure never changes the response
 the user gets. A value a superadmin overrode (`allowed`) is let through and adds no event.
 
-**What counts.** Every flagged attempt, anonymous included, of both kinds. `fraud_daily` counted only
+**What counts.** A target that isn't a web page is sorted first (`shorturl.targetKind`). A script or
+local-content scheme (`javascript:`, `vbscript:`, `data:`, `file:`, `blob:`…) is never a typo, so it is
+flagged (`scheme`) and counts towards the auto-block like a phishing URL. Anything else that isn't an
+`http(s)` URL with a host (no `https://`, `mailto:`, plain text) is a mistake: a validation error (400), not
+logged, not counted, so a user who mistypes a few times isn't auto-blocked. Every flagged attempt, anonymous included, of both kinds. `fraud_daily` counted only
 targets; a reserved short code that a stranger tries to register is an impersonation attempt too, and the
 detector breakdown shows it apart (`reservation`), so it now counts. Totals from before 0061 are targets only.
 

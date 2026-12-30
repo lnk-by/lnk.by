@@ -268,6 +268,13 @@ existing account explicitly.
 - **Account-takeover via email:** only auto-link (step 2) when the provider says `email_verified` AND
   the target `customer` is itself verified. Otherwise require explicit, logged-in linking — this stops
   someone who creates a Google account on your address from absorbing your password account.
+- **Pre-account takeover (as built):** step 2 does link to an *unverified* account, because the provider
+  (or a one-time code, which follows the same rule) just proved the inbox and that person is the address's
+  owner. The account is first *claimed* (`localauth.claimUnverified`): its password is cleared (and
+  `pw_changed_at` bumped, voiding reset links) and every social login already attached is detached, then
+  it is marked verified. Whoever signed up with the address before, and so set that password or linked a
+  provider that doesn't verify emails, no longer gets in; the owner sets a password with a reset if they
+  want one. A verified account keeps everything.
 - **Unverified provider emails** (possible on Facebook/GitHub): never auto-link; force the explicit
   linking path or a one-time verification.
 - Standard OAuth hygiene: exact `redirect_uri` match, signed `state`, PKCE, OIDC `nonce`, short state TTL.

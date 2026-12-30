@@ -3,7 +3,9 @@ package shorturl
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/gofrs/uuid"
@@ -92,6 +94,18 @@ func supportContact() string {
 // submission (autoModerate); a bulk import counts a flagged FILE once, so one messy spreadsheet can't
 // auto-block a legitimate user (every flagged row is still logged for review).
 func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UUID, moderate func(ctx context.Context, orgID, userID *uuid.UUID, reason string)) error {
+	// A link points at a web page. What isn't one is refused before the screening, in two ways: a
+	// script or local-content scheme is an attack attempt and is counted like a flagged target (it
+	// is never a typo); anything else (no https://, mailto:, plain text) is a mistake to correct, so
+	// it is a validation error that nobody is penalized for.
+	switch targetKind(target) {
+	case targetWeb:
+	case targetHostile:
+		return refuse(ctx, target, urlrisk.Verdict{Risk: urlrisk.Suspicious, Scope: urlrisk.ScopeURL, Detector: "scheme",
+			Reason: "a link can only point to a web page (http or https)"}, orgID, userID, moderate)
+	default:
+		return fmt.Errorf("%w: the target must be a full web address that starts with https:// or http://", service.ErrValidation)
+	}
 	if !screeningEnabled() {
 		return nil
 	}
@@ -103,6 +117,11 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	if blocked.IsAllowed(ctx, blocked.KindTarget, target) {
 		return nil
 	}
+	return refuse(ctx, target, v, orgID, userID, moderate)
+}
+
+// refuse logs a flagged target and counts it against the submitter, then returns the refusal.
+func refuse(ctx context.Context, target string, v urlrisk.Verdict, orgID, userID *uuid.UUID, moderate func(ctx context.Context, orgID, userID *uuid.UUID, reason string)) error {
 	// Log the block for superadmin review (attributed to the submitter + org) and as an event of the
 	// platform-wide fraud trend, count it against the submitter + org, and auto-block a repeat
 	// offender; then refuse.
@@ -117,6 +136,39 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	return fmt.Errorf(
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
 		service.ErrUnsafeURL, v.Reason, supportContact())
+}
+
+type targetClass int
+
+const (
+	targetWeb     targetClass = iota // http(s) with a host: goes on to the risk screening
+	targetHostile                    // a scheme that runs script or shows local content
+	targetInvalid                    // anything else: a mistake, not an attack
+)
+
+// hostileSchemes run code or show content that isn't a web page when a browser opens them; no one
+// shortens one by accident. Matching the scheme alone also catches javascript://host%0A... tricks,
+// which parse with a host.
+var hostileSchemes = map[string]bool{
+	"javascript": true, "vbscript": true, "data": true, "file": true, "blob": true,
+	"filesystem": true, "view-source": true, "jar": true,
+}
+
+func targetKind(raw string) targetClass {
+	raw = strings.TrimSpace(raw)
+	// The scheme is what precedes the first ':', whether or not the rest parses: a browser treats
+	// "javascript:..." as script however malformed the rest is.
+	if i := strings.IndexByte(raw, ':'); i > 0 && hostileSchemes[strings.ToLower(raw[:i])] {
+		return targetHostile
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return targetInvalid
+	}
+	if s := strings.ToLower(u.Scheme); s != "http" && s != "https" {
+		return targetInvalid
+	}
+	return targetWeb
 }
 
 // ScreenTarget is the create-time target screening for a link update that changes its target.

@@ -11,8 +11,11 @@ package mailer
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"mime"
 	"net/smtp"
 	"os"
 	"strings"
@@ -69,23 +72,45 @@ func (m *smtpMailer) Send(_ context.Context, to, subject, text, html string) err
 }
 
 // buildMIME assembles a multipart/alternative message (plain + optional HTML).
+//
+// Header values can carry user text (a referral invitation's subject has the referrer's name), so a
+// line break in one is folded to a space: it can't start a header of its own (a Bcc, a forged From)
+// or end the headers early. The subject is RFC 2047-encoded when it isn't plain ASCII. The boundary
+// is random per message, so a body can't contain a line that closes a part.
 func buildMIME(from, to, subject, text, html string) []byte {
 	var b strings.Builder
-	b.WriteString("From: " + from + "\r\n")
-	b.WriteString("To: " + to + "\r\n")
-	b.WriteString("Subject: " + subject + "\r\n")
+	b.WriteString("From: " + headerValue(from) + "\r\n")
+	b.WriteString("To: " + headerValue(to) + "\r\n")
+	b.WriteString("Subject: " + mime.QEncoding.Encode("UTF-8", headerValue(subject)) + "\r\n")
 	b.WriteString("MIME-Version: 1.0\r\n")
 	if html == "" {
 		b.WriteString("Content-Type: text/plain; charset=UTF-8\r\n\r\n")
 		b.WriteString(text)
 		return []byte(b.String())
 	}
-	const boundary = "lnkby-boundary-7f3a"
+	boundary := newBoundary()
 	b.WriteString("Content-Type: multipart/alternative; boundary=\"" + boundary + "\"\r\n\r\n")
 	b.WriteString("--" + boundary + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + text + "\r\n")
 	b.WriteString("--" + boundary + "\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n" + html + "\r\n")
 	b.WriteString("--" + boundary + "--\r\n")
 	return []byte(b.String())
+}
+
+// headerValue makes s safe as one header line: every CR, LF and other control character becomes a
+// space.
+func headerValue(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
+func newBoundary() string {
+	var b [12]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails (Go 1.24+)
+	return "lnkby-" + hex.EncodeToString(b[:])
 }
 
 func envOr(k, def string) string {

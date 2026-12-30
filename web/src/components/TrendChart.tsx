@@ -45,6 +45,8 @@ function detectorLabel(detector: string): string {
       return t("Google Web Risk");
     case "parse":
       return t("Invalid URL");
+    case "scheme":
+      return t("Script or file link");
     case "reservation":
       return t("Reserved short code");
     case "":
