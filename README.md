@@ -34,6 +34,7 @@ make build      # compile every package
 make vet        # go vet across all modules
 make test       # run all tests and print a coverage summary
 make coverage   # per-file coverage reports: Go (coverage_go), then web (coverage_web)
+make e2e        # browser tests: headless Chromium against the real server (slow; web/e2e/README.md)
 make artifacts  # cross-compile deployment binaries (all lambdas + server) into bin/
 make clean      # remove bin/ and coverage.out
 ```
