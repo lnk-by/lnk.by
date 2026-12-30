@@ -168,7 +168,6 @@ func run() error {
 		return fmt.Errorf("failed to configure the payment providers: %w", err)
 	}
 	billing.UseRegistry(providers)
-	billing.LogProviderSetup(context.Background())
 
 	router := httpapi.BuildRouter(authenticator)
 
@@ -187,6 +186,8 @@ func run() error {
 	if err := initDbConnection(); err != nil {
 		return fmt.Errorf("failed to init DB connnection: %w", err)
 	}
+	// after the DB connection: it reads the geo rules (a platform setting)
+	billing.LogProviderSetup(context.Background())
 
 	// Pick the page store (configuration, uploaded images). On the standalone server the
 	// default is the local filesystem under ../landingpages; set PAGE_STORE=s3 to use S3.
