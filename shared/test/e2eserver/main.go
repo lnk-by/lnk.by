@@ -4,7 +4,7 @@
 // SIGTERM stops the server, then the database, and removes the database's files.
 //
 // The server gets a fixed, self-contained configuration (local password auth, log mailer so signup
-// needs no email, background loops off) and does not read server/.env: a developer's local settings
+// needs no email, background loops off, no GeoIP database) and does not read server/.env: a developer's local settings
 // must not change what the tests see.
 //
 //	go build -o bin/server ./server
@@ -80,6 +80,10 @@ func run(server, ui, dir string, port int) error {
 		"ANTHROPIC_API_KEY=", "GOOGLE_WEB_RISK_API_KEY=",
 		"STATS_PURGE_INTERVAL=off", "BILLING_RENEWAL_INTERVAL=off", "ALERTS_INTERVAL=off",
 		"REQUESTS_INTERVAL=off", "PREVIEW_REFRESH_INTERVAL=off", "AUDIT_JOB_INTERVAL=off",
+		// no GeoIP database whatever lies in the server's directory: the Analytics tests see the "no cities on
+		// this server" state; and no edge geo headers
+		"GEOIP_DB="+filepath.Join(os.TempDir(), "e2e-no-geoip", "none.mmdb"), "GEOIP_RELOAD=off",
+		"GEO_COUNTRY_HEADER=", "GEO_REGION_HEADER=", "GEO_CITY_HEADER=",
 		"GIN_MODE=release",
 	)
 	if err := cmd.Start(); err != nil {
