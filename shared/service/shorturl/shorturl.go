@@ -308,17 +308,21 @@ var (
 	// never use up a limit, so a limit matches what Analytics shows; the lifetime total adds the clicks of
 	// dropped months' human clicks, archived_clicks - archived_bot_clicks: see docs/CLICK_EVENTS.md). Days and hours are
 	// UTC. A limit that isn't set (noLimit) is not counted, so the common redirect reads no click rows.
+	// Counting stops at the limit (LIMIT in the subquery): a used-up limit reads as 0 left, and a click
+	// costs at most the limit's rows, never the link's whole history.
 	RetrieveValidSQL = service.RetrieveSQL[*ShortURL](`
 		SELECT
 			u.key, is_custom, target, u.valid_from, u.valid_until, campaign_id, organization_id, customer_id, status,
 			u.total_limit - CASE WHEN u.total_limit = ` + noLimit + ` THEN 0
-				ELSE u.archived_clicks - u.archived_bot_clicks + (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot) END AS total_limit,
+				ELSE u.archived_clicks - u.archived_bot_clicks + (SELECT count(*) FROM (SELECT 1 FROM click_event c
+				      WHERE c.key = u.key AND NOT c.bot
+				      LIMIT GREATEST(u.total_limit - (u.archived_clicks - u.archived_bot_clicks), 0)) n) END AS total_limit,
 			u.daily_limit - CASE WHEN u.daily_limit = ` + noLimit + ` THEN 0
-				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
-				      AND c.ts >= ` + db.DayStartUTC + `) END AS daily_limit,
+				ELSE (SELECT count(*) FROM (SELECT 1 FROM click_event c WHERE c.key = u.key AND NOT c.bot
+				      AND c.ts >= ` + db.DayStartUTC + ` LIMIT GREATEST(u.daily_limit, 0)) n) END AS daily_limit,
 			u.hourly_limit - CASE WHEN u.hourly_limit = ` + noLimit + ` THEN 0
-				ELSE (SELECT count(*) FROM click_event c WHERE c.key = u.key AND NOT c.bot
-				      AND c.ts >= ` + db.HourStartUTC + `) END AS hourly_limit,
+				ELSE (SELECT count(*) FROM (SELECT 1 FROM click_event c WHERE c.key = u.key AND NOT c.bot
+				      AND c.ts >= ` + db.HourStartUTC + ` LIMIT GREATEST(u.hourly_limit, 0)) n) END AS hourly_limit,
 			u.landing_page_id,
 			u.router_id,
 			` + fmt.Sprintf(utmColumns, "u") + `,

@@ -393,6 +393,44 @@ func TestBotsDontUseUpLimits(t *testing.T) {
 	})
 }
 
+// TestLimitCountStopsAtLimit: the redirect lookup counts a limit's clicks only up to the limit, so clicks
+// past it read as 0 left (not negative), with archived months' clicks counted against the total first.
+func TestLimitCountStopsAtLimit(t *testing.T) {
+	db.WithTables(t, statsTables, func() {
+		ctx := context.Background()
+		url, err := CreateShortURL(ctx, []byte(`{"target":"http://example.com","totalLimit":10,"dailyLimit":3,"hourlyLimit":2}`), nil, nil)
+		require.NoError(t, err)
+		conn, err := sdb.Get(ctx)
+		require.NoError(t, err)
+		defer conn.Release()
+		for i := 0; i < 5; i++ { // more than the day and hour allow (clicks that got through concurrently)
+			_, err = conn.Exec(ctx, `INSERT INTO click_event (ts, key, country, referrer, device, os, browser)
+				VALUES (now(), $1, 'UNKNOWN', '(direct)', 'desktop', 'other', 'other')`, url.Key)
+			require.NoError(t, err)
+		}
+		left := func() []int {
+			got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
+			require.NoError(t, err)
+			return []int{got.TotalLimit, got.DailyLimit, got.HourlyLimit}
+		}
+		assert.Equal(t, []int{5, 0, 0}, left(), "day and hour are used up: 0 left, counting stopped at the limit")
+
+		// 4 archived human clicks (and 2 archived bot clicks, which don't count): 4 + 5 of 10 used
+		_, err = conn.Exec(ctx, "UPDATE shorturl SET archived_clicks = 6, archived_bot_clicks = 2 WHERE key = $1", url.Key)
+		require.NoError(t, err)
+		assert.Equal(t, 1, left()[0])
+
+		// archived clicks alone past the total: nothing is counted and the total is used up
+		_, err = conn.Exec(ctx, "UPDATE shorturl SET archived_clicks = 14, archived_bot_clicks = 2 WHERE key = $1", url.Key)
+		require.NoError(t, err)
+		assert.LessOrEqual(t, left()[0], 0)
+		got, err := service.RetrieveValue(ctx, RetrieveValidSQL, url.Key)
+		require.NoError(t, err)
+		period, _ := LimitExceeded(got, time.Now())
+		assert.Equal(t, LimitTotal, period)
+	})
+}
+
 // TestLimitIsolatedPerPeriod is the regression test for the old accumulation bug: a counter
 // maxed out in a DIFFERENT period must not block the current one.
 func TestLimitIsolatedPerPeriod(t *testing.T) {
