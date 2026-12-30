@@ -44,7 +44,8 @@ export function ConversionsPanel({ keys, campaign, campaigns }: { keys?: string[
   const [{ from, to }, setRange] = useState(flowDefaultRange);
   const [rep, setRep] = useState<ConversionReport | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "plan" | "error">("loading");
-  const [dim, setDim] = useState<ConversionDim>("link");
+  // One link's panel has no link breakdown (it would be one row), so it starts on campaigns.
+  const [dim, setDim] = useState<ConversionDim>(keys?.length === 1 ? "campaign" : "link");
   const [error, setError] = useState<string | null>(null);
   const tz = localZone();
   const keyList = keys?.join(",") ?? "";

@@ -105,6 +105,10 @@ describe("ConversionsPanel", () => {
     const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     const h = await mount(<ConversionsPanel keys={["promo"]} />);
     expect([...h.querySelectorAll("[aria-pressed]")].map((b) => b.textContent)).not.toContain("Link"); // one link: no link breakdown
+    // ...so it opens on campaigns, not on the link table it doesn't offer.
+    expect(h.querySelector('[aria-pressed="true"]')!.textContent).toBe("Campaign");
+    expect(h.querySelector('[aria-label="Conversions by link"]')).toBeNull();
+    expect(h.querySelector('[aria-label="Conversions by campaign"]')).not.toBeNull();
     await click(h, "Export CSV");
     expect(api.conversionsExport.mock.calls[0][0].keys).toEqual(["promo"]);
     expect(createObjectURL).toHaveBeenCalled();
