@@ -116,6 +116,25 @@ describe("ConversionsPanel", () => {
     download.mockRestore();
   });
 
+  it("shows a load or export failure, and reloads for another range", async () => {
+    api.statsConversions.mockRejectedValueOnce(new ApiError(500, "failed to build the report"));
+    const h = await mount(<ConversionsPanel campaign="c1" />);
+    expect(api.statsConversions.mock.calls[0][0]).toMatchObject({ campaign: "c1", keys: undefined });
+    expect(h.querySelector(".err")!.textContent).toBe("failed to build the report");
+    expect(h.textContent).not.toContain("isn't included in your plan");
+
+    // a single currency: no per-currency table, and no browser note without unverified conversions
+    api.statsConversions.mockResolvedValue(report({ unverified: 0, currencies: [{ currency: "USD", sales: 100, refunds: 0, net: 100 }], revenue: { USD: 100 } }));
+    await click(h, "7 days");
+    expect(api.statsConversions).toHaveBeenCalledTimes(2);
+    expect(h.querySelector('[aria-label="Revenue by currency"]')).toBeNull();
+    expect(h.textContent).not.toContain("reported by browsers");
+
+    api.conversionsExport.mockRejectedValue(new Error("Export failed: 403"));
+    await click(h, "Export CSV");
+    expect(h.querySelector(".err")!.textContent).toBe("Export failed: 403");
+  });
+
   it("explains a plan without conversion tracking", async () => {
     api.statsConversions.mockRejectedValue(new ApiError(403, "conversion tracking is not available on plan 0"));
     const h = await mount(<ConversionsPanel />);

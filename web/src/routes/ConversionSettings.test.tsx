@@ -181,6 +181,71 @@ describe("ConversionSettings", () => {
     expect(host!.querySelector("tbody")!.textContent).toContain("Revoked");
   });
 
+  it("shows what the server refused, and keeps the form", async () => {
+    api.getConversionSettings.mockResolvedValue(view());
+    api.listConversionKeys.mockResolvedValue([key()]);
+    await open();
+    const err = () => host!.querySelector(".err")?.textContent;
+
+    api.setConversionSettings.mockRejectedValue(new ApiError(403, "conversion tracking is not included in this organization's plan"));
+    setValue(byLabel<HTMLSelectElement>("Track new and inheriting links"), "on");
+    await submit(byLabel<HTMLFormElement>("Attribution"));
+    expect(err()).toBe("conversion tracking is not included in this organization's plan");
+    expect(host!.textContent).not.toContain("Saved.");
+    expect(byLabel<HTMLSelectElement>("Track new and inheriting links").value).toBe("on");
+
+    api.createConversionKey.mockRejectedValue(new ApiError(403, "at most 10 publishable keys; revoke one first"));
+    setValue(byLabel<HTMLInputElement>("Allowed origins", byLabel("New key")), "https://shop.test");
+    await submit(byLabel<HTMLFormElement>("New key"));
+    expect(err()).toBe("at most 10 publishable keys; revoke one first");
+    expect(byLabel<HTMLInputElement>("Allowed origins", byLabel("New key")).value).toBe("https://shop.test");
+
+    api.updateConversionKey.mockRejectedValue(new ApiError(400, '"x" is not an origin'));
+    await click("Edit");
+    await submit(byLabel<HTMLFormElement>("Edit key"));
+    expect(err()).toBe('"x" is not an origin');
+    expect(byLabel("Edit key")).not.toBeNull(); // still open for correcting
+    await click("Cancel", byLabel("Edit key"));
+    expect(host!.querySelector('[aria-label="Edit key"]')).toBeNull();
+
+    api.rotateConversionKey.mockRejectedValue(new ApiError(404, "publishable key k1"));
+    await click("Rotate");
+    await click("Rotate", host!.querySelector("[role=alertdialog]")!);
+    expect(err()).toBe("publishable key k1");
+
+    api.revokeConversionKey.mockRejectedValue(new Error("network down"));
+    await click("Revoke", host!.querySelector('[data-key-id="k1"]')!);
+    await click("Revoke", host!.querySelector("[role=alertdialog]")!);
+    expect(err()).toBe("network down");
+    expect(host!.querySelector("tbody")!.textContent).toContain("Active");
+  });
+
+  it("a cancelled rotate or revoke does nothing", async () => {
+    api.getConversionSettings.mockResolvedValue(view());
+    api.listConversionKeys.mockResolvedValue([key()]);
+    await open();
+    await click("Rotate");
+    await click("Cancel", host!.querySelector("[role=alertdialog]")!);
+    await click("Revoke");
+    await click("Cancel", host!.querySelector("[role=alertdialog]")!);
+    expect(api.rotateConversionKey).not.toHaveBeenCalled();
+    expect(api.revokeConversionKey).not.toHaveBeenCalled();
+  });
+
+  it("an unlimited plan, and keys past their grace period", async () => {
+    api.getConversionSettings.mockResolvedValue(view({ limit: -1, used: 3 }));
+    api.listConversionKeys.mockResolvedValue([
+      key({ id: "old", key: "lnkpk_old", expiresAt: "2026-01-01T00:00:00Z", lastUsedAt: "2025-12-31T23:00:00Z" }),
+    ]);
+    await open();
+    expect(host!.querySelector("[data-testid=conv-usage]")!.textContent).toBe("3 conversions this month · unlimited");
+    const row = host!.querySelector('[data-key-id="old"]')!;
+    expect(row.textContent).toContain("Expired");
+    expect(row.querySelectorAll("button")).toHaveLength(0); // nothing left to do with it
+    // no active key: the snippet shows a placeholder
+    expect(host!.querySelector("[data-testid=conv-snippet]")!.textContent).toContain('data-key="lnkpk_…"');
+  });
+
   it("shows a load failure", async () => {
     api.getConversionSettings.mockRejectedValue(new Error("boom"));
     await open();
