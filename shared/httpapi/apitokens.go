@@ -32,6 +32,7 @@ var apiTokenRoutes = []string{
 	"/shorturls", "/campaigns", "/landingpages", "/routers", "/stats/", "/images", "/uploads", "/link-previews",
 	"/page-templates", "/page-preview", "/config", "/me", "/openapi.yaml", "/docs", "/go/", "/p/",
 	"/notifications", // read-only in effect: managing subscriptions needs an admin, and a token is a member at most
+	"/track/",        // conversion tracking from the customer's backend (docs/CONVERSIONS.md)
 }
 
 // apiTokenRouteAllowed reports whether a token may call the matched route ("" = no route: gin answers 404).

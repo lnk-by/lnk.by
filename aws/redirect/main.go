@@ -120,13 +120,16 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		}
 		flow.ToPage = url.LandingPageID
 	}
-	// After routing, so the router hops travel in the same stats event as the click.
-	if err := sendStatistics(ctx, key, req, url, flow); err != nil {
-		slog.Warn("Failed to send stats", "error", err)
-	}
 	// UTM passthrough (docs/UTM.md), exactly as the standalone server's redirect does.
 	if query, err := neturl.ParseQuery(req.RawQueryString); err == nil || len(query) > 0 {
 		location = url.WithForwardedParams(ctx, location, query)
+	}
+	// Conversion tracking (docs/CONVERSIONS.md): the click id goes to the target as lnk_cid and, inside the
+	// stats event, to the stats-record lambda that writes the click row.
+	location, clickID := url.WithConversionClickID(location, req.Headers["user-agent"], time.Now())
+	// After routing, so the router hops travel in the same stats event as the click.
+	if err := sendStatistics(ctx, key, req, url, flow, clickID); err != nil {
+		slog.Warn("Failed to send stats", "error", err)
 	}
 
 	status := http.StatusMovedPermanently // TODO: in future we can return 302 if the URL TTL is short or 307 or  308 if we will support methods other then GET
@@ -233,7 +236,7 @@ func formPassword(req events.APIGatewayV2HTTPRequest) string {
 	return values.Get(linkpassword.FormField)
 }
 
-func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL, flow router.Resolution) error {
+func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTPRequest, url *shorturl.ShortURL, flow router.Resolution, clickID int64) error {
 	// The GeoIP database and the DB live in the stats-record lambda, not here, so we only pass through the
 	// edge geo headers (GEO_COUNTRY_HEADER, GEO_REGION_HEADER, GEO_CITY_HEADER, when the deployment sets
 	// them) and the org id; the stats lambda finishes the resolution (IP geo, org hint).
@@ -254,6 +257,7 @@ func sendStatistics(ctx context.Context, key string, req events.APIGatewayV2HTTP
 		ShortURL:      shortURLBase(req) + "/" + key,
 		Target:        url.Destination(),
 		LimitsReached: shorturl.LimitsUsedUp(url),
+		ClickID:       clickID,
 	}
 	event.SetQuery(req.QueryStringParameters)
 	event.ToRouter, event.ToPage, event.Hops = flow.ToRouter, flow.ToPage, flow.Hops
