@@ -70,6 +70,9 @@ var counters = []counter{
 	// AI assistant questions asked this calendar month (UTC) — the same row POST /assistant/ask counts in
 	{"assistantQuestionsMonthly", `SELECT COALESCE((SELECT questions FROM assistant_usage WHERE organization_id = $1
 		AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)`, func(e *entitlement.Entitlements) int { return e.AssistantQuestionsMonthly }, nil},
+	// conversions (leads, sales, refunds) recorded this calendar month (UTC) — the row the track endpoints count in
+	{"conversionsMonthly", `SELECT COALESCE((SELECT conversions FROM conversion_usage WHERE organization_id = $1
+		AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date), 0)`, func(e *entitlement.Entitlements) int { return e.ConversionsMonthly }, nil},
 }
 
 // Fields are the meters Usage reports, in display order.
