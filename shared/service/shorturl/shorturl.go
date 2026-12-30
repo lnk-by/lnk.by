@@ -48,6 +48,13 @@ type ShortURL struct {
 	// forwardParams is the EFFECTIVE passthrough (per-link override, else the org default, else off),
 	// resolved by the read queries so the redirect needn't look the org up.
 	forwardParams bool
+	// ConversionTracking appends lnk_cid=<click id> to the target so the customer's site can report leads and
+	// sales back (docs/CONVERSIONS.md): "inherit" (the org default), "on" or "off". Omitted on update =
+	// unchanged.
+	ConversionTracking Passthrough `json:"conversionTracking"`
+	// tracksConversions is the EFFECTIVE setting (per-link override, else the org default, else off), resolved
+	// by the read queries like forwardParams.
+	tracksConversions bool
 	// HasPassword reports whether the link is password-protected (docs/LINK_PASSWORD.md). Read-only:
 	// the hash itself never leaves the database layer.
 	HasPassword bool `json:"hasPassword"`
@@ -73,11 +80,11 @@ type ShortURL struct {
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.HasPassword, &u.PasswordPageID.ID, &u.PasswordRemember.Secs, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.ConversionTracking, &u.tracksConversions, &u.HasPassword, &u.PasswordPageID.ID, &u.PasswordRemember.Secs, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
-	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash, u.PasswordPageID.param(), u.PasswordRemember.param()}
+	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash, u.PasswordPageID.param(), u.PasswordRemember.param(), string(u.ConversionTracking)}
 }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
@@ -234,6 +241,9 @@ func (u *ShortURL) Validate() error {
 	if !u.UTMPassthrough.valid() {
 		return fmt.Errorf("utmPassthrough must be %q, %q or %q", PassthroughInherit, PassthroughOn, PassthroughOff)
 	}
+	if !u.ConversionTracking.valid() {
+		return fmt.Errorf("conversionTracking must be %q, %q or %q", PassthroughInherit, PassthroughOn, PassthroughOff)
+	}
 
 	return u.preparePassword()
 }
@@ -287,11 +297,20 @@ func (u *ShortURL) MaxAttempts() int {
 const utmColumns = `CASE WHEN %[1]s.utm_passthrough IS NULL THEN 'inherit' WHEN %[1]s.utm_passthrough THEN 'on' ELSE 'off' END,
 	COALESCE(%[1]s.utm_passthrough, (SELECT o.utm_passthrough FROM organization o WHERE o.id = %[1]s.organization_id), false)`
 
+// convColumns reads conversion_tracking like utmColumns: the API's inherit/on/off plus the EFFECTIVE value
+// (the link's override, else its org's default, else off). The org default comes from a subquery on the
+// organization's primary key inside the same statement, so the redirect gains no round trip.
+const convColumns = `CASE WHEN %[1]s.conversion_tracking IS NULL THEN 'inherit' WHEN %[1]s.conversion_tracking THEN 'on' ELSE 'off' END,
+	COALESCE(%[1]s.conversion_tracking, (SELECT o.conversion_tracking FROM organization o WHERE o.id = %[1]s.organization_id), false)`
+
 // utmCreate/utmUpdate map the API value to the column: on/off pin it, inherit clears it. On update, an omitted
 // value ("") keeps the current setting, so clients that don't know the field can't reset it.
 const (
 	utmCreate = "CASE $14::text WHEN 'on' THEN true WHEN 'off' THEN false ELSE NULL END"
 	utmUpdate = "CASE $14::text WHEN 'on' THEN true WHEN 'off' THEN false WHEN 'inherit' THEN NULL ELSE utm_passthrough END"
+	// convCreate/convUpdate map conversionTracking ($18) the same way.
+	convCreate = "CASE $18::text WHEN 'on' THEN true WHEN 'off' THEN false ELSE NULL END"
+	convUpdate = "CASE $18::text WHEN 'on' THEN true WHEN 'off' THEN false WHEN 'inherit' THEN NULL ELSE conversion_tracking END"
 	// noLimit is a click limit that isn't set (math.MaxInt32, the column default).
 	noLimit = "2147483647"
 )
@@ -301,9 +320,9 @@ const (
 var (
 	// $14 = utm_passthrough (utmCreate), $15 = the password hash ('' / NULL = none), $16 = the password
 	// page (PageRef.param: NULL / '' = none), $17 = the unlock duration (SecondsRef.param: NULL / '' =
-	// the default).
-	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int)" + service.ReturningTimestamps)
-	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
+	// the default), $18 = conversion_tracking (convCreate).
+	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds, conversion_tracking) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int, " + convCreate + ")" + service.ReturningTimestamps)
+	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", " + fmt.Sprintf(convColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// The limits come back as what is left: the limit minus the human clicks counted in click_event (bots
 	// never use up a limit, so a limit matches what Analytics shows; the lifetime total adds the clicks of
 	// dropped months' human clicks, archived_clicks - archived_bot_clicks: see docs/CLICK_EVENTS.md). Days and hours are
@@ -326,6 +345,7 @@ var (
 			u.landing_page_id,
 			u.router_id,
 			` + fmt.Sprintf(utmColumns, "u") + `,
+			` + fmt.Sprintf(convColumns, "u") + `,
 			u.password_hash IS NOT NULL,
 			u.password_page_id,
 			u.password_remember_seconds,
@@ -336,18 +356,19 @@ var (
 	// password, '' removes it, otherwise the new hash. Any change bumps password_version, which
 	// invalidates outstanding unlock cookies. $16 = the password page (PageRef.param): NULL keeps it, ''
 	// clears it, otherwise the page id. $17 = the unlock duration (SecondsRef.param): NULL keeps it, ''
-	// resets it to the default, otherwise seconds. $18 = org scope.
+	// resets it to the default, otherwise seconds. $18 = conversion_tracking (convUpdate). $19 = org scope.
 	UpdateSQL = service.UpdateSQL[*ShortURL](`UPDATE shorturl SET is_custom = $2, target = $3, valid_from = $4, valid_until = $5, campaign_id = $6, organization_id = $7, customer_id = $8, status = $9, total_limit = $10, daily_limit = $11, hourly_limit = $12, landing_page_id = $13,
 		utm_passthrough = ` + utmUpdate + `,
 		password_hash = CASE WHEN $15::text IS NULL THEN password_hash ELSE NULLIF($15::text, '') END,
 		password_version = password_version + CASE WHEN $15::text IS NULL THEN 0 ELSE 1 END,
 		password_page_id = CASE WHEN $16::text IS NULL THEN password_page_id ELSE NULLIF($16::text, '')::uuid END,
-		password_remember_seconds = CASE WHEN $17::text IS NULL THEN password_remember_seconds ELSE NULLIF($17::text, '')::int END
-		WHERE key = $1 AND ($18::uuid IS NULL OR organization_id = $18)` + service.ReturningTimestamps)
+		password_remember_seconds = CASE WHEN $17::text IS NULL THEN password_remember_seconds ELSE NULLIF($17::text, '')::int END,
+		conversion_tracking = ` + convUpdate + `
+		WHERE key = $1 AND ($19::uuid IS NULL OR organization_id = $19)` + service.ReturningTimestamps)
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL                                = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
+	ListSQL                                = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", " + fmt.Sprintf(convColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.
@@ -609,6 +630,9 @@ func enforceEntitlements(ctx context.Context, url *ShortURL, orgID *uuid.UUID, u
 			return err
 		}
 	}
+	if url.ConversionTracking == PassthroughOn && ent.ConversionsMonthly == 0 {
+		return ErrConversionsNotInPlan(ent.Plan)
+	}
 	if url.IsCustom() && !ent.CustomKeys {
 		return fmt.Errorf("%w: a custom short code is not available on plan %d", service.ErrForbidden, ent.Plan)
 	}
@@ -687,6 +711,9 @@ func prepareCreate(ctx context.Context, url *ShortURL, orgID, userID *uuid.UUID,
 	url.SetOwner(orgID, userID)
 	if url.UTMPassthrough == "" {
 		url.UTMPassthrough = PassthroughInherit // new links follow the org default
+	}
+	if url.ConversionTracking == "" {
+		url.ConversionTracking = PassthroughInherit
 	}
 
 	// A short URL may point at one of the org's landing pages; verify ownership so a link can't

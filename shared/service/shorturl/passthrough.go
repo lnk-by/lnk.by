@@ -2,14 +2,23 @@ package shorturl
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/url"
+	"time"
+
+	"github.com/gofrs/uuid"
 
 	"github.com/lnk.by/shared/db"
+	"github.com/lnk.by/shared/service"
+	"github.com/lnk.by/shared/service/botua"
+	"github.com/lnk.by/shared/service/clickid"
+	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/utm"
 )
 
-// Passthrough is a link's UTM passthrough setting (docs/UTM.md).
+// Passthrough is a link's inherit/on/off setting: UTM passthrough (docs/UTM.md) and conversion tracking
+// (docs/CONVERSIONS.md).
 type Passthrough string
 
 const (
@@ -64,4 +73,60 @@ func HasQRRef(ctx context.Context, key, ref string) bool {
 		return false
 	}
 	return ok
+}
+
+// TracksConversions reports whether clicks on this link carry a click id to the target (lnk_cid, docs/
+// CONVERSIONS.md): the link's own setting, else its organization's default, else off. Resolved by the read
+// queries (RetrieveSQL, RetrieveValidSQL, ListSQL), so the redirect needs no extra lookup.
+func (u *ShortURL) TracksConversions() bool {
+	return u.tracksConversions
+}
+
+// WithClickID returns dest with lnk_cid=<id> added through the same merge as UTM passthrough: only http(s)
+// and site-relative targets, never a signed URL, never over a value the target already has. ok reports
+// whether the id was added; when it wasn't, the click shouldn't store the id either.
+func WithClickID(dest string, id int64) (string, bool) {
+	enc := clickid.Format(id)
+	if enc == "" {
+		return dest, false
+	}
+	out := utm.Merge(dest, url.Values{clickid.Param: {enc}})
+	return out, out != dest
+}
+
+// WithConversionClickID adds a fresh click id (lnk_cid) to dest when this link tracks conversions, and returns
+// the id the click row should store (0 = none). No id for a bot (botua.IsBot, the click's own bot flag), for a
+// landing-page link (the page's onward button doesn't carry it yet: docs/CONVERSIONS.md, "Limitations"), or
+// when the target can't take a parameter (signed, non-http). Pure and DB-free: the redirect stays one lookup.
+func (u *ShortURL) WithConversionClickID(dest, userAgent string, now time.Time) (string, int64) {
+	if !u.tracksConversions || u.LandingPageID != nil || botua.IsBot(userAgent) {
+		return dest, 0
+	}
+	id := clickid.New(now)
+	out, ok := WithClickID(dest, id)
+	if !ok {
+		return dest, 0
+	}
+	return out, id
+}
+
+// ErrConversionsNotInPlan is the refusal for turning conversion tracking on without the plan's
+// conversionsMonthly allowance.
+func ErrConversionsNotInPlan(plan int) error {
+	return fmt.Errorf("%w: conversion tracking is not available on plan %d", service.ErrForbidden, plan)
+}
+
+// CheckConversionsAllowed refuses (403) when the organization's plan has no conversion tracking.
+func CheckConversionsAllowed(ctx context.Context, orgID *uuid.UUID) error {
+	if orgID == nil {
+		return fmt.Errorf("%w: conversion tracking needs an organization", service.ErrForbidden)
+	}
+	ent, err := entitlement.ForOrg(ctx, *orgID)
+	if err != nil {
+		return err
+	}
+	if ent.ConversionsMonthly == 0 {
+		return ErrConversionsNotInPlan(ent.Plan)
+	}
+	return nil
 }
