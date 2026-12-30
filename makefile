@@ -59,7 +59,7 @@ lint:
 # Everything the GitHub checks run (build.yml: test, artifacts, lint; web.yml: web build), so a
 # green `make ci` should mean green CI. Differences it can't remove are printed as warnings:
 # files CI won't see (uncommitted/untracked) and a Node version other than CI's.
-CI_NODE_MAJOR = 20
+CI_NODE_MAJOR = 24
 
 ci:
 	@if [ -n "$$(git status --porcelain)" ]; then \
