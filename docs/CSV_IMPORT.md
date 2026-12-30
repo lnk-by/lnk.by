@@ -43,7 +43,7 @@ The response is `{dryRun, total, ok, created, exists, failed, warnings[], rows[]
 | code | meaning |
 |---|---|
 | `invalid` | A bad cell (date or number), or the row failed validation (for example, a key with spaces or longer than 32 characters). |
-| `invalid_url` | The target is not an absolute `http(s)://` URL. |
+| `invalid_url` | The target is not a public web address: not an absolute `http(s)://` URL (`javascript:`, no `https://`), a host only a private network reaches (`http://wiki`, `localhost`, `*.local`, a private IP; unless the `url.internal_targets` setting allows it), or a domain ending that can't exist (`example.123`). Never counts towards the auto-block. |
 | `key_taken` | The key already exists: in another org, or in this org with a different target. |
 | `key_duplicate` | The key appears on an earlier line of the same file. |
 | `blocked` | URL risk screening refused the target. |

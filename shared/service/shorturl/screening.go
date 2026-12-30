@@ -106,7 +106,7 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 	case targetWeb:
 	case targetInternal:
 		if !settings.Bool(ctx, settings.KeyURLInternalTargets) {
-			return fmt.Errorf("%w: the target must be a public web address; this one only works inside a private network (a name without a domain, localhost, .local, .internal or a private IP address)", service.ErrValidation)
+			return notWebTarget{"the target must be a public web address; this one only works inside a private network (a name without a domain, localhost, .local, .internal or a private IP address)"}
 		}
 		// Allowed: a server inside a company network. The screening judges public-internet links
 		// (lookalike domains, raw IPs, reputation lists) and would only flag an intranet's addresses.
@@ -115,7 +115,7 @@ func screenTargetWith(ctx context.Context, target string, orgID, userID *uuid.UU
 		return refuse(ctx, target, urlrisk.Verdict{Risk: urlrisk.Suspicious, Scope: urlrisk.ScopeURL, Detector: "scheme",
 			Reason: "a link can only point to a web page (http or https)"}, orgID, userID, moderate)
 	default:
-		return fmt.Errorf("%w: the target must be a full web address that starts with https:// or http://", service.ErrValidation)
+		return notWebTarget{"the target must be a full web address that starts with https:// or http://"}
 	}
 	if !screeningEnabled() {
 		return nil
@@ -148,6 +148,14 @@ func refuse(ctx context.Context, target string, v urlrisk.Verdict, orgID, userID
 		"%w: we can't shorten this link — %s. If you believe this is a mistake, email %s to appeal",
 		service.ErrUnsafeURL, v.Reason, supportContact())
 }
+
+// notWebTarget is a target the rules refuse as a mistake (not a public web address). It is a
+// validation error (400, the message as is) that a bulk import reports as CodeInvalidURL, like the
+// targets its own pre-check refuses.
+type notWebTarget struct{ msg string }
+
+func (e notWebTarget) Error() string { return service.ErrValidation.Error() + ": " + e.msg }
+func (notWebTarget) Unwrap() error   { return service.ErrValidation }
 
 type targetClass int
 
