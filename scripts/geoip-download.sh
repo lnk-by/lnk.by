@@ -40,6 +40,9 @@ die() { echo "geoip-download: $*" >&2; exit 1; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --source|--edition|--dir) [[ $# -ge 2 ]] || die "$1 needs a value (see --help)" ;;
+  esac
+  case "$1" in
     --source) source="${2:-}"; shift 2 ;;
     --edition) edition="${2:-}"; shift 2 ;;
     --dir) dir="${2:-}"; shift 2 ;;
