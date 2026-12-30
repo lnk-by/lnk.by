@@ -13,6 +13,7 @@
 #   make lint          golangci-lint per module, as the CI lint job runs it
 #   make ci            what GitHub runs: lint, tests + coverage minimums (uncached), artifacts, web + local-state warnings
 #   make e2e           browser tests (headless Chromium, Playwright) against the real server; slow, not in ci
+#   make e2e_report    open the last browser-test report (serves it at http://localhost:9323; Ctrl+C stops)
 #   make build         compile every package
 #   make vet           run go vet
 #   make test          run all Go tests (shared with coverage, then aws + server)
@@ -32,7 +33,7 @@ GOARCH ?= amd64
 # Every aws/.../main.go is a deployable lambda.
 LAMBDA_DIRS := $(shell find aws -name main.go -exec dirname {} \;)
 
-.PHONY: help all backend web lint ci e2e run_split run_unified stop db_migrate db_status db_baseline build vet test coverage coverage_go coverage_web artifacts extension clean
+.PHONY: help all backend web lint ci e2e e2e_report run_split run_unified stop db_migrate db_status db_baseline build vet test coverage coverage_go coverage_web artifacts extension clean
 
 # Like `mvn clean install`: stops at the first build, vet, test, or web build failure.
 all: backend web
@@ -85,6 +86,9 @@ e2e:
 	go build -o $(BINS_DIR)/e2eserver ./shared/test/e2eserver
 	cd web && npx playwright install chromium
 	cd web && npx playwright test $(E2E_ARGS)
+
+e2e_report:
+	cd web && npx playwright show-report
 
 # Prints the target list from the comment block at the top of this file.
 help:
