@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/gofrs/uuid"
 	"github.com/lnk.by/shared/db"
@@ -43,6 +44,36 @@ var (
 	thingListSQL     ListSQL[*testThing]     = "SELECT id, name FROM test_thing WHERE ($1::uuid IS NULL OR id = $1) OFFSET $2 LIMIT $3"
 )
 
+// stampedThing is a Returning entity (it embeds Timestamps): its insert and update hand the
+// DB-managed times back. Backed by test_stamped, created in TestMain.
+type stampedThing struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Timestamps
+}
+
+func (e *stampedThing) FieldsPtrs() []any { return []any{&e.ID, &e.Name, &e.CreatedAt, &e.UpdatedAt} }
+func (e *stampedThing) FieldsVals() []any { return []any{e.ID, e.Name} }
+func (e *stampedThing) Validate() error {
+	if e.Name == "" {
+		return ErrNameRequired
+	}
+	return nil
+}
+func (e *stampedThing) Generate() {
+	if e.ID == uuid.Nil {
+		e.ID = UUID()
+	}
+}
+func (e *stampedThing) ParseID(s string) (uuid.UUID, error) { return uuid.FromString(s) }
+func (e *stampedThing) WithID(id uuid.UUID)                 { e.ID = id }
+
+var (
+	stampedCreateSQL   CreateSQL[*stampedThing]   = "INSERT INTO test_stamped (id, name) VALUES ($1, $2)" + ReturningTimestamps
+	stampedRetrieveSQL RetrieveSQL[*stampedThing] = "SELECT id, name, created_at, updated_at FROM test_stamped WHERE id = $1 AND ($2::uuid IS NULL OR id = $2)"
+	stampedUpdateSQL   UpdateSQL[*stampedThing]   = "UPDATE test_stamped SET name = $2, updated_at = clock_timestamp() WHERE id = $1 AND ($3::uuid IS NULL OR id = $3)" + ReturningTimestamps
+)
+
 func TestMain(m *testing.M) {
 	os.Exit(
 		func() int {
@@ -55,6 +86,10 @@ func TestMain(m *testing.M) {
 				panic(err)
 			}
 			if _, err := conn.Exec(ctx, "CREATE TABLE IF NOT EXISTS test_thing (id UUID PRIMARY KEY, name TEXT NOT NULL)"); err != nil {
+				panic(err)
+			}
+			if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS test_stamped (id UUID PRIMARY KEY, name TEXT NOT NULL,
+				created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
 				panic(err)
 			}
 			conn.Release()
@@ -147,5 +182,37 @@ func TestCreateDuplicateKeyConflict(t *testing.T) {
 	// so the insert hits the primary-key conflict -> ErrConflict
 	dup := &testThing{ID: first.ID, Name: "dup2"}
 	_, err = CreateRecord(ctx, thingCreateSQL, dup, 1)
+	assert.ErrorIs(t, err, ErrConflict)
+}
+
+// A Returning entity's create and update answer with the times the database stored, the same a
+// later read returns — not zero times.
+func TestCreateUpdateReturnStoredTimestamps(t *testing.T) {
+	ctx := context.Background()
+
+	created, err := Create(ctx, stampedCreateSQL, []byte(`{"name":"alpha"}`))
+	require.NoError(t, err)
+	assert.WithinDuration(t, time.Now(), created.CreatedAt, time.Minute)
+	assert.Equal(t, created.CreatedAt, created.UpdatedAt)
+
+	got, err := Retrieve(ctx, stampedRetrieveSQL, created.ID.String(), nil, func(e *stampedThing) (*stampedThing, error) { return e, nil })
+	require.NoError(t, err)
+	assert.Equal(t, created, got)
+
+	// a client-sent time is not echoed back: the stored one wins
+	updated, err := Update(ctx, stampedUpdateSQL, created.ID.String(), []byte(`{"name":"beta","createdAt":"2000-01-01T00:00:00Z"}`), nil,
+		func(id uuid.UUID, e *stampedThing) error { return nil })
+	require.NoError(t, err)
+	assert.Equal(t, created.CreatedAt, updated.CreatedAt)
+	assert.True(t, updated.UpdatedAt.After(created.UpdatedAt))
+
+	got, err = Retrieve(ctx, stampedRetrieveSQL, created.ID.String(), nil, func(e *stampedThing) (*stampedThing, error) { return e, nil })
+	require.NoError(t, err)
+	assert.Equal(t, updated, got)
+
+	// the RETURNING path still maps a missing row and a duplicate key to the domain errors
+	_, err = Update(ctx, stampedUpdateSQL, uuid.Must(uuid.NewV4()).String(), []byte(`{"name":"x"}`), nil, func(id uuid.UUID, e *stampedThing) error { return nil })
+	assert.ErrorIs(t, err, ErrNotFound)
+	_, err = CreateRecord(ctx, stampedCreateSQL, &stampedThing{ID: created.ID, Name: "dup"}, 1)
 	assert.ErrorIs(t, err, ErrConflict)
 }

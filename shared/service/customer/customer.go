@@ -164,9 +164,9 @@ func (c *Customer) Generate() {
 // clause means non-superadmins act only on their own record (callers bind the
 // principal id); superadmin binds nil and acts across all customers.
 var (
-	CreateSQL   service.CreateSQL[*Customer]   = "INSERT INTO customer (id, email, name, status) VALUES ($1, $2, $3, $4)"
+	CreateSQL   service.CreateSQL[*Customer]   = "INSERT INTO customer (id, email, name, status) VALUES ($1, $2, $3, $4)" + service.ReturningTimestamps
 	RetrieveSQL service.RetrieveSQL[*Customer] = "SELECT id, email, name, status, created_at, updated_at FROM customer WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id = $2)"
-	UpdateSQL   service.UpdateSQL[*Customer]   = "UPDATE customer SET email = $2, name = $3, status = $4 WHERE id = $1 AND ($5::uuid IS NULL OR id = $5)"
+	UpdateSQL   service.UpdateSQL[*Customer]   = "UPDATE customer SET email = $2, name = $3, status = $4 WHERE id = $1 AND ($5::uuid IS NULL OR id = $5)" + service.ReturningTimestamps
 	DeleteSQL   service.DeleteSQL[*Customer]   = "DELETE FROM customer WHERE id = $1 AND ($2::uuid IS NULL OR id = $2)"
 	ListSQL     service.ListSQL[*Customer]     = "SELECT id, email, name, status, created_at, updated_at FROM customer WHERE status = 'active' AND ($1::uuid IS NULL OR id = $1) OFFSET $2 LIMIT $3"
 )

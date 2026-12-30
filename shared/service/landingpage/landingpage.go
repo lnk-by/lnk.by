@@ -84,11 +84,11 @@ func (p *LandingPage) Generate() {
 // callers bind the active org (a nil scope, for superadmin, disables the filter). config is
 // the editable page data (JSONB); the served page is a baked static HTML generated from it.
 var (
-	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status, config) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)"
+	CreateSQL   service.CreateSQL[*LandingPage]   = "INSERT INTO landingpage (id, name, template, style, organization_id, customer_id, status, config) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)" + service.ReturningTimestamps
 	RetrieveSQL service.RetrieveSQL[*LandingPage] = "SELECT id, name, template, style, organization_id, customer_id, status, config, router_id, private, created_at, updated_at FROM landingpage WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)"
 	// The editor's PUT carries no status, so keep the existing one when $7 is empty (an empty
 	// status would violate the status CHECK constraint).
-	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = COALESCE(NULLIF($7, ''), status), config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)"
+	UpdateSQL   service.UpdateSQL[*LandingPage]   = "UPDATE landingpage SET name = $2, template = $3, style = $4, organization_id = $5, customer_id = $6, status = COALESCE(NULLIF($7, ''), status), config = $8 WHERE id = $1 AND ($9::uuid IS NULL OR organization_id = $9)" + service.ReturningTimestamps
 	// $2 = org scope; $3 = owner scope (customer_id) — nil for an org admin, so only the creator or
 	// an admin can delete (matches short URLs).
 	DeleteSQL   service.DeleteSQL[*LandingPage]   = "DELETE FROM landingpage WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"

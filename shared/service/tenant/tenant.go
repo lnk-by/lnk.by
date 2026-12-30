@@ -119,7 +119,7 @@ func createOrgTx(ctx context.Context, tx pgx.Tx, name string, ownerID uuid.UUID)
 		return nil, err
 	}
 	o.Generate()
-	if _, err := tx.Exec(ctx, string(organization.CreateSQL), o.FieldsVals()...); err != nil {
+	if err := tx.QueryRow(ctx, string(organization.CreateSQL), o.FieldsVals()...).Scan(o.ReturningPtrs()...); err != nil {
 		return nil, fmt.Errorf("failed to insert organization: %w", err)
 	}
 	if _, err := entitlement.ProvisionOrgTx(ctx, tx, o.ID, 0); err != nil {

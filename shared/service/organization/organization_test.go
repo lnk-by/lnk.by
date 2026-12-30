@@ -45,10 +45,10 @@ func TestCRUDL(t *testing.T) {
 		assert.Equal(t, name, created.Name)
 		assert.Equal(t, utils.StatusActive, created.Status)
 
+		// The DB-managed timestamps come back from the create itself, not only from a later read.
+		assert.WithinDuration(t, time.Now(), created.CreatedAt, time.Minute)
+		assert.Equal(t, created.CreatedAt, created.UpdatedAt)
 		retrieved := service.Retrieve(t, RetrieveSQL, created.ID.String())
-		assert.False(t, retrieved.CreatedAt.IsZero())
-		assert.False(t, retrieved.UpdatedAt.IsZero())
-		retrieved.CreatedAt, retrieved.UpdatedAt = time.Time{}, time.Time{} // DB-managed; normalize for comparison
 		assert.Equal(t, created, retrieved)
 
 		id := retrieved.ID
@@ -57,6 +57,8 @@ func TestCRUDL(t *testing.T) {
 
 		updated := service.Update(t, UpdateSQL, id.String(), retrieved)
 		assert.Equal(t, id, updated.ID)
+		assert.Equal(t, created.CreatedAt, updated.CreatedAt)
+		assert.False(t, updated.UpdatedAt.Before(created.UpdatedAt))
 		assert.Equal(t, name2, updated.Name)
 		assert.Equal(t, utils.StatusActive, updated.Status)
 
@@ -66,7 +68,6 @@ func TestCRUDL(t *testing.T) {
 
 		listed := service.List(t, ListSQL, &member.ID, 0, 10)
 		assert.Len(t, listed, 1)
-		listed[0].CreatedAt, listed[0].UpdatedAt = time.Time{}, time.Time{}
 		assert.Equal(t, updated, listed[0])
 
 		// deleting the member cascades its membership, so the org is no longer listed

@@ -104,9 +104,9 @@ func (o *Organization) Generate() {
 // 'admin' role. CreateSQL is used inside the create-org transaction (see the server),
 // which also inserts the creator's admin membership.
 var (
-	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)"
+	CreateSQL   service.CreateSQL[*Organization]   = "INSERT INTO organization (id, name, status) VALUES ($1, $2, $3)" + service.ReturningTimestamps
 	RetrieveSQL service.RetrieveSQL[*Organization] = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE id = $1 AND status='active' AND ($2::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $2))"
-	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status = $3 WHERE id = $1 AND ($4::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $4 AND role = 'admin'))"
+	UpdateSQL   service.UpdateSQL[*Organization]   = "UPDATE organization SET name = $2, status = $3 WHERE id = $1 AND ($4::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $4 AND role = 'admin'))" + service.ReturningTimestamps
 	ListSQL     service.ListSQL[*Organization]     = "SELECT id, name, status, plan, created_at, updated_at FROM organization WHERE status = 'active' AND ($1::uuid IS NULL OR id IN (SELECT organization_id FROM membership WHERE customer_id = $1)) OFFSET $2 LIMIT $3"
 	// NOTE: deleting an organization is NOT a generic delete — it cascade-deletes content and re-homes
 	// stranded members (see tenant.DeleteCascade), so there is no DeleteSQL here on purpose.

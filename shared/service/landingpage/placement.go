@@ -86,7 +86,9 @@ func setPrivate(ctx context.Context, id uuid.UUID, private bool) error {
 		return fmt.Errorf("failed to get DB connection: %w", err)
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, `UPDATE landingpage SET private = $2 WHERE id = $1`, id, private); err != nil {
+	// Only a real move writes: every UPDATE bumps updated_at, and re-recording the same placement on
+	// each publish would make a page's create/save response older than its row.
+	if _, err := conn.Exec(ctx, `UPDATE landingpage SET private = $2 WHERE id = $1 AND private <> $2`, id, private); err != nil {
 		return fmt.Errorf("recording the placement of page %v: %w", id, err)
 	}
 	return nil
