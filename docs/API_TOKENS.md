@@ -10,7 +10,7 @@ integrations send it as `Authorization: Bearer lnk_…`, the same header a signe
 - **A member's rights.** A token acts as the member who created it, but never with more than a member's
   rights. An admin's token can't change other members' links, and a superadmin's token has no superadmin rights.
 - **Content endpoints only.** A token can call links, QR codes, campaigns, landing pages, routers, images,
-  link previews, stats, `/config`, `/me` and the API docs (`apiTokenRoutes` in `shared/httpapi/apitokens.go`).
+  link previews, stats, conversion tracking (`/track/*`, docs/CONVERSIONS.md), `/config`, `/me` and the API docs (`apiTokenRoutes` in `shared/httpapi/apitokens.go`).
   Everything else (account, members, organizations, plans, moderation, token management, `/auth/*`) answers `403`.
 - **It works in every `AUTH_MODE`.** A bearer value starting with `lnk_` is looked up as an API token, so
   `local`, `dev` and Cognito (`jwt`) deployments all accept tokens.
