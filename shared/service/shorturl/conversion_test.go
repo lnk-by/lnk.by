@@ -1,6 +1,7 @@
 package shorturl
 
 import (
+	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/gofrs/uuid"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/lnk.by/shared/service"
 	"github.com/lnk.by/shared/service/clickid"
 )
 
@@ -55,4 +57,14 @@ func TestWithConversionClickID(t *testing.T) {
 func TestConversionTrackingValidate(t *testing.T) {
 	u := &ShortURL{Target: "https://a.b", ConversionTracking: "sometimes"}
 	assert.ErrorContains(t, u.Validate(), "conversionTracking")
+}
+
+func TestTracksConversionsAndPlanCheck(t *testing.T) {
+	assert.False(t, (&ShortURL{}).TracksConversions())
+	assert.True(t, (&ShortURL{tracksConversions: true}).TracksConversions())
+
+	err := CheckConversionsAllowed(context.Background(), nil)
+	assert.ErrorIs(t, err, service.ErrForbidden, "a link without an organization can't track conversions")
+	assert.ErrorIs(t, ErrConversionsNotInPlan(0), service.ErrForbidden)
+	assert.ErrorContains(t, ErrConversionsNotInPlan(0), "plan 0")
 }

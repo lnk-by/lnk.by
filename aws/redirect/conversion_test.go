@@ -113,5 +113,26 @@ func TestConversionClickIDOnAWS(t *testing.T) {
 		if loc, _ := neturl.Parse(resp.Headers["Location"]); loc.Query().Get(clickid.Param) == "" {
 			t.Errorf("inherit with the default on: %q", resp.Headers["Location"])
 		}
+
+		// with UTM passthrough too: the click's utm_* and the click id both reach the target, and the stats
+		// event records the id that went out
+		both := linkPasswordCreate(t, org.ID, `{"target":"https://shop.example/r?a=1","conversionTracking":"on","utmPassthrough":"on"}`)
+		req := linkPasswordReq(both, "10.1.0.5", nil)
+		req.RawQueryString = "utm_source=news&utm_medium=email"
+		req.QueryStringParameters = map[string]string{"utm_source": "news", "utm_medium": "email"}
+		n := len(events())
+		resp = linkPasswordDo(t, req)
+		loc, err = neturl.Parse(resp.Headers["Location"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := loc.Query()
+		if q.Get("a") != "1" || q.Get("utm_source") != "news" || q.Get("utm_medium") != "email" {
+			t.Errorf("utm with conversions: %q", resp.Headers["Location"])
+		}
+		id, ok = clickid.Parse(q.Get(clickid.Param))
+		if ev := events(); !ok || len(ev) != n+1 || ev[n].ClickID != id {
+			t.Errorf("utm with conversions: location %q, events %+v", resp.Headers["Location"], ev[n:])
+		}
 	})
 }
