@@ -73,6 +73,39 @@ type retriable interface {
 	MaxAttempts() int
 }
 
+// Returning is implemented by entities whose CreateSQL and UpdateSQL end with a RETURNING
+// clause for the columns the database fills in itself (DEFAULTs, triggers) — embedding
+// Timestamps provides it for ReturningTimestamps. Create and Update scan those columns
+// back, so the entity they return carries the stored values rather than Go zero values.
+type Returning interface {
+	ReturningPtrs() []any
+}
+
+// write runs an INSERT or UPDATE of t and reports how many rows it touched. For a
+// Returning entity it scans the RETURNING columns of the (first) row into t.
+func write(ctx context.Context, conn *pgxpool.Conn, sql string, t any, args ...any) (int64, error) {
+	r, ok := t.(Returning)
+	if !ok {
+		tag, err := conn.Exec(ctx, sql, args...)
+		return tag.RowsAffected(), err
+	}
+	rows, err := conn.Query(ctx, sql, args...)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var n int64
+	for rows.Next() {
+		if n == 0 {
+			if err := rows.Scan(r.ReturningPtrs()...); err != nil {
+				return 0, err
+			}
+		}
+		n++
+	}
+	return n, rows.Err()
+}
+
 func CreateFromReqBody[T Creatable](ctx context.Context, createSQL CreateSQL[T], body io.ReadCloser) (T, error) {
 	content, err := io.ReadAll(body)
 	if err != nil {
@@ -127,7 +160,7 @@ func CreateRecord[T Creatable](ctx context.Context, createSQL CreateSQL[T], t T,
 			if i >= generateFromIteration {
 				t.Generate()
 			}
-			if _, err := conn.Exec(ctx, string(createSQL), t.FieldsVals()...); err != nil {
+			if _, err := write(ctx, conn, string(createSQL), t, t.FieldsVals()...); err != nil {
 				if isDuplicateKeyError(err) {
 					continue // try again
 				}
@@ -247,13 +280,13 @@ func Update[K any, T Updatable[K]](ctx context.Context, updateSQL UpdateSQL[T], 
 	t.WithID(id)
 
 	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
-		commandTag, err := conn.Exec(ctx, string(updateSQL), append(t.FieldsVals(), scope)...)
+		affected, err := write(ctx, conn, string(updateSQL), t, append(t.FieldsVals(), scope)...)
 		switch {
 		case err != nil:
 			return t, fmt.Errorf("failed to update %T %v: %w", t, t, err)
-		case commandTag.RowsAffected() == 0:
+		case affected == 0:
 			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrNotFound, t, t, pgx.ErrNoRows)
-		case commandTag.RowsAffected() > 1:
+		case affected > 1:
 			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrConflict, t, t, pgx.ErrTooManyRows)
 		}
 
@@ -298,13 +331,13 @@ func UpdateOwned[K any, T interface {
 	t.SetOwner(orgID, customerID) // preserve the existing owner; never trust the body
 
 	return withConn(ctx, func(conn *pgxpool.Conn) (T, error) {
-		commandTag, err := conn.Exec(ctx, string(updateSQL), append(t.FieldsVals(), scope)...)
+		affected, err := write(ctx, conn, string(updateSQL), t, append(t.FieldsVals(), scope)...)
 		switch {
 		case err != nil:
 			return t, fmt.Errorf("failed to update %T %v: %w", t, t, err)
-		case commandTag.RowsAffected() == 0:
+		case affected == 0:
 			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrNotFound, t, t, pgx.ErrNoRows)
-		case commandTag.RowsAffected() > 1:
+		case affected > 1:
 			return t, fmt.Errorf("%w: failed to update %T %v: %w", ErrConflict, t, t, pgx.ErrTooManyRows)
 		}
 		if err = finalizer(id, t); err != nil {

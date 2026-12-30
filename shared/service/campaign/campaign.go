@@ -23,7 +23,13 @@ type Campaign struct {
 }
 
 func (c *Campaign) FieldsPtrs() []any {
-	return []any{&c.ID, &c.Name, &c.OrganizationID, &c.CustomerID, &c.Status, &c.CreatedAt, &c.UpdatedAt}
+	return []any{&c.ID, &c.Name, &c.ValidFrom, &c.ValidUntil, &c.OrganizationID, &c.CustomerID, &c.Status, &c.CreatedAt, &c.UpdatedAt}
+}
+
+// ReturningPtrs adds the validity window to the timestamps: the database fills it in too
+// (valid_from defaults to now(), valid_until to the far future), so a create reads it back.
+func (c *Campaign) ReturningPtrs() []any {
+	return append([]any{&c.ValidFrom, &c.ValidUntil}, c.Timestamps.ReturningPtrs()...)
 }
 
 func (c *Campaign) FieldsVals() []any {
@@ -57,16 +63,18 @@ func (c *Campaign) Generate() {
 	}
 }
 
+const returning = " RETURNING valid_from, valid_until, created_at, updated_at" // see ReturningPtrs
+
 // The ($N::uuid IS NULL OR organization_id = $N) clause is the authorization scope:
 // callers bind the active org (a nil scope, for superadmin, disables the filter).
 var (
-	CreateSQL   service.CreateSQL[*Campaign]   = "INSERT INTO campaign (id, name, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5)"
-	RetrieveSQL service.RetrieveSQL[*Campaign] = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE id = $1 AND status='active' AND now() BETWEEN valid_from AND valid_until AND ($2::uuid IS NULL OR organization_id = $2)"
-	UpdateSQL   service.UpdateSQL[*Campaign]   = "UPDATE campaign SET name = $2, organization_id = $3, customer_id = $4, status = $5 WHERE id = $1 AND ($6::uuid IS NULL OR organization_id = $6)"
+	CreateSQL   service.CreateSQL[*Campaign]   = "INSERT INTO campaign (id, name, organization_id, customer_id, status) VALUES ($1, $2, $3, $4, $5)" + returning
+	RetrieveSQL service.RetrieveSQL[*Campaign] = "SELECT id, name, valid_from, valid_until, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE id = $1 AND status='active' AND now() BETWEEN valid_from AND valid_until AND ($2::uuid IS NULL OR organization_id = $2)"
+	UpdateSQL   service.UpdateSQL[*Campaign]   = "UPDATE campaign SET name = $2, organization_id = $3, customer_id = $4, status = $5 WHERE id = $1 AND ($6::uuid IS NULL OR organization_id = $6)" + returning
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL   service.DeleteSQL[*Campaign]   = "DELETE FROM campaign WHERE id = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL     service.ListSQL[*Campaign]     = "SELECT id, name, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
+	ListSQL     service.ListSQL[*Campaign]     = "SELECT id, name, valid_from, valid_until, organization_id, customer_id, status, created_at, updated_at FROM campaign WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3"
 )
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,

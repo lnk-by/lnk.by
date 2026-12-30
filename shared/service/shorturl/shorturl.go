@@ -302,7 +302,7 @@ var (
 	// $14 = utm_passthrough (utmCreate), $15 = the password hash ('' / NULL = none), $16 = the password
 	// page (PageRef.param: NULL / '' = none), $17 = the unlock duration (SecondsRef.param: NULL / '' =
 	// the default).
-	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int)")
+	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int)" + service.ReturningTimestamps)
 	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// The limits come back as what is left: the limit minus the human clicks counted in click_event (bots
 	// never use up a limit, so a limit matches what Analytics shows; the lifetime total adds the clicks of
@@ -339,7 +339,7 @@ var (
 		password_version = password_version + CASE WHEN $15::text IS NULL THEN 0 ELSE 1 END,
 		password_page_id = CASE WHEN $16::text IS NULL THEN password_page_id ELSE NULLIF($16::text, '')::uuid END,
 		password_remember_seconds = CASE WHEN $17::text IS NULL THEN password_remember_seconds ELSE NULLIF($17::text, '')::int END
-		WHERE key = $1 AND ($18::uuid IS NULL OR organization_id = $18)`)
+		WHERE key = $1 AND ($18::uuid IS NULL OR organization_id = $18)` + service.ReturningTimestamps)
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
