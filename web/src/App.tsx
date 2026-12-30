@@ -33,6 +33,7 @@ import FakeCheckout from "./routes/FakeCheckout";
 import PaddleCheckout from "./routes/PaddleCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import Notifications from "./routes/Notifications";
+import ConversionSettings from "./routes/ConversionSettings";
 import Inbox from "./routes/Inbox";
 import Requests, { NewRequest, RequestDetail } from "./routes/Requests";
 import Referrals from "./routes/Referrals";
@@ -86,6 +87,7 @@ export default function App() {
         <Route path="/organizations" element={<Organizations />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/settings/notifications" element={<Notifications />} />
+        <Route path="/settings/conversions" element={<ConversionSettings />} />
         <Route path="/inbox" element={<Inbox />} />
         <Route path="/requests" element={<Requests />} />
         <Route path="/requests/new" element={<NewRequest />} />

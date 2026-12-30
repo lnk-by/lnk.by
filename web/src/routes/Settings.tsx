@@ -220,6 +220,12 @@ export default function Settings() {
           <button className="btn btn-ghost btn-sm" onClick={() => navigate("/settings/notifications")}>{t("Manage notifications →")}</button>
         </div>
 
+        <div className="card pad">
+          <div className="chart-head"><h2>{t("Conversion tracking")}</h2></div>
+          <div className="muted" style={{ marginBottom: 12 }}>{t("Sign-ups and sales your site reports, credited to the link click that brought the visitor.")}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate("/settings/conversions")}>{t("Manage conversion tracking →")}</button>
+        </div>
+
         <ConnectedAccounts />
 
         {orgGeo && (

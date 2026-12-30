@@ -93,6 +93,10 @@ import type {
   Setting,
   ShortURL,
   LinkSettings,
+  ConversionKey,
+  ConversionReport,
+  ConversionSettings,
+  ConversionSettingsView,
   ImportReport,
   LinkPreview,
   LinkPreviewOverride,
@@ -435,6 +439,20 @@ export const api = {
   getOrgLinkSettings: (orgId: string) => request<LinkSettings>(`/organizations/${orgId}/link-settings`, { orgScoped: true }),
   setOrgLinkSettings: (orgId: string, body: LinkSettings) =>
     request<LinkSettings>(`/organizations/${orgId}/link-settings`, { method: "PUT", body, orgScoped: true }),
+  // conversion tracking (docs/CONVERSIONS.md): settings (members read, admins change) and publishable keys (admins)
+  getConversionSettings: (orgId: string) =>
+    request<ConversionSettingsView>(`/organizations/${orgId}/conversion-settings`, { orgScoped: true }),
+  setConversionSettings: (orgId: string, body: ConversionSettings) =>
+    request<ConversionSettingsView>(`/organizations/${orgId}/conversion-settings`, { method: "PUT", body, orgScoped: true }),
+  listConversionKeys: (orgId: string) => request<ConversionKey[]>(`/organizations/${orgId}/conversion-keys`, { orgScoped: true }),
+  createConversionKey: (orgId: string, body: { name: string; allowedOrigins: string[] }) =>
+    request<ConversionKey>(`/organizations/${orgId}/conversion-keys`, { method: "POST", body, orgScoped: true }),
+  updateConversionKey: (orgId: string, id: string, body: { name: string; allowedOrigins: string[] }) =>
+    request<ConversionKey>(`/organizations/${orgId}/conversion-keys/${encodeURIComponent(id)}`, { method: "PUT", body, orgScoped: true }),
+  rotateConversionKey: (orgId: string, id: string) =>
+    request<ConversionKey>(`/organizations/${orgId}/conversion-keys/${encodeURIComponent(id)}/rotate`, { method: "POST", orgScoped: true }),
+  revokeConversionKey: (orgId: string, id: string) =>
+    request<unknown>(`/organizations/${orgId}/conversion-keys/${encodeURIComponent(id)}`, { method: "DELETE", orgScoped: true }),
   getOrgVisitorSettings: (orgId: string) =>
     request<VisitorSettings>(`/organizations/${orgId}/visitor-settings`, { orgScoped: true }),
   setOrgVisitorSettings: (orgId: string, period: VisitorPeriod | null) =>
@@ -639,7 +657,7 @@ export const api = {
   deleteCampaign: (id: string) => request<unknown>(`/campaigns/${id}`, { method: "DELETE", orgScoped: true }),
 
   createShortURL: (
-    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string; landingPageId?: string; utmPassthrough?: "inherit" | "on" | "off" },
+    input: { target: string; key?: string; validFrom?: string; validUntil?: string; campaignId?: string; landingPageId?: string; utmPassthrough?: "inherit" | "on" | "off"; conversionTracking?: "inherit" | "on" | "off" },
     opts?: { anonymous?: boolean },
   ) =>
     request<ShortURL>("/shorturls", {
@@ -684,6 +702,31 @@ export const api = {
 
   // the GeoIP database behind country and city statistics (whether cities are collected; whose data)
   statsGeo: () => request<GeoStatus>("/stats/geo"),
+  // the conversion funnel and revenue of the scope (GET /stats/conversions; needs the plan's conversion tracking)
+  statsConversions: (p: SummaryParams) => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    if (p.platform) q.set("platform", "1");
+    if (p.campaign) q.set("campaign", p.campaign);
+    if (p.keys?.length) q.set("keys", p.keys.join(","));
+    return request<ConversionReport>(`/stats/conversions?${q}`, { orgScoped: !p.platform, orgId: p.orgId });
+  },
+  // one CSV row per conversion of the scope (GET /stats/conversions/export)
+  conversionsExport: async (p: SummaryParams): Promise<{ blob: Blob; name: string }> => {
+    const q = new URLSearchParams({ from: p.from, to: p.to, tz: p.tz });
+    if (p.platform) q.set("platform", "1");
+    if (p.campaign) q.set("campaign", p.campaign);
+    if (p.keys?.length) q.set("keys", p.keys.join(","));
+    const headers: Record<string, string> = {};
+    if (session.token) headers["Authorization"] = `Bearer ${session.token}`;
+    if (session.orgId && !p.platform) headers["X-Org-Id"] = session.orgId;
+    const res = await fetch(`${BASE}/stats/conversions/export?${q}`, { headers });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new ApiError(res.status, (body as { error?: string }).error || t("Export failed."));
+    }
+    const m = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "");
+    return { blob: await res.blob(), name: m?.[1] ?? "lnkby-conversions.csv" };
+  },
 
   // the scope's clicks of the last hour, per minute (live view; statsLevel 2)
   statsLive: (p: Omit<SummaryParams, "from" | "to" | "tz" | "top">) => {
