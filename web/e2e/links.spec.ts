@@ -22,12 +22,9 @@ test("shortens a URL, lists it and redirects through it", async ({ page, request
   await expect(reloaded).not.toContainText("1/1/1");
 });
 
-// KNOWN BUG: POST /shorturls answers createdAt "0001-01-01T00:00:00Z" (the column's DB default is
-// not read back), so the row added from that answer shows the date as 1/1/1 until a reload.
-// test.fail: this passes while the bug is there; once it's fixed Playwright reports it, and then
-// the test.fail line goes.
+// The row is added from the POST answer, so that answer must carry the stored creation time: a zero
+// time ("0001-01-01T00:00:00Z") would show as 1/1/1 until a reload.
 test("a new link shows its creation date at once", async ({ page, shorten }) => {
-  test.fail();
   const target = `https://example.com/${unique("created")}`;
   await page.goto("/");
   await shorten(target);
