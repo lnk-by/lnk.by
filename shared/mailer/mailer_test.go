@@ -107,10 +107,14 @@ func TestBuildMIMEMultipart(t *testing.T) {
 	msg := string(buildMIME("from@x.test", "to@x.test", "Hi", "plain body", "<b>html</b>"))
 	headers, body, ok := strings.Cut(msg, "\r\n\r\n")
 	require.True(t, ok)
-	assert.Contains(t, headers, `Content-Type: multipart/alternative; boundary="lnkby-boundary-7f3a"`)
+	// The boundary is read from the header, not assumed: it may vary per message.
+	_, rest, ok := strings.Cut(headers, `Content-Type: multipart/alternative; boundary="`)
+	require.True(t, ok, "multipart content type")
+	boundary, _, ok := strings.Cut(rest, `"`)
+	require.True(t, ok)
+	require.NotEmpty(t, boundary)
 
-	const b = "--lnkby-boundary-7f3a"
-	parts := strings.Split(body, b)
+	parts := strings.Split(body, "--"+boundary)
 	// "", plain part, html part, closing "--\r\n"
 	require.Len(t, parts, 4)
 	assert.Empty(t, parts[0])
