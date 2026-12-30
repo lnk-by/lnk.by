@@ -187,11 +187,14 @@ func absoluteHTTPURL(s string) bool {
 // errorCode classifies a create-path error for the import report.
 func errorCode(err error) string {
 	var qe *QuotaError
+	var nw notWebTarget
 	switch {
 	case errors.As(err, &qe):
 		return CodePlanLimit
 	case errors.Is(err, service.ErrUnsafeURL):
 		return CodeBlocked
+	case errors.As(err, &nw): // before ErrValidation, which it wraps
+		return CodeInvalidURL
 	case errors.Is(err, service.ErrConflict):
 		return CodeKeyTaken
 	case errors.Is(err, service.ErrForbidden):

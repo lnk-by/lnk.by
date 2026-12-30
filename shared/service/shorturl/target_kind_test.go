@@ -185,11 +185,11 @@ func TestBulkImportNonWebTargetsAreRowErrors(t *testing.T) {
 		}
 		assert.Equal(t, map[string]string{
 			"https://example.com/good":      "",
-			"javascript:alert(1)":           CodeInvalidURL, // refused before the screening: not http(s)
+			"javascript:alert(1)":           CodeInvalidURL, // refused by the import's own pre-check: not http(s)
 			"example.com/no-scheme":         CodeInvalidURL,
-			"http://10.0.0.5/admin":         CodeInvalid, // http(s), refused by the target rules (shorturl/screening.go)
-			"http://wiki":                   CodeInvalid,
-			"https://example.123":           CodeInvalid,
+			"http://10.0.0.5/admin":         CodeInvalidURL, // http(s), refused by the target rules (shorturl/screening.go)
+			"http://wiki":                   CodeInvalidURL,
+			"https://example.123":           CodeInvalidURL,
 			"https://example.org/also-good": "",
 		}, codes)
 		for _, r := range res[3:6] {
