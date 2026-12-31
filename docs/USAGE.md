@@ -29,7 +29,8 @@ free by inviting friends** (the Referral bonus).
 
 - **Meters** (entitlement field names): `maxShortURLs`, `maxCampaigns`, `maxLandingPages`, `maxRouters`,
   `maxApiTokens`, `maxSeats` (members + pending invitations, as the invitation route counts them),
-  `maxNotificationSubscriptions`, `maxBrandProtections`, `storageMb` (MB rounded up; `usedBytes` exact),
+  `maxNotificationSubscriptions`, `maxBrandProtections`, `maxMonitoredHosts` (monitoring slots taken, over-quota
+  ones included; docs/LINK_HEALTH.md), `storageMb` (MB rounded up; `usedBytes` exact),
   `assistantQuestionsMonthly` (AI assistant questions asked this calendar month, UTC; from `assistant_usage`),
   `conversionsMonthly` (conversions recorded this calendar month, UTC; from `conversion_usage`, docs/CONVERSIONS.md).
   Each count is the same query the create path enforces, so 100 % means the next create is refused.
@@ -111,6 +112,7 @@ wants to be aggressive at the start and may raise it later (e.g. 80).
 | API tokens | `maxApiTokens` | meter + buttons + "🎁 +1 API token for every 10 paying friends"; no API on the plan → Upgrade/invite + hint |
 | Notifications | `maxNotificationSubscriptions` | meter + buttons + hint |
 | Brand protection | `maxBrandProtections` (+ the `brandProtection` flag) | meter + buttons + "+1 brand protection for every 10 paying friends"; the flag → Upgrade |
+| Link monitoring, link editor, create form | `maxMonitoredHosts` | quota line with 🎁 bonus; full or not on the plan → Upgrade / 🎁 invite (403 "monitored host quota of N reached" / "link monitoring is not available" → `LimitNudge`) |
 | Organizations → Members / invite | `maxSeats` | meter + buttons + "+1 member for every 10 paying friends"; full → buttons |
 | Analytics: QR scans tile, breakdown by source / QR | `qrStats` | Upgrade + 🎁 invite (+ hint in the overlay) |
 | Analytics: stats levels, visitor period, history | `statsLevel`, `maxVisitorPeriodDays`, `statsHistoryDays` | Upgrade only (levels / retention aren't grants) |

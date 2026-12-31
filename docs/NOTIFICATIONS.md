@@ -106,6 +106,8 @@ Every event, and the body a generic webhook receives:
 | `link.deleted` | a short link is deleted | `{link, actor}` |
 | `link.limit_reached` | a click uses up a link's total, daily or hourly limit | `{link, period: "total"\|"day"\|"hour", bucket}`; once per period (`bucket` is the day or hour) |
 | `link.clicked` | clicks, batched | `{count, clicks: [click…]}` |
+| `link.down` | a monitored link's target is confirmed down (docs/LINK_HEALTH.md) | `{link, host, status: "down", cause: "unreachable"\|"failing"\|"gone", httpStatus?, backup?, unavailable?}` (`backup`: where visitors go now; `unavailable`: they see the "temporarily unavailable" page) |
+| `link.recovered` | a broken monitored link works again | `{link, host, status: "up"}` |
 | `system.alert` | a rule raised an alert (a problem, a limit nearly or fully used, billing; docs/INBOX.md) — once per alert, not on every check | `{alertId, key, subject?, severity: "info"\|"warning"\|"problem", audience: "admins"\|"members"\|"user"\|"user_admins", userId?, title, body?, link?, url?, params?}` |
 | `request.created`, `request.commented`, `request.decided` | a request needs a decision, got a comment, or was approved / rejected / withdrawn (docs/REQUESTS.md); their inbox items are written by the requests module directly, these events only reach subscriptions | `{request: {id, type, status, title, link, url?}, actor, comment?}` (a superadmin actor is shown as "lnk.by") |
 | `org.activity` | a team, access or plan change of the organization, from its audit log (docs/AUDIT.md, "Notifications") | `{action, result, actorKind, actor?, object?: {type, id, label}, changes?}`; `changes` as the audit log records them (secrets: only `note: "redacted"`); no client IP |

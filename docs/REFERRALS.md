@@ -281,7 +281,7 @@ bonus editor):
 |-----|---------|---------|
 | `referral.enabled`* | `on` | global switch. Off = no new invitations, claims or qualifications; existing bonuses keep counting and still pause / end. On by default: production takes payments through a real provider, where a fake account costs more than it earns (principle 4); the fake provider is development-only (it refuses to start with `BILLING_LIVE=true`), so bonuses "earned" with it don't matter |
 | `referral.min_payment`* | `USD:900` | minimum qualifying payment, monthly equivalent, per currency (minor units); a currency not listed never qualifies |
-| `referral.max_value_percent`* | `35` (was 25 until 0059; a value a superadmin saved stays) | the editor refuses a formula whose bonus is worth more than this share of the payment, in any currency |
+| `referral.max_value_percent`* | `37` (25 until 0059, 35 until 0069; a value a superadmin saved stays) | the editor refuses a formula whose bonus is worth more than this share of the payment, in any currency |
 | `referral.resume_window` | `2160h` (90 d) | suspended → ended |
 | `referral.invite_ttl` | `720h` (30 d) | platform invite lifetime |
 | `referral.invites_per_day` | `20` | email invites per user per day |
@@ -312,7 +312,8 @@ password links, QR statistics $2 each.
 | per friends: +1 API token per 10 | | $1.50 (0→2: $3 / 2) / 10 / $9 | 1.67 % |
 | per friends: +1 brand protection per 10, +1 seat per 10 | | $1 / 10 / $9 each | 2.22 % |
 | per friends: +50 assistant questions a month per 10 (0064) | | 0.5¢ (0→200: $1 / 200) × 50 / 10 / $9 | 0.28 % |
-| **total (checked against 35 %)** | | | **34.93 %** ✓ (`TestEvaluateDefaultConfig`) |
+| per friends: +1 monitored host per friend, ceiling 10 (0069) | | 10¢ (0→10: $1 / 10) / 1 / $9 | 1.11 % |
+| **total (checked against 37 %)** | | | **36.04 %** ✓ (`TestEvaluateDefaultConfig`) |
 
 USD is the only currency with rates by default; any other currency earns nothing (the editor notes it), so
 the value check passes there trivially (0 %).
@@ -420,6 +421,7 @@ are in `REFERRAL_CONTESTS.md` (migration 0060, switched off by default; a supera
 | `max_short_urls`, `max_landing_pages`, `max_campaigns` | **yes** | org-wide counters; easy to understand, easy to undo (stop creating) |
 | `max_routers`, `max_notification_subscriptions`, `storage_mb` | **yes** (since 0057) | same kind; routers from $20, subscriptions from $50, 5 MB per $1 |
 | `assistant_questions_monthly` | **per-friends step** (+50 per 10 active, since 0064) | "Ask lnk.by" for Free/Starter organizations that bring friends (docs/HELP_ASSISTANT.md); a question costs us ~0.1–0.5¢, valued at the dearest composable step (0.5¢), so 50 questions per 10 friends is 0.28 % of a $9 payment |
+| `max_monitored_hosts` | **per-friends step** (+1 per active friend, ceiling 10, since 0069) | the "invite a paying friend → one more monitored host" prize (docs/LINK_HEALTH.md); the inviter gets a `health.bonus_slot` inbox item to choose the host |
 | `max_api_tokens`, `max_brand_protections`, `max_seats` | **per-friends step** (+1 per 10 active, since 0059) | dear per unit ($1.50 / $1 / $1 at the first step), so never by rate; "+1 per N friends" is cheap (1.1–1.7 % at N = 10) and lets the API tokens, Brand protection and Members screens offer the invite. Seats were "no" before: they're what teams pay for. The product owner now wants every limit earnable, and one seat per 10 paying friends is far too slow to replace buying seats |
 | `custom_keys`, `qr_stats` | milestone (3 and 10 active referrals) | features, not amounts; on/off by active-referral count |
 | `link_passwords`, `custom_qr` | milestone at 10 (since 0059) | asked for at 1, but $2 for one $9 friend = 22 % alone; at 10 each costs 2.22 % |

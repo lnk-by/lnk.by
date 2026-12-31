@@ -59,7 +59,7 @@ slot shows 🎁 on the meter, in the limits grids and in the referral terms ("�
 paying friend") without new code paths.
 
 When an organization has bonus host slots it hasn't used, the alert job raises **`health.bonus_slot`**
-(info, admins): "You earned a monitored host 🎁 — choose which site to monitor", linking to
+(info, members — any member may take a slot): "You earned a monitored host 🎁 — choose which site to monitor", linking to
 `/monitoring`, where the admin picks a host from the list of hosts their links use. The alert resolves by
 itself once the slot is used (or the bonus ends).
 
@@ -87,7 +87,24 @@ included — and for links with a web target, not a landing page or router):
   redirected to the original target as usual).
 
 `GET/PUT /shorturls/{key}/health`. Removing a host from monitoring happens on the Monitored hosts page
-(it affects every link on that host).
+(it affects every link on that host): organization admins, or the member who added it.
+
+The **create form** shows the same facts in one line under the target as it is typed (`GET
+/monitoring/coverage?target=`, debounced): "✅ shop.example.com is monitored", "🎁 … monitored for free — on
+us", a "Monitor shop.example.com" checkbox when a slot is free (the slot is taken right after the link is
+created: a slot needs a link on the host), or the upgrade / invite nudge. On the Free plan the line is a quiet
+hint, not a nag.
+
+HTTP API (all in the selected organization, any member):
+
+| Route | |
+|---|---|
+| `GET /monitoring/hosts` | quota (`limit`, `plan`, `bonus`, `used`, `intervalMinutes`, `slotFree`) + hosts (slots, gifts, house, not monitored, stopped gifts) |
+| `POST /monitoring/hosts {host}` | take a slot (403 "monitored host quota of N reached for plan P" / "link monitoring is not available on plan P"; 400 without an active link on the host) |
+| `DELETE /monitoring/hosts/{host}` | give it back (admins, or who added it) |
+| `GET /monitoring/coverage?target=` | how a target's host is / would be monitored |
+| `GET /link-health` | monitored links with status (Links list badges, "Broken links" filter) |
+| `GET/PUT /shorturls/{key}/health` | a link's backups, unavailable-page switch, status and coverage; `monitor: true` takes a slot when not covered |
 
 ## Shared monitoring = a free gift
 
@@ -111,9 +128,9 @@ organization is closed or blocked, or its last link to the host is gone.
   checking it **on the house**, silently, at `health.house_interval_minutes` (60). Free riders notice
   nothing (they still see 🎁). It stays on the house while it stays popular.
 - Otherwise the checks stop and each organization that had it as a gift gets
-  **`health.monitoring_stopped`** (warning, admins): "Monitoring of shop.example.com stopped — keep it with
-  one of your slots", with a button to `/monitoring?host=…` (or the upgrade / invite nudge there when no
-  slot is free). The alert resolves when the organization takes a slot for it, monitoring comes back, or
+  **`health.monitoring_stopped`** (warning, members): "Monitoring of shop.example.com stopped — keep it with
+  one of your slots", linking to `/monitoring` (where the host shows "Free monitoring stopped" with a
+  Monitor button, or the upgrade / invite nudge when no slot is free). The alert resolves when the organization takes a slot for it, monitoring comes back, or
   after 30 days.
 
 ## What a check is
@@ -180,16 +197,17 @@ have no target to fail over). UTM passthrough applies to the backup like to the 
 | `link.down` / `link.recovered` events (data: link, host, cause, HTTP status, the backup in use) | notification subscriptions (webhook, Slack, Teams, Telegram, Discord), filterable by CEL like the other events; published by the checker on each confirmed state change of a monitored link |
 | `link.target_down` (problem, members, per link) | inbox + `system.alert`; resolves (= recovered) when the link is up again |
 | `link.target_unverifiable` (warning, members, per link) | inbox + `system.alert` |
-| `health.bonus_slot` (info, admins) | inbox: choose a host for the earned slot |
-| `health.monitoring_stopped` (warning, admins, per host) | inbox: a gift ended |
+| `health.bonus_slot` (info, members) | inbox: choose a host for the earned slot |
+| `health.monitoring_stopped` (warning, members, per host) | inbox: a gift ended |
 
 The checker touches the organizations whose links changed state (`orgchange.Changed`), so the inbox follows
 within seconds on the standalone server; otherwise the 15-minute alert run picks them up.
 
 ## UI
 
-- **Links list**: a status badge next to monitored links (✓ monitored, ⚠ can't verify, ✗ down with the
-  cause, ↪ "using backup") and a **Broken links** filter. One request: `GET /link-health` (the organization's
+- **Links list**: a status badge next to monitored links (🩺 monitored and fine, ⚠️ can't verify, 🛑 down;
+  the tooltip says the cause, whether visitors get a backup / the unavailable page, and 🎁 for free
+  monitoring) and a **Broken links** status filter (down + can't verify). One request: `GET /link-health` (the organization's
   monitored links and their status).
 - **Link details** (link editor): health status, cause, last check and HTTP status, coverage (own / 🎁 gift).
 - **Monitored hosts** (`/monitoring`, sidebar): the meter (used / quota, 🎁 bonus), the check interval, the
@@ -242,7 +260,11 @@ checks cost goroutines (a few KB each), not threads; no async library is needed.
 - **Reconcile** (every `HEALTH_RECONCILE_INTERVAL`, 5 min, and a few seconds after a user changed slots, a
   link's backups, or a monitored link): under a Postgres advisory lock (one node at a time; the others skip)
   it validates slots against quotas, computes host intervals, coverage, gifts and the house rule, rebuilds
-  `health_link`, adds/removes url targets, and recomputes failover for every monitored link.
+  `health_link`, adds/removes url targets, and recomputes failover for every monitored link. Touches are
+  debounced (2 s) and at most one per 10 s; every change to an organization's data (`orgchange`) touches it.
+- **The host check** requests the root of the origin of one of the host's links (an `https` one when there
+  is), port included: `https://shop.example.com/`, `http://intranet.example:8080/`. Any answer below 500
+  means the site is up (a 404 on `/` is fine); the pages themselves are the url checks.
 
 **SSRF.** Every request (and every redirect hop) dials through `netguard`: the host is resolved by the
 checker, and loopback, private, link-local (cloud metadata), CGNAT, multicast and reserved addresses are
@@ -270,8 +292,9 @@ Env vars (standalone server, `server/.env.example`):
 Platform settings (System settings): `health.share_min_orgs` (3), `health.house_min_orgs` (5),
 `health.house_interval_minutes` (60), `health.url_interval_factor` (4), `health.url_cap_per_host` (20).
 
-**AWS**: `aws/health/check` — a scheduled lambda (EventBridge `rate(1 minute)`) that runs one reconcile when
-due and checker rounds until shortly before its deadline. Added to the deploy matrix like the preview
+**AWS**: `aws/health/check` — a scheduled lambda (EventBridge `rate(1 minute)`) that runs a reconcile (skipped
+when another invocation holds the advisory lock) and checker rounds until nothing is due or shortly before its
+deadline; `HEALTH_*` tune it like the server (`HEALTH_CHECKS` doesn't apply: the schedule is the switch). Added to the deploy matrix like the preview
 refresh lambda; the EventBridge rule and IAM role are created by the deploy workflow the same way.
 
 ## Audit
@@ -288,6 +311,9 @@ unavailable page) — in the organization's audit log. State changes made by the
 - Very large scale: batching url checks per host into one connection, sharding the reconciler, moving
   `health_link` maintenance to triggers.
 - Checking links behind a router or a landing page (their targets are many or none).
+- The reconcile is platform-wide (cheap now: a handful of set-based statements); at a large scale it should
+  reconcile only the touched organizations' hosts.
+- Per-link check history on the link details (only the current state, last status and last check show).
 
 ## Open questions
 
@@ -302,3 +328,6 @@ unavailable page) — in the organization's audit log. State changes made by the
    wall we know about?
 6. Hosts are compared without the port and without folding `www.`; should `www.example.com` and
    `example.com` be one host for the quota?
+7. Who may take and give back slots: now any member takes one (within the quota) and admins or the member who
+   added it give it back; the bonus-slot and monitoring-stopped inbox items go to members accordingly. Should
+   taking a slot be admin-only?

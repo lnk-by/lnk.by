@@ -287,6 +287,8 @@ the set was frozen (migration 0021):
 | `storage_mb` | int | org | every upload: the total stored size of the organization's uploads, MB (413 when full; -1 = unlimited). Free 100, Starter 1024, Pro 10240, Enterprise -1 (migration 0049, docs/UPLOADS.md) |
 | `assistant_questions_monthly` | int | org | `POST /assistant/ask`: AI assistant questions per calendar month (UTC), counted in `assistant_usage`; 0 = not available, -1 = unlimited. Free 0, Starter 0, Pro 200, Enterprise 2000; composable 0/200/1000/2000/unlimited; Referral bonus +50 per 10 paying friends (migration 0064, docs/HELP_ASSISTANT.md) |
 | `conversions_monthly` | int | org | `POST /track/*`: conversions (leads, sales, refunds) per calendar month (UTC), counted in `conversion_usage`; 0 = conversion tracking not available (also gates turning it on, publishable keys and the report), -1 = unlimited. Placeholders: Free 0, Starter 1000, Pro 25000, Enterprise -1; composable 0/1000/10000/100000/unlimited (migration 0068, docs/CONVERSIONS.md) |
+| `max_monitored_hosts` | int | org | `POST /monitoring/hosts`: hosts whose links are health-checked, with failover to backups (docs/LINK_HEALTH.md); 0 = none, -1 = unlimited. Free 0, Starter 3, Pro 10, Enterprise 50; composable 0/10/25/50; Referral bonus +1 per active paying friend, ceiling 10 (migration 0069) |
+| `health_check_minutes` | int | org | how often a monitored host is checked, minutes (lower = more; URLs every 4×); default 60. Free 60, Starter 15, Pro 5, Enterprise 1; composable 60/15/5/1 (feature kind `minutes`, migration 0069) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,
 Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pricing is settled.

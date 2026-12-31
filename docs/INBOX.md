@@ -107,6 +107,10 @@ one key.
 | `billing.cancel_at_end` | warning | admins | — | the subscription is set to end at the period end, within 7 days | `/plan` |
 | `billing.term_ending` | info | admins | — | a fixed-term subscription's last paid period ends within 7 days | `/plan` |
 | `preview.failing` | info | members | — | link previews that failed to refresh 3 times in a row (one item per organization) | `/?focus=<key>` for one link, else `/` |
+| `link.target_down` | problem | members | link | a monitored link's target is down (cause, and whether visitors get a backup or the unavailable page; docs/LINK_HEALTH.md) | `/?focus=<key>` |
+| `link.target_unverifiable` | warning | members | link | a monitored link's site refuses automated checks (401/403/429 after a browser-like retry) | `/?focus=<key>` |
+| `health.bonus_slot` | info | members | — | the organization has referral bonus monitoring slots it hasn't used | `/monitoring` |
+| `health.monitoring_stopped` | warning | members | host | free (shared) monitoring of a host ended; keep it with a slot (resolves when monitored again, or after 30 days) | `/monitoring` |
 
 Usage meters are the ones of `GET /organizations/:id/usage` (docs/USAGE.md); unlimited meters never alert.
 Only active organizations are checked.
