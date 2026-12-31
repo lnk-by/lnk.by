@@ -92,7 +92,12 @@ func run(server, ui, dir string, port int) error {
 		// pass it), so a test can click "from" a city; a click without them is UNKNOWN.
 		"GEOIP_DB="+filepath.Join(os.TempDir(), "e2e-no-geoip", "none.mmdb"), "GEOIP_RELOAD=off", "GEO_CITY=on",
 		"GEO_COUNTRY_HEADER="+EdgeCountryHeader, "GEO_REGION_HEADER="+EdgeRegionHeader, "GEO_CITY_HEADER="+EdgeCityHeader,
-		"HEALTH_CHECKS=off",
+		// link health (web/e2e/link-health.spec.ts): fast rounds and one failure to go down, and internal
+		// targets allowed, so the checker can check this very server (a link to a missing page on it) and
+		// never the internet. Only organizations with monitoring slots are checked.
+		"URL_INTERNAL_TARGETS=on", "HEALTH_CHECKS=on", "HEALTH_TICK=1s", "HEALTH_RECONCILE_INTERVAL=2s",
+		"HEALTH_HOST_SPACING=0s", "HEALTH_TIMEOUT=5s", "HEALTH_FAIL_THRESHOLD=1", "HEALTH_RECOVER_THRESHOLD=1",
+		"HEALTH_RETRY_SECONDS=1",
 		"GIN_MODE=release",
 	)
 	if err := cmd.Start(); err != nil {
