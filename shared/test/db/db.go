@@ -33,9 +33,9 @@ func schemaPath(name string) string {
 	return filepath.Join(filepath.Dir(thisFile), "..", "..", "db", name)
 }
 
-// freePort asks the OS for an available TCP port. There is a small race between
-// closing the listener and embedded Postgres binding the port, but it is good
-// enough for tests and lets packages run in parallel without a shared fixed port.
+// freePort asks the OS for an available TCP port, so packages can run in parallel (go test ./...)
+// without a shared fixed port. Another process can take the port between closing the listener and
+// embedded Postgres binding it: startOnFreePort retries on a new port when that happens.
 func freePort() int {
 	l, err := net.Listen("tcp", "localhost:0")
 	if err != nil {
@@ -55,36 +55,12 @@ func Start(ctx context.Context) func() {
 // StartWithURL is Start that also returns the database URL, for a process other than this one
 // (the browser tests' server, shared/test/e2eserver) to connect to.
 func StartWithURL(ctx context.Context) (string, func()) {
-	tempDir, err := os.MkdirTemp("", "pgdata-*")
-	if err != nil {
-		panicErr("failed to create temp dir", err)
-	}
-
-	// Pick a free port so multiple test packages can run concurrently (go test ./...)
-	// without colliding on a shared fixed port.
-	port := freePort()
-
-	// Start embedded Postgres
-	postgres := embeddedpostgres.NewDatabase(
-		embeddedpostgres.DefaultConfig().
-			// Pin a currently-published Postgres binary. The library's built-in default (16.4.0)
-			// is no longer fetchable from the upstream binary repository, so a cold CI runner
-			// can't download it — it only passes locally off a warm cache. 16.9.0 is the current
-			// 16.x the newer library ships as V16.
-			Version(embeddedpostgres.PostgresVersion(pgVersion)).
-			Username("test").
-			Password("test").
-			RuntimePath(tempDir).
-			Port(uint32(port)),
-	)
-
-	if err := startPostgres(postgres); err != nil {
-		panicErr("failed to start embedded Postgres", err)
-	}
+	tempDir, port, postgres := startOnFreePort()
 
 	dbUrl := fmt.Sprintf("postgres://test:test@localhost:%d/postgres?sslmode=disable", port)
 
 	// Connect using pgx
+	var err error
 	conn, err = pgx.Connect(ctx, dbUrl)
 	if err != nil {
 		if stopErr := postgres.Stop(); stopErr != nil {
@@ -115,6 +91,49 @@ func StartWithURL(ctx context.Context) (string, func()) {
 		_ = postgres.Stop()
 		_ = os.RemoveAll(tempDir)
 	}
+}
+
+// startAttempts bounds how many ports startOnFreePort tries before giving up.
+const startAttempts = 5
+
+// startOnFreePort starts embedded Postgres in a new temp dir on a free port, and returns the dir, the
+// port and the running database. When the port was taken before Postgres could bind it, it tries
+// again in a fresh dir on another port.
+func startOnFreePort() (string, int, *embeddedpostgres.EmbeddedPostgres) {
+	var err error
+	for attempt := 1; attempt <= startAttempts; attempt++ {
+		tempDir, mkErr := os.MkdirTemp("", "pgdata-*")
+		if mkErr != nil {
+			panicErr("failed to create temp dir", mkErr)
+		}
+		port := freePort()
+		postgres := embeddedpostgres.NewDatabase(
+			embeddedpostgres.DefaultConfig().
+				// Pin a currently-published Postgres binary. The library's built-in default (16.4.0)
+				// is no longer fetchable from the upstream binary repository, so a cold CI runner
+				// can't download it — it only passes locally off a warm cache. 16.9.0 is the current
+				// 16.x the newer library ships as V16.
+				Version(embeddedpostgres.PostgresVersion(pgVersion)).
+				Username("test").
+				Password("test").
+				RuntimePath(tempDir).
+				Port(uint32(port)),
+		)
+		if err = startPostgres(postgres); err == nil {
+			return tempDir, port, postgres
+		}
+		_ = os.RemoveAll(tempDir)
+		if !portTaken(err) {
+			break
+		}
+	}
+	panicErr("failed to start embedded Postgres", err)
+	return "", 0, nil
+}
+
+// portTaken reports whether Postgres failed to start because its port was already in use.
+func portTaken(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "Address already in use")
 }
 
 // pgVersion is the pinned Postgres binary (see Start).
