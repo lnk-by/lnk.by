@@ -76,16 +76,24 @@ type ShortURL struct {
 	// unchanged.
 	PasswordRemember SecondsRef `json:"passwordRememberSeconds"`
 	custom           bool
+	// failover is what the redirect does while the monitored target is down (docs/LINK_HEALTH.md): nil = the
+	// normal redirect, "" = the "temporarily unavailable" page, otherwise the backup URL. Read-only: maintained
+	// by the link health checker, read by the redirect's one lookup.
+	failover *string
 	service.Timestamps
 }
 
 func (u *ShortURL) FieldsPtrs() []any {
-	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.ConversionTracking, &u.tracksConversions, &u.HasPassword, &u.PasswordPageID.ID, &u.PasswordRemember.Secs, &u.CreatedAt, &u.UpdatedAt}
+	return []any{&u.Key, &u.custom, &u.Target, &u.ValidFrom, &u.ValidUntil, &u.CampaignID, &u.OrganizationID, &u.CustomerID, &u.Status, &u.TotalLimit, &u.DailyLimit, &u.HourlyLimit, &u.LandingPageID, &u.RouterID, &u.UTMPassthrough, &u.forwardParams, &u.ConversionTracking, &u.tracksConversions, &u.HasPassword, &u.PasswordPageID.ID, &u.PasswordRemember.Secs, &u.failover, &u.CreatedAt, &u.UpdatedAt}
 }
 
 func (u *ShortURL) FieldsVals() []any {
 	return []any{u.Key, u.custom, u.Target, u.ValidFrom, u.ValidUntil, u.CampaignID, u.OrganizationID, u.CustomerID, u.Status, u.TotalLimit, u.DailyLimit, u.HourlyLimit, u.LandingPageID, string(u.UTMPassthrough), u.passwordHash, u.PasswordPageID.param(), u.PasswordRemember.param(), string(u.ConversionTracking)}
 }
+
+// Failover is what the redirect does instead of going to the target while it is down (docs/LINK_HEALTH.md):
+// nil = nothing (the normal redirect), "" = show the "temporarily unavailable" page, otherwise the backup URL.
+func (u *ShortURL) Failover() *string { return u.failover }
 
 // SetOwner stamps the server-side owner (active org + creating user) on create,
 // overriding any client-supplied values. customer_id is created_by metadata only.
@@ -322,7 +330,7 @@ var (
 	// page (PageRef.param: NULL / '' = none), $17 = the unlock duration (SecondsRef.param: NULL / '' =
 	// the default), $18 = conversion_tracking (convCreate).
 	CreateSQL   = service.CreateSQL[*ShortURL]("INSERT INTO shorturl (key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, utm_passthrough, password_hash, password_page_id, password_remember_seconds, conversion_tracking) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, " + utmCreate + ", NULLIF($15::text, ''), NULLIF($16::text, '')::uuid, NULLIF($17::text, '')::int, " + convCreate + ")" + service.ReturningTimestamps)
-	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", " + fmt.Sprintf(convColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
+	RetrieveSQL = service.RetrieveSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", " + fmt.Sprintf(convColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, failover, created_at, updated_at FROM shorturl WHERE key = $1 AND status='active' AND ($2::uuid IS NULL OR organization_id = $2)")
 	// The limits come back as what is left: the limit minus the human clicks counted in click_event (bots
 	// never use up a limit, so a limit matches what Analytics shows; the lifetime total adds the clicks of
 	// dropped months' human clicks, archived_clicks - archived_bot_clicks: see docs/CLICK_EVENTS.md). Days and hours are
@@ -349,6 +357,7 @@ var (
 			u.password_hash IS NOT NULL,
 			u.password_page_id,
 			u.password_remember_seconds,
+			u.failover,
 			u.created_at, u.updated_at
 		FROM shorturl u
 		WHERE u.key = $1 AND u.status='active' AND now() BETWEEN u.valid_from AND u.valid_until`)
@@ -368,7 +377,7 @@ var (
 	// $2 = org scope (organization_id); $3 = owner scope (customer_id) — nil for an org admin,
 	// so only the creator or an admin can delete.
 	DeleteSQL service.DeleteSQL[*ShortURL] = "DELETE FROM shorturl WHERE key = $1 AND ($2::uuid IS NULL OR organization_id = $2) AND ($3::uuid IS NULL OR customer_id = $3)"
-	ListSQL                                = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", " + fmt.Sprintf(convColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
+	ListSQL                                = service.ListSQL[*ShortURL]("SELECT key, is_custom, target, valid_from, valid_until, campaign_id, organization_id, customer_id, status, total_limit, daily_limit, hourly_limit, landing_page_id, router_id, " + fmt.Sprintf(utmColumns, "shorturl") + ", " + fmt.Sprintf(convColumns, "shorturl") + ", password_hash IS NOT NULL, password_page_id, password_remember_seconds, failover, created_at, updated_at FROM shorturl WHERE status='active' AND ($1::uuid IS NULL OR organization_id = $1) OFFSET $2 LIMIT $3")
 )
 
 // CountForOrg returns the number of active short URLs owned by an organization.

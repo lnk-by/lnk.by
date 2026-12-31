@@ -1643,6 +1643,9 @@ CREATE TABLE IF NOT EXISTS health_link (
 	organization_id UUID        NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
 	host            TEXT        NOT NULL,
 	coverage        VARCHAR(5)  NOT NULL CHECK (coverage IN ('own', 'gift', 'house')),
+	status          VARCHAR(12) NOT NULL DEFAULT 'unknown' CHECK (status IN ('unknown', 'up', 'down', 'unverifiable')),
+	cause           VARCHAR(12) NOT NULL DEFAULT '',        -- why it is down / unverifiable
+	changed_at      TIMESTAMPTZ,                            -- the last status change
 	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_health_link_org ON health_link (organization_id);

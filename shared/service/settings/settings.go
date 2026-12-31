@@ -81,6 +81,13 @@ const (
 
 	// Usage meters (docs/USAGE.md): from what share of a limit the meters show Upgrade / Invite a friend.
 	KeyUsageNudgeThreshold = "usage.nudge_threshold_pct"
+
+	// Link health monitoring (docs/LINK_HEALTH.md).
+	KeyHealthShareMinOrgs  = "health.share_min_orgs"
+	KeyHealthHouseMinOrgs  = "health.house_min_orgs"
+	KeyHealthHouseInterval = "health.house_interval_minutes"
+	KeyHealthURLFactor     = "health.url_interval_factor"
+	KeyHealthURLCap        = "health.url_cap_per_host"
 )
 
 // Def describes a known setting.
@@ -123,6 +130,11 @@ var Catalog = []Def{
 	{Key: KeyReferralExtraFreeMail, Label: "Referral: extra free-mail domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list of public mail providers (same domain as the referrer is not a colleague there)."},
 	{Key: KeyUsageNudgeThreshold, Label: "Usage meters: show Upgrade / Invite a friend from, % used", Kind: KindPercent, Default: "0", Help: "Every usage meter (\"2 of 5 campaigns\") shows the Upgrade and Invite-a-friend buttons once this share of the limit is used. 0 = always; 80 = only when nearly full. A full limit always shows them."},
 	{Key: KeyProviderRules, Label: "Payment provider rules", Kind: KindJSON, Optional: true, Hidden: true, Default: "", Help: "Billing country → payment providers, edited in System settings → Payment providers."},
+	{Key: KeyHealthShareMinOrgs, Label: "Link health: organizations on a host for free shared monitoring", Kind: KindInt, Default: "3", Help: "When at least this many organizations link to a host that another organization monitors, their links on it are monitored for free (a gift, without a slot). Below it nothing is shared, so no one learns who else links there."},
+	{Key: KeyHealthHouseMinOrgs, Label: "Link health: organizations on a host to keep monitoring it on the house", Kind: KindInt, Default: "5", Help: "When the last organization monitoring a host stops, a host this many organizations link to keeps being checked at our cost; a less popular one stops and its free riders are told."},
+	{Key: KeyHealthHouseInterval, Label: "Link health: check interval on the house, minutes", Kind: KindInt, Default: "60", Help: "How often a host kept on the house is checked."},
+	{Key: KeyHealthURLFactor, Label: "Link health: URL checks every N × the host interval", Kind: KindInt, Default: "4", Help: "Individual link targets (to catch one page going 404) are checked this many times less often than their host."},
+	{Key: KeyHealthURLCap, Label: "Link health: URL checks per host per round", Kind: KindInt, Default: "20", Help: "At most this many URLs of one host are checked in one checker round; the rest wait for the next, so a host with many links isn't hammered."},
 	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
 }
 

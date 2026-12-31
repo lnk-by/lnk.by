@@ -1,0 +1,18 @@
+{
+  "data": {
+    "host": "example.com",
+    "httpStatus": 200,
+    "link": {
+      "key": "spring",
+      "shortUrl": "https://lnk.by/spring",
+      "target": "https://example.com/sale?season=summer"
+    },
+    "status": "up"
+  },
+  "id": "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/shorturls/spring",
+  "specVersion": "1.0",
+  "time": "2026-12-20T16:45:00Z",
+  "type": "link.recovered"
+}

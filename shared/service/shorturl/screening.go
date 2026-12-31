@@ -239,6 +239,18 @@ func plausibleTLD(tld string) bool {
 	return n >= 2
 }
 
+// MonitorableHost reports whether host may be health-checked (docs/LINK_HEALTH.md): a public web host, or an
+// internal one when the platform allows internal link targets (url.internal_targets).
+func MonitorableHost(ctx context.Context, host string) bool {
+	switch hostKind(host) {
+	case targetWeb:
+		return true
+	case targetInternal:
+		return settings.Bool(ctx, settings.KeyURLInternalTargets)
+	}
+	return false
+}
+
 // ScreenTarget is the create-time target screening for a link update that changes its target.
 func ScreenTarget(ctx context.Context, target string, orgID, userID *uuid.UUID) error {
 	return screenTargetWith(ctx, target, orgID, userID, autoModerate)

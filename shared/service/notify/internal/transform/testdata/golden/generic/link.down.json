@@ -1,0 +1,20 @@
+{
+  "data": {
+    "backup": "https://backup.example.net/sale",
+    "cause": "failing",
+    "host": "example.com",
+    "httpStatus": 503,
+    "link": {
+      "key": "spring",
+      "shortUrl": "https://lnk.by/spring",
+      "target": "https://example.com/sale?season=summer"
+    },
+    "status": "down"
+  },
+  "id": "6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d",
+  "orgId": "0193d6a4-1b2c-7d3e-8f40-5a6b7c8d9e0f",
+  "source": "/shorturls/spring",
+  "specVersion": "1.0",
+  "time": "2026-12-20T16:20:00Z",
+  "type": "link.down"
+}

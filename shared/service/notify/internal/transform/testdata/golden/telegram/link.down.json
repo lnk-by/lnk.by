@@ -1,0 +1,6 @@
+{
+  "chat_id": "-1001234567890",
+  "disable_web_page_preview": true,
+  "parse_mode": "HTML",
+  "text": "🛑 <b>Link https://lnk.by/spring is down: site failing</b>\n<b>Target</b>: https://example.com/sale?season=summer\n<b>HTTP status</b>: 503\n<b>Visitors go to</b>: https://backup.example.net/sale\n<a href=\"https://lnk.by/spring\">https://lnk.by/spring</a>"
+}

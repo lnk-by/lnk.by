@@ -4,6 +4,7 @@ package netguard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -58,6 +59,43 @@ var (
 	}
 )
 
+// ErrBlocked is the error of a dial the guard refused (its message names the address).
+var ErrBlocked = errors.New("blocked non-public address")
+
+// Resolver looks up a host's addresses (net.DefaultResolver.LookupIP in production; tests inject a fake).
+type Resolver func(ctx context.Context, network, host string) ([]net.IP, error)
+
+// GuardedDial returns a DialContext that resolves the host itself and dials only when allow accepts every
+// address the name resolves to (IsPublicIP when allow is nil), so a DNS name can't point a request at a
+// private address. lookup nil = net.DefaultResolver.
+func GuardedDial(d *net.Dialer, lookup Resolver, allow func(net.IP) bool) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	if allow == nil {
+		allow = IsPublicIP
+	}
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupIP
+	}
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, err
+		}
+		ips, err := lookup(ctx, "ip", host)
+		if err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("no address for %s", host)
+		}
+		for _, ip := range ips {
+			if !allow(ip) {
+				return nil, fmt.Errorf("%w %s", ErrBlocked, ip)
+			}
+		}
+		return d.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
+	}
+}
+
 // Client returns an HTTP client that dials only public IPs: it resolves the host itself, so a DNS name
 // can't point at a private address, and every redirect hop dials through the same check. At most 3
 // redirects, http/https only. timeout bounds the whole request.
@@ -75,26 +113,8 @@ func Client(timeout time.Duration) *http.Client {
 			return nil
 		},
 		Transport: &http.Transport{
-			Proxy: nil, // never through an environment proxy: the guard must see the real destination
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				host, port, err := net.SplitHostPort(addr)
-				if err != nil {
-					return nil, err
-				}
-				ips, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
-				if err != nil {
-					return nil, err
-				}
-				if len(ips) == 0 {
-					return nil, fmt.Errorf("no address for %s", host)
-				}
-				for _, ip := range ips {
-					if !IsPublicIP(ip) {
-						return nil, fmt.Errorf("blocked non-public address %s", ip)
-					}
-				}
-				return d.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
-			},
+			Proxy:                 nil, // never through an environment proxy: the guard must see the real destination
+			DialContext:           GuardedDial(d, nil, IsPublicIP),
 			MaxIdleConnsPerHost:   4,
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   5 * time.Second,
