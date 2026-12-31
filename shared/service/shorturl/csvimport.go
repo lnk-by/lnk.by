@@ -32,7 +32,7 @@ var columnAliases = map[string]string{
 	"validfrom": "validFrom", "start": "validFrom", "starts": "validFrom", "from": "validFrom",
 	"validuntil": "validUntil", "end": "validUntil", "expires": "validUntil", "expiry": "validUntil", "until": "validUntil",
 	"totallimit": "totalLimit", "limit": "totalLimit", "clicklimit": "totalLimit",
-	"dailylimit": "dailyLimit",
+	"dailylimit":  "dailyLimit",
 	"hourlylimit": "hourlyLimit",
 }
 
