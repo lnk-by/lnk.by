@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { SummaryParams } from "../api/types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -189,6 +189,11 @@ describe("StatsDashboard: controls", { timeout: 30_000 }, () => {
   beforeEach(() => { rich = true; });
 
   it("period, comparison and time zone ask the server again", async () => {
+    // Switching to UTC only changes the request when the local zone is not UTC: CI runners are in UTC.
+    const resolved = Intl.DateTimeFormat.prototype.resolvedOptions;
+    const zone = vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions")
+      .mockImplementation(function (this: Intl.DateTimeFormat) { return { ...resolved.call(this), timeZone: "Asia/Jerusalem" }; });
+    onTestFinished(() => zone.mockRestore());
     await render();
     const calls = () => statsSummary.mock.calls.length;
     let n = calls();
