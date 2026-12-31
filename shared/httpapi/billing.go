@@ -5,9 +5,11 @@ package httpapi
 // and billing settings. The org is the active one (X-Org-Id).
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -90,6 +92,39 @@ func registerBillingRoutes(router *gin.Engine) {
 	})
 	// Provider events: no auth; the provider's signature is checked by ParseWebhook.
 	router.POST("/billing/webhook/:provider", billingWebhook)
+	// The providers offered for a billing country (the checkout dialog), and a provider's public browser
+	// settings (Paddle's checkout page).
+	router.GET("/billing/payment-options", func(c *gin.Context) {
+		if !requireActiveOrg(c) {
+			return
+		}
+		if org, ok := billingOrg(c); ok {
+			billingPaymentOptions(c, org)
+		}
+	})
+	// open: Paddle's emails link to its checkout page (payment method updates) without a lnk.by session,
+	// and the settings are public by design
+	router.GET("/billing/providers/:provider/client-config", billingClientConfig)
+	// Superadmin: the geo rules (billing country → providers) and every provider's status.
+	router.GET("/billing/provider-rules", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			respond(c, http.StatusOK, providerRulesView(c), nil)
+		}
+	})
+	router.PUT("/billing/provider-rules", func(c *gin.Context) {
+		if requireSuperadmin(c) {
+			var body payment.Rules
+			if err := c.ShouldBindJSON(&body); err != nil {
+				respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: rules and default are required", service.ErrValidation))
+				return
+			}
+			if _, err := billing.SetProviderRules(c.Request.Context(), body, principalOf(c).ID); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+			respond(c, http.StatusOK, providerRulesView(c), nil)
+		}
+	})
 
 	// --- the fake provider's checkout page (development) ---
 	router.GET("/billing/fake/checkouts/:id", func(c *gin.Context) {
@@ -139,8 +174,12 @@ func registerBillingRoutes(router *gin.Engine) {
 	router.GET("/admin/organizations/:id/subscription", func(c *gin.Context) {
 		if orgID, ok := parseUUIDParam(c, "id"); ok && requireSuperadmin(c) {
 			sub, err := billing.AdminGetSubscription(c.Request.Context(), orgID)
-			out := gin.H{"subscription": sub, "provider": activeProviderInfo()}
-			if p := activeProviderInfo(); p != nil && p.Test {
+			prov := activeProviderInfo()
+			if sub != nil {
+				prov = providerInfoOf(sub.Provider)
+			}
+			out := gin.H{"subscription": sub, "provider": prov}
+			if p := prov; p != nil && p.Test {
 				if on, derr := payment.FakeDeclines(c.Request.Context(), orgID); derr == nil {
 					out["fakeDeclines"] = on
 				}
@@ -257,16 +296,84 @@ func requireTestProvider(c *gin.Context) bool {
 }
 
 type providerInfo struct {
-	Name string `json:"name"`
-	Test bool   `json:"test"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName"`
+	Test        bool   `json:"test"`
 }
 
+// activeProviderInfo describes the default provider (the catalog's "Test payments" badge).
 func activeProviderInfo() *providerInfo {
 	p, err := billing.ActiveProvider()
 	if err != nil {
 		return nil
 	}
-	return &providerInfo{Name: p.Name(), Test: p.Test()}
+	return &providerInfo{Name: p.Name(), DisplayName: payment.InfoOf(p.Name()).DisplayName, Test: p.Test()}
+}
+
+// providerInfoOf describes a subscription's provider (nil when it is no longer configured).
+func providerInfoOf(name string) *providerInfo {
+	reg, err := billing.Registry()
+	if err != nil {
+		return nil
+	}
+	p, ok := reg.Get(name)
+	if !ok {
+		return nil
+	}
+	return &providerInfo{Name: p.Name(), DisplayName: payment.InfoOf(p.Name()).DisplayName, Test: p.Test()}
+}
+
+// billingPaymentOptions: the billing country to pre-fill (the query's, else the request's geo country,
+// else the organization's expected country, else the browser's language) and the providers offered for it.
+func billingPaymentOptions(c *gin.Context, org uuid.UUID) {
+	ctx := c.Request.Context()
+	country, ok := payment.NormalizeCountry(c.Query("country"))
+	if !ok {
+		country = ""
+		for _, cand := range []string{
+			stats.ResolveCountry(ctx, c.GetHeader(edgeCountryHeader()), c.ClientIP(), nil),
+			organization.ExpectedCountry(ctx, org),
+			languageCountry(c.GetHeader("Accept-Language")),
+		} {
+			if cc, ok := payment.NormalizeCountry(cand); ok {
+				country = cc
+				break
+			}
+		}
+	}
+	opts := []billing.PaymentOption{}
+	if country != "" {
+		var err error
+		if opts, err = billing.PaymentOptions(ctx, country); err != nil {
+			respond(c, http.StatusOK, nil, err)
+			return
+		}
+	}
+	respond(c, http.StatusOK, gin.H{"country": country, "options": opts}, nil)
+}
+
+// billingClientConfig: a provider's public browser settings (never a secret), for its checkout page.
+func billingClientConfig(c *gin.Context) {
+	reg, err := billing.Registry()
+	if err != nil {
+		respond(c, http.StatusOK, nil, err)
+		return
+	}
+	p, ok := reg.Get(c.Param("provider"))
+	cc, has := p.(payment.ClientConfigurer)
+	if !ok || !has {
+		abort(c, http.StatusNotFound, "this payment provider has no browser settings")
+		return
+	}
+	respond(c, http.StatusOK, cc.ClientConfig(), nil)
+}
+
+// providerRulesView is the System settings view of the geo rules: the rules, every known provider with
+// whether it is configured, and whether billing is live.
+func providerRulesView(c *gin.Context) gin.H {
+	r := billing.ProviderRules(c.Request.Context())
+	reg, _ := billing.Registry()
+	return gin.H{"rules": r.Rules, "default": r.Default, "providers": reg.Statuses(), "live": payment.Live()}
 }
 
 // billingCatalog: the plans the caller sees (for everyone, plus the active org's own and current ones)
@@ -320,6 +427,9 @@ type planChoice struct {
 	// Quote only: an unsaved composition (feature → option value) instead of a plan, and its name.
 	Choices map[string]string `json:"choices"`
 	Name    string            `json:"name"`
+	// Checkout of a first paid plan: the billing country and the provider chosen among those offered.
+	BillingCountry string `json:"billingCountry"`
+	Provider       string `json:"provider"`
 }
 
 func bindPlanChoice(c *gin.Context) (planChoice, bool) {
@@ -391,7 +501,8 @@ func billingCheckout(c *gin.Context, org uuid.UUID) {
 		OrgID: org, Plan: *body.Plan, Currency: body.Currency, Period: body.Period,
 		Email: principalOf(c).Email, Country: organization.ExpectedCountry(ctx, org),
 		SuccessURL: base + "/plan?checkout=success", CancelURL: base + "/plan?checkout=cancel",
-		By: principalOf(c).ID,
+		By: principalOf(c).ID, BillingCountry: body.BillingCountry, Provider: strings.ToLower(strings.TrimSpace(body.Provider)),
+		AppBaseURL: base, APIBaseURL: apiBaseURL(c), Language: requestLanguage(c),
 	}, time.Now())
 	if errors.Is(err, billing.ErrPaymentFailed) {
 		abort(c, http.StatusPaymentRequired, err.Error())
@@ -399,6 +510,33 @@ func billingCheckout(c *gin.Context, org uuid.UUID) {
 	}
 	respond(c, http.StatusOK, res, err)
 }
+
+// apiBaseURL is the API's public origin, for provider webhooks: API_BASE_URL, else the origin this request
+// reached (the API itself).
+func apiBaseURL(c *gin.Context) string {
+	if b := strings.TrimRight(os.Getenv("API_BASE_URL"), "/"); b != "" {
+		return b
+	}
+	scheme := "https"
+	if c.Request.TLS == nil && c.GetHeader("X-Forwarded-Proto") == "" {
+		scheme = "http"
+	}
+	return scheme + "://" + c.Request.Host
+}
+
+// requestLanguage is the primary language of the request's Accept-Language ("he-IL,he;q=0.9" → "he").
+func requestLanguage(c *gin.Context) string {
+	tag := strings.TrimSpace(strings.SplitN(strings.SplitN(c.GetHeader("Accept-Language"), ",", 2)[0], ";", 2)[0])
+	lang := strings.ToLower(strings.SplitN(strings.ReplaceAll(tag, "_", "-"), "-", 2)[0])
+	if len(lang) < 2 || len(lang) > 3 || lang == "*" {
+		return ""
+	}
+	return lang
+}
+
+// webhookTimeout bounds a webhook call: ParseWebhook may call the provider's API (with the request's
+// context) and is never run inside a database transaction; HandleEvent runs after it.
+const webhookTimeout = 25 * time.Second
 
 // billingSubscription: the org's subscription (admins: everything; members: the plan name and status).
 func billingSubscription(c *gin.Context, org uuid.UUID) {
@@ -414,7 +552,11 @@ func billingSubscription(c *gin.Context, org uuid.UUID) {
 		return
 	}
 	ac := authzOf(c)
-	out := gin.H{"plan": ent.Plan, "planName": ent.Name, "provider": activeProviderInfo()}
+	prov := activeProviderInfo()
+	if sub != nil {
+		prov = providerInfoOf(sub.Provider)
+	}
+	out := gin.H{"plan": ent.Plan, "planName": ent.Name, "provider": prov}
 	if sub != nil {
 		out["status"] = sub.Status
 	}
@@ -422,7 +564,7 @@ func billingSubscription(c *gin.Context, org uuid.UUID) {
 		out["subscription"] = sub
 	}
 	if ac.IsSuperadmin() {
-		if p := activeProviderInfo(); p != nil && p.Test {
+		if p := prov; p != nil && p.Test {
 			on, err := payment.FakeDeclines(ctx, org)
 			if err == nil {
 				out["fakeDeclines"] = on
@@ -432,17 +574,30 @@ func billingSubscription(c *gin.Context, org uuid.UUID) {
 	respond(c, http.StatusOK, out, nil)
 }
 
+// billingWebhook: one route per provider (/billing/webhook/:provider); the provider must be configured.
+// Answers: 200 for a handled or ignored (payment.ErrIgnored) event; 400 for a call that fails
+// verification (the provider should not retry it as is); 404 for an unknown provider or (from HandleEvent)
+// a payment not found yet — e.g. a renewal whose transaction is still committing — and 5xx for a
+// transient failure: on both the provider retries.
 func billingWebhook(c *gin.Context) {
-	p, err := billing.ActiveProvider()
+	reg, err := billing.Registry()
 	if err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	if !strings.EqualFold(c.Param("provider"), p.Name()) {
+	p, ok := reg.Get(c.Param("provider"))
+	if !ok {
 		abort(c, http.StatusNotFound, "unknown payment provider")
 		return
 	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), webhookTimeout)
+	defer cancel()
+	c.Request = c.Request.WithContext(ctx)
 	ev, err := p.ParseWebhook(c.Request)
+	if errors.Is(err, payment.ErrIgnored) {
+		respond(c, http.StatusOK, gin.H{"ok": true, "ignored": true}, nil)
+		return
+	}
 	if err != nil {
 		abort(c, http.StatusBadRequest, err.Error())
 		return
@@ -450,16 +605,16 @@ func billingWebhook(c *gin.Context) {
 	respond(c, http.StatusOK, gin.H{"ok": true}, billing.HandleEvent(c.Request.Context(), ev, time.Now()))
 }
 
-// fakePayment loads a payment for the fake checkout page: the fake provider must be active and the
+// fakePayment loads a payment for the fake checkout page: the fake provider must be configured and the
 // caller an admin of the payment's organization.
 func fakePayment(c *gin.Context) (*billing.Payment, bool) {
 	id, ok := parseUUIDParam(c, "id")
 	if !ok || !requireUser(c) {
 		return nil, false
 	}
-	prov, err := billing.ActiveProvider()
-	if err != nil || prov.Name() != payment.FakeName {
-		abort(c, http.StatusNotFound, "the fake payment provider is not active")
+	reg, err := billing.Registry()
+	if _, ok := reg.Get(payment.FakeName); err != nil || !ok {
+		abort(c, http.StatusNotFound, "the fake payment provider is not configured")
 		return nil, false
 	}
 	p, err := billing.GetPayment(c.Request.Context(), id)

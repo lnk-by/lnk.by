@@ -45,7 +45,15 @@ func TestSettingsStore(t *testing.T) {
 		// List reports the override source and every catalog key.
 		items, err := List(ctx)
 		require.NoError(t, err)
-		assert.Len(t, items, len(Catalog))
+		visible := 0
+		for _, d := range Catalog {
+			if !d.Hidden {
+				visible++
+			}
+		}
+		assert.Len(t, items, visible, "hidden settings (own screens) are not listed")
+		assert.True(t, IsHidden(KeyProviderRules))
+		require.Error(t, Set(ctx, KeyProviderRules, "{", uuid.Nil), "a JSON setting must be JSON")
 		bySource := map[string]string{}
 		for _, it := range items {
 			bySource[it.Key] = it.Source

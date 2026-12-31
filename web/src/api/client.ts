@@ -29,6 +29,10 @@ import type {
   Choices,
   BillingState,
   CheckoutResult,
+  PaymentChoice,
+  PaymentOptions,
+  ProviderRule,
+  ProviderRulesView,
   FeatureInfo,
   FeatureOption,
   Payment,
@@ -532,8 +536,21 @@ export const api = {
   // a plan as composer options (Customize)
   planCompositionOf: (plan: number) => request<PlanComposition>(`/billing/plans/${plan}/composition`, { orgScoped: true }),
 
-  billingCheckout: (plan: number, currency: string, period: BillingPeriod) =>
-    request<CheckoutResult>("/billing/checkout", { method: "POST", body: { plan, currency, period }, orgScoped: true }),
+  billingCheckout: (plan: number, currency: string, period: BillingPeriod, pay?: PaymentChoice) =>
+    request<CheckoutResult>("/billing/checkout", { method: "POST", body: { plan, currency, period, ...pay }, orgScoped: true }),
+
+  // the providers offered for a billing country ("" = pre-fill the country from geo / the org)
+  paymentOptions: (country?: string) =>
+    request<PaymentOptions>(`/billing/payment-options${country ? `?country=${encodeURIComponent(country)}` : ""}`, { orgScoped: true }),
+
+  // a provider's public browser settings (Paddle's checkout page)
+  providerClientConfig: (provider: string) => request<Record<string, string>>(`/billing/providers/${encodeURIComponent(provider)}/client-config`),
+
+  // superadmin: the geo rules choosing payment providers
+  providerRules: () => request<ProviderRulesView>("/billing/provider-rules"),
+
+  setProviderRules: (rules: ProviderRule[], defaults: string[]) =>
+    request<ProviderRulesView>("/billing/provider-rules", { method: "PUT", body: { rules, default: defaults } }),
 
   billingState: () => request<BillingState>("/billing/subscription", { orgScoped: true }),
 

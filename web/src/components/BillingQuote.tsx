@@ -1,6 +1,9 @@
 // The quote of a plan choice, line by line, the dialog that confirms it, and the currency / period
 // controls (the plans page and the composer).
-import type { BillingCatalog, BillingPeriod, BillingPreview, Quote } from "../api/types";
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+import type { BillingCatalog, BillingPeriod, BillingPreview, PaymentChoice, PaymentOption, Quote } from "../api/types";
+import { CountrySelect } from "./CountrySelect";
 import { useOverlayClose } from "../lib/useOverlayClose";
 import { fmtDate, t } from "../lib/i18n";
 import { formatMoney } from "../lib/money";
@@ -8,7 +11,7 @@ import { annualLabel, periodName } from "../lib/plans";
 
 export function TestBadge() {
   return (
-    <span className="pill pill-pending" title={t("No real money is charged: the fake payment provider is active.")}>
+    <span className="pill pill-pending" title={t("No real money is charged: a test payment provider is active.")}>
       {t("Test payments")}
     </span>
   );
@@ -49,6 +52,83 @@ export function QuoteLines({ quote }: { quote: Quote }) {
   );
 }
 
+// The billing country and, when more than one is offered for it, the payment provider of a first paid plan.
+// The country is pre-filled from geo / the organization; changing it reloads the providers offered.
+export function PaymentChooser({ onChange }: { onChange: (choice: PaymentChoice | null, test: boolean) => void }) {
+  const [country, setCountry] = useState<string | null>(null); // null = not loaded yet
+  const [options, setOptions] = useState<PaymentOption[]>([]);
+  const [provider, setProvider] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setLoading(true);
+    setError(null);
+    api
+      .paymentOptions(country ?? undefined)
+      .then((r) => {
+        if (!live) return;
+        if (country === null) setCountry(r.country);
+        setOptions(r.options);
+        setProvider(r.options[0]?.name ?? "");
+      })
+      .catch((e) => live && setError(e instanceof Error ? e.message : t("Request failed.")))
+      .finally(() => live && setLoading(false));
+    return () => {
+      live = false;
+    };
+  }, [country]);
+
+  const chosen = options.find((o) => o.name === provider);
+  useEffect(() => {
+    onChange(country && chosen ? { billingCountry: country, provider: chosen.name } : null, chosen?.test ?? false);
+  }, [country, provider, options]);
+
+  return (
+    <div className="pay-chooser">
+      <label className="fld">
+        <span className="fld-label">{t("Billing country")}</span>
+        <CountrySelect
+          value={country ?? ""}
+          onChange={(c) => setCountry(c)}
+          emptyLabel={t("— Choose —")}
+          disabled={country === null && loading}
+        />
+      </label>
+      {loading ? (
+        <div className="muted">
+          <span className="spinner" /> {t("Loading payment options…")}
+        </div>
+      ) : error ? (
+        <div className="err">{error}</div>
+      ) : !country ? (
+        <div className="muted">{t("Choose the country you are billed in.")}</div>
+      ) : options.length === 0 ? (
+        <div className="err">{t("Payments are not available for this billing country yet. Please contact support.")}</div>
+      ) : options.length > 1 ? (
+        <fieldset className="pay-options">
+          <legend className="fld-label">{t("Pay with")}</legend>
+          {options.map((o) => (
+            <label key={o.name} className="pay-option">
+              <input type="radio" name="pay-provider" value={o.name} checked={provider === o.name} onChange={() => setProvider(o.name)} />
+              <span>
+                <strong>{o.displayName}</strong> {o.test && <TestBadge />}
+                {o.methods.length > 0 && <span className="muted"> · {o.methods.join(", ")}</span>}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <div className="muted">
+          {t("Payment by {provider}", { provider: options[0].displayName })}
+          {options[0].methods.length > 0 && <> · {options[0].methods.join(", ")}</>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function QuoteDialog({
   preview,
   test,
@@ -59,11 +139,15 @@ export function QuoteDialog({
   preview: BillingPreview;
   test: boolean;
   busy: boolean;
-  onConfirm: () => void;
+  onConfirm: (pay?: PaymentChoice) => void;
   onClose: () => void;
 }) {
   const overlay = useOverlayClose(onClose);
   const { quote, change, subscription } = preview;
+  const needsPayment = change.kind === "new" && change.chargeMinor > 0;
+  const [pay, setPay] = useState<PaymentChoice | null>(null);
+  const [payTest, setPayTest] = useState(false);
+  const showTest = needsPayment ? payTest : test;
   const cur = quote.currency;
   const endDate = subscription ? fmtDate(subscription.periodEnd) : "";
   let explain: string;
@@ -103,7 +187,7 @@ export function QuoteDialog({
       <div className="modal confirm-modal quote-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="confirm-body">
           <h2>
-            {t("{plan}, {period}", { plan: quote.planName, period: periodName(quote.period) })} {test && change.chargeMinor > 0 && <TestBadge />}
+            {t("{plan}, {period}", { plan: quote.planName, period: periodName(quote.period) })} {showTest && change.chargeMinor > 0 && <TestBadge />}
           </h2>
           <QuoteLines quote={quote} />
           {change.creditMinor > 0 && (
@@ -117,12 +201,20 @@ export function QuoteDialog({
             </div>
           )}
           <p className="confirm-text">{explain}</p>
+          {needsPayment && (
+            <PaymentChooser
+              onChange={(c, isTest) => {
+                setPay(c);
+                setPayTest(isTest);
+              }}
+            />
+          )}
         </div>
         <div className="confirm-actions">
           <button className="btn btn-ghost" onClick={onClose} disabled={busy}>
             {t("Cancel")}
           </button>
-          <button className="btn btn-primary" onClick={onConfirm} disabled={busy}>
+          <button className="btn btn-primary" onClick={() => onConfirm(pay ?? undefined)} disabled={busy || (needsPayment && !pay)}>
             {busy ? <span className="spinner" /> : confirmLabel}
           </button>
         </div>

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -229,9 +230,48 @@ func Refund(ctx context.Context, in RefundInput) (RefundResult, error) {
 	if perr != nil {
 		return RefundResult{}, fmt.Errorf("%w: %s", ErrRefundFailed, perr.Error())
 	}
+	if canceled {
+		syncProviderSchedule(ctx, orig.OrgID) // ended now: a provider with its own schedule cancels too
+	}
 	res, err := refundResult(ctx, refundID, orig.ID)
 	res.Canceled = canceled
 	return res, err
+}
+
+// refundFailed applies a provider's late report that an accepted refund failed (payment.RefundFailed): the
+// refund row becomes failed with the provider's message, so the payment is refundable again by that
+// amount, the Referral bonus follows what is left of the payment again, and it is audited as
+// billing.refund_failed. A subscription ended with the refund ("refund and cancel") stays ended: a
+// superadmin decides whether to restore it. Idempotent: a refund that is not succeeded is left alone.
+func refundFailed(ctx context.Context, tx pgx.Tx, p *Payment, ev payment.Event, now time.Time) error {
+	if p.Kind != KindRefund {
+		return fmt.Errorf("%w: payment %v is not a refund", service.ErrValidation, p.ID)
+	}
+	if p.Status != "succeeded" {
+		return nil
+	}
+	msg := ev.Message
+	if msg == "" {
+		msg = "the payment provider reported that this refund failed"
+	}
+	if err := finishPayment(ctx, tx, p.ID, "failed", ev.PaymentRef, msg); err != nil {
+		return err
+	}
+	var of *uuid.UUID
+	if err := tx.QueryRow(ctx, "SELECT refund_of FROM payment WHERE id = $1", p.ID).Scan(&of); err != nil {
+		return fmt.Errorf("failed to read the refunded payment: %w", err)
+	}
+	if of != nil {
+		if err := referral.OnRefundedTx(ctx, tx, p.OrgID, *of, now); err != nil {
+			return err
+		}
+	}
+	slog.Warn("billing: a refund failed at the payment provider", "refund", p.ID, "org", p.OrgID, "message", msg)
+	return audit.Record(ctx, tx, audit.Entry{
+		Action: "billing.refund_failed", OrgID: &p.OrgID, ObjectType: "payment", ObjectID: p.ID.String(),
+		Actor: &audit.Actor{Kind: audit.ActorSystem, System: "billing"}, Result: audit.ResultFailure,
+		Changes: audit.Fields(map[string]any{"amountMinor": -p.AmountMinor, "currency": p.Currency, "message": msg}),
+	})
 }
 
 // refundThrough asks the provider the payment was made with to refund.

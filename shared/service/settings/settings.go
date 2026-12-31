@@ -7,6 +7,7 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -43,6 +44,8 @@ const (
 	KindMoneyList Kind = "money_list"
 	// KindDomains is a comma-separated list of email domains, e.g. "example.org,mail.test"; may be empty.
 	KindDomains Kind = "domains"
+	// KindJSON is a JSON document edited by its own screen; such settings are Hidden from the generic list.
+	KindJSON Kind = "json"
 )
 
 // Setting keys (also the DB primary keys).
@@ -58,6 +61,9 @@ const (
 	KeyAnnualDiscount      = "billing.annual_discount_percent"
 	KeyMaxCombinedDiscount = "billing.max_combined_discount"
 	KeyBillingCurrencies   = "billing.currencies"
+	// The geo rules choosing payment providers at checkout (payment.Rules as JSON; empty = the built-in
+	// default). Edited in System settings → Payment providers (PUT /billing/provider-rules).
+	KeyProviderRules = "billing.provider_rules"
 
 	// Visitor counting period default (docs/CLICK_EVENTS.md, "Visitors").
 	KeyVisitorPeriod = "visitors.period"
@@ -90,6 +96,9 @@ type Def struct {
 	Optional bool `json:"optional,omitempty"`
 	// Options are the allowed values of a KindChoice setting, in display order.
 	Options []string `json:"options,omitempty"`
+	// Hidden settings have their own screen and endpoint: List leaves them out and the generic
+	// PUT /settings/:key refuses them.
+	Hidden bool `json:"-"`
 }
 
 // Catalog is the fixed set of editable settings.
@@ -113,7 +122,14 @@ var Catalog = []Def{
 	{Key: KeyReferralExtraDisposable, Label: "Referral: extra disposable email domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list; invitees with these domains don't qualify."},
 	{Key: KeyReferralExtraFreeMail, Label: "Referral: extra free-mail domains", Kind: KindDomains, Optional: true, Default: "", Help: "Added to the built-in list of public mail providers (same domain as the referrer is not a colleague there)."},
 	{Key: KeyUsageNudgeThreshold, Label: "Usage meters: show Upgrade / Invite a friend from, % used", Kind: KindPercent, Default: "0", Help: "Every usage meter (\"2 of 5 campaigns\") shows the Upgrade and Invite-a-friend buttons once this share of the limit is used. 0 = always; 80 = only when nearly full. A full limit always shows them."},
+	{Key: KeyProviderRules, Label: "Payment provider rules", Kind: KindJSON, Optional: true, Hidden: true, Default: "", Help: "Billing country → payment providers, edited in System settings → Payment providers."},
 	{Key: KeyBillingCurrencies, Label: "Billing currencies", Kind: KindCurrencies, Default: "USD", Help: "Currencies offered at checkout, comma-separated (e.g. USD,ILS). A currency is offered only when every plan has a price in it."},
+}
+
+// IsHidden reports a setting edited only through its own endpoint.
+func IsHidden(key string) bool {
+	d, ok := defFor(key)
+	return ok && d.Hidden
 }
 
 func defFor(key string) (Def, bool) {
@@ -239,6 +255,13 @@ func validate(d Def, value string) error {
 				return fmt.Errorf("%w: %q is not a domain (e.g. example.org)", service.ErrValidation, x)
 			}
 		}
+	case KindJSON:
+		if strings.TrimSpace(value) == "" && d.Optional {
+			return nil
+		}
+		if !json.Valid([]byte(value)) {
+			return fmt.Errorf("%w: expected a JSON document", service.ErrValidation)
+		}
 	case KindEmail:
 		if _, err := mail.ParseAddress(value); err != nil {
 			return fmt.Errorf("%w: %q is not a valid email", service.ErrValidation, value)
@@ -346,6 +369,9 @@ type Item struct {
 func List(ctx context.Context) ([]Item, error) {
 	out := make([]Item, 0, len(Catalog))
 	for _, d := range Catalog {
+		if d.Hidden {
+			continue
+		}
 		it := Item{Def: d, Source: "default", Value: d.Default}
 		if v, at, found, err := stored(ctx, d.Key); err != nil {
 			return nil, err

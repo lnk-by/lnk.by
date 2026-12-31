@@ -232,6 +232,7 @@ func scanAdminPayment(row pgx.Row) (AdminPayment, error) {
 		return p, fmt.Errorf("failed to read the payment quote: %w", err)
 	}
 	p.Plan, p.PlanName, p.Period = p.Quote.Plan, p.Quote.PlanName, p.Quote.Period
+	p.ProviderRef = payment.MaskRefPtr(p.ProviderRef) // may carry a card token (Cardcom, Tranzila)
 	p.Amount = payment.Money{AmountMinor: p.AmountMinor, Currency: p.Currency}.Decimal()
 	p.MinorDigits = payment.MinorDigits(p.Currency)
 	if uid != nil {
@@ -354,7 +355,7 @@ func StreamPayments(ctx context.Context, f PaymentFilter, s PaymentSort, fn func
 }
 
 // AdminSubscription is an organization's subscription as the billing manager shows it: everything,
-// including the provider's customer reference (never card data — lnk.by stores none).
+// including the provider's customer reference, masked when it may carry a card token (payment.MaskRef).
 type AdminSubscription struct {
 	*Subscription
 	ProviderRef *string `json:"providerRef"`
@@ -367,7 +368,7 @@ func AdminGetSubscription(ctx context.Context, orgID uuid.UUID) (*AdminSubscript
 	if err != nil || sub == nil {
 		return nil, err
 	}
-	return &AdminSubscription{Subscription: sub, ProviderRef: sub.ProviderRef, Amount: sub.Quote.Money().Decimal()}, nil
+	return &AdminSubscription{Subscription: sub, ProviderRef: payment.MaskRefPtr(sub.ProviderRef), Amount: sub.Quote.Money().Decimal()}, nil
 }
 
 // AdminGetPayment returns one payment as the billing manager lists it.

@@ -86,7 +86,7 @@ describe("plans helpers", () => {
     api.billingCheckout.mockResolvedValueOnce({ status: "redirect", url: "/billing/fake/p1" });
     expect(await checkoutChoice(preview, navigate)).toBeNull();
     expect(navigate).toHaveBeenCalledWith("/billing/fake/p1");
-    expect(api.billingCheckout).toHaveBeenCalledWith(2, "USD", "month");
+    expect(api.billingCheckout).toHaveBeenCalledWith(2, "USD", "month", undefined);
 
     api.billingCheckout.mockResolvedValueOnce({ status: "redirect" });
     expect(await checkoutChoice(preview, navigate)).toBeNull();
@@ -100,5 +100,11 @@ describe("plans helpers", () => {
     expect(await checkoutChoice(preview, navigate)).toBe("The payment is being processed.");
     api.billingCheckout.mockResolvedValueOnce({ status: "changed" });
     expect(await checkoutChoice(preview, navigate)).toBe("Your plan has changed.");
+
+    // a first paid plan carries the billing country and the chosen provider
+    api.billingCheckout.mockResolvedValueOnce({ status: "redirect", url: "/billing/fake/p2" });
+    expect(await checkoutChoice(preview, navigate, { billingCountry: "IL", provider: "cardcom" })).toBeNull();
+    expect(api.billingCheckout).toHaveBeenLastCalledWith(2, "USD", "month", { billingCountry: "IL", provider: "cardcom" });
+    expect(navigate).toHaveBeenLastCalledWith("/billing/fake/p2");
   });
 });

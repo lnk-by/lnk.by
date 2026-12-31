@@ -3359,6 +3359,10 @@ func setSetting(c *gin.Context) {
 		respond(c, http.StatusBadRequest, nil, fmt.Errorf("%w: value is required", service.ErrValidation))
 		return
 	}
+	if settings.IsHidden(c.Param("key")) {
+		respond(c, http.StatusOK, nil, fmt.Errorf("%w: %q has its own screen in System settings", service.ErrValidation, c.Param("key")))
+		return
+	}
 	if err := settings.Set(c.Request.Context(), c.Param("key"), body.Value, principalOf(c).ID); err != nil {
 		respond(c, http.StatusOK, nil, err)
 		return

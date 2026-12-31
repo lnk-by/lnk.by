@@ -24,14 +24,18 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
+	_ "github.com/lnk.by/shared/payment/cardcom"  // registers the Cardcom provider (CARDCOM_* env)
+	_ "github.com/lnk.by/shared/payment/paddle"   // registers the Paddle provider (PADDLE_* env)
+	_ "github.com/lnk.by/shared/payment/paypal"   // registers the PayPal provider (PAYPAL_* env)
+	_ "github.com/lnk.by/shared/payment/tranzila" // registers the Tranzila provider (TRANZILA_* env)
 	"github.com/lnk.by/shared/service/alerts"
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
 	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/service/orgchange"
-	"github.com/lnk.by/shared/service/requests"
 	"github.com/lnk.by/shared/service/preview"
+	"github.com/lnk.by/shared/service/requests"
 	"github.com/lnk.by/shared/service/stats"
 	"github.com/lnk.by/shared/service/stats/maxmind"
 )
@@ -156,16 +160,14 @@ func run() error {
 		return fmt.Errorf("failed to configure authenticator: %w", err)
 	}
 
-	// The payment provider (PAYMENT_PROVIDER, empty = the fake one). A test provider refuses to start
-	// when BILLING_LIVE=true, so a production deployment without a real provider fails here.
-	provider, err := payment.FromEnv()
+	// The payment providers: every one whose configuration is present (docs/BILLING.md, "Payment
+	// providers"); PAYMENT_PROVIDER names the default (empty = the fake one). With BILLING_LIVE=true a test
+	// provider refuses to start, so a production deployment without a live real provider fails here.
+	providers, err := payment.BuildRegistry()
 	if err != nil {
-		return fmt.Errorf("failed to configure the payment provider: %w", err)
+		return fmt.Errorf("failed to configure the payment providers: %w", err)
 	}
-	billing.UseProvider(provider)
-	if provider.Test() {
-		slog.Warn("payment provider moves no real money (test payments)", "provider", provider.Name())
-	}
+	billing.UseRegistry(providers)
 
 	router := httpapi.BuildRouter(authenticator)
 
@@ -184,6 +186,8 @@ func run() error {
 	if err := initDbConnection(); err != nil {
 		return fmt.Errorf("failed to init DB connnection: %w", err)
 	}
+	// after the DB connection: it reads the geo rules (a platform setting)
+	billing.LogProviderSetup(context.Background())
 
 	// Pick the page store (configuration, uploaded images). On the standalone server the
 	// default is the local filesystem under ../landingpages; set PAGE_STORE=s3 to use S3.

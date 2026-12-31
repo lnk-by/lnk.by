@@ -1,7 +1,7 @@
 // Plan and billing helpers shared by the plans page and the composer.
 import type { NavigateFunction } from "react-router-dom";
 import { api } from "../api/client";
-import type { BillingPeriod, BillingPreview } from "../api/types";
+import type { BillingPeriod, BillingPreview, PaymentChoice } from "../api/types";
 import { session } from "./session";
 import { t } from "./i18n";
 import { formatMoney } from "./money";
@@ -47,8 +47,8 @@ export function annualLabel(discount: number): string {
 
 // checkoutChoice carries out a previewed choice. It returns the notice to show, or null when the
 // browser is sent to the payment page.
-export async function checkoutChoice(preview: BillingPreview, navigate: NavigateFunction): Promise<string | null> {
-  const res = await api.billingCheckout(preview.quote.plan, preview.quote.currency, preview.quote.period);
+export async function checkoutChoice(preview: BillingPreview, navigate: NavigateFunction, pay?: PaymentChoice): Promise<string | null> {
+  const res = await api.billingCheckout(preview.quote.plan, preview.quote.currency, preview.quote.period, pay);
   switch (res.status) {
     case "redirect":
       if (res.url?.startsWith("/")) navigate(res.url);

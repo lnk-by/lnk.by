@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { BundleEditor } from "../components/BundleEditor";
+import { ProviderRulesEditor } from "../components/ProviderRulesEditor";
 import { getAuthConfig } from "../lib/config";
 import { fmtDate, fmtDateTime, t } from "../lib/i18n";
 import { visitorPeriodLabel, type VisitorPeriod } from "../lib/visitors";
@@ -350,6 +351,9 @@ export default function AdminSettings() {
           </table>
         </div>
       </div>
+
+      {/* --- Payment providers: geo rules --- */}
+      <ProviderRulesEditor />
 
       {/* --- Integrations / shortcuts --- */}
       <div className="settings-grid">

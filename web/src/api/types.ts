@@ -667,7 +667,50 @@ export type BillingPeriod = "month" | "year";
 
 export interface PaymentProviderInfo {
   name: string;
+  displayName?: string;
   test: boolean; // moves no real money: show "Test payments"
+}
+
+/** A payment provider offered at checkout for a billing country. */
+export interface PaymentOption {
+  name: string;
+  displayName: string;
+  methods: string[]; // e.g. Card, PayPal, Apple Pay, Google Pay
+  test: boolean;
+}
+
+export interface PaymentOptions {
+  country: string; // ISO-3166 alpha-2, "" when unknown
+  options: PaymentOption[];
+}
+
+/** The billing country and provider chosen at checkout of a first paid plan. */
+export interface PaymentChoice {
+  billingCountry: string;
+  provider: string;
+}
+
+/** System settings → Payment providers. */
+export interface ProviderRule {
+  country: string;
+  providers: string[];
+}
+
+export interface ProviderStatus {
+  name: string;
+  displayName: string;
+  methods: string[];
+  configured: boolean;
+  test: boolean;
+  default: boolean; // PAYMENT_PROVIDER
+  note?: string;
+}
+
+export interface ProviderRulesView {
+  rules: ProviderRule[];
+  default: string[];
+  providers: ProviderStatus[];
+  live: boolean;
 }
 
 export interface CatalogPlan extends Entitlements, PlanAccess {
@@ -741,6 +784,7 @@ export interface Subscription {
   termThenPlan: number | null; // null = Free
   termThenPlanName: string | null;
   termEndsAt: string | null;
+  billingCountry?: string | null; // chosen at checkout (null before it was recorded)
 }
 
 export interface SubscriptionTermInput {

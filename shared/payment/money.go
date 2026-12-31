@@ -79,3 +79,31 @@ func (m Money) Decimal() string {
 
 // Format is Decimal followed by the currency code, e.g. "10.50 USD".
 func (m Money) Format() string { return m.Decimal() + " " + m.Currency }
+
+// MaskRef shows a provider reference safely: an id (txn_…, sub_…, a UUID) as is; anything that looks like
+// it carries a secret — a query string, a composite "a|b" ref, the word token, or a long opaque value —
+// as "saved card" plus its last 4 characters. Superadmin views and exports use it; provider references
+// are never logged.
+func MaskRef(ref string) string {
+	l := strings.ToLower(ref)
+	if strings.ContainsAny(ref, "=&|?") || strings.Contains(l, "token") || len(ref) > 64 {
+		tail := ref
+		if len(tail) > 4 {
+			tail = tail[len(tail)-4:]
+		}
+		if strings.ContainsAny(tail, "=&|?") {
+			return "saved card"
+		}
+		return "saved card …" + tail
+	}
+	return ref
+}
+
+// MaskRefPtr is MaskRef of an optional reference.
+func MaskRefPtr(ref *string) *string {
+	if ref == nil {
+		return nil
+	}
+	m := MaskRef(*ref)
+	return &m
+}

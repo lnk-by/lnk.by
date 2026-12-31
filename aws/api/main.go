@@ -16,6 +16,10 @@ import (
 	"github.com/lnk.by/shared/db"
 	"github.com/lnk.by/shared/httpapi"
 	"github.com/lnk.by/shared/payment"
+	_ "github.com/lnk.by/shared/payment/cardcom"  // registers the Cardcom provider (CARDCOM_* env)
+	_ "github.com/lnk.by/shared/payment/paddle"   // registers the Paddle provider (PADDLE_* env)
+	_ "github.com/lnk.by/shared/payment/paypal"   // registers the PayPal provider (PAYPAL_* env)
+	_ "github.com/lnk.by/shared/payment/tranzila" // registers the Tranzila provider (TRANZILA_* env)
 	"github.com/lnk.by/shared/service/billing"
 )
 
@@ -33,13 +37,15 @@ func main() {
 		slog.Error("Failed to configure authenticator", "error", err)
 		os.Exit(1)
 	}
-	// A test payment provider refuses to start when BILLING_LIVE=true (see shared/payment).
-	provider, err := payment.FromEnv()
+	// Every configured payment provider (docs/BILLING.md, "Payment providers"); a test provider refuses to
+	// start when BILLING_LIVE=true (see shared/payment).
+	providers, err := payment.BuildRegistry()
 	if err != nil {
-		slog.Error("Failed to configure the payment provider", "error", err)
+		slog.Error("Failed to configure the payment providers", "error", err)
 		os.Exit(1)
 	}
-	billing.UseProvider(provider)
+	billing.UseRegistry(providers)
+	billing.LogProviderSetup(ctx)
 	// Pages behind a password live in private storage (docs/LINK_PASSWORD.md): move any left behind (one
 	// query when none is). After each write the API moves the pages it affected itself.
 	httpapi.SyncPagePlacement(ctx)

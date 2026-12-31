@@ -30,6 +30,7 @@ import Settings from "./routes/Settings";
 import SuperadminAccept from "./routes/SuperadminAccept";
 import ExtensionConnect from "./routes/ExtensionConnect";
 import FakeCheckout from "./routes/FakeCheckout";
+import PaddleCheckout from "./routes/PaddleCheckout";
 import ApiTokens from "./routes/ApiTokens";
 import Notifications from "./routes/Notifications";
 import Inbox from "./routes/Inbox";
@@ -71,6 +72,7 @@ export default function App() {
       <Route path="/superadmin-invite/:token" element={<SuperadminAccept />} />
       <Route path="/extension/connect" element={<ExtensionConnect />} />
       <Route path="/billing/fake/checkout/:id" element={<FakeCheckout />} />
+      <Route path="/billing/paddle/checkout" element={<PaddleCheckout />} />
       <Route element={<AppShell />}>
         <Route index element={<Links />} />
         <Route path="/analytics" element={<Analytics />} />
