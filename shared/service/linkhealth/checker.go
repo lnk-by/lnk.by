@@ -86,7 +86,7 @@ func allowInternal(ip net.IP) bool {
 	return netguard.IsPublicIP(ip) || ip.IsLoopback() || ip.IsPrivate()
 }
 
-// Check checks one target: HEAD, GET when HEAD isn't supported or fails oddly, and a browser-like GET when the
+// Check checks one target: HEAD, GET when HEAD fails (a failing status or an odd error), and a browser-like GET when the
 // answer is 401/403/429; then the final answer is classified (classifyStatus / classifyError).
 func (c *Checker) Check(ctx context.Context, k Kind, target string) Result {
 	start := time.Now()
@@ -94,7 +94,9 @@ func (c *Checker) Check(ctx context.Context, k Kind, target string) Result {
 	switch {
 	case res.err != nil && !hardNetworkError(res.err):
 		res = c.do(ctx, http.MethodGet, target, false)
-	case res.err == nil && (res.status == http.StatusMethodNotAllowed || res.status == http.StatusNotImplemented):
+	case res.err == nil && classifyStatus(k, res.status) != CauseNone:
+		// HEAD failed with a status: many servers and frameworks answer HEAD on a GET-only route with
+		// 404/405/501 (or a 5xx), so a failure is confirmed with GET before it counts.
 		res = c.do(ctx, http.MethodGet, target, false)
 	}
 	if res.err == nil && (res.status == http.StatusUnauthorized || res.status == http.StatusForbidden || res.status == http.StatusTooManyRequests) {

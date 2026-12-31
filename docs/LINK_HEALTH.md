@@ -137,8 +137,10 @@ organization is closed or blocked, or its last link to the host is gone.
 
 Per target, with a bounded redirect chain (at most 5 hops, each hop through the guard):
 
-1. `HEAD` the URL. If the answer is 405 or 501, or the request fails in a way that is not a network error
-   (a malformed response, a protocol error), retry once with `GET` (body discarded, at most 64 KB read).
+1. `HEAD` the URL. If the answer is a failure (405, 501, a 404 or a 5xx — many frameworks answer HEAD on a
+   GET-only route with 404 or 405), or the request fails in a way that is not a network error (a malformed
+   response, a protocol error), retry once with `GET` (body discarded, at most 64 KB read). A working target
+   costs one HEAD; only failures cost a second request.
 2. If the status is 401, 403 or 429, retry once with `GET` and browser-like headers (a common browser
    User-Agent, `Accept: text/html…`, `Accept-Language`) — many sites refuse HEAD or bots but serve browsers.
 3. Classify the final answer:

@@ -82,7 +82,11 @@ func TestCheckStatuses(t *testing.T) {
 		r := c.Check(ctx, tc.kind, u("site.test", tc.path))
 		assert.Equal(t, tc.status, r.Status, tc.path)
 		assert.Equal(t, tc.cause, r.Cause, "%s %s", tc.kind, tc.path)
-		assert.Equal(t, http.MethodHead, r.Method)
+		if tc.cause == CauseNone {
+			assert.Equal(t, http.MethodHead, r.Method, tc.path)
+		} else {
+			assert.Equal(t, http.MethodGet, r.Method, "a failed HEAD is confirmed with GET: %s", tc.path)
+		}
 	}
 	r := c.Check(ctx, KindURL, u("site.test", "/redirect"))
 	require.True(t, r.OK())
@@ -199,6 +203,20 @@ func TestCheckRefusesPrivateAddresses(t *testing.T) {
 type rtFunc func(*http.Request) (*http.Response, error)
 
 func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A server whose GET-only routes answer HEAD with 404 (gin does) is up as far as GET says.
+func TestCheckConfirmsHEADFailureWithGET(t *testing.T) {
+	c, u := site(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}, "site.test")
+	r := c.Check(context.Background(), KindURL, u("site.test", "/config"))
+	assert.True(t, r.OK())
+	assert.Equal(t, http.MethodGet, r.Method)
+}
 
 func TestCheckRetriesOddHEADFailureWithGET(t *testing.T) {
 	var methods []string
