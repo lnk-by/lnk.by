@@ -23,6 +23,8 @@ const (
 	KindTTL   FeatureKind = "ttl"   // seconds; 0 = unlimited
 	KindTTLs  FeatureKind = "ttls"  // a list of API-token lifetimes; more lifetimes = more
 	KindDays  FeatureKind = "days"  // a minimum interval in days (>= 1); LOWER = more
+	// KindMinutes is a minimum interval in minutes (>= 1); LOWER = more (health checks, docs/LINK_HEALTH.md)
+	KindMinutes FeatureKind = "minutes"
 )
 
 // Feature is a capability that may be sold: an entitlement column plus how to read it from a plan.
@@ -68,6 +70,8 @@ var Features = []Feature{
 	{"storage_mb", KindCount, func(e entitlement.Entitlements) string { return itoa(e.StorageMB) }},
 	{"assistant_questions_monthly", KindCount, func(e entitlement.Entitlements) string { return itoa(e.AssistantQuestionsMonthly) }},
 	{"conversions_monthly", KindCount, func(e entitlement.Entitlements) string { return itoa(e.ConversionsMonthly) }},
+	{"max_monitored_hosts", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxMonitoredHosts) }},
+	{"health_check_minutes", KindMinutes, func(e entitlement.Entitlements) string { return itoa(e.HealthCheckMinutes) }},
 }
 
 // FeatureByKey finds a composable feature.
@@ -111,7 +115,7 @@ func (f Feature) Normalize(v string) (string, error) {
 			return "", fmt.Errorf("%w: %s: %d must be between 0 and 3", service.ErrValidation, f.Key, n)
 		case f.Kind == KindTTL && n < 0:
 			return "", fmt.Errorf("%w: %s: %d must be >= 0 (0 = unlimited)", service.ErrValidation, f.Key, n)
-		case f.Kind == KindDays && n < 1:
+		case (f.Kind == KindDays || f.Kind == KindMinutes) && n < 1:
 			return "", fmt.Errorf("%w: %s: %d must be >= 1", service.ErrValidation, f.Key, n)
 		}
 		return itoa(n), nil
@@ -143,7 +147,7 @@ func (f Feature) Covers(have, want string) bool {
 	if err1 != nil || err2 != nil {
 		return false
 	}
-	if f.Kind == KindDays {
+	if f.Kind == KindDays || f.Kind == KindMinutes {
 		return h <= w // a shorter minimum interval gives more
 	}
 	unlimited := -1

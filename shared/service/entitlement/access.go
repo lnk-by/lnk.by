@@ -303,6 +303,8 @@ var composableColumns = map[string]string{
 	"assistant_questions_monthly":    "int",
 	"city_stats":                     "boolean",
 	"conversions_monthly":            "int",
+	"max_monitored_hosts":            "int",
+	"health_check_minutes":           "int",
 }
 
 // writeValues writes a composed plan's values into its def:org:N and def:usr:N bundles: every
