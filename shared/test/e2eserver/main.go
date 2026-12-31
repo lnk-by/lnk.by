@@ -92,6 +92,7 @@ func run(server, ui, dir string, port int) error {
 		// pass it), so a test can click "from" a city; a click without them is UNKNOWN.
 		"GEOIP_DB="+filepath.Join(os.TempDir(), "e2e-no-geoip", "none.mmdb"), "GEOIP_RELOAD=off", "GEO_CITY=on",
 		"GEO_COUNTRY_HEADER="+EdgeCountryHeader, "GEO_REGION_HEADER="+EdgeRegionHeader, "GEO_CITY_HEADER="+EdgeCityHeader,
+		"HEALTH_CHECKS=off",
 		"GIN_MODE=release",
 	)
 	if err := cmd.Start(); err != nil {

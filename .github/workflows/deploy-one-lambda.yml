@@ -26,6 +26,7 @@ on:
           - aws/preview/refresh
           - aws/stats/retention
           - aws/audit/job
+          - aws/health/check
 
       manage:
         description: "What to manage (kept for compatibility; always Lambda)"
@@ -192,8 +193,8 @@ jobs:
             route="/"
             authorize=false
             ;;
-          refresh|drain|retention|job)
-            # aws/preview/refresh, aws/notify/drain, aws/stats/retention, aws/audit/job: no HTTP route; an
+          refresh|drain|retention|job|check)
+            # aws/preview/refresh, aws/notify/drain, aws/stats/retention, aws/audit/job, aws/health/check: no HTTP route; an
             # EventBridge schedule invokes them (Config Schedule below).
             method=""
             suffix=""
@@ -532,7 +533,7 @@ jobs:
           memory=256
         fi
         # The notification drain sends webhooks (up to 15s each) until the queue is empty.
-        if [[ "$out_name" == "aws_notify_drain" ]]; then
+        if [[ "$out_name" == "aws_notify_drain" || "$out_name" == "aws_health_check" ]]; then
           timeout=60
         fi
         # The click and audit jobs fold, archive and drop whole months: give them time.
@@ -590,7 +591,8 @@ jobs:
       run: |
         set -e
         rule="${out_name}_schedule"
-        # The preview refresh runs hourly; the notification drain every minute; the click and audit jobs daily.
+        # The preview refresh runs hourly; the notification drain and the link-health check every minute; the click
+        # and audit jobs daily.
         # put-rule/put-targets overwrite, so a re-deploy is idempotent.
         rate="rate(1 hour)"
         if [[ "$out_name" == "aws_notify_drain" ]]; then

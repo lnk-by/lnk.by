@@ -57,6 +57,11 @@ on:
         required: false
         type: boolean
         default: false
+      deploy_health_check:
+        description: "🩺 Link-health check lambda (every minute: monitored hosts and links, failover)"
+        required: false
+        type: boolean
+        default: false
       deploy_preview_refresh:
         description: "🖼️ Link-preview refresh lambda (hourly schedule)"
         required: false
@@ -76,7 +81,7 @@ on:
           - 🚀 Deploy
           - 🗑️ Remove
 
-run-name: "${{ github.event.inputs.operation }}(${{ github.event.inputs.environment }}): 🧩:${{ github.event.inputs.deploy_api }}, 🔀:${{ github.event.inputs.deploy_redirect }}, 🙍‍♀️:${{ github.event.inputs.deploy_user_customer }}, 📊:${{ github.event.inputs.deploy_stats }}, 🧾:${{ github.event.inputs.deploy_template }}, 🔔:${{ github.event.inputs.deploy_notify }}, 🖼️:${{ github.event.inputs.deploy_preview_refresh }}, 🧹:${{ github.event.inputs.deploy_stats_retention }}, 📜:${{ github.event.inputs.deploy_audit_job }}, 🌐:${{ github.event.inputs.deploy_web }}"
+run-name: "${{ github.event.inputs.operation }}(${{ github.event.inputs.environment }}): 🧩:${{ github.event.inputs.deploy_api }}, 🔀:${{ github.event.inputs.deploy_redirect }}, 🙍‍♀️:${{ github.event.inputs.deploy_user_customer }}, 📊:${{ github.event.inputs.deploy_stats }}, 🧾:${{ github.event.inputs.deploy_template }}, 🔔:${{ github.event.inputs.deploy_notify }}, 🖼️:${{ github.event.inputs.deploy_preview_refresh }}, 🧹:${{ github.event.inputs.deploy_stats_retention }}, 📜:${{ github.event.inputs.deploy_audit_job }}, 🩺:${{ github.event.inputs.deploy_health_check }}, 🌐:${{ github.event.inputs.deploy_web }}"
 
 jobs:
   prepare-env:
@@ -114,6 +119,7 @@ jobs:
         [[ "${{ inputs.deploy_preview_refresh }}" == "true" ]] && targets+="aws/preview/refresh "
         [[ "${{ inputs.deploy_stats_retention }}" == "true" ]] && targets+="aws/stats/retention "
         [[ "${{ inputs.deploy_audit_job }}" == "true" ]]     && targets+="aws/audit/job "
+        [[ "${{ inputs.deploy_health_check }}" == "true" ]]  && targets+="aws/health/check "
 
         echo "targets=$targets"
         deploy_web="${{ github.event.inputs.deploy_web }}"
