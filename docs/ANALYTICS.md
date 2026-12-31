@@ -337,8 +337,9 @@ decision). No migration. Bots are excluded everywhere (counted apart in `bots` w
 - **Gating**: the live view needs statsLevel 3 (per-minute detail, finer than level 3's hours, and a reason to
   upgrade during a launch); decay needs 2 (a day-resolution series). Filters on either need 3. Superadmin and the
   platform view are unlimited.
-- **Map**: countries with clicks are clickable (toggle the country filter, like the list); filtered countries are
-  drawn in coral with an outline. The list stays the keyboard way to pick.
+- **Map**: countries with clicks are clickable (toggle the country filter, like the list); highlighted countries
+  (filtered ones, and the countries of filtered cities) keep their click colour and get a thick outline in the
+  ink colour, the rest fade (see "Cities", "Map"). The list stays the keyboard way to pick.
 - **"Other"** (`(other)`: the long tail past a breakdown's top values, and referrers without a readable host) is
   shown but not clickable: as a filter it would match only the latter.
 
@@ -444,6 +445,27 @@ included; clicking a city filters by it. It is in the comparison (the previous-p
 time, the filter chips and the exports. Without the switch the card is a blurred sample with the usual
 `UpgradeOrInvite` (field `cityStats`). When the server collects no cities (no City database, or `GEO_CITY=off`) the
 card says so. The plan cards show "City-level analytics".
+
+**Cities by country.** The country filter narrows the city breakdown on the server like every other one, so
+clicking a country (list or map) shows only its cities; the Cities card header then names the country as a chip
+("Cities · 🇮🇱 Israel ×"), and its × clears that country filter. The Countries card says "click one to see its
+cities".
+
+**Map** (`WorldMap`, under Sources and above Countries + Cities). Coloured on the weekday × hour heatmap's scale
+(`heatStep`, the `heat-1..5` classes: one `--heat` custom property painted as a background by the heatmap and as a
+fill by the map), with the same fewer → more legend and a readout of the country under the pointer (plus a native
+tooltip: "Israel: 8 clicks"). Highlighted countries — the country filter and the countries of filtered cities — get
+a thick outline in the ink colour (visible in every theme, whatever the fill), drawn on top; the others fade. It is
+always shown at stats level 3, grey with a note when no click has a known country, and a blurred sample below
+level 3.
+
+*Why it had "disappeared":* it was drawn only when the period had a click with a known (ISO) country, and it sat
+at the bottom of the breakdowns. Without a GeoIP database or a CDN country header (a local server, the e2e server)
+every click is `UNKNOWN`, so the map was left out entirely; below level 3 the summary has no countries, so it was
+missing even from the blurred teaser.
+
+City dots on the map would need coordinates, which are deliberately not stored (see Storage): a follow-up would
+use a city centroid table (e.g. from the GeoNames cities file), never the visitor's coordinates.
 
 **Attribution.** The page footer shows the licence notice of the database in use (from `/stats/geo`), verbatim:
 MaxMind — "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com." (GeoLite
