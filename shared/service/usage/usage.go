@@ -66,6 +66,7 @@ var counters = []counter{
 	// the notify schema belongs to the notify module (boundary_test): its own count, outside the batch
 	{"maxNotificationSubscriptions", "", func(e *entitlement.Entitlements) int { return e.MaxNotificationSubscriptions }, notify.CountSubscriptions},
 	{"maxBrandProtections", "SELECT count(*) FROM protected_entry WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxBrandProtections }, nil},
+	{"maxMonitoredHosts", "SELECT count(*) FROM health_host_sub WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.MaxMonitoredHosts }, nil},
 	{"storageMb", "SELECT COALESCE(SUM(bytes), 0)::bigint FROM upload WHERE organization_id = $1", func(e *entitlement.Entitlements) int { return e.StorageMB }, nil},
 	// AI assistant questions asked this calendar month (UTC) — the same row POST /assistant/ask counts in
 	{"assistantQuestionsMonthly", `SELECT COALESCE((SELECT questions FROM assistant_usage WHERE organization_id = $1

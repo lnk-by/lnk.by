@@ -34,6 +34,7 @@ tags:
   - name: organizations
   - name: plans
   - name: billing
+  - name: monitoring
   - name: referrals
     description: Referral bonus (docs/REFERRALS.md)
   - name: protections
@@ -2498,6 +2499,78 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /monitoring/hosts:
+    get:
+      tags: [monitoring]
+      summary: The organization's monitored hosts, the hosts its links use, and its quota (docs/LINK_HEALTH.md)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonitoredHostsPage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [monitoring]
+      summary: Monitor a host (takes one of the plan's maxMonitoredHosts slots; an active link must point to it)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [host], properties: { host: { type: string, example: shop.example.com } } } } } }
+      responses:
+        "201": { description: Monitored (the updated page), content: { application/json: { schema: { $ref: "#/components/schemas/MonitoredHostsPage" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { description: "The quota is reached (\"monitored host quota of N reached for plan P\") or the plan has no monitoring", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /monitoring/hosts/{host}:
+    parameters:
+      - { name: host, in: path, required: true, schema: { type: string } }
+      - { $ref: "#/components/parameters/OrgId" }
+    delete:
+      tags: [monitoring]
+      summary: Stop monitoring a host (organization admins, or the member who added it)
+      responses:
+        "204": { description: Stopped }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /monitoring/coverage:
+    get:
+      tags: [monitoring]
+      summary: How a target's host is (or would be) monitored for the organization — the link form, before saving
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: target, in: query, required: true, schema: { type: string, format: uri } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MonitoringCoverage" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /link-health:
+    get:
+      tags: [monitoring]
+      summary: The organization's monitored links with their status (the Links list badges and "Broken links" filter)
+      parameters: [ { $ref: "#/components/parameters/OrgId" } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: object, required: [links], properties: { links: { type: array, items: { $ref: "#/components/schemas/LinkHealthBadge" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /shorturls/{id}/health:
+    parameters: [ { $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/OrgId" } ]
+    get:
+      tags: [monitoring]
+      summary: A link's health — status, backups, the unavailable-page switch and how its host is monitored
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LinkHealth" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [monitoring]
+      summary: Set a link's backups (≤5, screened like targets) and unavailable page; monitor:true takes a slot for its host when not covered
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LinkHealthInput" } } } }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/LinkHealth" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /inbox:
     get:
       tags: [inbox]
@@ -5036,7 +5109,7 @@ components:
         orgId: { type: string, format: uuid }
         meters:
           type: object
-          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb, assistantQuestionsMonthly and conversionsMonthly (this calendar month, UTC)."
+          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, maxMonitoredHosts (monitored hosts), storageMb, assistantQuestionsMonthly and conversionsMonthly (this calendar month, UTC)."
           additionalProperties: { $ref: "#/components/schemas/UsageMeter" }
         campaign: { allOf: [ { $ref: "#/components/schemas/UsageMeter" } ], description: "Links in the ?campaign= campaign against maxUrlsPerCampaign." }
         nudgeThresholdPct: { type: integer, minimum: 0, maximum: 100, description: "usage.nudge_threshold_pct: the meters show Upgrade / Invite a friend from this share used; 0 = always." }
@@ -5299,6 +5372,89 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/InboxItem" } }
         nextBefore: { type: string, description: "Pass as before for the next page; absent at the end" }
+    MonitoringQuota:
+      type: object
+      required: [limit, plan, bonus, used, intervalMinutes, slotFree]
+      properties:
+        limit: { type: integer, description: "maxMonitoredHosts with the bonus; -1 = unlimited" }
+        plan: { type: integer }
+        bonus: { type: integer, description: "Slots from grants (the referral prize 🎁)" }
+        used: { type: integer, description: Slots taken (over-quota ones included) }
+        intervalMinutes: { type: integer, description: "healthCheckMinutes: the host check interval" }
+        slotFree: { type: boolean }
+    MonitoredHost:
+      type: object
+      required: [host, coverage, slot, overQuota, links, broken, state]
+      properties:
+        host: { type: string }
+        coverage: { type: string, enum: [own, gift, house, ""], description: "own slot, monitored free as a gift (another customer monitors it), on the house, or not monitored" }
+        slot: { type: boolean }
+        overQuota: { type: boolean, description: "The slot is over the quota after a downgrade: not monitored" }
+        links: { type: integer }
+        broken: { type: integer }
+        state: { type: string, enum: [unknown, up, down] }
+        cause: { type: string, enum: [unreachable, failing, gone, unverifiable] }
+        lastStatus: { type: integer }
+        lastCheckedAt: { type: string, format: date-time }
+        addedAt: { type: string, format: date-time }
+        stopped: { type: boolean, description: "A gift that ended: monitor it with one of your slots" }
+    MonitoredHostsPage:
+      type: object
+      required: [quota, hosts]
+      properties:
+        quota: { $ref: "#/components/schemas/MonitoringQuota" }
+        hosts: { type: array, items: { $ref: "#/components/schemas/MonitoredHost" } }
+    MonitoringCoverage:
+      type: object
+      required: [host, monitorable, coverage, quota, entitled]
+      properties:
+        host: { type: string }
+        monitorable: { type: boolean }
+        coverage: { type: string, enum: [own, gift, house, ""] }
+        quota: { $ref: "#/components/schemas/MonitoringQuota" }
+        entitled: { type: boolean }
+        overQuota: { type: boolean }
+    LinkHealthBadge:
+      type: object
+      required: [key, status, coverage]
+      properties:
+        key: { type: string }
+        status: { type: string, enum: [unknown, up, down, unverifiable] }
+        cause: { type: string, enum: [unreachable, failing, gone, unverifiable] }
+        coverage: { type: string, enum: [own, gift, house] }
+        failover: { type: boolean, description: A backup (or the unavailable page) is in use }
+    LinkHealthInput:
+      type: object
+      properties:
+        monitor: { type: boolean }
+        backups: { type: array, maxItems: 5, items: { type: string, format: uri } }
+        unavailablePage: { type: boolean }
+    LinkHealth:
+      type: object
+      required: [key, settings, status, coverageInfo]
+      properties:
+        key: { type: string }
+        settings:
+          type: object
+          required: [backups, unavailablePage]
+          properties:
+            backups: { type: array, items: { type: string } }
+            unavailablePage: { type: boolean }
+        status:
+          type: object
+          required: [monitored, coverage, status, host]
+          properties:
+            monitored: { type: boolean }
+            coverage: { type: string, enum: [own, gift, house, ""] }
+            status: { type: string, enum: [unknown, up, down, unverifiable] }
+            cause: { type: string }
+            lastStatus: { type: integer }
+            lastError: { type: string }
+            lastCheckedAt: { type: string, format: date-time }
+            changedAt: { type: string, format: date-time }
+            failover: { type: string, description: "The backup in use; empty: the unavailable page" }
+            host: { type: string }
+        coverageInfo: { $ref: "#/components/schemas/MonitoringCoverage" }
     InboxMute:
       type: object
       required: [key]

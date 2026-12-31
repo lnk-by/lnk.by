@@ -1089,6 +1089,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	registerInboxRoutes(router)
 	// Requests with threads: more capacity, custom plans, appeals (docs/REQUESTS.md).
 	registerRequestRoutes(router)
+	// Link health monitoring and failover (docs/LINK_HEALTH.md).
+	registerLinkHealthRoutes(router)
 
 	router.GET("/go/:id", redirect)
 	// A landing page behind a password, after the link's unlock (private_pages.go).
@@ -3568,6 +3570,16 @@ func redirect(c *gin.Context) {
 			dest += "&u=" + neturl.QueryEscape(unlockToken)
 		}
 		flow.ToPage = url.LandingPageID
+	default:
+		// Link health failover (docs/LINK_HEALTH.md): the monitored target is down — a backup, or the
+		// "temporarily unavailable" page; read from the same row, no extra query.
+		if fo := url.Failover(); fo != nil {
+			if *fo == "" {
+				writeUnavailable(c, unavailable.ForTargetDown(redirectVisitor(c)))
+				return
+			}
+			dest = *fo
+		}
 	}
 	// UTM passthrough (docs/UTM.md): forward the click's utm_* (+ a QR scan's translation) when the
 	// link — or its org default — has it on. The entry link's setting and QR codes apply, also when a

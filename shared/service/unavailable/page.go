@@ -32,6 +32,7 @@ var catalog = map[string]strs{
 			DayLimit:    {Title: "This link has reached its daily click limit", Before: "It will work again at ", After: "."},
 			Exhausted:   {Title: "This link has reached its click limit", Lead: "It can't be opened any more."},
 			ServerError: {Title: "Something went wrong", Lead: "Something went wrong on our side. Please try again."},
+			TargetDown:  {Title: "This page is temporarily unavailable", Lead: "The site this link leads to isn't responding right now. Please try again a little later."},
 		},
 		footerLead: "Make your own short links free —",
 	},
@@ -45,6 +46,7 @@ var catalog = map[string]strs{
 			DayLimit:    {Title: "Лимит переходов по ссылке на сегодня исчерпан", Before: "Снова заработает: ", After: ""},
 			Exhausted:   {Title: "Лимит переходов по ссылке исчерпан", Lead: "Её больше нельзя открыть."},
 			ServerError: {Title: "Что-то пошло не так", Lead: "Что-то пошло не так на нашей стороне. Попробуйте ещё раз."},
+			TargetDown:  {Title: "Страница временно недоступна", Lead: "Сайт, на который ведёт ссылка, сейчас не отвечает. Попробуйте немного позже."},
 		},
 		footerLead: "Создайте свои короткие ссылки бесплатно —",
 	},
@@ -58,13 +60,14 @@ var catalog = map[string]strs{
 			DayLimit:    {Title: "הקישור הגיע למכסת הכניסות היומית", Before: "יחזור לפעול: ", After: ""},
 			Exhausted:   {Title: "הקישור הגיע למכסת הכניסות", Lead: "לא ניתן לפתוח אותו יותר."},
 			ServerError: {Title: "משהו השתבש", Lead: "משהו השתבש אצלנו. נסו שוב."},
+			TargetDown:  {Title: "הדף אינו זמין כרגע", Lead: "האתר שהקישור מוביל אליו אינו מגיב כרגע. נסו שוב בעוד זמן מה."},
 		},
 		footerLead: "צרו קישורים מקוצרים משלכם בחינם —",
 	},
 }
 
 var icons = map[Reason]string{
-	NotFound: "🔍", Expired: "⌛", NotYet: "🕒", Disabled: "🚫", HourLimit: "⏳", DayLimit: "⏳", Exhausted: "🔚", ServerError: "⚠️",
+	NotFound: "🔍", Expired: "⌛", NotYet: "🕒", Disabled: "🚫", HourLimit: "⏳", DayLimit: "⏳", Exhausted: "🔚", ServerError: "⚠️", TargetDown: "🛠️",
 }
 
 // brand is the footer link's text.
