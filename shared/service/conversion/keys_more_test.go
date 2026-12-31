@@ -110,3 +110,62 @@ func TestKeyLastUsedIsCoarse(t *testing.T) {
 		assert.True(t, lastUsed().Equal(stale))
 	})
 }
+
+// A rotated key in its grace period doesn't take a slot: a key can be rotated at the limit, the old key keeps
+// working, and the org still can't go above MaxKeysPerOrg active keys.
+func TestRotateAtKeyLimit(t *testing.T) {
+	testdb.WithTables(t, tables, func() {
+		ctx := context.Background()
+		org := newOrg(t, 1)
+		in := KeyInput{AllowedOrigins: []string{"https://a.b"}}
+		var first *Key
+		for i := range MaxKeysPerOrg {
+			k, err := CreateKey(ctx, org, nil, in)
+			require.NoError(t, err)
+			if i == 0 {
+				first = k
+			}
+		}
+		rotated, err := RotateKey(ctx, org, first.ID, nil)
+		require.NoError(t, err, "rotation at the limit")
+		_, err = Authenticate(ctx, first.Key, "https://a.b")
+		assert.NoError(t, err, "the old key works through its grace period")
+		_, err = Authenticate(ctx, rotated.Key, "https://a.b")
+		assert.NoError(t, err)
+		_, err = CreateKey(ctx, org, nil, in)
+		assert.ErrorIs(t, err, service.ErrForbidden, "still at most MaxKeysPerOrg active keys")
+	})
+}
+
+// A key in its grace period already has a replacement and can't be rotated again.
+func TestRotateGraceKeyRefused(t *testing.T) {
+	testdb.WithTables(t, tables, func() {
+		ctx := context.Background()
+		org := newOrg(t, 1)
+		k, err := CreateKey(ctx, org, nil, KeyInput{AllowedOrigins: []string{"https://a.b"}})
+		require.NoError(t, err)
+		_, err = RotateKey(ctx, org, k.ID, nil)
+		require.NoError(t, err)
+		_, err = RotateKey(ctx, org, k.ID, nil)
+		assert.ErrorIs(t, err, service.ErrNotFound)
+	})
+}
+
+// Repeated rotation can't pile up keys in their grace period beyond maxGraceKeys.
+func TestRotateGraceKeysCapped(t *testing.T) {
+	testdb.WithTables(t, tables, func() {
+		ctx := context.Background()
+		org := newOrg(t, 1)
+		k, err := CreateKey(ctx, org, nil, KeyInput{AllowedOrigins: []string{"https://a.b"}})
+		require.NoError(t, err)
+		for range maxGraceKeys {
+			k, err = RotateKey(ctx, org, k.ID, nil)
+			require.NoError(t, err)
+		}
+		_, err = RotateKey(ctx, org, k.ID, nil)
+		assert.ErrorIs(t, err, service.ErrForbidden)
+		exec(t, "UPDATE conversion_key SET expires_at = now() - interval '1 second' WHERE org_id = $1 AND expires_at IS NOT NULL", org)
+		_, err = RotateKey(ctx, org, k.ID, nil)
+		assert.NoError(t, err, "expired keys free the grace slots")
+	})
+}

@@ -28,7 +28,8 @@ const KeyPrefix = "lnkpk_"
 // Limits on keys.
 const (
 	keyRandomLen   = 24
-	MaxKeysPerOrg  = 10
+	MaxKeysPerOrg  = 10            // active keys; a rotated key in its grace period doesn't count
+	maxGraceKeys   = MaxKeysPerOrg // rotated keys still in their grace period, so repeated rotation can't pile them up
 	MaxOrigins     = 20
 	maxKeyNameLen  = 128
 	maxOriginLen   = 255
@@ -149,7 +150,7 @@ func ListKeys(ctx context.Context, org uuid.UUID) ([]Key, error) {
 	return out, rows.Err()
 }
 
-// CreateKey makes a key for org (at most MaxKeysPerOrg that are not revoked).
+// CreateKey makes a key for org (at most MaxKeysPerOrg active ones: not revoked, not rotated).
 func CreateKey(ctx context.Context, org uuid.UUID, by *uuid.UUID, in KeyInput) (*Key, error) {
 	if err := in.validate(); err != nil {
 		return nil, err
@@ -168,11 +169,13 @@ type execQuerier interface {
 }
 
 func insertKey(ctx context.Context, q execQuerier, org uuid.UUID, by *uuid.UUID, in KeyInput) (*Key, error) {
-	var n int
-	if err := q.QueryRow(ctx, "SELECT count(*) FROM conversion_key WHERE org_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())", org).Scan(&n); err != nil {
+	// A rotated key (expires_at set) keeps working through its grace period but doesn't take an active slot,
+	// so a key can be rotated when the organization is at the limit.
+	var active int
+	if err := q.QueryRow(ctx, "SELECT count(*) FROM conversion_key WHERE org_id = $1 AND revoked_at IS NULL AND expires_at IS NULL", org).Scan(&active); err != nil {
 		return nil, fmt.Errorf("failed to count publishable keys: %w", err)
 	}
-	if n >= MaxKeysPerOrg {
+	if active >= MaxKeysPerOrg {
 		return nil, fmt.Errorf("%w: at most %d publishable keys; revoke one first", service.ErrForbidden, MaxKeysPerOrg)
 	}
 	id, err := uuid.NewV4()
@@ -223,7 +226,8 @@ func RevokeKey(ctx context.Context, org, id uuid.UUID) error {
 }
 
 // RotateKey makes a new key with the same name and origins and lets the old one expire after RotationGrace,
-// so pages can be switched to the new key without losing conversions in between.
+// so pages can be switched to the new key without losing conversions in between. Only an active key can be
+// rotated: a key already in its grace period has its replacement.
 func RotateKey(ctx context.Context, org, id uuid.UUID, by *uuid.UUID) (*Key, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
@@ -235,9 +239,16 @@ func RotateKey(ctx context.Context, org, id uuid.UUID, by *uuid.UUID) (*Key, err
 		return nil, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	var grace int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM conversion_key WHERE org_id = $1 AND revoked_at IS NULL AND expires_at > now()", org).Scan(&grace); err != nil {
+		return nil, fmt.Errorf("failed to count rotated keys: %w", err)
+	}
+	if grace >= maxGraceKeys {
+		return nil, fmt.Errorf("%w: at most %d rotated keys in their grace period; revoke one or wait until it expires", service.ErrForbidden, maxGraceKeys)
+	}
 	var in KeyInput
-	err = tx.QueryRow(ctx, `UPDATE conversion_key SET expires_at = LEAST(COALESCE(expires_at, 'infinity'), now() + $3::interval)
-		WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+	err = tx.QueryRow(ctx, `UPDATE conversion_key SET expires_at = now() + $3::interval
+		WHERE org_id = $1 AND id = $2 AND revoked_at IS NULL AND expires_at IS NULL
 		RETURNING name, allowed_origins`, org, id, fmt.Sprintf("%d seconds", int(RotationGrace.Seconds()))).Scan(&in.Name, &in.AllowedOrigins)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, fmt.Errorf("%w: publishable key %v", service.ErrNotFound, id)

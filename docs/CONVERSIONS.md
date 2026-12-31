@@ -133,9 +133,11 @@ Publishable keys) with the origins of your site, then add to every page:
   unattributed.
 - **Rate limits**, per API process: 60 a minute per key and client IP, 1,200 a minute per key (429 with
   `Retry-After`).
-- **Keys** (`lnkpk_` + 24 random characters, at most 10 per organization, 20 origins each) can be edited
+- **Keys** (`lnkpk_` + 24 random characters, at most 10 active per organization, 20 origins each) can be edited
   (name, origins), **rotated** (a new key with the same origins; the old one keeps working for 24 hours) and
-  **revoked** (stops at once).
+  **revoked** (stops at once). A rotated key in its grace period doesn't count toward the 10, so a key can be
+  rotated at the limit; only an active key can be rotated, and at most 10 rotated keys can be in their grace
+  period at once.
 
 ## Attribution
 
