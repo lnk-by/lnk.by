@@ -8,7 +8,7 @@ import { t } from "./i18n";
 /** The meters a member may ask more of (the usage meters, docs/USAGE.md). */
 export const REQUEST_METERS: UsageField[] = [
   "maxShortURLs", "maxCampaigns", "maxLandingPages", "maxRouters", "maxApiTokens", "maxSeats",
-  "maxNotificationSubscriptions", "maxBrandProtections", "storageMb",
+  "maxNotificationSubscriptions", "maxBrandProtections", "maxMonitoredHosts", "storageMb",
 ];
 
 export const isRequestMeter = (field: string | null | undefined): field is UsageField =>

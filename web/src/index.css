@@ -1235,6 +1235,9 @@ a.plan-badge:hover { border-color: var(--slate-2); color: var(--ink); }
 
 /* Link password (docs/LINK_PASSWORD.md): the 🔒 marker in the Links list and the editor's control. */
 .links td.col-key .lk-lock { margin-inline-start: 6px; font-size: 12px; cursor: default; }
+/* link health (docs/LINK_HEALTH.md): 🩺 monitored, 🛑 broken, ⚠️ can't verify */
+.links td.col-key .lk-health { margin-inline-start: 6px; font-size: 12px; cursor: default; }
+.links td.col-key .lk-health-up, .links td.col-key .lk-health-unknown { opacity: 0.55; }
 .pw-control { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .pw-control .pw-title { font-size: 13px; color: var(--slate); font-weight: 600; }
 .pw-control .pw-state { font-size: 12.5px; color: var(--slate-2); }
@@ -1452,3 +1455,20 @@ a.usage-hint:hover { text-decoration: underline; }
 .provider-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .provider-list .pill .link-btn { margin-inline-start: 4px; }
 .city-countries { display: inline-flex; flex-wrap: wrap; gap: 4px; font-size: 12.5px; }
+/* Link monitoring (docs/LINK_HEALTH.md) */
+.health-quota { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.health-quota .limit-nudge { flex-basis: 100%; margin: 6px 0 0; }
+.health-gift, .lh-gift { color: var(--accent, #7c3aed); }
+.health-broken { color: var(--danger, #dc2626); }
+.lh-editor { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.lh-covered, .lh-create { font-size: 13px; margin: 6px 0; }
+.lh-gift-icon { font-size: 16px; }
+.lh-locked .limit-nudge { margin: 6px 0 0; }
+.lh-status { font-size: 13px; padding: 6px 10px; border-radius: 8px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); }
+.lh-status.lh-down { background: rgba(220, 38, 38, 0.1); }
+.lh-status.lh-unverifiable { background: rgba(217, 119, 6, 0.1); }
+.lh-failover { margin-top: 4px; word-break: break-all; }
+.lh-backups { display: flex; flex-direction: column; gap: 6px; }
+.lh-backup-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.lh-backup-row input { flex: 1; min-width: 0; }
+.lh-backup-err { flex-basis: 100%; margin: 0; }

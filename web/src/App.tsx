@@ -21,6 +21,7 @@ import CampaignDetail from "./routes/CampaignDetail";
 import Organizations from "./routes/Organizations";
 import AcceptInvite from "./routes/AcceptInvite";
 import BrandProtection from "./routes/BrandProtection";
+import Monitoring from "./routes/Monitoring";
 import AdminSafety from "./routes/AdminSafety";
 import AdminSettings from "./routes/AdminSettings";
 import AdminAudit from "./routes/AdminAudit";
@@ -93,6 +94,7 @@ export default function App() {
         <Route path="/requests/new" element={<NewRequest />} />
         <Route path="/requests/:id" element={<RequestDetail />} />
         <Route path="/protections" element={<BrandProtection />} />
+        <Route path="/monitoring" element={<Monitoring />} />
         <Route path="/plan" element={<Plan />} />
         <Route path="/referrals" element={<Referrals />} />
         <Route path="/referrals/contest-rules" element={<ContestRules />} />

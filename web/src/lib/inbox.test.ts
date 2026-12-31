@@ -46,6 +46,16 @@ describe("inbox helpers", () => {
     const now = Date.parse("2026-12-29T10:00:00Z");
     expect(itemText(item({ source: "usage.full", params: { meter: "maxCampaigns", used: 1, limit: 1, pct: 100 } })).title).toBe("Limit reached: 1 of 1 campaigns");
     expect(itemText(item({ source: "usage.high", params: { meter: "maxShortURLs", used: 20, limit: 25, pct: 80 } })).title).toBe("80% used: 20 of 25 short links");
+    // link health (docs/LINK_HEALTH.md)
+    expect(itemText(item({ source: "link.target_down", params: { key: "sale", cause: "gone", httpStatus: 404, backup: "https://b.test/" } }))).toEqual({
+      title: "Link sale is broken", body: "The page no longer exists (HTTP 404). Visitors go to the backup URL meanwhile.",
+    });
+    expect(itemText(item({ source: "link.target_down", params: { key: "sale", cause: "unreachable", unavailable: true } })).body).toBe("The site can't be reached. Visitors see a “temporarily unavailable” page.");
+    expect(itemText(item({ source: "link.target_down", params: { key: "sale", cause: "failing" } })).body).toContain("Add a backup URL");
+    expect(itemText(item({ source: "link.target_unverifiable", params: { key: "sale", host: "x.test" } })).title).toBe("Link sale can't be checked");
+    expect(itemText(item({ source: "health.bonus_slot", params: {} })).title).toBe("🎁 You earned a monitored host");
+    expect(itemText(item({ source: "health.monitoring_stopped", params: { host: "x.test" } })).title).toBe("Monitoring of x.test stopped");
+    expect(["link.target_down", "link.target_unverifiable", "health.bonus_slot", "health.monitoring_stopped"].map(alertTypeName)).toEqual(["Broken links", "Links that can't be checked", "Monitored host earned", "Free monitoring stopped"]);
     expect(itemText(item({ source: "router.dead_target", params: { router: "Promo", dead: [{ key: "abc", why: "expired" }, { key: "", why: "deleted" }] } }))).toEqual({
       title: "“Promo” points to a link that no longer works",
       body: "abc (expired), a deleted link: the redirect skips these.",

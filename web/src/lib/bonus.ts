@@ -14,6 +14,7 @@ const COLUMN_TO_FIELD: Record<string, string> = {
   max_seats: "maxSeats",
   max_api_tokens: "maxApiTokens",
   max_brand_protections: "maxBrandProtections",
+  max_monitored_hosts: "maxMonitoredHosts",
   storage_mb: "storageMb",
   assistant_questions_monthly: "assistantQuestionsMonthly",
   conversions_monthly: "conversionsMonthly",
@@ -31,7 +32,7 @@ export const fieldOf = (key: string): string => COLUMN_TO_FIELD[key] ?? key;
 
 /** Numeric features the bonus formula may reward, as columns (docs/REFERRALS.md, "Rewardable capabilities"). */
 export const RATE_FEATURES = ["max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
-  "storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly"];
+  "storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly", "max_monitored_hosts"];
 /** On/off features a milestone may grant, as columns. */
 export const MILESTONE_FEATURES = ["custom_keys", "custom_qr", "qr_stats", "city_stats", "link_passwords", "smart_routing", "custom_qr_refs"];
 
@@ -54,6 +55,7 @@ export function featureName(key: string): string {
     case "maxSeats": return t("Members");
     case "maxApiTokens": return t("API tokens");
     case "maxBrandProtections": return t("Brand protections");
+    case "maxMonitoredHosts": return t("Monitored hosts");
     case "storageMb": return t("Storage, MB");
     case "assistantQuestionsMonthly": return t("AI assistant questions a month");
     case "conversionsMonthly": return t("Conversions a month");
@@ -79,6 +81,7 @@ export function featureCount(key: string, count: number): string {
     case "maxSeats": return t("{count} members", { count });
     case "maxApiTokens": return t("{count} API tokens", { count });
     case "maxBrandProtections": return t("{count} brand protections", { count });
+    case "maxMonitoredHosts": return t("{count} monitored hosts", { count });
     case "storageMb": return t("{count} MB of storage", { count });
     case "assistantQuestionsMonthly": return t("{count} assistant questions a month", { count });
     case "conversionsMonthly": return t("{count} conversions a month", { count });

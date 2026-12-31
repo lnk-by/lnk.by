@@ -11,7 +11,7 @@ type Field = {
   key:
     | "maxShortURLs" | "customKeys" | "maxCampaigns" | "maxUrlsPerCampaign" | "maxTtlSeconds" | "statsLevel" | "smartRouting"
     | "maxSeats" | "maxOwnedOrganizations" | "maxLandingPages" | "maxRouters" | "maxBrandProtections" | "customQR" | "formRelay" | "brandProtection" | "maxBlockedAttempts"
-    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays" | "maxVisitorPeriodDays" | "maxUploadMb" | "storageMb" | "assistantQuestionsMonthly" | "cityStats" | "conversionsMonthly";
+    | "maxQRCodesPerLink" | "statsHistoryDays" | "customQRRefs" | "maxApiTokens" | "apiTokenTtls" | "qrStats" | "previewRefreshMinDays" | "linkPasswords" | "maxNotificationSubscriptions" | "auditDays" | "maxVisitorPeriodDays" | "maxUploadMb" | "storageMb" | "assistantQuestionsMonthly" | "cityStats" | "conversionsMonthly" | "maxMonitoredHosts" | "healthCheckMinutes";
   label: string;
   kind: "int" | "bool" | "text";
   unlimited?: number;
@@ -42,6 +42,8 @@ const fields = (): Field[] => [
   { key: "storageMb", label: t("Storage, MB"), kind: "int", unlimited: -1, help: t("Total size of the organization's uploads; 1024 = 1 GB") },
   { key: "assistantQuestionsMonthly", label: t("AI assistant questions a month"), kind: "int", unlimited: -1, help: t("Ask lnk.by; 0 = not available") },
   { key: "conversionsMonthly", label: t("Conversions a month"), kind: "int", unlimited: -1, help: t("Leads, sales and refunds tracked; 0 = no conversion tracking") },
+  { key: "maxMonitoredHosts", label: t("Monitored hosts"), kind: "int", unlimited: -1, help: t("Hosts whose links are health-checked; 0 = none") },
+  { key: "healthCheckMinutes", label: t("Health check interval, minutes"), kind: "int", help: t("≥ 1; lower = more often") },
   { key: "apiTokenTtls", label: t("API token lifetimes"), kind: "text", help: t("e.g. 24h,72h or 30d,90d,never; the first is the default") },
   { key: "maxNotificationSubscriptions", label: t("Max notification subscriptions"), kind: "int", unlimited: -1, help: t("Webhooks and chat notifications; 0 = none") },
   { key: "customQR", label: t("Branded QR (logo)"), kind: "bool" },

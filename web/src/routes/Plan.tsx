@@ -21,7 +21,7 @@ import type { UsageField } from "../api/types";
 
 /** The Plan screen's Usage card, in this order. */
 const USAGE_FIELDS: UsageField[] = ["maxShortURLs", "maxCampaigns", "maxLandingPages", "maxRouters", "maxApiTokens", "maxSeats",
-  "maxNotificationSubscriptions", "maxBrandProtections", "storageMb", "assistantQuestionsMonthly", "conversionsMonthly"];
+  "maxNotificationSubscriptions", "maxBrandProtections", "maxMonitoredHosts", "storageMb", "assistantQuestionsMonthly", "conversionsMonthly"];
 
 function statusText(s: Subscription): string {
   switch (s.status) {

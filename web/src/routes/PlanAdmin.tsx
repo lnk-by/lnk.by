@@ -45,6 +45,8 @@ const EMPTY: Plan = {
   storageMb: 100,
   assistantQuestionsMonthly: 0,
   conversionsMonthly: 0,
+  maxMonitoredHosts: 0,
+  healthCheckMinutes: 60,
   audience: "everyone",
   editors: "superadmin",
   section: "main",
@@ -158,6 +160,8 @@ const nums = (): { key: keyof Plan; label: string }[] => [
   { key: "storageMb", label: t("Storage, MB  (-1 = unlimited)") },
   { key: "assistantQuestionsMonthly", label: t("AI assistant questions a month  (0 = none, -1 = unlimited)") },
   { key: "conversionsMonthly", label: t("Conversions a month  (0 = no conversion tracking, -1 = unlimited)") },
+  { key: "maxMonitoredHosts", label: t("Monitored hosts  (0 = none, -1 = unlimited)") },
+  { key: "healthCheckMinutes", label: t("Health check interval, minutes  (≥ 1)") },
 ];
 
 const flags = (): { key: keyof Plan; label: string }[] => [

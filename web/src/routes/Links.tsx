@@ -21,6 +21,9 @@ import { useConfirm } from "../components/Confirm";
 import { ShareButtons } from "../components/ShareButtons";
 import { ThumbHover } from "../components/ThumbHover";
 import { LinkPreviewEditor } from "../components/LinkPreviewEditor";
+import { LinkHealthEditor, MonitorOnCreate, type CreateMonitoring } from "../components/LinkHealthEditor";
+import { badgeMap, badgeTitle, isBroken, stateIcon } from "../lib/health";
+import type { LinkHealthBadge } from "../api/types";
 import { ImportLinks } from "../components/ImportLinks";
 import { useEscape } from "../lib/useEscape";
 import { maybeStartTour } from "../lib/tours";
@@ -306,6 +309,8 @@ export default function Links() {
     limits: LimitInputs; // the click-limit fields; "" = no limit
   } | null>(null);
   const [newLimits, setNewLimits] = useState<LimitInputs>(NO_LIMITS); // the create form's click limits
+  const [newMonitor, setNewMonitor] = useState<CreateMonitoring | null>(null); // the create form's "monitor this host"
+  const [health, setHealth] = useState<Record<string, LinkHealthBadge>>({}); // monitored links' health (GET /link-health)
   const [limitUse, setLimitUse] = useState<Record<string, LimitUsage>>({}); // click-limit use by key (GET /stats/totals)
   const [counts, setCounts] = useState<ClickCounts | null>(null); // every link's clicks: total / today / this hour
   const [periodPref, setPeriodPref] = useState(() => lsGet(LS_CLICKS_PERIOD)); // the remembered Clicks period
@@ -314,7 +319,8 @@ export default function Links() {
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
   const [orgUtmDefault, setOrgUtmDefault] = useState<boolean | null>(null); // org's UTM passthrough default (null = unknown)
   const [orgConversions, setOrgConversions] = useState<ConversionSettingsView | null>(null); // org's conversion tracking (null = unknown)
-  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
+  // "broken": monitored links that are down or can't be verified (docs/LINK_HEALTH.md)
+  const [statusFilter, setStatusFilter] = useState<"" | LinkStatus | "broken">((lsGet(LS_STATUS) as "" | LinkStatus | "broken") || "");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
   const [selectedRow, setSelectedRow] = useState<string | null>(null); // last link you interacted with — stays marked
@@ -329,7 +335,7 @@ export default function Links() {
   const [validFrom, setValidFrom] = useState("");
   const [validUntil, setValidUntil] = useState("");
   const [searchParams] = useSearchParams();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(searchParams.get("q") ?? "");
   // When we arrive from the page editor (?focus=KEY), highlight that row and scroll it into view
   // rather than filtering — so the link is marked within the full list.
   const focusKey = searchParams.get("focus");
@@ -421,6 +427,8 @@ export default function Links() {
 
       // target thumbnails (Open Graph), one batch call for all links
       api.linkPreviews(list.map((s) => s.key)).then(setPreviews).catch(() => {});
+      // monitored links' health (badges, the "Broken links" filter); the selected organization's only
+      if (!allOrgs) api.linkHealthBadges().then((b) => setHealth(badgeMap(b))).catch(() => {});
 
       // smart-route links: load each referenced router so we can fan out its destinations' thumbnails
       const routerIds = [...new Set(list.map((s) => s.routerId).filter(Boolean) as string[])];
@@ -556,6 +564,11 @@ export default function Links() {
       setInput("");
       setCustomKey("");
       setNewLimits(NO_LIMITS);
+      if (isLoggedIn && newMonitor?.monitor) {
+        // take a slot for the host now that a link points to it (the server requires one)
+        await api.monitorHost(newMonitor.host).catch((err) => setError(err instanceof Error ? err.message : t("Couldn't start monitoring.")));
+      }
+      setNewMonitor(null);
       resetSchedule(capSec);
       if (isLoggedIn) reloadUsage();
     } catch (e) {
@@ -734,7 +747,7 @@ export default function Links() {
       if (campaignFilter) return r.campaignId === campaignFilter;
       return true;
     })
-    .filter((r) => !statusFilter || linkStatus(r.validFrom, r.validUntil, now) === statusFilter)
+    .filter((r) => !statusFilter || (statusFilter === "broken" ? isBroken(health[r.key]) : linkStatus(r.validFrom, r.validUntil, now) === statusFilter))
     .filter((r) => !q || r.key.toLowerCase().includes(q) || r.target.toLowerCase().includes(q))
     .sort((a, b) => {
       const dir = sort.dir === "asc" ? 1 : -1;
@@ -1049,6 +1062,7 @@ export default function Links() {
             <ClickLimitsControl value={newLimits} onChange={setNewLimits} />
           </details>
         )}
+        {isLoggedIn && !allOrgs && <MonitorOnCreate target={input} value={newMonitor} onChange={setNewMonitor} />}
       </form>
 
       {!isLoggedIn && rows.length > 0 && (
@@ -1086,11 +1100,12 @@ export default function Links() {
                   onChange={(e) => setQuery(e.target.value)}
                 />
                 {isLoggedIn && (
-                  <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | LinkStatus)}>
+                  <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | LinkStatus | "broken")}>
                     <option value="">{t("Any status")}</option>
                     <option value="active">{t("Active")}</option>
                     <option value="scheduled">{t("Scheduled")}</option>
                     <option value="expired">{t("Expired")}</option>
+                    <option value="broken">{t("Broken links")}</option>
                   </select>
                 )}
                 {isLoggedIn && campaignFilter && (
@@ -1197,6 +1212,11 @@ export default function Links() {
                           </a>
                           {r.hasPassword && (
                             <span className="lk-lock" title={t("Password-protected")} aria-label={t("Password-protected")}>🔒</span>
+                          )}
+                          {health[r.key] && (
+                            <span className={"lk-health lk-health-" + health[r.key].status} data-testid={`health-${r.key}`} title={badgeTitle(health[r.key])} aria-label={badgeTitle(health[r.key])}>
+                              {health[r.key].status === "up" || health[r.key].status === "unknown" ? "🩺" : stateIcon(health[r.key].status)}
+                            </span>
                           )}
                         </td>
                         <td className="col-target">
@@ -1394,6 +1414,13 @@ export default function Links() {
                 rememberDefault={rememberDefault}
                 onRememberChange={(remember) => setEditing({ ...editing, remember })}
               />
+              {isLoggedIn && !allOrgs && !editing.full.landingPageId && !editing.full.routerId && (
+                <LinkHealthEditor
+                  linkKey={editing.key}
+                  target={editing.full.target}
+                  onSaved={() => void api.linkHealthBadges().then((b) => setHealth(badgeMap(b))).catch(() => {})}
+                />
+              )}
               {isLoggedIn && !editing.full.hasPassword && (
                 // A protected link has no target preview (crawlers get the password page's neutral card).
                 // The messenger card as it will look, with the owner's custom title/description/image.

@@ -44,6 +44,8 @@ const eventLabel = (type: string) =>
     "link.deleted": t("A link is deleted"),
     "link.limit_reached": t("A link reaches its click limit"),
     "link.clicked": t("A link is clicked (batched)"),
+    "link.down": t("A monitored link breaks (with the backup visitors get)"),
+    "link.recovered": t("A broken link works again"),
     "system.alert": t("A system alert: a problem, a limit nearly reached, billing (also in the inbox)"),
     "request.created": t("A new request needs a decision (more capacity, a custom plan, an appeal)"),
     "request.commented": t("A comment on a request"),

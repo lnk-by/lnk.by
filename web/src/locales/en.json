@@ -430,5 +430,29 @@
   "{count} refunds": {
     "one": "{count} refund",
     "other": "{count} refunds"
+  },
+  "every {count} hours": {
+    "one": "every hour",
+    "other": "every {count} hours"
+  },
+  "every {count} min": {
+    "one": "every {count} min",
+    "other": "every {count} min"
+  },
+  "{count} bonus": {
+    "one": "{count} bonus",
+    "other": "{count} bonus"
+  },
+  "{count} broken": {
+    "one": "{count} broken",
+    "other": "{count} broken"
+  },
+  "{count} monitored hosts": {
+    "one": "{count} monitored host",
+    "other": "{count} monitored hosts"
+  },
+  "{count} monitored hosts · unlimited": {
+    "one": "{count} monitored host · unlimited",
+    "other": "{count} monitored hosts · unlimited"
   }
 }

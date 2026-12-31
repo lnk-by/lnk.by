@@ -203,6 +203,8 @@ export function featureName(f: string): string {
     max_upload_mb: t("Largest upload, MB"),
     storage_mb: t("Storage, MB"),
     assistant_questions_monthly: t("AI assistant questions a month"),
+    max_monitored_hosts: t("Monitored hosts"),
+    health_check_minutes: t("Health check interval"),
   };
   return names[f] ?? f;
 }
