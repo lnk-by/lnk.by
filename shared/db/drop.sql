@@ -1,5 +1,17 @@
+-- Tables that reference shorturl, customer or organization go first.
+DROP TABLE IF EXISTS router_branch;
+DROP TABLE IF EXISTS router CASCADE; -- shorturl and landingpage reference it and it references shorturl: CASCADE drops only those FKs
+DROP TABLE IF EXISTS shorturl_qr;
+DROP TABLE IF EXISTS link_preview_override;
+DROP TABLE IF EXISTS link_preview;
+DROP TABLE IF EXISTS protected_entry;
+DROP TABLE IF EXISTS url_verdict;
+DROP TABLE IF EXISTS login_code;
+DROP TABLE IF EXISTS auth_identity;
+DROP TABLE IF EXISTS platform_setting;
 DROP TABLE IF EXISTS assistant_usage;
 DROP TABLE IF EXISTS blocked_event;
+DROP TABLE IF EXISTS blocked_attempt;
 DROP TABLE IF EXISTS fraud_daily; -- replaced by blocked_event (0061); still dropped for databases from before it
 DROP TABLE IF EXISTS referral_contest_entry;
 DROP TABLE IF EXISTS referral_contest;
@@ -87,8 +99,4 @@ DROP TABLE IF EXISTS entitlement;
 
 DROP TABLE IF EXISTS plan;
 DROP SEQUENCE IF EXISTS plan_id_seq;
-
-
-
-
-
+DROP FUNCTION IF EXISTS set_updated_at();
