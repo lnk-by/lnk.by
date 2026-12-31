@@ -52,5 +52,6 @@ After `make e2e` has built everything once, `cd web && npm run e2e:ui` opens Pla
 
 ## Node
 
-Playwright is pinned to 1.61, the last release that runs on Node 18. CI uses Node 20; once nobody
-runs Node 18 locally, it can move to the latest.
+CI uses Node 24 (`make ci` warns when yours differs); current Playwright releases need Node 20 or
+later. Run Playwright from `web/` (`npx playwright ...`) or with `make e2e_report`: from another
+folder `npx` downloads a different Playwright instead of the project's.

@@ -201,6 +201,17 @@ describe("endpoints", () => {
 });
 
 describe("downloads", () => {
+  // Reads a downloaded blob. Under jsdom the Blob may be jsdom's own, which has no .text() (browsers'
+  // and Node's do), so fall back to FileReader.
+  const blobText = (b: Blob): Promise<string> =>
+    typeof b.text === "function"
+      ? b.text()
+      : new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(String(fr.result));
+          fr.onerror = () => reject(fr.error);
+          fr.readAsText(b);
+        });
   const file = (name?: string, status = 200) => () =>
     status === 200
       ? new Response("a,b\n", { status, headers: name ? { "Content-Disposition": `attachment; filename="${name}"` } : {} })
@@ -210,7 +221,7 @@ describe("downloads", () => {
     stub(file("clicks.csv"));
     const r = await api.statsExport({ from: "a", to: "b", tz: "UTC", keys: ["k"], campaign: "c" }, "csv", "clicks" as never);
     expect(r.name).toBe("clicks.csv");
-    expect(await r.blob.text()).toBe("a,b\n");
+    expect(await blobText(r.blob)).toBe("a,b\n");
     expect(Object.fromEntries(query())).toEqual({ from: "a", to: "b", tz: "UTC", format: "csv", table: "clicks", campaign: "c", keys: "k" });
     expect(last().headers).toEqual({ Authorization: "Bearer tok", "X-Org-Id": "org1" });
     stub(file());

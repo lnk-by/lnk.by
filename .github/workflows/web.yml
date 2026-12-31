@@ -25,7 +25,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
 
       # Runs the same build.sh step used locally: npm install + tsc type-check + vite bundle + vitest.
       # (Once web/package-lock.json is committed, build.sh uses `npm ci` and you can add

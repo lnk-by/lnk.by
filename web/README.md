@@ -9,7 +9,7 @@ extracted. See the UI architecture notes for the plan.
 
 ## Run it
 
-Needs Node 18+ and the Go server running on :8080 (see the repo root — `cd server && go run .`
+Needs Node 24 (what CI uses; `make ci` warns on another version) and the Go server running on :8080 (see the repo root — `cd server && go run .`
 with `AUTH_MODE=dev`).
 
 ```bash
