@@ -73,7 +73,7 @@ export default function CampaignDetail() {
       {!access.ready ? (
         <div className="card"><div className="empty"><span className="spinner" /> {t("Loading…")}</div></div>
       ) : (
-        <StatsDashboard scope={{ campaign: id, platform: access.superadmin }} level={access.level} onSummary={onSummary} />
+        <StatsDashboard scope={{ campaign: id, platform: access.superadmin }} level={access.level} cityStats={access.cityStats} onSummary={onSummary} />
       )}
 
       {links && links.length === 0 && (

@@ -725,6 +725,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	statsScopeRoute(router, "/stats/export", statsExport)
 	// Where the visits of a router or a landing page went: entries, each exit, no exit (docs/FLOWS.md).
 	statsScopeRoute(router, "/stats/flows/:kind/:id", flowReport)
+	// The GeoIP database behind country and city statistics (docs/ANALYTICS.md, "Cities"): whether cities
+	// are collected, and whose data it is (the attribution its licence asks for).
+	router.GET("/stats/geo", statsGeo)
 	// Re-fetch a link's target preview now (any org member whose org owns the link).
 	router.POST("/shorturls/:id/preview", func(c *gin.Context) {
 		if requireActiveOrg(c) {
@@ -1704,10 +1707,10 @@ func shortURLStats(c *gin.Context) {
 	// Enforce the plan SERVER-SIDE (the UI gate alone is bypassable via the API): the series start at the
 	// org's history limit (statsHistoryDays) and detail above its statsLevel is stripped. Superadmin and
 	// personal links are ungated.
-	level, since := 3, time.Time{}
+	level, since, cities := 3, time.Time{}, true
 	if !authzOf(c).IsSuperadmin() && su.OrganizationID != nil {
 		if ent, e := entitlement.ForOrg(ctx, *su.OrganizationID); e == nil {
-			level = ent.StatsLevel
+			level, cities = ent.StatsLevel, ent.CityStats
 			if !entitlement.Unlimited(ent.StatsHistoryDays) {
 				since = time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -ent.StatsHistoryDays)
 			}
@@ -1718,7 +1721,7 @@ func shortURLStats(c *gin.Context) {
 		respond(c, http.StatusOK, nil, err)
 		return
 	}
-	gateStats(st, level)
+	gateStats(st, level, cities)
 	if c.Query("format") == "csv" {
 		data, err := stats.CSV(st)
 		if err != nil {
@@ -1752,22 +1755,26 @@ func statsQuery(c *gin.Context, org *uuid.UUID) (q stats.SummaryQuery, level int
 		return q, 0, false
 	}
 	q = stats.SummaryQuery{Scope: scope, From: from, To: to, Loc: loc, HistoryDays: -1}
-	level, q.QRStats = 3, true
+	level, q.QRStats, q.CityStats = 3, true, true
 	if org != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return q, 0, false
 		}
-		level, q.HistoryDays, q.QRStats = ent.StatsLevel, ent.StatsHistoryDays, ent.QRStats
+		level, q.HistoryDays, q.QRStats, q.CityStats = ent.StatsLevel, ent.StatsHistoryDays, ent.QRStats, ent.CityStats
 	}
 	return q, level, true
 }
 
+// errNoCityStats refuses a request that asks for cities (a city filter or series) on a plan without the
+// cityStats switch: 403, the usual plan refusal.
+var errNoCityStats = fmt.Errorf("%w: city statistics are not available on your plan", service.ErrForbidden)
+
 // statsFilters reads the drill-down filters (?filter=dim:value, repeated; docs/ANALYTICS.md) into s. An
 // unknown dimension or a malformed filter is a 400; filters need the breakdowns, so statsLevel 3 (403
-// below). ok=false: the response was written.
-func statsFilters(c *gin.Context, s *stats.Scope, level int) bool {
+// below), and a city filter the cityStats switch (403 without). ok=false: the response was written.
+func statsFilters(c *gin.Context, s *stats.Scope, level int, cities bool) bool {
 	f, err := stats.ParseFilters(c.QueryArray("filter"))
 	if err != nil {
 		abort(c, http.StatusBadRequest, err.Error())
@@ -1775,6 +1782,10 @@ func statsFilters(c *gin.Context, s *stats.Scope, level int) bool {
 	}
 	if len(f) > 0 && level < 3 {
 		abort(c, http.StatusForbidden, "your plan's statistics do not include filtering by breakdowns")
+		return false
+	}
+	if len(f[stats.DimCity]) > 0 && !cities {
+		respond(c, http.StatusOK, nil, errNoCityStats)
 		return false
 	}
 	s.Filters = f
@@ -1864,7 +1875,7 @@ func statsTotals(c *gin.Context, org *uuid.UUID) {
 
 func statsSummary(c *gin.Context, org *uuid.UUID) {
 	q, level, ok := statsQuery(c, org)
-	if !ok || !statsFilters(c, &q.Scope, level) {
+	if !ok || !statsFilters(c, &q.Scope, level, q.CityStats) {
 		return
 	}
 	if top, err := strconv.Atoi(c.Query("top")); err == nil && top > 0 {
@@ -1874,6 +1885,10 @@ func statsSummary(c *gin.Context, org *uuid.UUID) {
 	if dim := c.Query("series"); dim != "" {
 		if !stats.IsDim(dim) {
 			abort(c, http.StatusBadRequest, fmt.Sprintf("unknown series dimension %q", dim))
+			return
+		}
+		if dim == stats.DimCity && !q.CityStats {
+			respond(c, http.StatusOK, nil, errNoCityStats)
 			return
 		}
 		q.Series = dim
@@ -1908,7 +1923,10 @@ func statsScopeRoute(router gin.IRoutes, path string, handle func(c *gin.Context
 }
 
 // gateStats strips detail above a plan's stats depth: 0 none, 1 total, 2 +daily, 3 +hourly/geo.
-func gateStats(st *stats.Stats, level int) {
+func gateStats(st *stats.Stats, level int, cities bool) {
+	if !cities || len(st.ByCity) == 0 {
+		st.ByCity = nil // the Cities breakdown is the plan's cityStats switch, at any level
+	}
 	if level < 3 {
 		st.ByHour, st.ByHourDate, st.ByAgent, st.ByCountry = nil, nil, nil, nil
 	}
@@ -2847,6 +2865,7 @@ func capMemberOverride(b *entitlement.Bundle, org entitlement.Entitlements) erro
 		grant("customQRRefs", b.CustomQRRefs, org.CustomQRRefs),
 		narrowTTLs(b.APITokenTTLs, org.APITokenTTLs),
 		grant("qrStats", b.QRStats, org.QRStats),
+		grant("cityStats", b.CityStats, org.CityStats),
 		notFaster(b.PreviewRefreshMinDays, org.PreviewRefreshMinDays),
 		grant("linkPasswords", b.LinkPasswords, org.LinkPasswords),
 		grant("customKeys", b.CustomKeys, org.CustomKeys),
@@ -3632,6 +3651,7 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow rou
 	header := c.Request.Header
 	ip := c.ClientIP()
 	ctx := c.Request.Context()
+	loc := stats.ResolveLocation(ctx, stats.EdgeLocation(header.Get), ip, url.OrganizationID)
 	event := stats.Event{
 		Key:       key,
 		IP:        ip,
@@ -3640,7 +3660,9 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow rou
 		Timestamp: time.Now().UTC(),
 		Language:  header.Get("accept-language"),
 		OrgID:     url.OrganizationID,
-		Country:   stats.ResolveCountry(ctx, header.Get(edgeCountryHeader()), ip, url.OrganizationID),
+		Country:   loc.Country,
+		Region:    loc.Region,
+		City:      loc.City,
 		Host:      c.Request.Host,
 		// for notifications (link.clicked, link.limit_reached): a snapshot of the link and the limits this click uses up
 		ShortURL:      shortURLBase(c) + "/" + key,
@@ -3656,10 +3678,3 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow rou
 	return stats.Process(ctx, event)
 }
 
-// edgeCountryHeader is the request header an upstream CDN uses to pass a resolved country code
-// (e.g. "CloudFront-Viewer-Country", "CF-IPCountry"), configured per deployment via GEO_COUNTRY_HEADER.
-// Empty (the default) means no edge geo — stats falls back to MaxMind on the IP. Header.Get is
-// case-insensitive, so no normalization is needed here.
-func edgeCountryHeader() string {
-	return os.Getenv("GEO_COUNTRY_HEADER")
-}

@@ -55,7 +55,7 @@ export default function AnalyticsDetail() {
 
       {access.ready ? (
         <>
-          <StatsDashboard scope={{ keys: [key], platform: access.superadmin }} level={access.level} />
+          <StatsDashboard scope={{ keys: [key], platform: access.superadmin }} level={access.level} cityStats={access.cityStats} />
           {sources.map((src) => <LinkFlow key={src.kind + src.id} kind={src.kind} id={src.id} />)}
         </>
       ) : (

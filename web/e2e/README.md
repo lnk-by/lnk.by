@@ -28,7 +28,10 @@ After `make e2e` has built everything once, `cd web && npm run e2e:ui` opens Pla
 - **`shared/test/e2eserver`** starts an embedded Postgres (the same one the Go tests use) with
   `create.sql`, then `bin/server` on :8089 serving `web/dist` (unified mode). The server gets a fixed
   configuration and **does not read `server/.env`** (`ENV_FILE=off`): local password auth, the log
-  mailer (signup needs no email), `SUPERADMIN_EMAILS=e2e-admin@example.test`, background loops off.
+  mailer (signup needs no email), `SUPERADMIN_EMAILS=e2e-admin@example.test`, background loops off, no
+  GeoIP database (`GEOIP_DB` points nowhere, so Analytics shows the "no cities on this server" state).
+  A click's place comes only from test-only edge geo headers (`X-E2E-Country`, `X-E2E-Region`,
+  `X-E2E-City`, as a CDN would pass them): a spec sends them with a visit to click "from" a city.
   SIGTERM stops the server and removes the database.
 - **Playwright starts the launcher itself** (`webServer` in `playwright.config.ts`). Locally it reuses one
   that is already running on :8089 (start `bin/e2eserver` by hand to keep a database between runs).

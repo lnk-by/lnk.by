@@ -15,6 +15,9 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
+      # none | city | country: bundle DB-IP Lite in the image (docs/SETUP.md, "GeoIP database")
+      args:
+        GEO: none
     command: ["/bin/server"]
     container_name: server
     ports:
@@ -26,6 +29,13 @@ services:
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_INIT_SCRIPT: shared/db/create.sql
+      # GeoIP (docs/SETUP.md): the database lives in the geoip volume; fill or update it with
+      #   docker compose run --rm -e MAXMIND_LICENSE_KEY server scripts/geoip-download.sh --dir /app/geoip
+      # (or --source dbip without a key). GEO_CITY: on | off.
+      GEO_CITY: "on"
+    volumes:
+      - geoip:/app/geoip
 
 volumes:
   postgres_data:
+  geoip:

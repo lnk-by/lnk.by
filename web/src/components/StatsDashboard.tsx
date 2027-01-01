@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { StatsSummary, SummaryParams } from "../api/types";
+import type { GeoStatus, StatsSummary, SummaryParams } from "../api/types";
 import { ExportMenu } from "./ExportMenu";
 import { Gated } from "./Gated";
 import { LockOverlay, UpgradeOrInvite } from "./Upgrade";
@@ -14,6 +14,7 @@ import {
 } from "../lib/period";
 import { fmtDate, fmtNum, t } from "../lib/i18n";
 import { perVisitorPeriod } from "../lib/visitors";
+import { cityText, geoAttribution, parseCity } from "../lib/cities";
 import { filtersFromSearch, filtersKey, hasFilter, toggleFilter, withFilters, type FilterDim, type StatsFilters } from "../lib/statsFilters";
 import { DecayCard, FilterBar, LiveChart, TrendCard, WeekHourHeatmap, sourceLabel, special, techLabel, useLive } from "./StatsMore";
 
@@ -90,6 +91,16 @@ const SAMPLE_ROWS: RankedRow[] = [
   { key: "c", label: "poster", value: 12 },
 ];
 
+// stand-in rows of the locked Cities card (blurred)
+const SAMPLE_CITIES: RankedRow[] = [
+  { key: "a", label: "Berlin", value: 38 },
+  { key: "b", label: "Tel Aviv", value: 24 },
+  { key: "c", label: "Lyon", value: 11 },
+];
+// stand-in countries of the locked map (blurred, below stats level 3)
+const SAMPLE_COUNTRIES: Record<string, number> = { US: 40, DE: 25, IN: 14, IL: 18, FR: 10, BR: 8, GB: 12, JP: 6 };
+const cityLabel = (v: string) => <>{flagEmoji(parseCity(v).country)} {cityText(v)}</>;
+
 // The time charts show all clicks and, picked by the viewer, values of the breakdowns above. A line keeps
 // its colour slot while it is shown; at most one line per slot.
 const SLOTS = [1, 2, 3, 4, 5];
@@ -134,12 +145,15 @@ function Card({ title, sub, children, tools }: { title: string; sub?: ReactNode;
 export function StatsDashboard({
   scope,
   level,
+  cityStats = false,
   items,
   onSummary,
   extraTiles,
 }: {
   scope: Scope;
   level: number;
+  /** the plan shows the Cities breakdown (cityStats); without it the card is an upsell */
+  cityStats?: boolean;
   items?: CompareItem[];
   /** called with each loaded summary of the main scope (e.g. per-link clicks for a table) */
   onSummary?: (s: StatsSummary | null) => void;
@@ -206,6 +220,14 @@ export function StatsDashboard({
       });
     // keyed by value (scopeKey, itemsKey, cmpKey), not by object identity
   }, [scopeKey, itemsKey, range.from, range.to, cmpKey, tz, multi, fKey]);
+
+  // the GeoIP database: whether this server collects cities, and whose data it is (the attribution)
+  const [geo, setGeo] = useState<GeoStatus | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api.statsGeo().then((g) => alive && setGeo(g)).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const gran = granularityOf(range);
   const { live, paused: livePaused } = useLive(scope, filters, level >= 3);
@@ -352,8 +374,30 @@ export function StatsDashboard({
   const dims = cur?.dims;
   const pdims = cmpRange && !multi ? (prev?.dims ?? {}) : null;
   const qrScans = dims?.source?.qr ?? 0;
-  // the map only plots resolved countries; with none (e.g. all UNKNOWN) it is left out
-  const mapped = dims?.country && Object.keys(dims.country).some((c) => /^[A-Z]{2}$/.test(c)) ? dims.country : null;
+  // the countries the map highlights: those the page is filtered by, and those of the picked cities
+  const highlighted = useMemo(() => {
+    const set = new Set(filters.country ?? []);
+    for (const v of filters.city ?? []) {
+      const c = parseCity(v).country;
+      if (c) set.add(c);
+    }
+    return (c: string) => set.has(c);
+    // by value (fKey)
+  }, [fKey]);
+  // the map: below stats level 3 a blurred sample (as the cards around it); otherwise always shown, with a
+  // note when no click of the period has a known country (all UNKNOWN: no GeoIP database and no edge header)
+  const mapCard = level < 3 ? (
+    <WorldMap byCountry={SAMPLE_COUNTRIES} />
+  ) : (
+    <WorldMap
+      byCountry={dims?.country ?? {}}
+      onPick={pickOf("country")}
+      picked={highlighted}
+      emptyText={sum(dims?.country) > 0
+        ? t("None of these clicks has a known country: this server has no GeoIP database and gets no country from its CDN.")
+        : t("No clicks in this period")}
+    />
+  );
   const cmpTitle = cmpRange ? `${cmpRange.from} → ${cmpRange.to}` : undefined;
   // nothing in the selected period but something in the compared one: only the faded comparison is visible
   const emptyNote = cmpRange && prev && cur && !multi && cur.total === 0 && prev.total > 0 ? (
@@ -393,6 +437,57 @@ export function StatsDashboard({
       )}
     </Card>
   );
+
+  // the Cities card: approximate by nature (a mobile network or VPN shows its provider's city); an upsell
+  // without the plan's cityStats; a note when this server collects no cities at all
+  const noCities = geo?.resolver && !geo.city
+    ? geo.cityDisabled
+      ? t("City lookup is turned off on this server.")
+      : t("This server's GeoIP database has no cities. An administrator can install a City database.")
+    : null;
+  // the countries the page (and so this card) is narrowed to: "Cities · 🇮🇱 Israel ×", × clears that country
+  const cityCountries = cityStats ? (filters.country ?? []) : [];
+  const cityCard = (
+    <Card
+      title={t("Cities")}
+      tools={cityCountries.length > 0 && (
+        <span className="city-countries" role="group" aria-label={t("Showing the cities of")}>
+          {cityCountries.map((c) => (
+            <span key={c} className="filter-chip">
+              <bdi>{flagEmoji(c)} {countryName(c)}</bdi>
+              <button type="button" onClick={() => pickOf("country")?.(c)}
+                aria-label={t("Show the cities of every country, not only {country}", { country: countryName(c) })}>×</button>
+            </span>
+          ))}
+        </span>
+      )}
+      sub={
+        <span title={t("Cities are approximate: mobile networks and VPNs often show the provider's city, not the visitor's.")} tabIndex={0}>
+          {t("approximate")} ⓘ
+        </span>
+      }
+    >
+      {cityStats ? (
+        <>
+          {noCities && !sum(dims?.city) && <div className="muted" style={{ fontSize: 12.5, marginBottom: 6 }}>{noCities}</div>}
+          <RankedCompare
+            rows={rowsOf(dims?.city, pdims?.city, cityLabel)}
+            total={sum(dims?.country)}
+            top={12}
+            emptyText={t("No cities recorded in this period")}
+            onPick={pickOf("city")}
+            picked={pickedOf("city")}
+          />
+        </>
+      ) : (
+        <div className="locked-wrap">
+          <div className="locked-content" aria-hidden="true"><RankedCompare rows={SAMPLE_CITIES} /></div>
+          <LockOverlay note={t("See which cities your clicks come from on a higher plan")} field="cityStats" />
+        </div>
+      )}
+    </Card>
+  );
+  const attribution = geoAttribution(geo && (geo.loaded || !geo.resolver) ? geo.vendor : undefined);
 
   const teaser = !multi && Object.keys(lines).some(lineLocked);
 
@@ -618,7 +713,7 @@ export function StatsDashboard({
         {card(t("Weekday and hour"), <>{t("summed over the period")} · <span dir="ltr">{tz}</span></>, null, <WeekHourHeatmap byHourDate={cur?.byHourDate} />)}
       </Gated>
 
-      {level < 3 && !multi && <div className="dash-grid">{breakdownCard}</div>}
+      {level < 3 && !multi && <div className="dash-grid">{breakdownCard}{cityStats && cityCard}</div>}
       <Gated need={3} level={level}>
         <>
           <div className="dash-grid">
@@ -626,7 +721,8 @@ export function StatsDashboard({
               <RankedCompare rows={rowsOf(dims?.referrer, pdims?.referrer)} total={sum(dims?.referrer)} onPick={pickOf("referrer")} picked={pickedOf("referrer")} />
             </Card>
             {level >= 3 && breakdownCard}
-            <Card title={t("Countries")}>
+            <div className="dash-wide">{mapCard}</div>
+            <Card title={t("Countries")} sub={cityStats && canFilter ? t("click one to see its cities") : undefined}>
               <RankedCompare
                 rows={rowsOf(dims?.country, pdims?.country, (c) => <>{flagEmoji(c)} {countryName(c)}</>)}
                 total={sum(dims?.country)}
@@ -635,6 +731,7 @@ export function StatsDashboard({
                 picked={pickedOf("country")}
               />
             </Card>
+            {cityCard}
             <Card
               title={t("Technology")}
               tools={<Seg label={t("Breakdown")} value={techDim} onChange={setTechDim} options={[["device", t("Device")], ["os", t("OS")], ["browser", t("Browser")]]} />}
@@ -642,13 +739,12 @@ export function StatsDashboard({
               <RankedCompare rows={rowsOf(dims?.[techDim], pdims?.[techDim], techLabel)} total={sum(dims?.[techDim])} onPick={pickOf(techDim)} picked={pickedOf(techDim)} />
             </Card>
           </div>
-          {mapped && <div style={{ marginBottom: 16 }}><WorldMap byCountry={mapped} onPick={pickOf("country")} picked={pickedOf("country")} /></div>}
         </>
       </Gated>
 
       {!multi && (
         <Gated need={3} level={level}>
-          <TrendCard scope={scope} filters={filters} range={range} tz={tz} gran={gran} enabled={level >= 3} codeNames={codeNames} card={card} />
+          <TrendCard scope={scope} filters={filters} range={range} tz={tz} gran={gran} enabled={level >= 3} cityStats={cityStats} codeNames={codeNames} card={card} />
         </Gated>
       )}
 
@@ -661,6 +757,13 @@ export function StatsDashboard({
       <Gated need={3} level={level}>
         {card(t("Live"), <>{t("clicks per minute, last 60 minutes")} · <span dir="ltr">{tz}</span></>, null, <LiveChart live={live} tz={tz} />)}
       </Gated>
+
+      {/* the GeoIP database's licence asks for this notice wherever its data is shown (kept in English: licence wording) */}
+      {attribution && (
+        <div className="muted" style={{ fontSize: 12, marginTop: 8 }} dir="ltr">
+          <a href={attribution.href} target="_blank" rel="noopener noreferrer">{attribution.text}</a>
+        </div>
+      )}
     </>
   );
 }

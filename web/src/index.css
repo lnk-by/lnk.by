@@ -457,10 +457,18 @@ a.iconbtn { text-decoration: none; display: inline-flex; align-items: center; }
 /* choropleth world map */
 .worldmap { width: 100%; }
 .worldmap svg { width: 100%; height: auto; display: block; }
-.worldmap path { fill: var(--line-2); stroke: var(--bg); stroke-width: 0.3; transition: fill 0.15s ease; }
+/* countries on the heatmap's scale (--heat, .heat-1..5); a highlighted country (picked, or the country of a
+   picked city) gets a thick outline in the ink colour, so it shows in every theme whatever its fill, and
+   the rest fade a little */
+.worldmap path { fill: var(--heat, var(--line-2)); stroke: var(--bg); stroke-width: 0.3; transition: fill 0.15s ease, opacity 0.15s ease; }
 .worldmap path:hover { stroke: var(--primary); stroke-width: 0.8; }
 .worldmap path.pickable { cursor: pointer; }
-.worldmap path.picked { stroke: var(--ink); stroke-width: 1.2; }
+.worldmap.has-picked path:not(.picked) { opacity: 0.55; }
+.worldmap path.picked { stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; }
+@media (forced-colors: active) { .worldmap path { forced-color-adjust: none; } }
+.dash-wide { grid-column: 1 / -1; }
+.dash-wide > .card { margin: 0; }
+.dash-wide .worldmap svg { max-height: 420px; }
 
 .breakdown { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 680px) { .breakdown { grid-template-columns: 1fr; } }
@@ -1295,16 +1303,17 @@ tr.clickable { cursor: pointer; }
 .heat-row { display: grid; grid-template-columns: 52px repeat(24, minmax(12px, 1fr)); gap: 2px; align-items: center; }
 .heat-day { font-size: 12px; color: var(--slate); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-inline-end: 6px; }
 .heat-hour { font-size: 11px; color: var(--slate-2); font-family: var(--font-mono); }
-.heat-cell { display: block; height: 22px; border-radius: 4px; background: var(--line-2); }
+.heat-cell { display: block; height: 22px; border-radius: 4px; background: var(--heat, var(--line-2)); }
 .heat-legend .heat-cell { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
 .heat-legend { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
 .heat-legend .muted { margin: 0 4px; }
 .heat-cell.hover { outline: 2px solid var(--ink); outline-offset: -1px; }
-.heat-1 { background: color-mix(in srgb, var(--series-1) 18%, var(--surface)); }
-.heat-2 { background: color-mix(in srgb, var(--series-1) 36%, var(--surface)); }
-.heat-3 { background: color-mix(in srgb, var(--series-1) 56%, var(--surface)); }
-.heat-4 { background: color-mix(in srgb, var(--series-1) 78%, var(--surface)); }
-.heat-5 { background: var(--series-1); }
+/* the scale's steps, as --heat: the heatmap's cells paint it as a background, the world map's countries as a fill */
+.heat-1 { --heat: color-mix(in srgb, var(--series-1) 18%, var(--surface)); }
+.heat-2 { --heat: color-mix(in srgb, var(--series-1) 36%, var(--surface)); }
+.heat-3 { --heat: color-mix(in srgb, var(--series-1) 56%, var(--surface)); }
+.heat-4 { --heat: color-mix(in srgb, var(--series-1) 78%, var(--surface)); }
+.heat-5 { --heat: var(--series-1); }
 .heat-readout { display: flex; align-items: center; gap: 8px; min-height: 22px; margin-top: 6px; font-size: 12.5px; color: var(--slate); }
 .heat-readout .heat-cell { width: 14px; height: 14px; }
 .heat-readout .tnum { color: var(--ink); font-family: var(--font-mono); }
@@ -1442,3 +1451,4 @@ a.usage-hint:hover { text-decoration: underline; }
 /* System settings → Payment providers (ProviderRulesEditor.tsx) */
 .provider-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .provider-list .pill .link-btn { margin-inline-start: 4px; }
+.city-countries { display: inline-flex; flex-wrap: wrap; gap: 4px; font-size: 12.5px; }

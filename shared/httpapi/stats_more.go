@@ -10,6 +10,7 @@ import (
 
 	"github.com/lnk.by/shared/service/entitlement"
 	"github.com/lnk.by/shared/service/stats"
+	"github.com/lnk.by/shared/service/stats/maxmind"
 )
 
 // Live view and link decay (docs/ANALYTICS.md, "More analytics"): scoped like /stats/summary (org, platform,
@@ -30,20 +31,20 @@ func statsLive(c *gin.Context, org *uuid.UUID) {
 	if !ok {
 		return
 	}
-	level := 3
+	level, cities := 3, true
 	if org != nil && !authzOf(c).IsSuperadmin() {
 		ent, err := entitlement.ForOrg(c.Request.Context(), *org)
 		if err != nil {
 			respond(c, http.StatusOK, nil, err)
 			return
 		}
-		level = ent.StatsLevel
+		level, cities = ent.StatsLevel, ent.CityStats
 	}
 	if level < liveLevel {
 		abort(c, http.StatusForbidden, "your plan's statistics do not include the live view")
 		return
 	}
-	if !statsFilters(c, &scope, level) {
+	if !statsFilters(c, &scope, level, cities) {
 		return
 	}
 	c.Header("Cache-Control", "no-store")
@@ -75,7 +76,7 @@ func statsDecay(c *gin.Context, org *uuid.UUID) {
 		abort(c, http.StatusBadRequest, "since must be created or range")
 		return
 	}
-	if !statsFilters(c, &q.Scope, level) {
+	if !statsFilters(c, &q.Scope, level, q.CityStats) {
 		return
 	}
 	maxAge := 0
@@ -106,4 +107,14 @@ type decayResponse struct {
 	TZ          string `json:"tz"`
 	HistoryFrom string `json:"historyFrom,omitempty"`
 	*stats.Decay
+}
+
+// statsGeo serves GET /stats/geo: the GeoIP database behind the country and city statistics
+// (maxmind.Status). The file path is shown to a superadmin only.
+func statsGeo(c *gin.Context) {
+	info := maxmind.Status()
+	if !authzOf(c).IsSuperadmin() {
+		info.Path = ""
+	}
+	respond(c, http.StatusOK, info, nil)
 }

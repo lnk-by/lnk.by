@@ -9,13 +9,15 @@ import { session } from "./session";
 // apiUsage: may open the API usage view (the audit pages): a superadmin, or an admin of the active org
 // whose plan has an audit view (auditDays != 0), as the server's auditWindow allows. Fails closed: it only
 // decides whether a link is shown; only worked out when asked for (withApiUsage), as it costs a request.
-export function useStatsAccess(withApiUsage = false): { ready: boolean; level: number; superadmin: boolean; orgId: string | null; apiUsage: boolean } {
-  const [state, setState] = useState({ ready: false, level: 3, superadmin: false, orgId: null as string | null, apiUsage: false });
+// cityStats: the plan shows the Cities breakdown (a superadmin always; fails open like level).
+export function useStatsAccess(withApiUsage = false): { ready: boolean; level: number; cityStats: boolean; superadmin: boolean; orgId: string | null; apiUsage: boolean } {
+  const [state, setState] = useState({ ready: false, level: 3, cityStats: true, superadmin: false, orgId: null as string | null, apiUsage: false });
   useEffect(() => {
     let alive = true;
     (async () => {
       let superadmin = false;
       let level = 3;
+      let cityStats = true;
       let apiUsage = false;
       try {
         await ensureActiveOrg();
@@ -25,6 +27,7 @@ export function useStatsAccess(withApiUsage = false): { ready: boolean; level: n
         if (!superadmin && session.orgId) {
           const ent = await api.entitlements(session.orgId);
           level = ent.statsLevel;
+          cityStats = !!ent.cityStats;
           if (withApiUsage && ent.auditDays !== 0) {
             const members = await api.listMembers(session.orgId).catch(() => []);
             apiUsage = members.some((m) => m.customerId === me.userId && m.role === "admin");
@@ -33,7 +36,7 @@ export function useStatsAccess(withApiUsage = false): { ready: boolean; level: n
       } catch {
         /* keep the defaults */
       }
-      if (alive) setState({ ready: true, level, superadmin, orgId: session.orgId, apiUsage });
+      if (alive) setState({ ready: true, level, cityStats, superadmin, orgId: session.orgId, apiUsage });
     })();
     return () => {
       alive = false;

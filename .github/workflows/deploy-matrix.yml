@@ -145,28 +145,26 @@ jobs:
       run: go mod tidy
       if: ${{ endsWith(inputs.operation, 'Deploy') }}
 
-    - name: Cache GeoLite2 Tarball
-      id: geoip-cache
+    # GeoLite2-City answers both the country and the city (docs/ANALYTICS.md, "Cities"). The cache is per ISO week:
+    # the GeoLite EULA requires a release no older than 30 days after a newer one, and the download script
+    # skips the archive when the cached database is still the published one (it compares the checksum).
+    - name: GeoIP cache week
+      id: geoip-week
+      if: ${{ endsWith(inputs.operation, 'Deploy') }}
+      run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - name: Cache GeoLite2 City
       uses: actions/cache@v4
       if: ${{ endsWith(inputs.operation, 'Deploy') }}
       with:
-        path: GeoLite2-Country.tar.gz
-        key: geolite2-tgz-${{ runner.os }}-${{ hashFiles('GeoLite2-Country.tar.gz') }}
+        path: mmdb
+        key: geolite2-city-${{ runner.os }}-${{ steps.geoip-week.outputs.week }}
 
-    - name: Download GeoLite2 if not cached
-      if: ${{ endsWith(inputs.operation, 'Deploy') && steps.geoip-cache.outputs.cache-hit != 'true' }}
+    - name: Download GeoLite2 City
+      if: ${{ endsWith(inputs.operation, 'Deploy') }}
       env:
         MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
-      run: |
-        echo "license_key=${MAXMIND_LICENSE_KEY}"
-        curl -L -o GeoLite2-Country.tar.gz \
-          "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&license_key=${MAXMIND_LICENSE_KEY}&suffix=tar.gz"
-
-    - name: Extract GeoLite2
-      if: ${{ endsWith(inputs.operation, 'Deploy') }}
-      run: |
-        mkdir -p mmdb
-        tar --strip-components=1 -xzf GeoLite2-Country.tar.gz -C mmdb
+      run: scripts/geoip-download.sh --source maxmind --edition city --dir mmdb
 
     - name: Build All Lambdas
       if: ${{ endsWith(inputs.operation, 'Deploy') }}
@@ -177,9 +175,11 @@ jobs:
           out_name=$(echo "$lambda" | sed 's|/|_|g')
           echo "compiling ./${lambda}/main.go"
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bootstrap "./${lambda}/main.go"
-          # stats processes geoip; the redirect fires it, so only stats needs the DB bundled
+          # stats processes geoip; the redirect fires it, so only stats needs the DB bundled. With the City
+          # database the zip can pass Lambda's 50 MB direct-upload limit: deploy-one-lambda.yml then uploads it
+          # through S3 (LAMBDA_CODE_BUCKET, docs/AWS_TODO.md)
           if [ "$out_name" = "aws_stats_record" ]; then
-            zip -j "artifacts/${out_name}.zip" bootstrap mmdb/GeoLite2-Country.mmdb
+            zip -j "artifacts/${out_name}.zip" bootstrap mmdb/GeoLite2-City.mmdb
           else
             zip -j "artifacts/${out_name}.zip" bootstrap
           fi

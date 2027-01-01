@@ -144,7 +144,7 @@ func toolUsage(ctx context.Context, e env) (any, error) {
 		"note":   "limit -1 = unlimited; bonus = what the Referral bonus or a comp adds; assistantQuestionsMonthly counts this calendar month (UTC)",
 		"features": map[string]any{
 			"customShortCodes": e.ent.CustomKeys, "smartRouting": e.ent.SmartRouting, "brandedQR": e.ent.CustomQR,
-			"qrStatistics": e.ent.QRStats, "passwordLinks": e.ent.LinkPasswords, "statsLevel": e.ent.StatsLevel,
+			"qrStatistics": e.ent.QRStats, "cityStatistics": e.ent.CityStats, "passwordLinks": e.ent.LinkPasswords, "statsLevel": e.ent.StatsLevel,
 			"statsHistoryDays": e.ent.StatsHistoryDays, "auditDays": e.ent.AuditDays,
 		},
 	}, nil

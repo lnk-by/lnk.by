@@ -4,7 +4,7 @@
 // SIGTERM stops the server, then the database, and removes the database's files.
 //
 // The server gets a fixed, self-contained configuration (local password auth, log mailer so signup
-// needs no email, background loops off) and does not read server/.env: a developer's local settings
+// needs no email, background loops off, no GeoIP database, test-only edge geo headers) and does not read server/.env: a developer's local settings
 // must not change what the tests see.
 //
 //	go build -o bin/server ./server
@@ -26,6 +26,13 @@ import (
 	"time"
 
 	testdb "github.com/lnk.by/shared/test/db"
+)
+
+// The edge geo headers the test server trusts (web/e2e sends them with a visit to place the click).
+const (
+	EdgeCountryHeader = "X-E2E-Country"
+	EdgeRegionHeader  = "X-E2E-Region"
+	EdgeCityHeader    = "X-E2E-City"
 )
 
 // SuperadminEmail is the account the browser tests sign up as when they need the superadmin console.
@@ -80,6 +87,11 @@ func run(server, ui, dir string, port int) error {
 		"ANTHROPIC_API_KEY=", "GOOGLE_WEB_RISK_API_KEY=",
 		"STATS_PURGE_INTERVAL=off", "BILLING_RENEWAL_INTERVAL=off", "ALERTS_INTERVAL=off",
 		"REQUESTS_INTERVAL=off", "PREVIEW_REFRESH_INTERVAL=off", "AUDIT_JOB_INTERVAL=off",
+		// no GeoIP database whatever lies in the server's directory: the Analytics tests see the "no cities on
+		// this server" state. A click's place comes only from the test's own edge geo headers (as a CDN would
+		// pass it), so a test can click "from" a city; a click without them is UNKNOWN.
+		"GEOIP_DB="+filepath.Join(os.TempDir(), "e2e-no-geoip", "none.mmdb"), "GEOIP_RELOAD=off", "GEO_CITY=on",
+		"GEO_COUNTRY_HEADER="+EdgeCountryHeader, "GEO_REGION_HEADER="+EdgeRegionHeader, "GEO_CITY_HEADER="+EdgeCityHeader,
 		"GIN_MODE=release",
 	)
 	if err := cmd.Start(); err != nil {

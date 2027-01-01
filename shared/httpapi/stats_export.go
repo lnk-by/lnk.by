@@ -27,7 +27,7 @@ const utf8BOM = "\uFEFF"
 // Scope, range and time zone as /stats/summary; the plan's statsLevel decides which tables are allowed.
 func statsExport(c *gin.Context, org *uuid.UUID) {
 	q, level, ok := statsQuery(c, org)
-	if !ok || !statsFilters(c, &q.Scope, level) {
+	if !ok || !statsFilters(c, &q.Scope, level, q.CityStats) {
 		return
 	}
 	historyFrom := stats.ClampHistory(&q)

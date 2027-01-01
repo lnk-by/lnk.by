@@ -355,6 +355,17 @@ export function RankedCompare({ rows, top = 10, emptyText, total, onPick, picked
   );
 }
 
+/** The fewer → more legend of the single-hue heat scale (heat-1..heat-5), shared by the heatmap and the map. */
+export function HeatLegend() {
+  return (
+    <span className="heat-legend" aria-hidden="true">
+      <span className="muted">{t("fewer")}</span>
+      {[1, 2, 3, 4, 5].map((k) => <span key={k} className={`heat-cell heat-${k}`} />)}
+      <span className="muted">{t("more")}</span>
+    </span>
+  );
+}
+
 /**
  * A weekday × hour grid (rows × 24 columns) on a single-hue sequential scale, with a hover tooltip, row and
  * hour labels, a scale legend and a table view. `rows` are the row labels, `cells[r][h]` the values.
@@ -377,11 +388,7 @@ export function Heatmap({ rows, cells, unit, emptyText, hint, step }: {
   const head = (
     <div className="chart-tools">
       {max > 0 && (
-        <span className="heat-legend" aria-hidden="true">
-          <span className="muted">{t("fewer")}</span>
-          {[1, 2, 3, 4, 5].map((k) => <span key={k} className={`heat-cell heat-${k}`} />)}
-          <span className="muted">{t("more")}</span>
-        </span>
+        <HeatLegend />
       )}
       <span style={{ flex: 1 }} />
       <button className="iconbtn" aria-pressed={table} onClick={() => setTable((x) => !x)}>{table ? t("Chart") : t("Table")}</button>

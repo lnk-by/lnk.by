@@ -36,6 +36,9 @@ type SummaryQuery struct {
 	TopLinks int
 	// QRStats adds the QR breakdowns (source and qr, per day) below level 3: the plan's qrStats switch.
 	QRStats bool
+	// CityStats adds the city breakdown (DimCity), at any level: the plan's cityStats switch. Without it the
+	// summary has no cities, and an export no city rows.
+	CityStats bool
 	// Series asks for one breakdown over time (Summary.Series, level 3): a dimension name, "" = none.
 	// SeriesTop is how many of its values to chart (0 = DefaultSeriesTop).
 	Series    string
@@ -178,18 +181,12 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 	if err := perLink(ctx, conn, with, args, out, q.TopLinks); err != nil {
 		return nil, err
 	}
-	switch {
-	case level >= 3:
-		if err := dims(ctx, conn, with, args, out, nil, true); err != nil {
-			return nil, err
-		}
-	case q.QRStats:
-		// QR statistics on their own: only the QR breakdowns, per day (hours need level 3)
-		if err := dims(ctx, conn, with, args, out, []string{DimSource, DimQR}, false); err != nil {
+	if only, ok := summaryDims(q, level); ok {
+		if err := dims(ctx, conn, with, args, out, only, level >= 3); err != nil {
 			return nil, err
 		}
 	}
-	if level >= 3 && q.Series != "" {
+	if level >= 3 && q.Series != "" && (q.Series != DimCity || q.CityStats) {
 		hours := q.To.Sub(q.From) < SeriesHourDays*24*time.Hour
 		if out.Series, err = dimSeries(ctx, conn, with, args, q.Series, q.SeriesTop, hours); err != nil {
 			return nil, err
@@ -200,6 +197,36 @@ func Summarize(ctx context.Context, q SummaryQuery, level int) (*Summary, error)
 		return nil, err
 	}
 	return out, nil
+}
+
+// summaryDims are the breakdowns a summary computes (nil = all) and whether it has any: every dimension at
+// level 3, below it the QR breakdowns with the qrStats switch (per day; hours need level 3); the city
+// breakdown only with the cityStats switch, at any level.
+func summaryDims(q SummaryQuery, level int) ([]string, bool) {
+	if level >= 3 {
+		if q.CityStats {
+			return nil, true
+		}
+		return without(Dims, DimCity), true
+	}
+	var only []string
+	if q.QRStats {
+		only = append(only, DimSource, DimQR)
+	}
+	if q.CityStats {
+		only = append(only, DimCity)
+	}
+	return only, len(only) > 0
+}
+
+func without(list []string, drop string) []string {
+	out := make([]string, 0, len(list))
+	for _, v := range list {
+		if v != drop {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // series fills Total, Bots and (by level) the day and hour series.

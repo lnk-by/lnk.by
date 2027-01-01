@@ -337,8 +337,9 @@ decision). No migration. Bots are excluded everywhere (counted apart in `bots` w
 - **Gating**: the live view needs statsLevel 3 (per-minute detail, finer than level 3's hours, and a reason to
   upgrade during a launch); decay needs 2 (a day-resolution series). Filters on either need 3. Superadmin and the
   platform view are unlimited.
-- **Map**: countries with clicks are clickable (toggle the country filter, like the list); filtered countries are
-  drawn in coral with an outline. The list stays the keyboard way to pick.
+- **Map**: countries with clicks are clickable (toggle the country filter, like the list); highlighted countries
+  (filtered ones, and the countries of filtered cities) keep their click colour and get a thick outline in the
+  ink colour, the rest fade (see "Cities", "Map"). The list stays the keyboard way to pick.
 - **"Other"** (`(other)`: the long tail past a breakdown's top values, and referrers without a readable host) is
   shown but not clickable: as a filter it would match only the latter.
 
@@ -350,6 +351,141 @@ decision). No migration. Bots are excluded everywhere (counted apart in `bots` w
   puts "(other)" at the bottom and the tooltip adds the total.
 - Not opened in a browser on this branch (type-checked, unit-tested, built): the layout of the new cards, the
   heatmap in Hebrew and dark mode want a visual check.
+
+## Cities (branch `feature/city-geo`, December 2026)
+
+City-level click geography as a paid breakdown. Everything is resolved from a **local database file**: no
+external service is called per click.
+
+### Where a city comes from
+
+`stats.ResolveLocation` picks the visitor's place, best source first (the chain the country already used):
+
+1. **Edge headers**: a trusted CDN's resolved place. `GEO_COUNTRY_HEADER` (existing), and now
+   `GEO_REGION_HEADER` and `GEO_CITY_HEADER` (e.g. CloudFront `CloudFront-Viewer-Country-Region-Name` /
+   `CloudFront-Viewer-City`, Cloudflare `cf-region` / `cf-ipcity`). URL-decoded (CloudFront encodes non-ASCII).
+2. **The GeoIP database** (`shared/service/stats/maxmind`): one `.mmdb` answers the country and, when it is a City
+   edition, the region (first subdivision) and city, English names. Its city is used only when its country agrees
+   with the chosen one, so an edge country never gets another country's city.
+3. The organization's `expectedCountry` hint: a country, never a city.
+
+Configuration (standalone server and the stats-record lambda):
+
+| Variable | Default | |
+|---|---|---|
+| `GEOIP_DB` | — | path of the `.mmdb`. Unset: the first of `GeoLite2-City.mmdb`, `dbip-city-lite.mmdb`, `GeoLite2-Country.mmdb`, `dbip-country-lite.mmdb` in `GEOIP_DIR` |
+| `GEOIP_DIR` | `.` then `./geoip` | where those names are looked for (the Docker image sets `/app/geoip`) |
+| `GEO_CITY` | `on` | `off` keeps country-only lookups even with a City database (and ignores edge city headers) |
+| `GEOIP_RELOAD` | `5m` | how often the server checks the file for a new version (`off` disables); a lambda is redeployed instead |
+| `GEOIP_VENDOR` | `maxmind` | whose attribution a process that doesn't load the database shows (the AWS API lambda) |
+| `GEO_REGION_HEADER`, `GEO_CITY_HEADER` | — | edge headers, as above |
+
+A missing database stays non-fatal (clicks are stored as `UNKNOWN`, without a city); the server logs a hint. Only
+the Country file present keeps today's behaviour exactly.
+
+**Reload.** The server stats the file every `GEOIP_RELOAD`; a new size or modification time (the download script
+replaces the file with an atomic rename) opens the new database and swaps it in with an atomic pointer. The old
+one is memory-mapped, so it is closed only after a one-minute grace, when no lookup can still hold it. A file that
+fails to open keeps the current database. No SIGHUP: the stat check is cheap and also picks up a file that appears
+after start.
+
+### Storage
+
+`click_event.region` and `click_event.city` (VARCHAR(64), NULL = unknown; migration `0067_city_geo.sql`).
+English names, cleaned (control characters and `|` dropped, at most 64 characters), kept only with a known country
+and a city (a region alone is dropped). **Never coordinates**, accuracy radius, postal code or anything finer; the
+IP rules are unchanged (no IP is stored). Bot clicks get their city like they get their country, and are excluded
+from every reading like everywhere else.
+
+**No daily aggregate table.** Countries have none either: since migration 0045 every statistic is a query on
+`click_event` (docs/CLICK_EVENTS.md, decision A), and the rollup stays deferred until about 10M kept clicks. A
+city table now would be a second write per click and a second source of truth for a breakdown the raw rows answer
+in milliseconds at today's volume. When the rollup is built, `region`/`city` go into it like every other dimension.
+Retention, partitions and archives need nothing new: the columns live on the partitioned parent.
+
+### Collection: every click, reading is gated
+
+Cities are **collected for every organization** and only **shown** with the plan's `cityStats`. The org's
+entitlements aren't on the click path: resolving them is a recursive query, which would be one more query per
+click on the server and in the stats lambda (or a cache with its own invalidation). Collecting for all also means
+an organization that upgrades sees its cities from the history it already has, which is the stronger upsell.
+The privacy cost is small: a city is coarser than the IP rules already accept, it is never shown without the
+switch, and it ages out with the plan's retention like every other column. `GEO_CITY=off` turns collection off for
+an installation that doesn't want cities at all.
+
+### Plan switch `city_stats` (JSON `cityStats`)
+
+Off on Free and Starter, on for **Pro and Enterprise**, the plans with `stats_level` 3 (the most detailed analytics
+today). A boolean like `qr_stats`: composable in "Build your own plan" ($3/month), editable per bundle, grantable
+(superadmin comp, and allowed as a Referral bonus milestone — `MilestoneFeatures`; the default formula doesn't
+award it). It works at any `stats_level`: below 3 the summary carries the city breakdown and nothing else.
+
+Enforcement:
+
+* `/stats/summary`: `dims.city` only with the switch (summary otherwise unchanged). `filter=city:…` or
+  `series=city` without it: **403** (the usual plan refusal, `service.ErrForbidden`).
+* `/stats/export`: `breakdowns` rows of dimension `city` only with the switch; a city filter without it is a 403.
+* `/stats/live`, `/stats/decay`: a city filter needs the switch (403).
+* `GET /shorturls/{id}/stats`: `byCity` only with the switch (and `city` rows in its CSV).
+* `GET /stats/geo`: the database status (`resolver`, `loaded`, `type`, `vendor`, `built`, `hasCities`, `city`,
+  `cityDisabled`; `path` for a superadmin), for the UI.
+
+### Breakdown value
+
+A city value is `country|region|city` (`IL|Tel Aviv District|Tel Aviv`; the region may be empty: `DE||Berlin`), so
+a name is never ambiguous (Springfield). The same string is the filter value (`filter=city:IL|Tel Aviv District|Tel Aviv`)
+and the `value` of export rows. Clicks without a known city are not in the breakdown; percentages in the UI are of
+all clicks (the country total), so the unknown share is visible as the gap.
+
+### UI
+
+A **Cities** card next to Countries (top 12, flag, city and region), labelled *approximate* with a tooltip
+("mobile networks and VPNs often show the provider's city"). Clicking a country narrows the whole page, cities
+included; clicking a city filters by it. It is in the comparison (the previous-period deltas), the breakdown over
+time, the filter chips and the exports. Without the switch the card is a blurred sample with the usual
+`UpgradeOrInvite` (field `cityStats`). When the server collects no cities (no City database, or `GEO_CITY=off`) the
+card says so. The plan cards show "City-level analytics".
+
+**Cities by country.** The country filter narrows the city breakdown on the server like every other one, so
+clicking a country (list or map) shows only its cities; the Cities card header then names the country as a chip
+("Cities · 🇮🇱 Israel ×"), and its × clears that country filter. The Countries card says "click one to see its
+cities".
+
+**Map** (`WorldMap`, under Sources and above Countries + Cities). Coloured on the weekday × hour heatmap's scale
+(`heatStep`, the `heat-1..5` classes: one `--heat` custom property painted as a background by the heatmap and as a
+fill by the map), with the same fewer → more legend and a readout of the country under the pointer (plus a native
+tooltip: "Israel: 8 clicks"). Highlighted countries — the country filter and the countries of filtered cities — get
+a thick outline in the ink colour (visible in every theme, whatever the fill), drawn on top; the others fade. It is
+always shown at stats level 3, grey with a note when no click has a known country, and a blurred sample below
+level 3.
+
+*Why it had "disappeared":* it was drawn only when the period had a click with a known (ISO) country, and it sat
+at the bottom of the breakdowns. Without a GeoIP database or a CDN country header (a local server, the e2e server)
+every click is `UNKNOWN`, so the map was left out entirely; below level 3 the summary has no countries, so it was
+missing even from the blurred teaser.
+
+City dots on the map would need coordinates, which are deliberately not stored (see Storage): a follow-up would
+use a city centroid table (e.g. from the GeoNames cities file), never the visitor's coordinates.
+
+**Attribution.** The page footer shows the licence notice of the database in use (from `/stats/geo`), verbatim:
+MaxMind — "This product includes GeoLite Data created by MaxMind, available from https://www.maxmind.com." (GeoLite
+EULA, section 3); DB-IP — "IP Geolocation by DB-IP" linking to https://db-ip.com (CC BY 4.0). Kept in English on
+purpose: it is a licence notice, not UI copy.
+
+### Databases and licences (checked December 2026)
+
+| | MaxMind GeoLite2 | DB-IP IP-to-City Lite |
+|---|---|---|
+| Licence | GeoLite EULA (free; account + licence key) | CC BY 4.0 |
+| Redistribution | **No** without MaxMind's written consent (EULA 6.1) | **Yes**, with attribution |
+| Attribution | required (example wording above) | required ("IP Geolocation by DB-IP", link) |
+| Freshness | use a new release promptly; destroy old ones **within 30 days** of a newer release (EULA 6.3) | none (monthly releases) |
+| Size (City) | ~60 MB | ~120 MB |
+| Reader | `geoip2-golang` (`GeoLite2-City`) | `geoip2-golang` knows `DBIP-City-Lite`: same record layout (`country.iso_code`, `subdivisions[].names`, `city.names`) |
+| Also forbidden | identifying a household, person or street address | — |
+
+GeoLite City is "considerably less accurate" than MaxMind's paid City data (their own words); the "approximate"
+label covers both. How the distribution handles the licences: docs/SETUP.md, "GeoIP database".
 
 ## API usage (audit log)
 
@@ -400,6 +536,6 @@ Steps, in order, when the size calls for them (none changes the `/stats/summary`
 
 ## Backlog (not in this branch)
 
-Unique visitors (daily hash of IP + UA), city/region (MaxMind city DB), shareable public stats page, scheduled email
+Unique visitors (daily hash of IP + UA), shareable public stats page, scheduled email
 reports, conversions (ties into the smart-routing funnel), AWS scheduled purge lambda, dropping the lifetime
 useragent/country tables and `shorturl_qr`, purging personal links, per-plan choice of which breakdowns a level gets.

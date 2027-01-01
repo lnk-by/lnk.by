@@ -95,6 +95,10 @@ jobs:
       AWS_USER_POOL_ID: ${{ vars.AWS_USER_POOL_ID }}
       MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}
+      # A PRIVATE bucket in AWS_REGION for lambda code too big for a direct upload (over 50 MB zipped: the stats
+      # lambda with the GeoLite2 City database). Never S3_BUCKET: it is public, and GeoLite2 must not be
+      # redistributed. Unset: such a zip fails the deploy with a hint (docs/AWS_TODO.md).
+      LAMBDA_CODE_BUCKET: ${{ vars.LAMBDA_CODE_BUCKET }}
       # Optional: where the click job archives the clicks of plans that keep stats without limit before their
       # month is dropped (s3://bucket/prefix/). Use a PRIVATE bucket, not S3_BUCKET (public). Unset: kept.
       CLICK_ARCHIVE: ${{ vars.CLICK_ARCHIVE }}
@@ -300,23 +304,25 @@ jobs:
       with:
         name: lambdas
 
-    - name: Cache GeoLite2 DB
-      id: geoip-cache
-      uses: actions/cache@v4
-      if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' && inputs.lambda_name == 'aws/stats/record' }}
-      with:
-        path: GeoLite2-Country.tar.gz
-        key: geolite2-tgz-${{ runner.os }}-${{ hashFiles('GeoLite2-Country.tar.gz') }}
+    # Only when this workflow builds the stats lambda itself (a single deploy); the matrix bundles it already.
+    # GeoLite2-City, cached per ISO week as in deploy-matrix.yml.
+    - name: GeoIP cache week
+      id: geoip-week
+      if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' && inputs.lambda_name == 'aws/stats/record' && inputs.do_build != 'false' }}
+      run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
 
-    - name: Download GeoLite2 Country DB (if not cached)
-      if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' && inputs.lambda_name == 'aws/stats/record' && steps.geoip-cache.outputs.cache-hit != 'true' }}
+    - name: Cache GeoLite2 City
+      uses: actions/cache@v4
+      if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' && inputs.lambda_name == 'aws/stats/record' && inputs.do_build != 'false' }}
+      with:
+        path: mmdb
+        key: geolite2-city-${{ runner.os }}-${{ steps.geoip-week.outputs.week }}
+
+    - name: Download GeoLite2 City
+      if: ${{ endsWith(inputs.operation, 'Deploy') && inputs.manage == 'Lambda' && inputs.lambda_name == 'aws/stats/record' && inputs.do_build != 'false' }}
       env:
         MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
-      run: |
-        curl -L -o GeoLite2-Country.tar.gz \
-          "https://download.maxmind.com/app/geoip_download?edition_id=GeoLite2-Country&license_key=${MAXMIND_LICENSE_KEY}&suffix=tar.gz"
-        mkdir -p mmdb
-        tar --strip-components=1 -xzf GeoLite2-Country.tar.gz -C mmdb
+      run: scripts/geoip-download.sh --source maxmind --edition city --dir mmdb
 
 
     - name: Config Lambda Role
@@ -401,13 +407,33 @@ jobs:
           echo "🔧 Building Lambda..."
           echo "compiling ./$lambda_path/main.go" 
           CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o bootstrap "./$lambda_path/main.go"
+          # next to this step's other uses of ${out_name}.zip (it was written to artifacts/ before)
           if [ "$out_name" = "aws_stats_record" ]; then
-            zip -j "artifacts/${out_name}.zip" bootstrap mmdb/GeoLite2-Country.mmdb
+            zip -j "${out_name}.zip" bootstrap mmdb/GeoLite2-City.mmdb
           else
-            zip -j "artifacts/${out_name}.zip" bootstrap
+            zip -j "${out_name}.zip" bootstrap
           fi
         else
           echo "✅ Reusing existing artifact: ${out_name}.zip"
+        fi
+
+        # Lambda takes at most 50 MB of zip in a direct upload. Bigger (the stats lambda with the GeoLite2 City
+        # database) goes through a PRIVATE S3 bucket, LAMBDA_CODE_BUCKET; the object is replaced on each deploy.
+        size=$(stat -c %s "${out_name}.zip")
+        echo "📦 ${out_name}.zip: $((size / 1024 / 1024)) MB"
+        update_code=(--zip-file "fileb://${out_name}.zip")
+        create_code=(--zip-file "fileb://${out_name}.zip")
+        if (( size > 50 * 1024 * 1024 )); then
+          if [[ -z "$LAMBDA_CODE_BUCKET" ]]; then
+            echo "❌ ${out_name}.zip is over Lambda's 50 MB direct-upload limit. Set the GitHub variable LAMBDA_CODE_BUCKET"
+            echo "   to a PRIVATE S3 bucket in $AWS_REGION (not S3_BUCKET, which is public): docs/AWS_TODO.md."
+            exit 1
+          fi
+          code_key="lambda-code/${out_name}.zip"
+          aws s3 cp "${out_name}.zip" "s3://${LAMBDA_CODE_BUCKET}/${code_key}" --only-show-errors
+          update_code=(--s3-bucket "$LAMBDA_CODE_BUCKET" --s3-key "$code_key")
+          create_code=(--code "S3Bucket=${LAMBDA_CODE_BUCKET},S3Key=${code_key}")
+          echo "📦 uploaded through s3://${LAMBDA_CODE_BUCKET}/${code_key}"
         fi
 
         # configure_env sets the variables this workflow manages, from the GitHub environment, on every deploy
@@ -474,7 +500,7 @@ jobs:
 
         if [[ $exists -eq 0 ]]; then
           echo "Lambda exists. Updating code and config..."
-          aws lambda update-function-code --function-name "$out_name" --zip-file "fileb://${out_name}.zip" > /dev/null
+          aws lambda update-function-code --function-name "$out_name" "${update_code[@]}" > /dev/null
           # the configuration can't change while the code update is in progress
           aws lambda wait function-updated --function-name "$out_name"
           if [[ "$(aws lambda get-function-configuration --function-name "$out_name" --query Role --output text)" != "$LAMBDA_ROLE_ARN" ]]; then
@@ -501,6 +527,10 @@ jobs:
           memory=256
           timeout=900
         fi
+        # The stats lambda memory-maps the GeoLite2 City database (~60 MB): give it room.
+        if [[ "$out_name" == "aws_stats_record" ]]; then
+          memory=256
+        fi
         # The notification drain sends webhooks (up to 15s each) until the queue is empty.
         if [[ "$out_name" == "aws_notify_drain" ]]; then
           timeout=60
@@ -516,7 +546,7 @@ jobs:
           --runtime provided.al2 \
           --role "$LAMBDA_ROLE_ARN" \
           --handler "bootstrap" \
-          --zip-file "fileb://${out_name}.zip" \
+          "${create_code[@]}" \
           --timeout "$timeout" \
           --memory-size "$memory"
 

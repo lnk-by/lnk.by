@@ -27,7 +27,7 @@ const scopeCTE = `k AS (
 func clicksCTE(s Scope) string {
 	var b strings.Builder
 	b.WriteString("WITH " + scopeCTE + `, c AS (
-	SELECT e.key, e.bot, e.country, e.referrer, e.device, e.os, e.browser, e.qr, e.ref,
+	SELECT e.key, e.bot, e.country, e.region, e.city, e.referrer, e.device, e.os, e.browser, e.qr, e.ref,
 	       e.utm_source, e.utm_medium, e.utm_campaign, e.visitor, e.ts, (e.ts AT TIME ZONE $5) AS lt
 	FROM click_event e
 	WHERE e.ts >= $6 AND e.ts < $7 AND ($1::uuid IS NULL OR e.org_id = $1)`)
@@ -60,6 +60,7 @@ func scopeArgs(s Scope, loc *time.Location, from, to time.Time) []any {
 // tag the click doesn't carry.
 const dimsLateral = `CROSS JOIN LATERAL (VALUES
 	('` + DimReferrer + `', c.referrer::text), ('` + DimCountry + `', c.country::text), ('` + DimDevice + `', c.device::text),
+	('` + DimCity + `', ` + cityExpr + `),
 	('` + DimOS + `', c.os::text), ('` + DimBrowser + `', c.browser::text),
 	('` + DimSource + `', CASE WHEN c.qr IS NULL THEN 'link' ELSE 'qr' END), ('` + DimQR + `', c.qr::text),
 	('` + DimRef + `', c.ref::text), ('` + DimUTMSource + `', c.utm_source::text), ('` + DimUTMMedium + `', c.utm_medium::text),

@@ -27,6 +27,9 @@ type Stats struct {
 	ByHourDate map[string][]int `json:"byHourDate"` // calendar date -> [24] human clicks per hour (UTC); powers range-scoped hourly charts
 	ByAgent    map[string]int   `json:"byAgent"`    // device_*, os_*, browser_* ("device_desktop") -> human clicks; plus device_bot: the bot clicks
 	ByCountry  map[string]int   `json:"byCountry"`  // ISO country / "UNKNOWN" -> human clicks
+	// ByCity is CityValue ("IL|Tel Aviv District|Tel Aviv") -> human clicks, only for the plan's cityStats
+	// (the handler drops it otherwise); clicks without a city are not in it.
+	ByCity map[string]int `json:"byCity,omitempty"`
 }
 
 // Retrieve returns the lifetime click statistics of a short-URL key from click_event. Bots are excluded
@@ -45,7 +48,7 @@ func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) 
 	defer conn.Release()
 
 	s := &Stats{Key: key, ByDay: map[string]int{}, ByHour: map[string]int{}, ByHourDate: map[string][]int{},
-		ByAgent: map[string]int{}, ByCountry: map[string]int{}}
+		ByAgent: map[string]int{}, ByCountry: map[string]int{}, ByCity: map[string]int{}}
 	var archived, archivedBots int64
 	switch err := conn.QueryRow(ctx, "SELECT archived_clicks - archived_bot_clicks, archived_bot_clicks FROM shorturl WHERE key = $1",
 		key).Scan(&archived, &archivedBots); {
@@ -56,22 +59,23 @@ func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) 
 	}
 	s.Total, s.Bots = int(archived), int(archivedBots)
 
-	// one pass over the link's clicks: the (UTC hour, country, device, OS, browser, bot) cells, summed in
+	// one pass over the link's clicks: the (UTC hour, country, device, OS, browser, bot, city) cells, summed in
 	// Go; clicks before since only count in Total / Bots (hour NULL); bots only count in Bots and device_bot
 	rows, err := conn.Query(ctx, `SELECT CASE WHEN ts >= $2 THEN date_trunc('hour', ts AT TIME ZONE 'UTC') END AS h,
 		CASE WHEN ts >= $2 THEN country END, CASE WHEN ts >= $2 THEN CASE WHEN bot THEN 'bot' ELSE device END END,
-		CASE WHEN ts >= $2 THEN os END, CASE WHEN ts >= $2 THEN browser END, bot, count(*)::int
-		FROM click_event WHERE key = $1 GROUP BY 1, 2, 3, 4, 5, 6`, key, since)
+		CASE WHEN ts >= $2 THEN os END, CASE WHEN ts >= $2 THEN browser END, bot,
+		CASE WHEN ts >= $2 AND NOT bot THEN `+cityExpr+` END, count(*)::int
+		FROM click_event WHERE key = $1 GROUP BY 1, 2, 3, 4, 5, 6, 7`, key, since)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query clicks: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var at *time.Time
-		var country, device, os, browser *string
+		var country, device, os, browser, city *string
 		var bot bool
 		var n int
-		if err := rows.Scan(&at, &country, &device, &os, &browser, &bot, &n); err != nil {
+		if err := rows.Scan(&at, &country, &device, &os, &browser, &bot, &city, &n); err != nil {
 			return nil, fmt.Errorf("failed to read clicks: %w", err)
 		}
 		if bot {
@@ -96,6 +100,9 @@ func Retrieve(ctx context.Context, key string, since time.Time) (*Stats, error) 
 		s.ByAgent["os_"+*os] += n
 		s.ByAgent["browser_"+*browser] += n
 		s.ByCountry[*country] += n
+		if city != nil {
+			s.ByCity[*city] += n
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -116,6 +123,7 @@ func CSV(s *Stats) (string, error) {
 	writeHourDate(w, s.ByHourDate)
 	writeDim(w, "useragent", s.ByAgent)
 	writeDim(w, "country", s.ByCountry)
+	writeDim(w, "city", s.ByCity)
 	w.Flush()
 	return b.String(), w.Error()
 }

@@ -15,6 +15,9 @@ import (
 const (
 	DimReferrer    = "referrer"
 	DimCountry     = "country"
+	// DimCity is the visitor's city (docs/ANALYTICS.md, "Cities"), a paid breakdown (the plan's cityStats).
+	// Its value is CityValue(country, region, city): "IL|Tel Aviv District|Tel Aviv".
+	DimCity        = "city"
 	DimDevice      = "device"
 	DimOS          = "os"
 	DimBrowser     = "browser"
@@ -34,7 +37,7 @@ const (
 
 // Dims lists every dimension, in display order.
 var Dims = []string{DimReferrer, DimSource, DimQR, DimRef, DimUTMSource, DimUTMMedium, DimUTMCampaign,
-	DimCountry, DimDevice, DimOS, DimBrowser}
+	DimCountry, DimCity, DimDevice, DimOS, DimBrowser}
 
 // Special values.
 const (
@@ -44,6 +47,15 @@ const (
 
 	CountryUnknown = "UNKNOWN" // a click whose country could not be resolved
 )
+
+// CitySep separates the parts of a city breakdown value; it never occurs in a stored name (cleanPlace).
+const CitySep = "|"
+
+// CityValue is a city's breakdown value: country, region ("" when unknown) and city joined by CitySep. The
+// country and region are part of it because a city name alone is ambiguous (Springfield).
+func CityValue(country, region, city string) string {
+	return country + CitySep + region + CitySep + city
+}
 
 // maxValueLen bounds a stored value (the columns allow 64).
 const maxValueLen = 64

@@ -301,6 +301,7 @@ var composableColumns = map[string]string{
 	"max_upload_mb":                  "int",
 	"storage_mb":                     "int",
 	"assistant_questions_monthly":    "int",
+	"city_stats":                     "boolean",
 }
 
 // writeValues writes a composed plan's values into its def:org:N and def:usr:N bundles: every

@@ -331,7 +331,7 @@ func billingPaymentOptions(c *gin.Context, org uuid.UUID) {
 	if !ok {
 		country = ""
 		for _, cand := range []string{
-			stats.ResolveCountry(ctx, c.GetHeader(edgeCountryHeader()), c.ClientIP(), nil),
+			stats.ResolveCountry(ctx, c.GetHeader(stats.EdgeCountryHeader()), c.ClientIP(), nil),
 			organization.ExpectedCountry(ctx, org),
 			languageCountry(c.GetHeader("Accept-Language")),
 		} {
@@ -700,7 +700,7 @@ func defaultCurrency(c *gin.Context, offered []string, org *uuid.UUID) string {
 		countries = append(countries, organization.ExpectedCountry(ctx, *org))
 	}
 	countries = append(countries,
-		stats.ResolveCountry(ctx, c.GetHeader(edgeCountryHeader()), c.ClientIP(), nil),
+		stats.ResolveCountry(ctx, c.GetHeader(stats.EdgeCountryHeader()), c.ClientIP(), nil),
 		languageCountry(c.GetHeader("Accept-Language")))
 	for _, country := range countries {
 		if cur, ok := countryCurrency[strings.ToUpper(country)]; ok && contains(offered, cur) {

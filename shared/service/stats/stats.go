@@ -26,6 +26,10 @@ type Event struct {
 	// hint. Empty is stored as UNKNOWN. Resolved before Process, so the (rare) org-hint DB read stays off
 	// the insert.
 	Country string `json:"country,omitempty"`
+	// Region and City are the visitor's first-level subdivision and city (English names), from an edge
+	// header or the local GeoIP database when it has cities (see ResolveLocation). Empty = unknown.
+	Region string `json:"region,omitempty"`
+	City   string `json:"city,omitempty"`
 	// OrgID is the owning organization of the clicked link, carried so the org's expectedCountry hint
 	// can be consulted when Country can't be resolved. On AWS the mmdb + DB live in the stats-record
 	// lambda, not redirect, so redirect leaves Country empty and this lets that lambda finish the job.
@@ -76,16 +80,18 @@ func (e *Event) SetQuery(q map[string]string) {
 // $5 referrer, $6 device, $7 os, $8 browser, $9 qr (NULL = not a QR scan), $10 ref, $11–$13 utm_*,
 // $14 the visitor code (NULL = unknown), and the flow columns (docs/FLOWS.md): $15 to_router, $16 to_page,
 // $17 from_router, $18 from_page. from_page comes from the visitor (?from=p.<id>), so it is kept only when the
-// page is active and belongs to the link's organization (NULL never matches).
+// page is active and belongs to the link's organization (NULL never matches). $19 region and $20 city
+// ('' = unknown, stored as NULL; docs/ANALYTICS.md, "Cities").
 const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign, visitor,
-	to_router, to_page, from_router, from_page)
+	to_router, to_page, from_router, from_page, region, city)
 SELECT $1, $2::text, s.organization_id, $3, $4, $5, $6, $7, $8,
 	CASE WHEN $9::text IS NULL THEN NULL
 	     WHEN EXISTS (SELECT 1 FROM qr_code q WHERE q.key = $2::text AND q.ref = $9::text) THEN $9::text
 	     ELSE '` + ValueUnknown + `' END,
 	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14,
 	$15::uuid, $16::uuid, $17::uuid,
-	(SELECT p.id FROM landingpage p WHERE p.id = $18::uuid AND p.status = 'active' AND p.organization_id = s.organization_id)
+	(SELECT p.id FROM landingpage p WHERE p.id = $18::uuid AND p.status = 'active' AND p.organization_id = s.organization_id),
+	NULLIF($19::text, ''), NULLIF($20::text, '')
 FROM (SELECT (SELECT organization_id FROM shorturl WHERE key = $2::text) AS organization_id) s`
 
 // Click is one click as stored: the event reduced to the values the statistics group by.
@@ -94,6 +100,7 @@ type Click struct {
 	Key                                    string
 	Bot                                    bool
 	Country, Referrer, Device, OS, Browser string
+	Region, City                           string // "" = unknown (NULL)
 	QR                                     *string
 	Ref, UTMSource, UTMMedium, UTMCampaign string
 	Visitor                                *int64 // the anonymous visitor code (visitor.go); set by Process
@@ -103,7 +110,8 @@ type Click struct {
 
 // ClickOf reduces an event to its stored values: the referrer normalized to a host, the user agent to
 // device / OS / browser, visitor-supplied tags sanitized and bounded, the country upper-cased (UNKNOWN
-// when unresolved). No IP address and no raw user agent are kept.
+// when unresolved), the region and city cleaned and bounded (kept only with a known country and a city).
+// No IP address, no coordinates and no raw user agent are kept.
 func ClickOf(e Event) Click {
 	ua := useragent.Parse(e.UserAgent)
 	country := strings.ToUpper(strings.TrimSpace(e.Country))
@@ -116,6 +124,11 @@ func ClickOf(e Event) Click {
 		Ref: Sanitize(e.Ref), UTMSource: Sanitize(e.UTMSource), UTMMedium: Sanitize(e.UTMMedium), UTMCampaign: Sanitize(e.UTMCampaign),
 		ToRouter: e.ToRouter, ToPage: e.ToPage, FromPage: e.FromPage,
 	}
+	if country != CountryUnknown {
+		if c.City = cleanPlace(e.City); c.City != "" {
+			c.Region = cleanPlace(e.Region)
+		}
+	}
 	if e.QR != nil {
 		qr := Sanitize(*e.QR)
 		c.QR = &qr
@@ -125,7 +138,7 @@ func ClickOf(e Event) Click {
 
 func insertStmt(c Click) db.Stmt {
 	return db.Stmt{SQL: insertSQL, Args: []any{c.TS, c.Key, c.Bot, c.Country, c.Referrer, c.Device, c.OS, c.Browser,
-		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor, c.ToRouter, c.ToPage, c.FromRouter, c.FromPage}}
+		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor, c.ToRouter, c.ToPage, c.FromRouter, c.FromPage, c.Region, c.City}}
 }
 
 // Process records one click: one row in click_event, one more for each router hop the redirect took after
