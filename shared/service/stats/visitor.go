@@ -213,7 +213,7 @@ func SetOrgVisitorPeriod(ctx context.Context, orgID uuid.UUID, period *Period) (
 		return VisitorPolicy{}, err
 	}
 	if after.Effective != before.Effective {
-		if err := closeSecret(ctx, &orgID); err != nil {
+		if err := closeSecret(ctx, &orgID, time.Now()); err != nil {
 			return VisitorPolicy{}, err
 		}
 		return VisitorPolicyFor(ctx, &orgID)
@@ -221,15 +221,18 @@ func SetOrgVisitorPeriod(ctx context.Context, orgID uuid.UUID, period *Period) (
 	return after, nil
 }
 
-// closeSecret ends and wipes an organization's open secret now.
-func closeSecret(ctx context.Context, orgID *uuid.UUID) error {
+// closeSecret ends and wipes an organization's open secret at `at`. The caller passes the time it places
+// the next secret with, so that secret starts where this one ends (insertSecret). The database clock would
+// be a little later: the next secret would then miss this end, start at its period's start, and on a day
+// both periods start (the 1st, day after month) collide with this secret's start and not be created.
+func closeSecret(ctx context.Context, orgID *uuid.UUID, at time.Time) error {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return err
 	}
 	defer conn.Release()
-	_, err = conn.Exec(ctx, `UPDATE visitor_secret SET ends_at = now(), secret = NULL
-		WHERE org_id IS NOT DISTINCT FROM $1 AND secret IS NOT NULL AND ends_at > now()`, orgID)
+	_, err = conn.Exec(ctx, `UPDATE visitor_secret SET ends_at = $2, secret = NULL
+		WHERE org_id IS NOT DISTINCT FROM $1 AND secret IS NOT NULL AND ends_at > $2`, orgID, at)
 	forgetSecret(orgID)
 	return err
 }
@@ -280,7 +283,7 @@ func secretFor(ctx context.Context, orgID *uuid.UUID, ts time.Time) (*secretEntr
 		return &e, nil
 	}
 
-	found, err := loadSecret(ctx, orgID, ts)
+	found, err := loadSecret(ctx, orgID, ts, now)
 	if err != nil {
 		return nil, err
 	}
@@ -297,7 +300,7 @@ func secretFor(ctx context.Context, orgID *uuid.UUID, ts time.Time) (*secretEntr
 	}
 	if found != nil && found.period != pol.Effective && found.end.After(now) {
 		// the period that applies changed (setting, plan or platform default): start over
-		if err := closeSecret(ctx, orgID); err != nil {
+		if err := closeSecret(ctx, orgID, now); err != nil {
 			return nil, err
 		}
 		found = nil
@@ -316,7 +319,8 @@ func secretFor(ctx context.Context, orgID *uuid.UUID, ts time.Time) (*secretEntr
 	return found, nil
 }
 
-func loadSecret(ctx context.Context, orgID *uuid.UUID, ts time.Time) (*secretEntry, error) {
+// loadSecret reads the organization's secret for a click at ts; one that can't be decrypted is closed at now.
+func loadSecret(ctx context.Context, orgID *uuid.UUID, ts, now time.Time) (*secretEntry, error) {
 	conn, err := db.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -336,7 +340,7 @@ func loadSecret(ctx context.Context, orgID *uuid.UUID, ts time.Time) (*secretEnt
 	if e.key, err = unseal(sealed); err != nil {
 		// the application key changed: this secret can't be used; the caller starts a new one
 		slog.Warn("visitors: a secret can't be decrypted (was VISITOR_KEY changed?); starting a new one", "org", orgID)
-		if cerr := closeSecret(ctx, orgID); cerr != nil {
+		if cerr := closeSecret(ctx, orgID, now); cerr != nil {
 			return nil, cerr
 		}
 		return nil, nil
@@ -362,7 +366,7 @@ func createSecret(ctx context.Context, orgID *uuid.UUID, p Period, now time.Time
 	if err := insertSecret(ctx, orgID, p, now, sealed); err != nil {
 		return nil, err
 	}
-	return loadSecret(ctx, orgID, now)
+	return loadSecret(ctx, orgID, now, now)
 }
 
 func insertSecret(ctx context.Context, orgID *uuid.UUID, p Period, now time.Time, sealed []byte) error {
