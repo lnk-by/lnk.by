@@ -77,6 +77,15 @@ func StartWithURL(ctx context.Context) (string, func()) {
 		panicErr("failed to run create.sql", err)
 	}
 
+	// create.sql makes click partitions for this month (UTC) and the next two. Tests insert clicks a few days
+	// back, which early in a month fall in the previous one: give it a partition too.
+	if _, err := conn.Exec(ctx, "SELECT click_ensure_partition((date_trunc('month', now() AT TIME ZONE 'UTC') - interval '1 month')::date)"); err != nil {
+		if stopErr := postgres.Stop(); stopErr != nil {
+			err = errors.Join(err, stopErr)
+		}
+		panicErr("failed to create last month's click partition", err)
+	}
+
 	if err := db.Init(ctx, dbUrl, "test", "test"); err != nil {
 		panicErr("failed to initialize DB", err)
 	}
