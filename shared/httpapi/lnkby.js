@@ -8,7 +8,7 @@
  * (SameSite=Lax, for data-days days: the attribution window). track() posts the event with that click id to
  * the API's browser endpoint, authenticated by the publishable key (allowed only from the key's origins).
  * Calls made before the script loaded can be queued: window.lnkby = window.lnkby || []; lnkby.push(["track", "signup", {…}]).
- * Optional: data-api (the API base; default: where this script came from), data-domain (cookie domain, e.g.
+ * Optional: data-api (the API base; default: the address this script came from, without /lnkby.js), data-domain (cookie domain, e.g.
  * ".example.com" to share it across subdomains).
  */
 (function (w, d) {
@@ -29,7 +29,11 @@
   var key = attr("data-key") || "";
   var api = attr("data-api");
   if (!api && script && script.src) {
-    try { api = new URL(script.src, w.location.href).origin; } catch (e) { api = ""; }
+    // where this script came from, path included: an API served under a path (https://app.example/api) works too
+    try {
+      var u = new URL(script.src, w.location.href);
+      api = u.origin + u.pathname.replace(/\/lnkby\.js$/, "");
+    } catch (e) { api = ""; }
   }
   api = (api || "").replace(/\/+$/, "");
   var days = parseInt(attr("data-days"), 10);

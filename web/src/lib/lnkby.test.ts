@@ -86,6 +86,14 @@ describe("lnkby.js", () => {
     expect(JSON.parse(init.body as string)).toEqual({ eventName: "signup", clickId: "Cid1", customerId: "42", type: "lead" });
   });
 
+  it("an API served under a path keeps the path", async () => {
+    const f = okFetch();
+    w.fetch = f as unknown as typeof fetch;
+    const l = load("/", { "data-key": "lnkpk_p" }, "https://app.lnk.test/api/lnkby.js?v=1");
+    await l.track("signup");
+    expect((f.mock.calls[0] as unknown as [string])[0]).toBe("https://app.lnk.test/api/track/browser/lnkpk_p");
+  });
+
   it("track() with an amount is a sale; data-api overrides the base", async () => {
     const f = okFetch();
     w.fetch = f as unknown as typeof fetch;
