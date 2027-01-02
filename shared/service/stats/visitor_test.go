@@ -171,3 +171,31 @@ func TestVisitors(t *testing.T) {
 		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM visitor_secret WHERE org_id = $1 AND secret IS NOT NULL", orgB))
 	})
 }
+
+// TestSecretSwitchOnPeriodStart: when the period changes on a day the old and the new period start together
+// (the 1st: a day and a month), the new secret still starts, where the closed one ended, instead of colliding
+// with the closed secret's start.
+func TestSecretSwitchOnPeriodStart(t *testing.T) {
+	testdb.WithTables(t, []string{"organization", "visitor_secret"}, func() {
+		ctx := context.Background()
+		org := uuid.Must(uuid.NewV4())
+		exec(t, `INSERT INTO organization (id, name, plan, status) VALUES ($1, 'S', 3, 'active')`, org)
+		first := time.Now().UTC().AddDate(0, 2, 0)
+		now := time.Date(first.Year(), first.Month(), 1, 10, 0, 0, 0, time.UTC)
+		require.Equal(t, PeriodMonth.Start(now), PeriodDay.Start(now))
+
+		sealed, err := seal([]byte("0123456789abcdef0123456789abcdef"))
+		require.NoError(t, err)
+		require.NoError(t, insertSecret(ctx, &org, PeriodMonth, now, sealed))
+		require.NoError(t, closeSecret(ctx, &org, now))
+		require.NoError(t, insertSecret(ctx, &org, PeriodDay, now, sealed))
+
+		s, err := loadSecret(ctx, &org, now, now)
+		require.NoError(t, err)
+		require.NotNil(t, s, "the day secret was created")
+		assert.Equal(t, PeriodDay, s.period)
+		assert.True(t, s.start.Equal(now), "starts where the month secret was closed: %v", s.start)
+		assert.True(t, s.end.Equal(PeriodDay.End(now)))
+		assert.Equal(t, 0, testdb.ScanInt(t, "SELECT count(*) FROM visitor_secret WHERE org_id = $1 AND period = 'month' AND secret IS NOT NULL", org))
+	})
+}

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -51,9 +52,11 @@ func TestShortURLImportRequests(t *testing.T) {
 
 		// dryRun accepts the usual truthy spellings; campaignId=none means no default campaign; a valid
 		// tz is accepted; BOM + semicolons + aliases work end to end
+		// the expiry must stay in the future, whenever the test runs
+		expires := time.Now().AddDate(1, 0, 0).Format("2006-01-02") + " 10:00"
 		for _, v := range []string{"1", "true", "YES", "on"} {
 			status, _, raw := doRaw(t, "/shorturls/import?campaignId=none&tz=Europe/Berlin&dryRun="+v, alice, org, "text/csv",
-				"\xef\xbb\xbfURL;Expires\nhttps://example.com/a;2027-01-01 10:00\n")
+				"\xef\xbb\xbfURL;Expires\nhttps://example.com/a;"+expires+"\n")
 			require.Equal(t, http.StatusOK, status, "dryRun=%s: %s", v, raw)
 			var res map[string]any
 			require.NoError(t, json.Unmarshal(raw, &res))
