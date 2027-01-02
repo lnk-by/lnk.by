@@ -611,6 +611,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			Target         string           `json:"target"`
 			Password       *string          `json:"password"`
 			PasswordPageID shorturl.PageRef `json:"passwordPageId"`
+			// conversion tracking turned on for this link needs the plan's conversionsMonthly
+			ConversionTracking shorturl.Passthrough `json:"conversionTracking"`
 		}
 		_ = json.Unmarshal(body, &peek)
 		if peek.LandingPageID != nil {
@@ -641,6 +643,12 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 				return
 			}
 		}
+		if peek.ConversionTracking == shorturl.PassthroughOn && existing != nil && existing.ConversionTracking != shorturl.PassthroughOn {
+			if err := shorturl.CheckConversionsAllowed(c.Request.Context(), existing.OrganizationID); err != nil {
+				respond(c, http.StatusOK, nil, err)
+				return
+			}
+		}
 		// A changed target (e.g. edited in the link editor's UTM builder) is screened like a new link's,
 		// so an edit can't swap a vetted target for a phishing/malware one.
 		if peek.LandingPageID == nil && peek.Target != "" && peek.Target != oldTarget {
@@ -660,6 +668,9 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 			}
 			if !su.PasswordRemember.Set && existing != nil {
 				su.PasswordRemember = existing.PasswordRemember // omitted: unchanged
+			}
+			if su.ConversionTracking == "" && existing != nil {
+				su.ConversionTracking = existing.ConversionTracking // omitted: unchanged
 			}
 			publishLinkEvent(c, notify.TypeLinkUpdated, su, existing) // protected links too, before their early return
 			if su.HasPassword {
@@ -1088,6 +1099,8 @@ func BuildRouter(a auth.Authenticator) *gin.Engine {
 	registerAPITokenRoutes(router)
 	registerAuditRoutes(router)
 	registerAssistantRoutes(router)
+	// Conversion tracking: settings, keys, the track API, the browser endpoint and lnkby.js (docs/CONVERSIONS.md).
+	registerConversionRoutes(router)
 
 	// API docs — served by every transport that runs this router (public).
 	router.GET("/openapi.yaml", func(c *gin.Context) {
@@ -3453,7 +3466,8 @@ var (
 )
 
 func corsMiddleware(c *gin.Context) {
-	if c.Request.Method != "OPTIONS" {
+	// The browser conversion endpoint answers its own preflight: only a publishable key's allowed origins.
+	if c.Request.Method != "OPTIONS" || strings.HasPrefix(c.Request.URL.Path, browserTrackPrefix) {
 		c.Next()
 		return
 	}
@@ -3555,14 +3569,17 @@ func redirect(c *gin.Context) {
 		}
 		flow.ToPage = url.LandingPageID
 	}
-	// Recorded after routing, so the router hops go in the same round trip as the click.
-	if err := sendStatistics(c, key, url, flow); err != nil {
-		slog.Warn("Failed to send stats", "error", err)
-	}
 	// UTM passthrough (docs/UTM.md): forward the click's utm_* (+ a QR scan's translation) when the
 	// link — or its org default — has it on. The entry link's setting and QR codes apply, also when a
 	// router picked the destination.
 	dest = url.WithForwardedParams(c.Request.Context(), dest, c.Request.URL.Query())
+	// Conversion tracking (docs/CONVERSIONS.md): a fresh click id goes to the target as lnk_cid and into the
+	// click row. Pure (no DB): the setting came with the lookup above.
+	dest, clickID := url.WithConversionClickID(dest, c.Request.UserAgent(), time.Now())
+	// Recorded after routing, so the router hops go in the same round trip as the click.
+	if err := sendStatistics(c, key, url, flow, clickID); err != nil {
+		slog.Warn("Failed to send stats", "error", err)
+	}
 	status := http.StatusFound
 	if c.Request.Method == http.MethodPost {
 		status = http.StatusSeeOther // after the password form: GET the destination
@@ -3647,7 +3664,7 @@ func gatePassword(c *gin.Context, url *shorturl.ShortURL) (linkpassword.Result, 
 	return res, true
 }
 
-func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow routersvc.Resolution) error {
+func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow routersvc.Resolution, clickID int64) error {
 	header := c.Request.Header
 	ip := c.ClientIP()
 	ctx := c.Request.Context()
@@ -3668,6 +3685,7 @@ func sendStatistics(c *gin.Context, key string, url *shorturl.ShortURL, flow rou
 		ShortURL:      shortURLBase(c) + "/" + key,
 		Target:        url.Destination(),
 		LimitsReached: shorturl.LimitsUsedUp(url),
+		ClickID:       clickID,
 	}
 	q := map[string]string{}
 	for k, v := range c.Request.URL.Query() {

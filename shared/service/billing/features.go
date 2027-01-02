@@ -67,6 +67,7 @@ var Features = []Feature{
 	{"max_upload_mb", KindCount, func(e entitlement.Entitlements) string { return itoa(e.MaxUploadMB) }},
 	{"storage_mb", KindCount, func(e entitlement.Entitlements) string { return itoa(e.StorageMB) }},
 	{"assistant_questions_monthly", KindCount, func(e entitlement.Entitlements) string { return itoa(e.AssistantQuestionsMonthly) }},
+	{"conversions_monthly", KindCount, func(e entitlement.Entitlements) string { return itoa(e.ConversionsMonthly) }},
 }
 
 // FeatureByKey finds a composable feature.

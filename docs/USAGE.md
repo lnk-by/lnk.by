@@ -30,7 +30,8 @@ free by inviting friends** (the Referral bonus).
 - **Meters** (entitlement field names): `maxShortURLs`, `maxCampaigns`, `maxLandingPages`, `maxRouters`,
   `maxApiTokens`, `maxSeats` (members + pending invitations, as the invitation route counts them),
   `maxNotificationSubscriptions`, `maxBrandProtections`, `storageMb` (MB rounded up; `usedBytes` exact),
-  `assistantQuestionsMonthly` (AI assistant questions asked this calendar month, UTC; from `assistant_usage`).
+  `assistantQuestionsMonthly` (AI assistant questions asked this calendar month, UTC; from `assistant_usage`),
+  `conversionsMonthly` (conversions recorded this calendar month, UTC; from `conversion_usage`, docs/CONVERSIONS.md).
   Each count is the same query the create path enforces, so 100 % means the next create is refused.
 - `limit` = `plan` + `bonus` (what grants — Referral bonus, superadmin comps — add); `-1` = unlimited (then
   `plan` is `-1` and `bonus` 0, as entitlements say: a bonus adds nothing to unlimited).
@@ -116,6 +117,7 @@ wants to be aggressive at the start and may raise it later (e.g. 80).
 | Audit log, API usage | `auditDays` | "Upgrade to see…" text (retention, not rewardable) |
 | Plan | all | Usage card (meters with hints), promo card incl. per-friends steps and the step bonus |
 | Help panel, Ask lnk.by | `assistantQuestionsMonthly` | not on the plan → "available on the <plan> plan or with the Referral bonus 🎁" + Upgrade/invite; quota reached (403 "assistant question quota of N reached") → Upgrade/invite in the panel |
+| Settings → Conversion tracking, Analytics conversions | `conversionsMonthly` | used / limit this month on the settings page; not on the plan → "isn't included in your plan" + See plans; quota reached (403 "conversion quota of N a month reached") maps to the meter |
 | Referral bonus | — | terms incl. steps and the step bonus; standing "step bonus +25 % included"; "3 more paying friends to +25 % on your whole bonus" |
 
 ### The honesty rule

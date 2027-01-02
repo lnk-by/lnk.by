@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	storage_mb            INT,      -- total size of an organization's stored uploads, MB; -1 = unlimited
 	assistant_questions_monthly INT, -- AI assistant ("Ask lnk.by") questions per calendar month (UTC); 0 = not available, -1 = unlimited
 	city_stats            BOOLEAN,  -- the Cities breakdown of click statistics (migration 0067)
+	conversions_monthly   INT,      -- conversions (leads, sales, refunds) recorded per calendar month (UTC); 0 = not available, -1 = unlimited
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -65,17 +66,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100, 0, false),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats, conversions_monthly) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100, 0, false, 0),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false, 1000),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false, 1000),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true, 25000),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true, 25000),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true, -1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true, -1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -88,6 +89,11 @@ CREATE TABLE IF NOT EXISTS organization (
 	blocked_attempts INT NOT NULL DEFAULT 0,  -- running count of flagged URL-creation attempts by members
 	expected_country CHAR(2) NOT NULL DEFAULT '',  -- ISO-3166 alpha-2 geo hint; coarse fallback when a click's IP geo is UNKNOWN (mobile CGNAT, corporate egress)
 	utm_passthrough BOOLEAN NOT NULL DEFAULT false,  -- org default for links that inherit: forward utm_*/qr= to the target (docs/UTM.md)
+	-- Conversion tracking (docs/CONVERSIONS.md): the default for links that inherit (append lnk_cid to the
+	-- target), the attribution model and the attribution window in days.
+	conversion_tracking BOOLEAN NOT NULL DEFAULT false,
+	conversion_model VARCHAR(5) NOT NULL DEFAULT 'last' CONSTRAINT organization_conversion_model_check CHECK (conversion_model IN ('last', 'first')),
+	conversion_window_days SMALLINT NOT NULL DEFAULT 90 CONSTRAINT organization_conversion_window_check CHECK (conversion_window_days BETWEEN 1 AND 365),
 	-- Automatic link-preview refresh (docs/LINK_PREVIEW.md): NULL = platform default, 0 = off, else days
 	-- (never faster than the plan's preview_refresh_min_days).
 	preview_refresh_days SMALLINT CONSTRAINT organization_preview_refresh_days_check CHECK (preview_refresh_days BETWEEN 0 AND 365),
@@ -288,6 +294,9 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- Forward utm_*/qr= from the click to the target: NULL = inherit organization.utm_passthrough,
 	-- true/false = per-link override (docs/UTM.md).
 	utm_passthrough BOOLEAN,
+	-- Append lnk_cid=<click id> to the target for conversion tracking: NULL = inherit
+	-- organization.conversion_tracking, true/false = per-link override (docs/CONVERSIONS.md).
+	conversion_tracking BOOLEAN,
 	-- Optional password (docs/LINK_PASSWORD.md): a bcrypt hash, NULL = not protected. The version is
 	-- bumped on every set/change/remove so outstanding "unlocked" cookies stop working.
 	password_hash TEXT,
@@ -640,7 +649,9 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('storage_mb', '-1', 'Unlimited', 4),
 	('assistant_questions_monthly', '0', NULL, 0), ('assistant_questions_monthly', '200', NULL, 1), ('assistant_questions_monthly', '1000', NULL, 2),
 	('assistant_questions_monthly', '2000', NULL, 3), ('assistant_questions_monthly', '-1', 'Unlimited', 4),
-	('city_stats', 'false', NULL, 0), ('city_stats', 'true', NULL, 1)
+	('city_stats', 'false', NULL, 0), ('city_stats', 'true', NULL, 1),
+	('conversions_monthly', '0', NULL, 0), ('conversions_monthly', '1000', NULL, 1), ('conversions_monthly', '10000', NULL, 2),
+	('conversions_monthly', '100000', NULL, 3), ('conversions_monthly', '-1', 'Unlimited', 4)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -675,7 +686,9 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('storage_mb', '-1', 'USD', 4000),
 	('assistant_questions_monthly', '0', 'USD', 0), ('assistant_questions_monthly', '200', 'USD', 100), ('assistant_questions_monthly', '1000', 'USD', 400),
 	('assistant_questions_monthly', '2000', 'USD', 700), ('assistant_questions_monthly', '-1', 'USD', 1500),
-	('city_stats', 'false', 'USD', 0), ('city_stats', 'true', 'USD', 300)
+	('city_stats', 'false', 'USD', 0), ('city_stats', 'true', 'USD', 300),
+	('conversions_monthly', '0', 'USD', 0), ('conversions_monthly', '1000', 'USD', 300), ('conversions_monthly', '10000', 'USD', 900),
+	('conversions_monthly', '100000', 'USD', 2900), ('conversions_monthly', '-1', 'USD', 4900)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -728,12 +741,15 @@ CREATE TABLE IF NOT EXISTS click_event (
 	from_page    UUID,                          -- a page's exit: the ?from=p.<id> tag, validated against the link's org
 	-- city geo (migration 0067, docs/ANALYTICS.md "Cities"); NULL = unknown. Never coordinates.
 	region       VARCHAR(64),                   -- first-level subdivision, English name
-	city         VARCHAR(64)                    -- city, English name
+	city         VARCHAR(64),                   -- city, English name
+	click_id     BIGINT                         -- the id sent to the target as lnk_cid (migration 0068, docs/CONVERSIONS.md); NULL = none
 ) PARTITION BY RANGE (ts);
 
 -- Per link (charts of a link or a few, the limit checks) and per organization (org-wide charts).
 CREATE INDEX IF NOT EXISTS idx_click_event_key ON click_event (key, ts);
 CREATE INDEX IF NOT EXISTS idx_click_event_org ON click_event (org_id, ts);
+-- A conversion finds its click by id (the id's embedded time narrows it to a partition or two).
+CREATE INDEX IF NOT EXISTS idx_click_event_click_id ON click_event (click_id) WHERE click_id IS NOT NULL;
 
 -- Exits that are not a click of a short link: a page's other links (tel:, mailto:, messengers, plain URLs),
 -- reported by the page's beacon, and a router's password-protected branch (the visitor is sent to that link,
@@ -1473,3 +1489,82 @@ CREATE TABLE IF NOT EXISTS assistant_usage (
 	PRIMARY KEY (organization_id, month)
 );
 
+-- 8. Conversion tracking (migration 0068, docs/CONVERSIONS.md) ----------------------------------------------------------------------------------------
+-- One row per lead, sale or refund. Not partitioned: conversions are a small fraction of clicks, and the
+-- per-organization dedupe key must be UNIQUE across all time (a partitioned table can only enforce
+-- uniqueness that includes the partition key). The credited click's breakdown values are copied in, so
+-- reports don't depend on click_event's retention.
+CREATE TABLE IF NOT EXISTS conversion_event (
+	id         UUID PRIMARY KEY,
+	org_id     UUID        NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	type       VARCHAR(6)  NOT NULL CONSTRAINT conversion_event_type_check CHECK (type IN ('lead', 'sale', 'refund')),
+	event_name VARCHAR(64) NOT NULL,
+	ts         TIMESTAMPTZ NOT NULL,                 -- when it happened (the caller's timestamp, else receipt)
+	-- the credited click; all NULL = not attributed (no click in the window). key loses its link when the
+	-- link is deleted (the revenue stays, unattributed).
+	key        VARCHAR(32) REFERENCES shorturl(key) ON DELETE SET NULL,
+	click_id   BIGINT,
+	click_ts   TIMESTAMPTZ,
+	country    VARCHAR(8),
+	device     VARCHAR(8),
+	qr         VARCHAR(64),
+	customer   BYTEA,                                -- SHA-256 of org id + the external customer id; never the id itself
+	amount     BIGINT,                               -- minor units; sale >= 0, refund <= 0, lead NULL
+	currency   CHAR(3),                              -- ISO 4217, upper case
+	invoice_id VARCHAR(128),
+	refund_of  UUID REFERENCES conversion_event(id) ON DELETE CASCADE,
+	dedupe_key VARCHAR(200) NOT NULL,                -- sale:<invoice>, refund:<invoice>:<refund id>, lead:<event>:<customer|click>
+	source     VARCHAR(7)  NOT NULL CONSTRAINT conversion_event_source_check CHECK (source IN ('server', 'browser')),
+	verified   BOOLEAN     NOT NULL,                 -- server = true (API token), browser = false (publishable key)
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	CONSTRAINT conversion_event_dedupe UNIQUE (org_id, dedupe_key),
+	CONSTRAINT conversion_event_amount_check CHECK (
+		(type = 'lead' AND amount IS NULL AND currency IS NULL)
+		OR (type = 'sale' AND amount >= 0 AND currency IS NOT NULL)
+		OR (type = 'refund' AND amount <= 0 AND currency IS NOT NULL AND refund_of IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_conversion_event_org ON conversion_event (org_id, ts);
+CREATE INDEX IF NOT EXISTS idx_conversion_event_key ON conversion_event (key, ts) WHERE key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_conversion_event_refund_of ON conversion_event (refund_of) WHERE refund_of IS NOT NULL;
+
+-- A customer (per organization) and the clicks attributed to them: the first and the latest click a lead
+-- or sale carried. A later sale without a click id is credited to one of them (the org's model).
+CREATE TABLE IF NOT EXISTS conversion_customer (
+	org_id         UUID        NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	customer       BYTEA       NOT NULL,
+	first_click_id BIGINT      NOT NULL,
+	first_click_ts TIMESTAMPTZ NOT NULL,
+	first_key      VARCHAR(32) NOT NULL,
+	last_click_id  BIGINT      NOT NULL,
+	last_click_ts  TIMESTAMPTZ NOT NULL,
+	last_key       VARCHAR(32) NOT NULL,
+	lead_at        TIMESTAMPTZ,                      -- the first lead (time to lead = lead_at - first_click_ts)
+	created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (org_id, customer)
+);
+
+-- Conversions recorded per organization and calendar month (UTC), against entitlement.conversions_monthly.
+CREATE TABLE IF NOT EXISTS conversion_usage (
+	organization_id UUID NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	month           DATE NOT NULL,                   -- the first day of the month, UTC
+	conversions     INT  NOT NULL DEFAULT 0 CHECK (conversions >= 0),
+	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	PRIMARY KEY (organization_id, month)
+);
+
+-- Publishable keys for the browser script (lnkby.js). Public by design (they sit in the page's HTML), so
+-- stored as is; a key only works from its allowed origins and only records unverified conversions.
+CREATE TABLE IF NOT EXISTS conversion_key (
+	id              UUID PRIMARY KEY,
+	org_id          UUID         NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	name            VARCHAR(128) NOT NULL DEFAULT '',
+	key             VARCHAR(64)  NOT NULL UNIQUE,    -- lnkpk_ + 24 base-62 characters
+	allowed_origins TEXT[]       NOT NULL DEFAULT '{}', -- scheme://host[:port], exact match
+	created_by      UUID REFERENCES customer(id) ON DELETE SET NULL,
+	created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+	last_used_at    TIMESTAMPTZ,
+	expires_at      TIMESTAMPTZ,                     -- set by a rotation: the old key keeps working until then
+	revoked_at      TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_conversion_key_org ON conversion_key (org_id);

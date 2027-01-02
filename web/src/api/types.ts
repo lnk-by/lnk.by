@@ -24,6 +24,8 @@ export interface ShortURL {
   hourlyLimit: number;
   // Forward the click's utm_* (and a QR scan's qr=<ref>) to the target: "inherit" = the org default.
   utmPassthrough: "inherit" | "on" | "off";
+  /** append lnk_cid=<click id> for conversion tracking; inherit = the organization's default (docs/CONVERSIONS.md) */
+  conversionTracking?: "inherit" | "on" | "off";
   hasPassword?: boolean; // password-protected (docs/LINK_PASSWORD.md); read-only
   password?: string; // write-only: set / change the password on create/update (never returned)
   clearPassword?: boolean; // write-only: remove the password
@@ -322,6 +324,7 @@ export interface Entitlements {
   storageMb: number; // total size of the organization's stored uploads, MB; -1 = unlimited
   assistantQuestionsMonthly: number; // AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited
   cityStats: boolean; // the Cities breakdown of click statistics, at any statsLevel
+  conversionsMonthly: number; // conversions (leads, sales, refunds) per calendar month (UTC); 0 = conversion tracking not available, -1 = unlimited
   // Effective entitlements only (an org's / member's): what additive grants (Referral bonus, superadmin
   // comps) add, by field name — the fields already include it (base = field - bonus[field]).
   bonus?: Record<string, number>;
@@ -350,7 +353,8 @@ export type UsageField =
   | "maxNotificationSubscriptions"
   | "maxBrandProtections"
   | "storageMb"
-  | "assistantQuestionsMonthly";
+  | "assistantQuestionsMonthly"
+  | "conversionsMonthly";
 
 export interface OrgUsage {
   orgId: string;
@@ -427,6 +431,7 @@ export interface EntitlementBundle {
   storageMb: number | null;
   assistantQuestionsMonthly: number | null;
   cityStats: boolean | null;
+  conversionsMonthly: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -1701,4 +1706,51 @@ export interface AssistantPlatformUsage {
   questions: number;
   organizations: number;
   top: { orgId: string; name: string; questions: number }[];
+}
+
+// Conversion tracking (docs/CONVERSIONS.md).
+export type ConversionModel = "last" | "first";
+export interface ConversionSettings {
+  enabled: boolean; // the default for links set to "inherit"
+  model: ConversionModel;
+  windowDays: number; // 1..365
+}
+/** GET /organizations/:id/conversion-settings: the settings plus the plan's allowance this month (UTC). */
+export interface ConversionSettingsView extends ConversionSettings {
+  available: boolean;
+  limit: number; // -1 = unlimited
+  used: number;
+  month: string; // YYYY-MM
+}
+export interface ConversionKey {
+  id: string;
+  name: string;
+  key: string; // lnkpk_…, public by design
+  allowedOrigins: string[];
+  createdAt: string;
+  lastUsedAt?: string;
+  expiresAt?: string; // set by a rotation
+  revokedAt?: string;
+}
+export interface ConversionCounts {
+  clicks: number;
+  leads: number;
+  sales: number;
+  refunds: number;
+  revenue: Record<string, number>; // currency -> net minor units
+}
+export interface ConversionRow extends ConversionCounts {
+  value: string;
+}
+export type ConversionDim = "link" | "campaign" | "country" | "device" | "qr";
+export interface ConversionReport extends ConversionCounts {
+  from: string;
+  to: string;
+  tz: string;
+  historyFrom?: string;
+  unverified: number;
+  customers: number;
+  currencies: { currency: string; sales: number; refunds: number; net: number }[];
+  byDay: (ConversionCounts & { date: string })[];
+  breakdowns: Partial<Record<ConversionDim, ConversionRow[]>>;
 }

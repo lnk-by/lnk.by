@@ -16,6 +16,7 @@ const COLUMN_TO_FIELD: Record<string, string> = {
   max_brand_protections: "maxBrandProtections",
   storage_mb: "storageMb",
   assistant_questions_monthly: "assistantQuestionsMonthly",
+  conversions_monthly: "conversionsMonthly",
   custom_keys: "customKeys",
   custom_qr: "customQR",
   qr_stats: "qrStats",
@@ -55,6 +56,7 @@ export function featureName(key: string): string {
     case "maxBrandProtections": return t("Brand protections");
     case "storageMb": return t("Storage, MB");
     case "assistantQuestionsMonthly": return t("AI assistant questions a month");
+    case "conversionsMonthly": return t("Conversions a month");
     case "customKeys": return t("Custom short codes");
     case "customQR": return t("Branded QR (logo)");
     case "qrStats": return t("QR statistics");
@@ -79,6 +81,7 @@ export function featureCount(key: string, count: number): string {
     case "maxBrandProtections": return t("{count} brand protections", { count });
     case "storageMb": return t("{count} MB of storage", { count });
     case "assistantQuestionsMonthly": return t("{count} assistant questions a month", { count });
+    case "conversionsMonthly": return t("{count} conversions a month", { count });
     default: return `${featureName(key)}: ${fmtNum(count)}`;
   }
 }

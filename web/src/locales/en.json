@@ -414,5 +414,21 @@
   "{count} questions left this month": {
     "one": "{count} question left this month",
     "other": "{count} questions left this month"
+  },
+  "{count} conversions a month": {
+    "one": "{count} conversion a month",
+    "other": "{count} conversions a month"
+  },
+  "{count} conversions this month · unlimited": {
+    "one": "{count} conversion this month · unlimited",
+    "other": "{count} conversions this month · unlimited"
+  },
+  "{count} of these were reported by browsers (unverified).": {
+    "one": "{count} of these was reported by a browser (unverified).",
+    "other": "{count} of these were reported by browsers (unverified)."
+  },
+  "{count} refunds": {
+    "one": "{count} refund",
+    "other": "{count} refunds"
   }
 }

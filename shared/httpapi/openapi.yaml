@@ -63,6 +63,11 @@ tags:
       "Ask lnk.by", the AI help assistant (docs/HELP_ASSISTANT.md): answers from the product's help content
       with read-only tools scoped to the active organization. A monthly allowance per organization
       (entitlement assistantQuestionsMonthly); no transcript is stored.
+  - name: conversions
+    description: |
+      Conversion tracking (docs/CONVERSIONS.md): leads, sales and refunds on the customer's site attributed to the
+      short-link click (lnk_cid) that brought the visitor. Server API with an API token (verified), browser endpoint
+      with a publishable key restricted to allowed origins (unverified), the lnkby.js script and the funnel report.
   - name: notifications
     description: |
       Webhooks and chat notifications (Slack, Microsoft Teams, Telegram, Discord) per organization; see
@@ -3750,6 +3755,286 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { description: A referral grant }
 
+  /organizations/{id}/conversion-settings:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [conversions]
+      summary: Read an organization's conversion-tracking settings and this month's allowance (any member).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionSettingsView" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [conversions]
+      summary: Replace an organization's conversion-tracking settings (org admin, or superadmin).
+      description: >-
+        enabled (the default for links set to "inherit") may only be turned on when the plan includes conversion
+        tracking (conversionsMonthly != 0; 403 otherwise). model is last (default) or first; windowDays 1..365.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConversionSettings" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionSettingsView" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/conversion-keys:
+    parameters: [ { $ref: "#/components/parameters/Id" } ]
+    get:
+      tags: [conversions]
+      summary: List the organization's publishable keys for lnkby.js, revoked ones included (org admin).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ConversionKey" } } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [conversions]
+      summary: Create a publishable key (org admin; needs the plan's conversion tracking; at most 10 active keys).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConversionKeyInput" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionKey" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /organizations/{id}/conversion-keys/{kid}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: kid, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [conversions]
+      summary: Change a key's name and allowed origins; the key itself stays (org admin).
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ConversionKeyInput" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionKey" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [conversions]
+      summary: Revoke a key at once (org admin).
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /organizations/{id}/conversion-keys/{kid}/rotate:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { name: kid, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [conversions]
+      summary: Make a new key with the same name and origins; the old one keeps working for 24 hours (org admin).
+      responses:
+        "201": { description: The new key, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionKey" } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /track/lead:
+    post:
+      tags: [conversions]
+      summary: Record a lead (sign-up or another goal) from the customer's backend
+      description: |
+        API token (or a signed-in member with X-Org-Id) of the organization. With `clickId` (the `lnk_cid` the
+        redirect appended) the customer is attached to that click when it lies in the attribution window; without
+        one, a customer attached before is credited by the organization's model. One lead per customer and
+        `eventName` (a repeat answers 200 with `duplicate: true`). Unknown click id: 404 (on AWS the click row is
+        written asynchronously: retry after a few seconds). Unknown JSON fields: 400. Over the monthly quota or
+        without the plan: 403. Stored verified.
+      parameters: [ { $ref: "#/components/parameters/OrgIdOptional" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                clickId: { type: string, maxLength: 11, description: The lnk_cid value }
+                customerId: { type: string, maxLength: 256, description: Your stable customer id; stored only as a per-organization SHA-256 hash }
+                eventName: { type: string, maxLength: 64, default: lead }
+                timestamp: { type: string, format: date-time, description: When it happened (default now; at most 5 minutes ahead, 365 days back) }
+      responses:
+        "201": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "200": { description: Already recorded (duplicate), content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /track/sale:
+    post:
+      tags: [conversions]
+      summary: Record a sale from the customer's backend
+      description: |
+        Credited to the click `clickId` names, or to the customer's attributed click (first or last by the
+        organization's model) within the window; an unattributed sale is stored and counted too. Idempotent on
+        `invoiceId` (per organization; a repeat answers 200 with `duplicate: true`). `amount` is in minor units
+        (cents) and must not be negative (refunds: /track/refund). Revenue is never converted between currencies.
+      parameters: [ { $ref: "#/components/parameters/OrgIdOptional" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [amount, currency, invoiceId]
+              properties:
+                clickId: { type: string, maxLength: 11 }
+                customerId: { type: string, maxLength: 256 }
+                amount: { type: integer, format: int64, minimum: 0, description: Minor units (e.g. 4999 = 49.99) }
+                currency: { type: string, pattern: "^[A-Za-z]{3}$", description: ISO 4217 }
+                invoiceId: { type: string, maxLength: 128, description: Printable ASCII without spaces; the idempotency key }
+                eventName: { type: string, maxLength: 64, default: sale }
+                timestamp: { type: string, format: date-time }
+      responses:
+        "201": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "200": { description: Already recorded (duplicate), content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /track/refund:
+    post:
+      tags: [conversions]
+      summary: Refund (part of) a recorded sale
+      description: |
+        Stored as a negative amount credited to the sale's click. `amount` (positive, minor units) defaults to
+        what is left of the sale; refunds never exceed the sale (400). `refundId` tells several partial refunds of
+        one invoice apart and makes each idempotent; without it there is one refund per invoice. Unknown invoice: 404.
+      parameters: [ { $ref: "#/components/parameters/OrgIdOptional" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [invoiceId]
+              properties:
+                invoiceId: { type: string, maxLength: 128 }
+                refundId: { type: string, maxLength: 64 }
+                amount: { type: integer, format: int64, minimum: 1 }
+                timestamp: { type: string, format: date-time }
+      responses:
+        "201": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "200": { description: Already recorded (duplicate), content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /track/browser/{key}:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string }, description: "A publishable key (lnkpk_…)" }
+    options:
+      tags: [conversions]
+      security: []
+      summary: CORS preflight of the browser endpoint
+      description: 204 with Access-Control-Allow-Origin set to the request's Origin when it is one of the key's allowed origins; 403 otherwise, 401 for an unknown, revoked or expired key.
+      responses:
+        "204": { description: Allowed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [conversions]
+      security: []
+      summary: Record a lead or sale from the customer's pages (what lnkby.js posts)
+      description: |
+        Public, authenticated by the publishable key and the Origin header (one of the key's allowed origins).
+        Stored with `verified: false`: anyone who can read the page can send it. `type` is lead or sale (default:
+        sale when amount or invoiceId is given); refunds only through /track/refund. An unknown or stale clickId is
+        not an error here (the conversion is stored unattributed). Rate-limited per key and client IP (429 with
+        Retry-After).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                type: { type: string, enum: [lead, sale] }
+                eventName: { type: string, maxLength: 64 }
+                clickId: { type: string }
+                customerId: { type: string, maxLength: 256 }
+                amount: { type: integer, format: int64, minimum: 0 }
+                currency: { type: string }
+                invoiceId: { type: string, maxLength: 128 }
+      responses:
+        "201": { description: Recorded, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "200": { description: Already recorded (duplicate), content: { application/json: { schema: { $ref: "#/components/schemas/ConversionResult" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { description: Too many requests from this client for the key }
+
+  /lnkby.js:
+    get:
+      tags: [conversions]
+      security: []
+      summary: The conversion-tracking script (dependency-free, cacheable for an hour)
+      description: |
+        `<script src="<API>/lnkby.js" data-key="lnkpk_…" data-days="90" async></script>` keeps the `lnk_cid` of the
+        landing URL in a first-party cookie (SameSite=Lax, data-days days) and exposes
+        `lnkby.track(eventName, {customerId, amount, currency, invoiceId})`. See docs/CONVERSIONS.md.
+      responses:
+        "200": { description: The script, content: { application/javascript: { schema: { type: string } } } }
+
+  /stats/conversions:
+    get:
+      tags: [conversions]
+      summary: Conversion funnel (clicks → leads → sales) and revenue per currency, for the scope of /stats/summary
+      description: |
+        Clicks are human clicks; conversions are counted on the day they happened and credited to the link of
+        their attributed click. Breakdowns by link (an unattributed conversion is "(unattributed)"), campaign
+        ("(none)" for links without one), country, device and QR code, at most 100 values each (most sales first).
+        `revenue` is net (sales + refunds) per currency in minor units; never converted. Needs the plan's
+        conversion tracking (403). Drill-down filters don't apply.
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] }, description: Every link on the platform (superadmin only) }
+        - { name: campaign, in: query, required: false, schema: { type: string }, description: A campaign id, or `none` for links without a campaign }
+        - { name: keys, in: query, required: false, schema: { type: string }, description: Comma-separated short-link keys (at most 200) }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+        - { name: tz, in: query, required: false, schema: { type: string, default: UTC } }
+      responses:
+        "200": { description: The report, content: { application/json: { schema: { $ref: "#/components/schemas/ConversionReport" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /stats/conversions/export:
+    get:
+      tags: [conversions]
+      summary: One CSV row per conversion in the scope and range of /stats/conversions (UTF-8 with a BOM)
+      description: "Columns: timestamp, type, event, link, campaign_id, amount_minor, currency, invoice_id, source, verified, country, device, qr, click_timestamp. The customer is never exported."
+      parameters:
+        - { $ref: "#/components/parameters/OrgId" }
+        - { name: platform, in: query, required: false, schema: { type: string, enum: ["1"] } }
+        - { name: campaign, in: query, required: false, schema: { type: string } }
+        - { name: keys, in: query, required: false, schema: { type: string } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+        - { name: tz, in: query, required: false, schema: { type: string, default: UTC } }
+      responses:
+        "200": { description: The CSV, as an attachment, content: { text/csv: { schema: { type: string } } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -4682,6 +4967,7 @@ components:
         storageMb: { type: integer, description: "Total size of the organization's stored uploads, in MB; -1 = unlimited." }
         assistantQuestionsMonthly: { type: integer, description: "AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited." }
         cityStats: { type: boolean, description: "The Cities breakdown of click statistics (approximate city and region from the local GeoIP database), at any statsLevel." }
+        conversionsMonthly: { type: integer, description: "Conversions (leads, sales, refunds) recorded per calendar month (UTC); 0 = conversion tracking not available, -1 = unlimited." }
     EntitlementBundle:
       type: object
       description: >-
@@ -4705,6 +4991,7 @@ components:
         storageMb: { type: integer, nullable: true, description: "Total stored uploads, MB; -1 = unlimited; null = inherit." }
         assistantQuestionsMonthly: { type: integer, nullable: true, description: "AI assistant questions a month; 0 = none, -1 = unlimited; null = inherit." }
         cityStats: { type: boolean, nullable: true, description: "The Cities breakdown; null = inherit." }
+        conversionsMonthly: { type: integer, nullable: true, description: "Conversions a month; 0 = none, -1 = unlimited; null = inherit." }
     GeoStatus:
       type: object
       description: The GeoIP database behind country and city statistics (docs/ANALYTICS.md, "Cities").
@@ -4749,7 +5036,7 @@ components:
         orgId: { type: string, format: uuid }
         meters:
           type: object
-          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb, assistantQuestionsMonthly (this calendar month, UTC)."
+          description: "By entitlement field: maxShortURLs, maxCampaigns, maxLandingPages, maxRouters, maxApiTokens, maxSeats (members + pending invitations), maxNotificationSubscriptions, maxBrandProtections, storageMb, assistantQuestionsMonthly and conversionsMonthly (this calendar month, UTC)."
           additionalProperties: { $ref: "#/components/schemas/UsageMeter" }
         campaign: { allOf: [ { $ref: "#/components/schemas/UsageMeter" } ], description: "Links in the ?campaign= campaign against maxUrlsPerCampaign." }
         nudgeThresholdPct: { type: integer, minimum: 0, maximum: 100, description: "usage.nudge_threshold_pct: the meters show Upgrade / Invite a friend from this share used; 0 = always." }
@@ -4796,6 +5083,14 @@ components:
             Forward the click's utm_* parameters (and a QR scan's qr=<ref> as utm_medium=qr + utm_source=<ref>)
             to the target. "inherit" follows the organization's link-settings default. New links default to
             "inherit"; omitted on update = unchanged. Signed targets are never changed. See docs/UTM.md.
+        conversionTracking:
+          type: string
+          enum: [inherit, "on", "off"]
+          description: >-
+            Append lnk_cid=<click id> to the target so the customer's site can report leads and sales
+            (docs/CONVERSIONS.md). "inherit" follows the organization's conversion-settings default; "on" needs the
+            plan's conversion tracking (403). New links default to "inherit"; omitted on update = unchanged. Signed and
+            non-web targets, bots and landing-page links never get an id.
         hasPassword: { type: boolean, readOnly: true, description: "The link is password-protected (docs/LINK_PASSWORD.md). The hash is never returned." }
         password:
           type: string
@@ -5218,3 +5513,89 @@ components:
         byAgent: { type: object, additionalProperties: { type: integer }, description: "device_*, os_*, browser_* -> human clicks; device_bot -> the bot clicks of the same window (the only bucket that counts bots)" }
         byCountry: { type: object, additionalProperties: { type: integer }, description: Country code or UNKNOWN -> human clicks }
         byCity: { type: object, additionalProperties: { type: integer }, description: "`country|region|city` -> human clicks; only with the plan's cityStats (omitted otherwise), clicks without a known city left out. In the CSV as `city` rows." }
+    ConversionSettings:
+      type: object
+      properties:
+        enabled: { type: boolean, description: "Default for links set to \"inherit\": append lnk_cid=<click id> to the target" }
+        model: { type: string, enum: [last, first], default: last, description: Attribution model }
+        windowDays: { type: integer, minimum: 1, maximum: 365, default: 90, description: A conversion is credited to a click at most this many days old }
+    ConversionSettingsView:
+      allOf:
+        - { $ref: "#/components/schemas/ConversionSettings" }
+        - type: object
+          properties:
+            available: { type: boolean, description: The plan includes conversion tracking }
+            limit: { type: integer, description: Conversions a month (leads, sales, refunds); -1 = unlimited }
+            used: { type: integer, description: Recorded this calendar month (UTC) }
+            month: { type: string, example: "2026-12" }
+    ConversionKeyInput:
+      type: object
+      required: [allowedOrigins]
+      properties:
+        name: { type: string, maxLength: 128 }
+        allowedOrigins: { type: array, minItems: 1, maxItems: 20, items: { type: string, example: "https://shop.example.com" }, description: "scheme://host[:port], http or https; normalized to lower case" }
+    ConversionKey:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        key: { type: string, description: "The publishable key (lnkpk_…); public by design" }
+        allowedOrigins: { type: array, items: { type: string } }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+        expiresAt: { type: string, format: date-time, nullable: true, description: Set by a rotation }
+        revokedAt: { type: string, format: date-time, nullable: true }
+    ConversionResult:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [lead, sale, refund] }
+        attributed: { type: boolean, description: Credited to a click (else stored unattributed) }
+        key: { type: string, description: The credited short link }
+        clickId: { type: string, description: The credited click }
+        duplicate: { type: boolean, description: Already recorded with the same dedupe key; nothing was counted }
+        verified: { type: boolean, description: "true from the server API, false from the browser endpoint" }
+        timestamp: { type: string, format: date-time }
+    ConversionCounts:
+      type: object
+      properties:
+        clicks: { type: integer }
+        leads: { type: integer }
+        sales: { type: integer }
+        refunds: { type: integer }
+        revenue: { type: object, additionalProperties: { type: integer, format: int64 }, description: Currency -> net minor units }
+    ConversionReport:
+      allOf:
+        - { $ref: "#/components/schemas/ConversionCounts" }
+        - type: object
+          properties:
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+            tz: { type: string }
+            historyFrom: { type: string, format: date }
+            unverified: { type: integer, description: Conversions reported from browsers }
+            customers: { type: integer, description: Distinct customers among the conversions }
+            currencies:
+              type: array
+              items:
+                type: object
+                properties:
+                  currency: { type: string }
+                  sales: { type: integer, format: int64 }
+                  refunds: { type: integer, format: int64 }
+                  net: { type: integer, format: int64 }
+            byDay:
+              type: array
+              items:
+                allOf:
+                  - { $ref: "#/components/schemas/ConversionCounts" }
+                  - { type: object, properties: { date: { type: string, format: date } } }
+            breakdowns:
+              type: object
+              description: "link, campaign, country, device, qr -> rows"
+              additionalProperties:
+                type: array
+                items:
+                  allOf:
+                    - { $ref: "#/components/schemas/ConversionCounts" }
+                    - { type: object, properties: { value: { type: string } } }

@@ -534,8 +534,13 @@ Steps, in order, when the size calls for them (none changes the `/stats/summary`
    TimescaleDB compression (does step 1 automatically) or ClickHouse, fed from the same events.
    Ties into the backlog item to move stats writes off the redirect hot path.
 
+## Conversions
+
+Leads, sales and revenue credited to the click that brought the visitor: the Conversions section of
+Analytics, `GET /stats/conversions` and its CSV export. See docs/CONVERSIONS.md.
+
 ## Backlog (not in this branch)
 
 Unique visitors (daily hash of IP + UA), shareable public stats page, scheduled email
-reports, conversions (ties into the smart-routing funnel), AWS scheduled purge lambda, dropping the lifetime
+reports, AWS scheduled purge lambda, dropping the lifetime
 useragent/country tables and `shorturl_qr`, purging personal links, per-plan choice of which breakdowns a level gets.

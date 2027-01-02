@@ -184,6 +184,7 @@ func TestValidateBundle(t *testing.T) {
 		"audit days":          {AuditDays: ip(-2)},
 		"storage":             {StorageMB: ip(-2)},
 		"assistant":           {AssistantQuestionsMonthly: ip(-2)},
+		"conversions":         {ConversionsMonthly: ip(-2)},
 	}
 	for name, b := range bad {
 		assert.ErrorIs(t, validateBundle(b), service.ErrValidation, name)

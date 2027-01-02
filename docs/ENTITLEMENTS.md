@@ -286,6 +286,7 @@ the set was frozen (migration 0021):
 | `max_upload_mb` | int | org | every upload (`POST /images`, `POST /shorturls/:id/preview/image`, `POST /uploads`): the largest file, MB, checked before the body is read (413); 1..100, the platform ceiling. Free 10, Starter 25, Pro 50, Enterprise 100 (migration 0049, docs/UPLOADS.md) |
 | `storage_mb` | int | org | every upload: the total stored size of the organization's uploads, MB (413 when full; -1 = unlimited). Free 100, Starter 1024, Pro 10240, Enterprise -1 (migration 0049, docs/UPLOADS.md) |
 | `assistant_questions_monthly` | int | org | `POST /assistant/ask`: AI assistant questions per calendar month (UTC), counted in `assistant_usage`; 0 = not available, -1 = unlimited. Free 0, Starter 0, Pro 200, Enterprise 2000; composable 0/200/1000/2000/unlimited; Referral bonus +50 per 10 paying friends (migration 0064, docs/HELP_ASSISTANT.md) |
+| `conversions_monthly` | int | org | `POST /track/*`: conversions (leads, sales, refunds) per calendar month (UTC), counted in `conversion_usage`; 0 = conversion tracking not available (also gates turning it on, publishable keys and the report), -1 = unlimited. Placeholders: Free 0, Starter 1000, Pro 25000, Enterprise -1; composable 0/1000/10000/100000/unlimited (migration 0068, docs/CONVERSIONS.md) |
 
 The analytics fields are described in `docs/ANALYTICS.md`. Their seed values (Free 1 QR code / 30 days,
 Starter 5 / 365, Pro 25 / 730, Enterprise unlimited) are placeholders until pricing is settled.

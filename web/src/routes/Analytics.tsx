@@ -6,6 +6,7 @@ import { useStatsAccess } from "../lib/useStatsAccess";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { StatsDashboard, type CompareItem, type Scope } from "../components/StatsDashboard";
 import { SignInPrompt } from "../components/SignInPrompt";
+import { ConversionsPanel } from "../components/ConversionsPanel";
 import { TrendChart } from "../components/TrendChart";
 import type { FraudDay } from "../lib/fraudTrend";
 import { localZone } from "../lib/period";
@@ -241,6 +242,7 @@ export default function Analytics() {
         <>
           <div data-tour="analytics-dashboard">
             <StatsDashboard scope={scope} items={items} level={access.level} cityStats={access.cityStats} onSummary={onSummary} />
+            {!platform && <ConversionsPanel keys={scope.keys} campaigns={Object.fromEntries(campaigns.map((c) => [c.id, c.name]))} />}
           </div>
 
           {platform ? (

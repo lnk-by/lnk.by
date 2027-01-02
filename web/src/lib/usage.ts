@@ -104,6 +104,7 @@ export function meterLabel(field: UsageField | "maxUrlsPerCampaign", m: UsageMet
       case "maxBrandProtections": return t("{count} brand protections · unlimited", { count: used });
       case "maxUrlsPerCampaign": return t("{count} links in this campaign · unlimited", { count: used });
       case "assistantQuestionsMonthly": return t("{count} assistant questions this month · unlimited", { count: used });
+      case "conversionsMonthly": return t("{count} conversions this month · unlimited", { count: used });
     }
   }
   if (m.limit === 0 && used === 0) return t("{feature}: not on your plan", { feature: featureName(field === "maxUrlsPerCampaign" ? "maxShortURLs" : field) });
@@ -119,6 +120,7 @@ export function meterLabel(field: UsageField | "maxUrlsPerCampaign", m: UsageMet
     case "maxBrandProtections": return t("{used} of {limit} brand protections", { used, limit });
     case "maxUrlsPerCampaign": return t("{used} of {limit} links in this campaign", { used, limit });
     case "assistantQuestionsMonthly": return t("{used} of {limit} assistant questions this month", { used, limit });
+    case "conversionsMonthly": return t("{used} of {limit} conversions this month", { used, limit });
   }
   return `${fmtNum(used)} / ${fmtNum(limit)}`;
 }
@@ -244,6 +246,7 @@ export function limitErrorField(message: string | null | undefined): string | nu
     [/protected-entry quota/, "maxBrandProtections"],
     [/storage full/, "storageMb"],
     [/assistant question quota|ai assistant is not available/, "assistantQuestionsMonthly"],
+    [/conversion quota|conversion tracking is not available/, "conversionsMonthly"],
     [/qr codes per link quota/, "maxQRCodesPerLink"],
     [/choosing a qr code's ref is not included/, "customQRRefs"],
     [/conditional\/transparent routing is not available/, "smartRouting"],

@@ -85,7 +85,7 @@ func hopStmts(c Click, hops []Hop) []db.Stmt {
 			continue
 		}
 		hop := c
-		hop.Key, hop.QR, hop.FromPage = h.Key, nil, nil
+		hop.Key, hop.QR, hop.FromPage, hop.ClickID = h.Key, nil, nil, nil // the click id belongs to the entry click
 		router := h.Router
 		hop.FromRouter, hop.ToRouter, hop.ToPage = &router, h.ToRouter, h.ToPage
 		stmts = append(stmts, insertStmt(hop))

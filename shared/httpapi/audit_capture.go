@@ -72,6 +72,7 @@ func auditRequestMiddleware(c *gin.Context) {
 var skipAutomatic = []string{
 	"/go/", "/landingpages/:id/submit", "/auth/", "/dev/login", "/billing/webhook/", "/billing/quote",
 	"/page-preview", "/billing/fake/checkouts/", "/inbox/:id/read", "/inbox/read-all", "/assistant/ask",
+	"/track/", // conversions: high-volume machine traffic, recorded in conversion_event itself
 }
 
 func skipsAutomatic(route string) bool {

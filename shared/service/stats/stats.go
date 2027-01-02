@@ -58,6 +58,11 @@ type Event struct {
 	ToRouter *uuid.UUID `json:"toRouter,omitempty"`
 	ToPage   *uuid.UUID `json:"toPage,omitempty"`
 	Hops     []Hop      `json:"hops,omitempty"`
+
+	// ClickID is the id the redirect sent to the target as lnk_cid (docs/CONVERSIONS.md); 0 = none (the link
+	// doesn't track conversions, the visitor is a bot, or the target couldn't take a parameter). It travels to
+	// the stats lambda on AWS with the rest of the event.
+	ClickID int64 `json:"clickId,omitempty"`
 }
 
 // SetQuery fills the tracking fields (QR, Ref, UTM*) from the short link's query string. The
@@ -81,9 +86,10 @@ func (e *Event) SetQuery(q map[string]string) {
 // $14 the visitor code (NULL = unknown), and the flow columns (docs/FLOWS.md): $15 to_router, $16 to_page,
 // $17 from_router, $18 from_page. from_page comes from the visitor (?from=p.<id>), so it is kept only when the
 // page is active and belongs to the link's organization (NULL never matches). $19 region and $20 city
-// ('' = unknown, stored as NULL; docs/ANALYTICS.md, "Cities").
+// ('' = unknown, stored as NULL; docs/ANALYTICS.md, "Cities"), and $21 the click id (NULL = none,
+// docs/CONVERSIONS.md).
 const insertSQL = `INSERT INTO click_event (ts, key, org_id, bot, country, referrer, device, os, browser, qr, ref, utm_source, utm_medium, utm_campaign, visitor,
-	to_router, to_page, from_router, from_page, region, city)
+	to_router, to_page, from_router, from_page, region, city, click_id)
 SELECT $1, $2::text, s.organization_id, $3, $4, $5, $6, $7, $8,
 	CASE WHEN $9::text IS NULL THEN NULL
 	     WHEN EXISTS (SELECT 1 FROM qr_code q WHERE q.key = $2::text AND q.ref = $9::text) THEN $9::text
@@ -91,7 +97,7 @@ SELECT $1, $2::text, s.organization_id, $3, $4, $5, $6, $7, $8,
 	NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14,
 	$15::uuid, $16::uuid, $17::uuid,
 	(SELECT p.id FROM landingpage p WHERE p.id = $18::uuid AND p.status = 'active' AND p.organization_id = s.organization_id),
-	NULLIF($19::text, ''), NULLIF($20::text, '')
+	NULLIF($19::text, ''), NULLIF($20::text, ''), $21::bigint
 FROM (SELECT (SELECT organization_id FROM shorturl WHERE key = $2::text) AS organization_id) s`
 
 // Click is one click as stored: the event reduced to the values the statistics group by.
@@ -106,6 +112,7 @@ type Click struct {
 	Visitor                                *int64 // the anonymous visitor code (visitor.go); set by Process
 	// flows (docs/FLOWS.md): where the link took the visitor, and how the visitor got to it
 	ToRouter, ToPage, FromRouter, FromPage *uuid.UUID
+	ClickID                                *int64 // the conversion-tracking click id (NULL = none); router hops carry none
 }
 
 // ClickOf reduces an event to its stored values: the referrer normalized to a host, the user agent to
@@ -129,6 +136,10 @@ func ClickOf(e Event) Click {
 			c.Region = cleanPlace(e.Region)
 		}
 	}
+	if e.ClickID > 0 {
+		id := e.ClickID
+		c.ClickID = &id
+	}
 	if e.QR != nil {
 		qr := Sanitize(*e.QR)
 		c.QR = &qr
@@ -138,7 +149,7 @@ func ClickOf(e Event) Click {
 
 func insertStmt(c Click) db.Stmt {
 	return db.Stmt{SQL: insertSQL, Args: []any{c.TS, c.Key, c.Bot, c.Country, c.Referrer, c.Device, c.OS, c.Browser,
-		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor, c.ToRouter, c.ToPage, c.FromRouter, c.FromPage, c.Region, c.City}}
+		c.QR, c.Ref, c.UTMSource, c.UTMMedium, c.UTMCampaign, c.Visitor, c.ToRouter, c.ToPage, c.FromRouter, c.FromPage, c.Region, c.City, c.ClickID}}
 }
 
 // Process records one click: one row in click_event, one more for each router hop the redirect took after

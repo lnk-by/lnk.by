@@ -6,6 +6,7 @@ import { FlowPanel, FlowRange, flowDefaultRange } from "./Flows";
 import { getShortUrlBase, shortUrl } from "../lib/config";
 import { useStatsAccess } from "../lib/useStatsAccess";
 import { StatsDashboard } from "../components/StatsDashboard";
+import { ConversionsPanel } from "../components/ConversionsPanel";
 import { t } from "../lib/i18n";
 
 // One link's analytics. A superadmin may open a link of any org, so they read it platform-wide.
@@ -56,6 +57,7 @@ export default function AnalyticsDetail() {
       {access.ready ? (
         <>
           <StatsDashboard scope={{ keys: [key], platform: access.superadmin }} level={access.level} cityStats={access.cityStats} />
+          {!access.superadmin && <ConversionsPanel keys={[key]} />}
           {sources.map((src) => <LinkFlow key={src.kind + src.id} kind={src.kind} id={src.id} />)}
         </>
       ) : (

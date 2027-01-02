@@ -228,7 +228,8 @@ and a link to the full flow page. A route or page shared by several links counts
   visit id above. Until then: one entry link and page per campaign.
 - **A/B winner by downstream outcome.** The split report shows where visits were sent; picking a winner needs what
   happened after (a page exit, a conversion) attributed back to the branch: needs the visit id.
-- **Conversion tracking** (a pixel / server callback on the destination site).
+- **Conversion tracking** is built (docs/CONVERSIONS.md); for the A/B winner above, its click id (on the entry
+  link's click only today) must be carried through router hops to the branch.
 - A re-bake job for pages published before exit tracking.
 - A shared rate-limit store for the beacon when the API runs on many instances.
 - `rnd` for link-hub buttons (the buttons call would need the visitor cookie).

@@ -14,6 +14,7 @@ import { useUsage } from "../lib/useUsage";
 import { QRPanel } from "../components/QRPanel";
 import { RouterEditor } from "../components/RouterEditor";
 import { UtmBuilder } from "../components/UtmBuilder";
+import { ConversionTrackingControl, type ConversionTracking } from "../components/ConversionTrackingControl";
 import { session } from "../lib/session";
 import type { Passthrough } from "../lib/utm";
 import { useConfirm } from "../components/Confirm";
@@ -47,7 +48,7 @@ import {
   type LimitUsage,
   type LinkClicks,
 } from "../lib/clickLimits";
-import type { Campaign, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
+import type { Campaign, ConversionSettingsView, Entitlements, LandingPage, LinkPreview, ShortURL } from "../api/types";
 import { OrgCell, OrgScopeSwitch, useOrgScope } from "../components/OrgScope";
 
 interface Row {
@@ -295,6 +296,7 @@ export default function Links() {
     until: string;
     target: string;
     passthrough: Passthrough;
+    conversion: ConversionTracking;
     full: ShortURL;
     saving: boolean;
     error: string | null;
@@ -311,6 +313,7 @@ export default function Links() {
   // Targets of the loaded links, so the UTM fields can suggest values the org already uses.
   const usedTargets = useMemo(() => rows.map((r) => r.target), [rows]);
   const [orgUtmDefault, setOrgUtmDefault] = useState<boolean | null>(null); // org's UTM passthrough default (null = unknown)
+  const [orgConversions, setOrgConversions] = useState<ConversionSettingsView | null>(null); // org's conversion tracking (null = unknown)
   const [statusFilter, setStatusFilter] = useState<"" | LinkStatus>((lsGet(LS_STATUS) as "" | LinkStatus) || "");
   const [activeRow, setActiveRow] = useState<string | null>(null); // touch: tap ⋯ to reveal a row's toolbar
   const [focusActive, setFocusActive] = useState(true); // the returned-to highlight clears on first interaction
@@ -594,6 +597,7 @@ export default function Links() {
         until: toLocalInput(new Date(su.validUntil)),
         target: su.target,
         passthrough: su.utmPassthrough ?? "inherit",
+        conversion: su.conversionTracking ?? "inherit",
         full: su,
         saving: false,
         error: null,
@@ -606,6 +610,7 @@ export default function Links() {
       });
       const oid = session.orgId;
       if (oid) api.getOrgLinkSettings(oid).then((ls) => setOrgUtmDefault(ls.utmPassthrough)).catch(() => setOrgUtmDefault(null));
+      if (oid) api.getConversionSettings(oid).then(setOrgConversions).catch(() => setOrgConversions(null));
     } catch (e) {
       setError(e instanceof Error ? e.message : t("Couldn't load that link."));
     }
@@ -660,6 +665,7 @@ export default function Links() {
         ...editing.full,
         target,
         utmPassthrough: editing.passthrough,
+        conversionTracking: editing.conversion,
         validFrom: from.toISOString(),
         validUntil: until.toISOString(),
         ...(pw && { password: pw }),
@@ -1356,6 +1362,14 @@ export default function Links() {
                 shortLink={shortBase ? shortUrl(shortBase, editing.key) : editing.key}
                 usedTargets={usedTargets}
               />
+              {isLoggedIn && session.orgId && !editing.full.routerId && (
+                <ConversionTrackingControl
+                  value={editing.conversion}
+                  onChange={(v) => setEditing({ ...editing, conversion: v })}
+                  org={orgConversions}
+                  landingPage={!!editing.full.landingPageId}
+                />
+              )}
               <h3 className="edit-subhead">{t("Active window")}</h3>
               <label className="sched-field">
                 <span>{t("Active from")}</span>
