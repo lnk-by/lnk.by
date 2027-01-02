@@ -238,7 +238,7 @@ func TestLifecycleByLink(t *testing.T) {
 		assert.Equal(t, jsonDeltas(c.Deltas("USD", 2900)), got.Bonus)
 		ent, err := entitlement.ForOrg(ctx, bonus)
 		require.NoError(t, err)
-		assert.Equal(t, jsonDeltas(c.Deltas("USD", 2900)), ent.Bonus, "the bonus organization gets the capacity")
+		assert.Equal(t, withHostStep(jsonDeltas(c.Deltas("USD", 2900)), 1), ent.Bonus, "the bonus organization gets the capacity, and a monitored host per friend")
 
 		// a renewal at a higher price recomputes; a yearly price of the same monthly value changes nothing
 		renewal := lcPayment(t, payer, "renewal", 5000, "USD", "month", now.Add(time.Minute))
@@ -411,7 +411,7 @@ func TestCapWaitingAndFillSlots(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 1, terms.Active)
 		assert.Equal(t, 1, terms.Waiting)
-		assert.Equal(t, jsonDeltas(c.Deltas("USD", 2900)), terms.Bonus)
+		assert.Equal(t, withHostStep(jsonDeltas(c.Deltas("USD", 2900)), 1), terms.Bonus)
 
 		// the job leaves it waiting while the slot is taken
 		n, err := RunDue(ctx, now)
@@ -974,4 +974,14 @@ func TestStepsAndStepBonusGrants(t *testing.T) {
 		assert.Empty(t, lcOrgGrants(t, bonus, "referral_step"))
 		assert.Empty(t, lcOrgGrants(t, bonus, "referral_boost"))
 	})
+}
+
+// withHostStep adds the per-friend monitored-host step (docs/LINK_HEALTH.md) to an expected bonus.
+func withHostStep(m map[string]int, active int) map[string]int {
+	out := make(map[string]int, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	out["maxMonitoredHosts"] = active
+	return out
 }

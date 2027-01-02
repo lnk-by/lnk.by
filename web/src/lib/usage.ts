@@ -102,6 +102,7 @@ export function meterLabel(field: UsageField | "maxUrlsPerCampaign", m: UsageMet
       case "maxSeats": return t("{count} members · unlimited", { count: used });
       case "maxNotificationSubscriptions": return t("{count} notification subscriptions · unlimited", { count: used });
       case "maxBrandProtections": return t("{count} brand protections · unlimited", { count: used });
+      case "maxMonitoredHosts": return t("{count} monitored hosts · unlimited", { count: used });
       case "maxUrlsPerCampaign": return t("{count} links in this campaign · unlimited", { count: used });
       case "assistantQuestionsMonthly": return t("{count} assistant questions this month · unlimited", { count: used });
       case "conversionsMonthly": return t("{count} conversions this month · unlimited", { count: used });
@@ -118,6 +119,7 @@ export function meterLabel(field: UsageField | "maxUrlsPerCampaign", m: UsageMet
     case "maxSeats": return t("{used} of {limit} members (incl. pending invitations)", { used, limit });
     case "maxNotificationSubscriptions": return t("{used} of {limit} notification subscriptions", { used, limit });
     case "maxBrandProtections": return t("{used} of {limit} brand protections", { used, limit });
+    case "maxMonitoredHosts": return t("{used} of {limit} monitored hosts", { used, limit });
     case "maxUrlsPerCampaign": return t("{used} of {limit} links in this campaign", { used, limit });
     case "assistantQuestionsMonthly": return t("{used} of {limit} assistant questions this month", { used, limit });
     case "conversionsMonthly": return t("{used} of {limit} conversions this month", { used, limit });
@@ -244,6 +246,7 @@ export function limitErrorField(message: string | null | undefined): string | nu
     [/seat limit/, "maxSeats"],
     [/notification subscription quota/, "maxNotificationSubscriptions"],
     [/protected-entry quota/, "maxBrandProtections"],
+    [/monitored host quota|link monitoring is not available/, "maxMonitoredHosts"],
     [/storage full/, "storageMb"],
     [/assistant question quota|ai assistant is not available/, "assistantQuestionsMonthly"],
     [/conversion quota|conversion tracking is not available/, "conversionsMonthly"],

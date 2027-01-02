@@ -325,6 +325,8 @@ export interface Entitlements {
   assistantQuestionsMonthly: number; // AI assistant questions per calendar month (UTC); 0 = not available, -1 = unlimited
   cityStats: boolean; // the Cities breakdown of click statistics, at any statsLevel
   conversionsMonthly: number; // conversions (leads, sales, refunds) per calendar month (UTC); 0 = conversion tracking not available, -1 = unlimited
+  maxMonitoredHosts: number; // hosts whose links are health-checked (docs/LINK_HEALTH.md); 0 = none, -1 = unlimited
+  healthCheckMinutes: number; // how often a monitored host is checked, minutes (lower = more); >= 1
   // Effective entitlements only (an org's / member's): what additive grants (Referral bonus, superadmin
   // comps) add, by field name — the fields already include it (base = field - bonus[field]).
   bonus?: Record<string, number>;
@@ -352,6 +354,7 @@ export type UsageField =
   | "maxSeats"
   | "maxNotificationSubscriptions"
   | "maxBrandProtections"
+  | "maxMonitoredHosts"
   | "storageMb"
   | "assistantQuestionsMonthly"
   | "conversionsMonthly";
@@ -432,6 +435,8 @@ export interface EntitlementBundle {
   assistantQuestionsMonthly: number | null;
   cityStats: boolean | null;
   conversionsMonthly: number | null;
+  maxMonitoredHosts: number | null;
+  healthCheckMinutes: number | null;
 }
 
 // An API token (its secret is returned only by create, as `token`).
@@ -895,7 +900,7 @@ export interface FeatureOption {
 
 export interface FeatureInfo {
   feature: string;
-  kind: "count" | "bool" | "level" | "ttl" | "ttls" | "days"; // days: a minimum interval, lower = more
+  kind: "count" | "bool" | "level" | "ttl" | "ttls" | "days" | "minutes"; // days/minutes: a minimum interval, lower = more
   freeValue: string;
   options: FeatureOption[];
 }
@@ -1753,4 +1758,82 @@ export interface ConversionReport extends ConversionCounts {
   currencies: { currency: string; sales: number; refunds: number; net: number }[];
   byDay: (ConversionCounts & { date: string })[];
   breakdowns: Partial<Record<ConversionDim, ConversionRow[]>>;
+}
+
+// Link health monitoring and failover (docs/LINK_HEALTH.md).
+/** How a host is monitored for the organization: its own slot, a free gift (another customer monitors it), on the house, or not. */
+export type MonitoringCoverage = "own" | "gift" | "house" | "";
+export type HealthState = "unknown" | "up" | "down" | "unverifiable";
+export type HealthCause = "" | "unreachable" | "failing" | "gone" | "unverifiable";
+
+export interface MonitoringQuota {
+  limit: number; // plan + bonus; -1 = unlimited
+  plan: number;
+  bonus: number; // from grants (the referral prize 🎁)
+  used: number;
+  intervalMinutes: number;
+  slotFree: boolean;
+}
+
+export interface MonitoredHost {
+  host: string;
+  coverage: MonitoringCoverage;
+  slot: boolean;
+  overQuota: boolean;
+  links: number;
+  broken: number;
+  state: HealthState;
+  cause?: HealthCause;
+  lastStatus?: number;
+  lastCheckedAt?: string | null;
+  addedAt?: string | null;
+  stopped?: boolean;
+}
+
+export interface MonitoredHostsPage {
+  quota: MonitoringQuota;
+  hosts: MonitoredHost[];
+}
+
+export interface CoverageInfo {
+  host: string;
+  monitorable: boolean;
+  coverage: MonitoringCoverage;
+  quota: MonitoringQuota;
+  entitled: boolean;
+  overQuota?: boolean;
+}
+
+export interface LinkHealthBadge {
+  key: string;
+  status: HealthState;
+  cause?: HealthCause;
+  coverage: MonitoringCoverage;
+  failover?: boolean;
+}
+
+export interface LinkHealthStatus {
+  monitored: boolean;
+  coverage: MonitoringCoverage;
+  status: HealthState;
+  cause?: HealthCause;
+  lastStatus?: number;
+  lastError?: string;
+  lastCheckedAt?: string | null;
+  changedAt?: string | null;
+  failover?: string | null; // the backup in use; "" = the unavailable page
+  host: string;
+}
+
+export interface LinkHealth {
+  key: string;
+  settings: { backups: string[]; unavailablePage: boolean };
+  status: LinkHealthStatus;
+  coverageInfo: CoverageInfo;
+}
+
+export interface LinkHealthInput {
+  monitor?: boolean;
+  backups: string[];
+  unavailablePage: boolean;
 }

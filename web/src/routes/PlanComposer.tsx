@@ -45,6 +45,8 @@ function optionText(info: FeatureInfo, o: FeatureOption): string {
     }
     case "days":
       return t("every {count} days", { count: Number(v) });
+    case "minutes":
+      return t("every {count} min", { count: Number(v) });
     case "ttls":
       return v
         .split(",")

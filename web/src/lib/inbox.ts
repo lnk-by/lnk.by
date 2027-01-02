@@ -3,11 +3,12 @@
 // The server stores English title/body (they also go to Slack/Teams) plus the message's parameters; here the
 // known alert types are rendered from the parameters in the UI language, anything else falls back to the
 // stored English text.
-import type { InboxItem, InboxSeverity, UsageField } from "../api/types";
+import type { HealthCause, InboxItem, InboxSeverity, UsageField } from "../api/types";
 import { fieldOf } from "./bonus";
 import { fmtDate, fmtRelative, t } from "./i18n";
 import { requestInboxText } from "./requests";
 import { meterLabel } from "./usage";
+import { causeText } from "./health";
 
 /** How often the bell asks for the unread count while the tab is visible. */
 export const POLL_MS = 60_000;
@@ -43,6 +44,10 @@ export function alertTypeName(source: string): string {
     case "billing.past_due": return t("Payment failed");
     case "billing.cancel_at_end": return t("Subscription ending");
     case "billing.term_ending": return t("Fixed term ending");
+    case "link.target_down": return t("Broken links");
+    case "link.target_unverifiable": return t("Links that can't be checked");
+    case "health.bonus_slot": return t("Monitored host earned");
+    case "health.monitoring_stopped": return t("Free monitoring stopped");
     case "announcement": return t("Announcements");
     case "request.created": return t("New requests");
     case "request.commented": return t("Comments on requests");
@@ -117,6 +122,17 @@ export function itemText(item: InboxItem, now = Date.now()): { title: string; bo
       return { title: t("Your subscription ends {when}", { when: when(p.date, now) }), body: t("It was cancelled at the period end; the organization then moves to the Free plan. Resume it to keep your plan.") };
     case "billing.term_ending":
       return { title: t("Your fixed-term plan ends {when}", { when: when(p.date, now) }), body: t("The last paid period of the term is running. Choose how to continue on the Plan page.") };
+    case "link.target_down": {
+      const why = causeText(str(p.cause) as HealthCause, num(p.httpStatus) || undefined);
+      const then = p.backup ? t("Visitors go to the backup URL meanwhile.") : p.unavailable ? t("Visitors see a “temporarily unavailable” page.") : t("Add a backup URL to keep visitors moving.");
+      return { title: t("Link {key} is broken", { key: str(p.key) }), body: `${why}. ${then}` };
+    }
+    case "link.target_unverifiable":
+      return { title: t("Link {key} can't be checked", { key: str(p.key) }), body: t("{host} refuses automated checks; open the link yourself to make sure it works.", { host: str(p.host) }) };
+    case "health.bonus_slot":
+      return { title: `🎁 ${t("You earned a monitored host")}`, body: t("A friend you invited started paying: choose a host to monitor, and get alerted when its links break.") };
+    case "health.monitoring_stopped":
+      return { title: t("Monitoring of {host} stopped", { host: str(p.host) }), body: t("It was monitored for free; keep it monitored with one of your slots.") };
     default:
       return requestInboxText(item) ?? fallback;
   }

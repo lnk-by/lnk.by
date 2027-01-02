@@ -100,7 +100,7 @@ func TestStepsAndStepBonus(t *testing.T) {
 func TestEvaluateDefaultConfig(t *testing.T) {
 	ctx := context.Background()
 	s := GetSettings(ctx)
-	require.Equal(t, 35, s.MaxValuePercent)
+	require.Equal(t, 37, s.MaxValuePercent)
 	ev, err := Evaluate(ctx, DefaultConfig(), s)
 	require.NoError(t, err)
 	require.True(t, ev.OK, "%+v", ev.Currencies)
@@ -121,9 +121,10 @@ func TestEvaluateDefaultConfig(t *testing.T) {
 	assert.InDelta(t, 14.07, usd.MilestonePercent, 0.01)
 	// +1 API token ($1.50) / brand protection ($1) / seat ($1) per 10 referrals of $9 = 1.67 + 1.11 + 1.11, and
 	// +50 assistant questions (0.5¢ each, the dearest feature-price step: 200 for $1) per 10 = 0.28
-	assert.InDelta(t, 4.17, usd.StepPercent, 0.01)
-	assert.InDelta(t, 34.93, usd.TotalPercent, 0.005)
-	assert.LessOrEqual(t, usd.TotalPercent, 35.0)
+	// +1 monitored host (10¢: 0→10 hosts for $1) per referral of $9 = 1.11 (docs/LINK_HEALTH.md)
+	assert.InDelta(t, 5.28, usd.StepPercent, 0.01)
+	assert.InDelta(t, 36.04, usd.TotalPercent, 0.005)
+	assert.LessOrEqual(t, usd.TotalPercent, 37.0)
 	require.NotNil(t, usd.MaxValueMinor)
 	assert.Equal(t, int64(1668), *usd.MaxValueMinor, "at most $16.68 of capacity per referral ($100 counted, step bonus included)")
 
@@ -225,9 +226,17 @@ func mustJSON(t *testing.T, v any) []byte {
 	return b
 }
 
+// config0064 is the formula 0064 seeded (before 0069 added the monitored-host prize), as loadConfig reads it.
+func config0064() Config {
+	c := DefaultConfig()
+	delete(c.PerReferrals, "max_monitored_hosts")
+	delete(c.Ceiling, "max_monitored_hosts")
+	return c
+}
+
 // config0059 is the formula 0059 seeded (before 0064 added the assistant questions), as loadConfig reads it.
 func config0059() Config {
-	c := DefaultConfig()
+	c := config0064()
 	delete(c.PerReferrals, "assistant_questions_monthly")
 	delete(c.Ceiling, "assistant_questions_monthly")
 	c.PerReferralUnits = map[string]int{}
@@ -322,7 +331,7 @@ func TestMigration0064(t *testing.T) {
 		assert.Equal(t, DefaultConfig(), c)
 	}
 
-	// the untouched 0059 seed → the new default, twice
+	// the untouched 0059 seed → the 0064 default, twice
 	_, err = conn.Exec(ctx, "UPDATE referral_config SET config = $1, updated_by = NULL WHERE id = 'default'", mustJSON(t, config0059()))
 	require.NoError(t, err)
 	for range 2 {
@@ -330,7 +339,7 @@ func TestMigration0064(t *testing.T) {
 		require.NoError(t, err)
 		c, err := loadConfig(ctx, conn)
 		require.NoError(t, err)
-		assert.Equal(t, DefaultConfig(), c)
+		assert.Equal(t, config0064(), c)
 	}
 
 	// edited by a superadmin → left alone
@@ -350,4 +359,47 @@ func TestMigration0064(t *testing.T) {
 	assert.Equal(t, 1, d.StepUnits("max_api_tokens", 10))
 	_, err = CheckConfig(ctx, Config{PerReferralUnits: map[string]int{"custom_keys": 5}}, nil)
 	assert.Error(t, err, "units only for numeric features")
+}
+
+// Migration 0069 adds the monitored-host prize (+1 host per paying friend, docs/LINK_HEALTH.md) to the untouched
+// 0064 seed, leaves an edited formula alone, and is idempotent (the whole migration runs twice on create.sql).
+func TestMigration0069(t *testing.T) {
+	ctx := context.Background()
+	conn, err := shareddb.Get(ctx)
+	require.NoError(t, err)
+	defer conn.Release()
+	sql, err := os.ReadFile("../../db/migrations/0069_link_health.sql")
+	require.NoError(t, err)
+	defer func() {
+		_, _ = conn.Exec(ctx, "DELETE FROM referral_config")
+		_, _ = conn.Exec(ctx, "INSERT INTO referral_config (id, config) VALUES ('default', $1)", mustJSON(t, DefaultConfig()))
+	}()
+
+	for range 2 {
+		_, err = conn.Exec(ctx, string(sql))
+		require.NoError(t, err)
+		c, err := loadConfig(ctx, conn)
+		require.NoError(t, err)
+		assert.Equal(t, DefaultConfig(), c)
+	}
+
+	_, err = conn.Exec(ctx, "UPDATE referral_config SET config = $1, updated_by = NULL WHERE id = 'default'", mustJSON(t, config0064()))
+	require.NoError(t, err)
+	for range 2 {
+		_, err = conn.Exec(ctx, string(sql))
+		require.NoError(t, err)
+		c, err := loadConfig(ctx, conn)
+		require.NoError(t, err)
+		assert.Equal(t, DefaultConfig(), c)
+	}
+
+	_, err = conn.Exec(ctx, "UPDATE referral_config SET config = $1, updated_by = gen_random_uuid() WHERE id = 'default'", mustJSON(t, config0064()))
+	require.NoError(t, err)
+	_, err = conn.Exec(ctx, string(sql))
+	require.NoError(t, err)
+	c, err := loadConfig(ctx, conn)
+	require.NoError(t, err)
+	assert.Equal(t, config0064(), c)
+
+	assert.Equal(t, 3, DefaultConfig().StepUnits("max_monitored_hosts", 3), "one host per paying friend")
 }

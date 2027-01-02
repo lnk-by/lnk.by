@@ -282,6 +282,7 @@ export default function AppShell() {
             <span className="navlabel">{t("Grow")}</span>
             <SideLink to="/campaigns" icon="🎯" label={t("Campaigns")} />
             <SideLink to="/protections" icon="🛡️" label={t("Brand protection")} />
+            <SideLink to="/monitoring" icon="🩺" label={t("Link monitoring")} />
             <SideStub icon="🏷️" label={t("Custom domain")} onClick={() => comingSoon(t("Custom domains are coming soon."))} />
             <SideStub icon="🖥️" label={t("Private server")} onClick={() => comingSoon(t("Private servers are coming soon: your own lnk.by, separate from everyone else's."))} />
             <SideLink to="/settings" icon="⚙️" label={t("Settings")} end />

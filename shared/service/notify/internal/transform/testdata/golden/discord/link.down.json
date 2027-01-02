@@ -1,0 +1,31 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 5793266,
+      "fields": [
+        {
+          "inline": false,
+          "name": "Target",
+          "value": "https://example.com/sale?season=summer"
+        },
+        {
+          "inline": false,
+          "name": "HTTP status",
+          "value": "503"
+        },
+        {
+          "inline": false,
+          "name": "Visitors go to",
+          "value": "https://backup.example.net/sale"
+        }
+      ],
+      "timestamp": "2026-12-20T16:20:00Z",
+      "title": "🛑 Link https://lnk.by/spring is down: site failing",
+      "url": "https://lnk.by/spring"
+    }
+  ],
+  "username": "lnk.by"
+}

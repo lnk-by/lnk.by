@@ -32,14 +32,15 @@ type Reason string
 
 // The reasons the visitor page tells apart.
 const (
-	NotFound    Reason = "not_found"  // no such code (or a deleted one)
-	Expired     Reason = "expired"    // past its valid_until
-	NotYet      Reason = "not_yet"    // before its valid_from (the page shows when it starts)
-	Disabled    Reason = "disabled"   // turned off: status cancelled (or blocked, should links ever get that state); worded neutrally
-	HourLimit   Reason = "hour_limit" // the hourly click limit is used up (the page shows when it resets)
-	DayLimit    Reason = "day_limit"  // the daily click limit is used up (the page shows when it resets)
-	Exhausted   Reason = "exhausted"  // the lifetime click limit is used up
-	ServerError Reason = "error"      // something failed on our side
+	NotFound    Reason = "not_found"   // no such code (or a deleted one)
+	Expired     Reason = "expired"     // past its valid_until
+	NotYet      Reason = "not_yet"     // before its valid_from (the page shows when it starts)
+	Disabled    Reason = "disabled"    // turned off: status cancelled (or blocked, should links ever get that state); worded neutrally
+	HourLimit   Reason = "hour_limit"  // the hourly click limit is used up (the page shows when it resets)
+	DayLimit    Reason = "day_limit"   // the daily click limit is used up (the page shows when it resets)
+	Exhausted   Reason = "exhausted"   // the lifetime click limit is used up
+	ServerError Reason = "error"       // something failed on our side
+	TargetDown  Reason = "target_down" // the monitored target is down and no backup works (docs/LINK_HEALTH.md)
 )
 
 // Visitor is what of the request the answer depends on.
@@ -122,6 +123,22 @@ func ForLimit(url *shorturl.ShortURL, v Visitor, now time.Time) (Response, bool)
 		resp.Headers["Retry-After"] = strconv.Itoa(max(1, int(reset.Sub(now).Seconds())))
 	}
 	return resp, true
+}
+
+// TargetDownRetry is the Retry-After of the "temporarily unavailable" answer, in seconds.
+const TargetDownRetry = 300
+
+// ForTargetDown answers a click on a monitored link whose target is down when no backup works and the link asks
+// for the unavailable page (docs/LINK_HEALTH.md, "Failover"): 503 with Retry-After.
+func ForTargetDown(v Visitor) Response {
+	var resp Response
+	if v.WantsHTML() {
+		resp = htmlResponse(http.StatusServiceUnavailable, TargetDown, time.Time{}, v)
+	} else {
+		resp = jsonResponse(http.StatusServiceUnavailable, `{"error":"the link's destination is temporarily unavailable"}`)
+	}
+	resp.Headers["Retry-After"] = strconv.Itoa(TargetDownRetry)
+	return resp
 }
 
 // Classify tells why key didn't resolve, and the instant that goes with it (when a not-yet-active link

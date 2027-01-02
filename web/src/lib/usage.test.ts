@@ -152,6 +152,8 @@ describe("limitErrorField", () => {
     expect(limitErrorField("forbidden: per-campaign quota of 5 reached for plan 0")).toBe("maxUrlsPerCampaign");
     expect(limitErrorField("short-URL quota of 25 reached for plan 0")).toBe("maxShortURLs");
     expect(limitErrorField("landing-page quota of 3 reached for plan 0")).toBe("maxLandingPages");
+    expect(limitErrorField("forbidden: monitored host quota of 3 reached for plan 1")).toBe("maxMonitoredHosts");
+    expect(limitErrorField("forbidden: link monitoring is not available on plan 0")).toBe("maxMonitoredHosts");
     expect(limitErrorField("seat limit of 2 reached for plan 0 (members + pending invites)")).toBe("maxSeats");
     expect(limitErrorField("a custom short code is not available on plan 0")).toBe("customKeys");
     expect(limitErrorField("password-protected links are not available on plan 0")).toBe("linkPasswords");

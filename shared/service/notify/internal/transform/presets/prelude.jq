@@ -68,6 +68,19 @@ def lnk_message:
       url: .data.link.shortUrl,
       fields: ( [ {name: "Target", value: .data.link.target},
                   if (.data.bucket // "") != "" then {name: "Period", value: .data.bucket} else empty end ] ) }
+  elif .type == "link.down" then
+    { icon: "🛑",
+      title: "Link \(.data.link.shortUrl) is down: \({"unreachable": "site unreachable", "failing": "site failing", "gone": "page no longer exists"}[.data.cause] // .data.cause)",
+      url: .data.link.shortUrl,
+      fields: ( [ {name: "Target", value: .data.link.target},
+                  if (.data.httpStatus // 0) > 0 then {name: "HTTP status", value: (.data.httpStatus | tostring)} else empty end,
+                  if (.data.backup // "") != "" then {name: "Visitors go to", value: .data.backup}
+                  elif .data.unavailable == true then {name: "Visitors see", value: "a \"temporarily unavailable\" page"} else empty end ] ) }
+  elif .type == "link.recovered" then
+    { icon: "✅",
+      title: "Link \(.data.link.shortUrl) works again",
+      url: .data.link.shortUrl,
+      fields: [ {name: "Target", value: .data.link.target} ] }
   elif .type == "link.clicked" then
     { icon: "👆",
       title: (if .data.count == 1 then "1 new click" else "\(.data.count) new clicks" end),

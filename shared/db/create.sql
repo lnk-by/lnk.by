@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS entitlement (
 	assistant_questions_monthly INT, -- AI assistant ("Ask lnk.by") questions per calendar month (UTC); 0 = not available, -1 = unlimited
 	city_stats            BOOLEAN,  -- the Cities breakdown of click statistics (migration 0067)
 	conversions_monthly   INT,      -- conversions (leads, sales, refunds) recorded per calendar month (UTC); 0 = not available, -1 = unlimited
+	max_monitored_hosts   INT,      -- hosts the organization monitors with its own slots (docs/LINK_HEALTH.md); -1 = unlimited
+	health_check_minutes  INT,      -- shortest health-check interval of its hosts, minutes (lower = more often); >= 1
 	created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at            TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -66,17 +68,17 @@ CREATE TABLE IF NOT EXISTS entitlement (
 -- Seed roots first (root has no parent and is fully populated), then the per-tier defaults.
 -- def:org:N and def:usr:N carry identical values today but are separate rows so an org and a
 -- solo user on the same tier can diverge later without a schema change.
-INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats, conversions_monthly) VALUES
-	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0),
-	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100, 0, false, 0),
-	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0),
-	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0),
-	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false, 1000),
-	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false, 1000),
-	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true, 25000),
-	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true, 25000),
-	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true, -1),
-	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true, -1)
+INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing, max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts, max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats, conversions_monthly, max_monitored_hosts, health_check_minutes) VALUES
+	('root',      NULL,   25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0, 0, 60),
+	('anonymous', 'root', 0,     false, 0,   0,    86400,    0, false, 0,  0,  0,   0,   0,  false, false, false, 1, 1,  0, false, 0, '30d,90d,365d', false, 30, false, 0, 0, 1, 10, 100, 0, false, 0, 0, 60),
+	('def:org:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0, 0, 60),
+	('def:usr:0', 'root', 25,    false, 1,   5,    2592000,  1, false, 2,  1,  3,   1,   0,  false, false, false, 3, 1,  30, false, 0, '30d,90d,365d', false, 30, false, 1, 0, 1, 10, 100, 0, false, 0, 0, 60),
+	('def:org:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false, 1000, 3, 15),
+	('def:usr:1', 'root', 500,   true,  10,  100,  31536000, 2, true,  5,  3,  25,  10,  3,  true,  true,  false, 5, 5,  365, true, 2, '30d,90d,365d,never', true, 7, true, 5, 30, 31, 25, 1024, 0, false, 1000, 3, 15),
+	('def:org:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true, 25000, 10, 5),
+	('def:usr:2', 'root', 10000, true,  100, 1000, 0,        3, true,  25, 10, 250, 100, 25, true,  true,  true,  10, 25, 730, true, 10, '30d,90d,365d,never', true, 1, true, 25, 365, 92, 50, 10240, 200, true, 25000, 10, 5),
+	('def:org:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true, -1, 50, 1),
+	('def:usr:3', 'root', -1,    true,  -1,  -1,   0,        3, true,  -1, -1, -1,  -1,  -1, true,  true,  true,  -1, -1, -1, true, -1, '30d,90d,365d,never', true, 1, true, -1, -1, 366, 100, -1, 2000, true, -1, 50, 1)
 ON CONFLICT (id) DO NOTHING;
 
 CREATE INDEX IF NOT EXISTS idx_entitlement_parent ON entitlement (parent_id);
@@ -307,6 +309,13 @@ CREATE TABLE IF NOT EXISTS shorturl (
 	-- How long a browser stays unlocked after the right password: 0 = ask every time, NULL = the
 	-- platform default (LINK_PASSWORD_REMEMBER, 12 hours unless set); at most 365 days.
 	password_remember_seconds INT CONSTRAINT shorturl_password_remember_range CHECK (password_remember_seconds BETWEEN 0 AND 31536000),
+	-- The host of the target (docs/LINK_HEALTH.md): lower case, no user info, no port, no trailing dot; NULL when
+	-- the target isn't an absolute URL. Mirrors linkhealth.HostOf.
+	target_host TEXT GENERATED ALWAYS AS
+		(NULLIF(rtrim(lower(substring(target from '^[A-Za-z][A-Za-z0-9+.-]*://(?:[^@/?#]*@)?([^/?#:@\[\]]+)')), '.'), '')) STORED,
+	-- What the redirect does while the monitored target is down (docs/LINK_HEALTH.md, maintained by the checker):
+	-- NULL = the normal redirect, '' = the "temporarily unavailable" page, otherwise the backup URL to use.
+	failover TEXT,
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -651,7 +660,10 @@ INSERT INTO feature_option (feature, value, label, sort) VALUES
 	('assistant_questions_monthly', '2000', NULL, 3), ('assistant_questions_monthly', '-1', 'Unlimited', 4),
 	('city_stats', 'false', NULL, 0), ('city_stats', 'true', NULL, 1),
 	('conversions_monthly', '0', NULL, 0), ('conversions_monthly', '1000', NULL, 1), ('conversions_monthly', '10000', NULL, 2),
-	('conversions_monthly', '100000', NULL, 3), ('conversions_monthly', '-1', 'Unlimited', 4)
+	('conversions_monthly', '100000', NULL, 3), ('conversions_monthly', '-1', 'Unlimited', 4),
+	-- link health (0069, docs/LINK_HEALTH.md)
+	('max_monitored_hosts', '0', NULL, 0), ('max_monitored_hosts', '10', NULL, 1), ('max_monitored_hosts', '25', NULL, 2), ('max_monitored_hosts', '50', NULL, 3),
+	('health_check_minutes', '60', 'Hourly', 0), ('health_check_minutes', '15', 'Every 15 minutes', 1), ('health_check_minutes', '5', 'Every 5 minutes', 2), ('health_check_minutes', '1', 'Every minute', 3)
 ON CONFLICT (feature, value) DO NOTHING;
 
 INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
@@ -688,7 +700,9 @@ INSERT INTO feature_price (feature, value, currency, amount_minor) VALUES
 	('assistant_questions_monthly', '2000', 'USD', 700), ('assistant_questions_monthly', '-1', 'USD', 1500),
 	('city_stats', 'false', 'USD', 0), ('city_stats', 'true', 'USD', 300),
 	('conversions_monthly', '0', 'USD', 0), ('conversions_monthly', '1000', 'USD', 300), ('conversions_monthly', '10000', 'USD', 900),
-	('conversions_monthly', '100000', 'USD', 2900), ('conversions_monthly', '-1', 'USD', 4900)
+	('conversions_monthly', '100000', 'USD', 2900), ('conversions_monthly', '-1', 'USD', 4900),
+	('max_monitored_hosts', '0', 'USD', 0), ('max_monitored_hosts', '10', 'USD', 100), ('max_monitored_hosts', '25', 'USD', 200), ('max_monitored_hosts', '50', 'USD', 300),
+	('health_check_minutes', '60', 'USD', 0), ('health_check_minutes', '15', 'USD', 100), ('health_check_minutes', '5', 'USD', 300), ('health_check_minutes', '1', 'USD', 800)
 ON CONFLICT (feature, value, currency) DO NOTHING;
 
 -- Plan access (docs/BILLING.md, "Who sees and edits a plan"): no plan kinds, just who owns, sees and
@@ -1359,7 +1373,8 @@ CREATE TABLE IF NOT EXISTS referral_config (
 -- perReferralUnits: numeric feature -> units per step (default 1), e.g. +50 assistant questions a month for
 -- every 10 active referrals.
 -- 0059: every limited capability earnable and the step bonus; 0064: AI assistant questions per 10 friends
--- (0057/0059/0064 replace older seeds where a superadmin never saved the formula).
+-- 0069: +1 monitored host per paying friend (docs/LINK_HEALTH.md)
+-- (0057/0059/0064/0069 replace older seeds where a superadmin never saved the formula).
 INSERT INTO referral_config (id, config) VALUES ('default', '{
 	"maxReferrals": 10,
 	"holdDays": 30,
@@ -1367,12 +1382,13 @@ INSERT INTO referral_config (id, config) VALUES ('default', '{
 	                  "max_routers": 5, "max_notification_subscriptions": 2, "storage_mb": 500}},
 	"maxCounted": {"USD": 10000},
 	"milestones": {"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},
-	"perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10, "assistant_questions_monthly": 10},
+	"perReferrals": {"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10, "assistant_questions_monthly": 10, "max_monitored_hosts": 1},
 	"perReferralUnits": {"assistant_questions_monthly": 50},
 	"stepBonus": {"every": 10, "percent": 25, "maxSteps": 0},
 	"ceiling": {"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
 	            "max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
-	            "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5, "assistant_questions_monthly": 50}
+	            "max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5, "assistant_questions_monthly": 50,
+	            "max_monitored_hosts": 10}
 }') ON CONFLICT (id) DO NOTHING;
 
 
@@ -1568,3 +1584,77 @@ CREATE TABLE IF NOT EXISTS conversion_key (
 	revoked_at      TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_conversion_key_org ON conversion_key (org_id);
+
+-- Link health monitoring and failover (0069, docs/LINK_HEALTH.md).
+--   link_failover    per link: ordered backup URLs and the "temporarily unavailable" page switch (user-set)
+--   health_host_sub  an organization's monitored hosts (its slots); active = false when over its quota
+--   health_target    one row per checked host (its root URL) or URL for the whole platform; claimed by the checker
+--   health_link      the monitored links and why (own slot, gift, house) — derived by the reconciler
+--   health_gift      organizations monitored for free by another organization's slot; stopped_at when it ended
+CREATE INDEX IF NOT EXISTS idx_shorturl_target_host ON shorturl (target_host) WHERE status = 'active';
+
+CREATE TABLE IF NOT EXISTS link_failover (
+	key              VARCHAR(32) PRIMARY KEY REFERENCES shorturl(key) ON DELETE CASCADE,
+	backups          TEXT[]      NOT NULL DEFAULT '{}',
+	unavailable_page BOOLEAN     NOT NULL DEFAULT false,
+	updated_by       UUID,
+	updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS health_host_sub (
+	organization_id UUID        NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	host            TEXT        NOT NULL,
+	created_by      UUID,
+	created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+	active          BOOLEAN     NOT NULL DEFAULT true,
+	PRIMARY KEY (organization_id, host)
+);
+CREATE INDEX IF NOT EXISTS idx_health_host_sub_host ON health_host_sub (host);
+
+CREATE TABLE IF NOT EXISTS health_target (
+	id               BIGSERIAL PRIMARY KEY,
+	kind             VARCHAR(4)  NOT NULL CHECK (kind IN ('host', 'url')),
+	host             TEXT        NOT NULL,
+	url              TEXT        NOT NULL,
+	interval_seconds INT         NOT NULL CHECK (interval_seconds > 0),
+	next_check_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+	claimed_by       TEXT,
+	claimed_at       TIMESTAMPTZ,
+	state            VARCHAR(12) NOT NULL DEFAULT 'unknown' CHECK (state IN ('unknown', 'up', 'down', 'unverifiable')),
+	cause            VARCHAR(12) NOT NULL DEFAULT '',
+	last_status      INT         NOT NULL DEFAULT 0,
+	last_error       TEXT        NOT NULL DEFAULT '',
+	last_cause       VARCHAR(12) NOT NULL DEFAULT '',
+	last_checked_at  TIMESTAMPTZ,
+	last_change_at   TIMESTAMPTZ,
+	fails            INT         NOT NULL DEFAULT 0,
+	oks              INT         NOT NULL DEFAULT 0,
+	chain            JSONB       NOT NULL DEFAULT '[]',
+	elapsed_ms       INT         NOT NULL DEFAULT 0,
+	on_house         BOOLEAN     NOT NULL DEFAULT false,
+	created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+	UNIQUE (kind, url)
+);
+CREATE INDEX IF NOT EXISTS idx_health_target_due ON health_target (next_check_at);
+CREATE INDEX IF NOT EXISTS idx_health_target_host ON health_target (host);
+
+CREATE TABLE IF NOT EXISTS health_link (
+	key             VARCHAR(32) PRIMARY KEY REFERENCES shorturl(key) ON DELETE CASCADE,
+	organization_id UUID        NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	host            TEXT        NOT NULL,
+	coverage        VARCHAR(5)  NOT NULL CHECK (coverage IN ('own', 'gift', 'house')),
+	status          VARCHAR(12) NOT NULL DEFAULT 'unknown' CHECK (status IN ('unknown', 'up', 'down', 'unverifiable')),
+	cause           VARCHAR(12) NOT NULL DEFAULT '',        -- why it is down / unverifiable
+	changed_at      TIMESTAMPTZ,                            -- the last status change
+	updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_health_link_org ON health_link (organization_id);
+CREATE INDEX IF NOT EXISTS idx_health_link_host ON health_link (host);
+
+CREATE TABLE IF NOT EXISTS health_gift (
+	organization_id UUID        NOT NULL REFERENCES organization(id) ON DELETE CASCADE,
+	host            TEXT        NOT NULL,
+	since           TIMESTAMPTZ NOT NULL DEFAULT now(),
+	stopped_at      TIMESTAMPTZ,
+	PRIMARY KEY (organization_id, host)
+);

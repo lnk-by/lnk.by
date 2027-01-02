@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gofrs/uuid"
 	"github.com/joho/godotenv"
 	"github.com/lnk.by/shared/auth"
 	"github.com/lnk.by/shared/db"
@@ -32,6 +33,7 @@ import (
 	"github.com/lnk.by/shared/service/audit"
 	"github.com/lnk.by/shared/service/billing"
 	"github.com/lnk.by/shared/service/landingpage"
+	"github.com/lnk.by/shared/service/linkhealth"
 	"github.com/lnk.by/shared/service/notify"
 	"github.com/lnk.by/shared/service/orgchange"
 	"github.com/lnk.by/shared/service/preview"
@@ -233,11 +235,33 @@ func run() error {
 	// ALERTS_INTERVAL: a Go duration (default 15m); "0" or "off" disables both. Besides the periodic run, a
 	// user's action re-checks its organization within seconds (orgchange → alerts.Touch, debounced).
 	// TODO(aws): not scheduled on AWS yet — see docs/AWS_TODO.md.
+	alertsOn := false
 	if every, err := alertsInterval(os.Getenv("ALERTS_INTERVAL")); err != nil {
 		return err
 	} else if every > 0 {
 		go alerts.RunLoop(context.Background(), every)
+		alertsOn = true
+	}
+
+	// Link health monitoring and failover (docs/LINK_HEALTH.md): checks monitored hosts and link targets,
+	// switches broken links to their backups. Nodes share the work (FOR UPDATE SKIP LOCKED). HEALTH_CHECKS=off
+	// disables it; HEALTH_* tune it (server/.env.example).
+	healthCfg, err := linkhealth.ConfigFromEnv()
+	if err != nil {
+		return err
+	}
+	if healthCfg.Enabled {
+		go linkhealth.NewEngine(context.Background(), healthCfg).RunLoop(context.Background())
+	}
+	// A change to an organization's data re-checks its alerts and (a link on a monitored host, a slot) the
+	// monitored targets: both debounced.
+	switch {
+	case alertsOn && healthCfg.Enabled:
+		orgchange.Handle(func(org uuid.UUID) { alerts.Touch(org); linkhealth.Touch() })
+	case alertsOn:
 		orgchange.Handle(alerts.Touch)
+	case healthCfg.Enabled:
+		orgchange.Handle(func(uuid.UUID) { linkhealth.Touch() })
 	}
 
 	// Requests with threads: expire pending requests after 30 days, delete closed ones after a year

@@ -47,7 +47,12 @@ import type {
   APITokenList,
   FormSubmission,
   NotificationDelivery,
+  CoverageInfo,
   InboxAnnouncement,
+  LinkHealth,
+  LinkHealthBadge,
+  LinkHealthInput,
+  MonitoredHostsPage,
   InboxItem,
   InboxPage,
   InboxQuery,
@@ -351,6 +356,15 @@ export const api = {
 
   entitlements: (orgId: string) => request<Entitlements>(`/organizations/${orgId}/entitlements`, { orgScoped: true, orgId }),
   /** How much of its plan the organization has used (docs/USAGE.md); campaign adds "links in this campaign". */
+  // Link health monitoring and failover (docs/LINK_HEALTH.md).
+  monitoredHosts: () => request<MonitoredHostsPage>("/monitoring/hosts", { orgScoped: true }),
+  monitorHost: (host: string) => request<MonitoredHostsPage>("/monitoring/hosts", { method: "POST", body: { host }, orgScoped: true }),
+  unmonitorHost: (host: string) => request<void>(`/monitoring/hosts/${encodeURIComponent(host)}`, { method: "DELETE", orgScoped: true }),
+  monitoringCoverage: (target: string) => request<CoverageInfo>(`/monitoring/coverage?target=${encodeURIComponent(target)}`, { orgScoped: true }),
+  linkHealthBadges: () => request<{ links: LinkHealthBadge[] }>("/link-health", { orgScoped: true }).then((r) => r.links),
+  linkHealth: (key: string) => request<LinkHealth>(`/shorturls/${encodeURIComponent(key)}/health`, { orgScoped: true }),
+  setLinkHealth: (key: string, in_: LinkHealthInput) =>
+    request<LinkHealth>(`/shorturls/${encodeURIComponent(key)}/health`, { method: "PUT", body: in_, orgScoped: true }),
   // The in-app inbox (docs/INBOX.md): the active organization's items the caller may see + personal ones.
   inbox: (q: InboxQuery = {}) => {
     const p = new URLSearchParams();

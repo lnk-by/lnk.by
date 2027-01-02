@@ -36,6 +36,7 @@ var Rules = []Rule{
 	{Name: "links", Keys: []string{KeyClickLimit, KeyLinksExpiring, KeyPreviewFailing}, Eval: linkAlerts},
 	{Name: "api tokens", Keys: []string{KeyTokenExpiring}, Eval: tokenAlerts},
 	{Name: "billing", Keys: []string{KeyPastDue, KeyCancelAtEnd, KeyTermEnding}, Eval: billingAlerts},
+	{Name: "link health", Keys: []string{KeyTargetDown, KeyTargetUnverifiable, KeyBonusSlot, KeyMonitoringStopped}, Eval: healthAlerts},
 }
 
 // Alert keys (the catalogue: docs/INBOX.md).
@@ -53,6 +54,11 @@ const (
 	KeyPastDue           = "billing.past_due"
 	KeyCancelAtEnd       = "billing.cancel_at_end"
 	KeyTermEnding        = "billing.term_ending"
+	// link health monitoring (docs/LINK_HEALTH.md)
+	KeyTargetDown         = "link.target_down"
+	KeyTargetUnverifiable = "link.target_unverifiable"
+	KeyBonusSlot          = "health.bonus_slot"
+	KeyMonitoringStopped  = "health.monitoring_stopped"
 )
 
 // Soon is how far ahead expiries are reported.

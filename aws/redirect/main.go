@@ -119,6 +119,15 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 			location += "&u=" + neturl.QueryEscape(unlock.Token)
 		}
 		flow.ToPage = url.LandingPageID
+	default:
+		// Link health failover (docs/LINK_HEALTH.md): the monitored target is down — a backup, or the
+		// "temporarily unavailable" page; read from the same row, no extra query.
+		if fo := url.Failover(); fo != nil {
+			if *fo == "" {
+				return lambdaResponse(unavailable.ForTargetDown(redirectVisitor(req))), nil
+			}
+			location = *fo
+		}
 	}
 	// UTM passthrough (docs/UTM.md), exactly as the standalone server's redirect does.
 	if query, err := neturl.ParseQuery(req.RawQueryString); err == nil || len(query) > 0 {
@@ -138,6 +147,8 @@ func redirect(ctx context.Context, req events.APIGatewayV2HTTPRequest) (events.A
 		status = http.StatusSeeOther // after the password form: GET the destination
 	case url.HasPassword:
 		status = http.StatusFound // never a permanent redirect for a protected link
+	case url.Failover() != nil:
+		status = http.StatusFound // a backup while the target is down: never permanent
 	}
 	resp := events.APIGatewayV2HTTPResponse{
 		StatusCode: status,

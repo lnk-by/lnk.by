@@ -24,7 +24,7 @@ import (
 // RateFeatures are the numeric capabilities the formula may reward (docs/REFERRALS.md, "Rewardable
 // capabilities"), by rate (per unit of payment) or per N active referrals (PerReferrals).
 var RateFeatures = []string{"max_short_urls", "max_landing_pages", "max_campaigns", "max_routers", "max_notification_subscriptions",
-	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly"}
+	"storage_mb", "max_api_tokens", "max_brand_protections", "max_seats", "assistant_questions_monthly", "max_monitored_hosts"}
 
 // MilestoneFeatures are the on/off capabilities a milestone may grant.
 var MilestoneFeatures = []string{"custom_keys", "custom_qr", "qr_stats", "city_stats", "link_passwords", "smart_routing", "custom_qr_refs"}
@@ -144,10 +144,10 @@ func GetSettings(ctx context.Context) Settings {
 	return s
 }
 
-// DefaultConfig is the seeded formula (migrations 0051, 0057, 0059 and 0064); used when the row is missing.
-// Worth 34.93 % of the payment in USD with the seeded feature prices, the step bonus included
-// (docs/REFERRALS.md, "Default numbers and their value"; TestEvaluateDefaultConfig), under the default 35 %
-// limit. Every
+// DefaultConfig is the seeded formula (migrations 0051, 0057, 0059, 0064 and 0069); used when the row is
+// missing. Worth 36.04 % of the payment in USD with the seeded feature prices, the step bonus included
+// (docs/REFERRALS.md, "Default numbers and their value"; TestEvaluateDefaultConfig), under the default 37 %
+// limit (35 % before the monitored-host prize, docs/LINK_HEALTH.md). Every
 // count- or on/off-limited capability the grant layer supports is earnable, so every limited screen can
 // offer the invite.
 func DefaultConfig() Config {
@@ -160,7 +160,9 @@ func DefaultConfig() Config {
 		}},
 		MaxCounted:   map[string]int64{"USD": 10000},
 		Milestones:   map[string]int{"custom_keys": 3, "link_passwords": 10, "custom_qr": 10, "qr_stats": 10},
-		PerReferrals: map[string]int{"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10, "assistant_questions_monthly": 10},
+		PerReferrals: map[string]int{"max_api_tokens": 10, "max_brand_protections": 10, "max_seats": 10, "assistant_questions_monthly": 10,
+			// +1 monitored host for every paying friend (docs/LINK_HEALTH.md): 10¢ (0→10 hosts: $1 / 10) per $9 = 1.11 %
+			"max_monitored_hosts": 1},
 		// +50 assistant questions a month for every 10 paying friends: one question is valued at 0.5¢ (the
 		// dearest feature-price step), so 2.5¢ per referral, 0.28 % of a $9 payment
 		PerReferralUnits: map[string]int{"assistant_questions_monthly": 50},
@@ -169,6 +171,7 @@ func DefaultConfig() Config {
 			"max_short_urls": 20000, "max_landing_pages": 500, "max_campaigns": 150,
 			"max_routers": 75, "max_notification_subscriptions": 30, "storage_mb": 7500,
 			"max_api_tokens": 5, "max_brand_protections": 5, "max_seats": 5, "assistant_questions_monthly": 50,
+			"max_monitored_hosts": 10,
 		},
 	}
 }

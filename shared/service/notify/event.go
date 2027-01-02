@@ -31,6 +31,8 @@ const (
 	TypeLinkDeleted      = "link.deleted"
 	TypeLinkLimitReached = "link.limit_reached"
 	TypeLinkClicked      = "link.clicked"
+	TypeLinkDown         = "link.down"      // a monitored link's target went down (docs/LINK_HEALTH.md)
+	TypeLinkRecovered    = "link.recovered" // a monitored link that was down works again
 	TypeOrgActivity      = "org.activity"
 	TypeTest             = "notification.test"
 	TypeSystemAlert      = "system.alert"      // a rule-based alert (docs/INBOX.md); always delivered to the inbox too
@@ -40,7 +42,7 @@ const (
 )
 
 // EventTypes lists the types a subscription may choose, in display order.
-var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeSystemAlert,
+var EventTypes = []string{TypeFormSubmitted, TypeLinkCreated, TypeLinkUpdated, TypeLinkDeleted, TypeLinkLimitReached, TypeLinkClicked, TypeLinkDown, TypeLinkRecovered, TypeSystemAlert,
 	TypeRequestCreated, TypeRequestCommented, TypeRequestDecided, TypeOrgActivity, TypeTest}
 
 // IsEventType reports whether t is a known event type.
@@ -146,6 +148,18 @@ type LimitData struct {
 	Period string `json:"period"` // total | day | hour
 	// Bucket names the period that is used up: "" for total, "2026-12-20" for day, "2026-12-20T14" for hour (UTC).
 	Bucket string `json:"bucket,omitempty"`
+}
+
+// LinkHealthData is the data of link.down / link.recovered (docs/LINK_HEALTH.md): a monitored link's target
+// stopped working, or works again.
+type LinkHealthData struct {
+	Link        Link   `json:"link"`
+	Host        string `json:"host"`
+	Status      string `json:"status"`                // down | up
+	Cause       string `json:"cause,omitempty"`       // link.down: unreachable | failing | gone
+	HTTP        int    `json:"httpStatus,omitempty"`  // the target's last HTTP status, 0 = no answer
+	Backup      string `json:"backup,omitempty"`      // the backup URL visitors are sent to meanwhile
+	Unavailable bool   `json:"unavailable,omitempty"` // visitors see the "temporarily unavailable" page meanwhile
 }
 
 // Click is one click of a short link.

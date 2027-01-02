@@ -19,10 +19,14 @@ import (
 // superadmin console shows the plan<->capability relationship as one object.
 
 // validate checks a tier's values before it is written, and puts its token lifetimes in canonical form
-// (none given: 30d,90d,365d). A missing previewRefreshMinDays (0) takes the platform floor's 30 days.
+// (none given: 30d,90d,365d). A missing previewRefreshMinDays (0) takes the platform floor's 30 days, a missing
+// healthCheckMinutes (0) the floor's 60 minutes.
 func validate(e *Entitlements) error {
 	if e.PreviewRefreshMinDays == 0 {
 		e.PreviewRefreshMinDays = DefaultPreviewRefreshMinDays
+	}
+	if e.HealthCheckMinutes == 0 {
+		e.HealthCheckMinutes = DefaultHealthCheckMinutes
 	}
 	if strings.TrimSpace(e.APITokenTTLs) == "" {
 		e.APITokenTTLs = DefaultTokenTTLs
@@ -71,6 +75,10 @@ func validate(e *Entitlements) error {
 		return fmt.Errorf("%w: statsHistoryDays must be >= -1 (-1 = unlimited)", service.ErrValidation)
 	case e.PreviewRefreshMinDays < 1:
 		return fmt.Errorf("%w: previewRefreshMinDays must be >= 1", service.ErrValidation)
+	case e.MaxMonitoredHosts < -1:
+		return fmt.Errorf("%w: maxMonitoredHosts must be >= -1 (-1 = unlimited)", service.ErrValidation)
+	case e.HealthCheckMinutes < 1:
+		return fmt.Errorf("%w: healthCheckMinutes must be >= 1", service.ErrValidation)
 	default:
 		return nil
 	}
@@ -249,8 +257,8 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO entitlement (id, parent_id, max_short_urls, custom_keys, max_campaigns, max_urls_per_campaign, max_ttl_seconds, stats_level, smart_routing,
 				max_seats, max_owned_organizations, max_landing_pages, max_routers, max_brand_protections, custom_qr, form_relay, brand_protection, max_blocked_attempts,
-				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats, conversions_monthly)
-			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33)
+				max_qr_codes_per_link, stats_history_days, custom_qr_refs, max_api_tokens, api_token_ttls, qr_stats, preview_refresh_min_days, link_passwords, max_notification_subscriptions, audit_days, max_visitor_period_days, max_upload_mb, storage_mb, assistant_questions_monthly, city_stats, conversions_monthly, max_monitored_hosts, health_check_minutes)
+			VALUES ($1, 'root', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35)
 			ON CONFLICT (id) DO UPDATE SET
 				max_short_urls = EXCLUDED.max_short_urls, custom_keys = EXCLUDED.custom_keys,
 				max_campaigns = EXCLUDED.max_campaigns, max_urls_per_campaign = EXCLUDED.max_urls_per_campaign,
@@ -259,10 +267,10 @@ func upsertDefaults(ctx context.Context, tx pgx.Tx, e Entitlements) error {
 				max_landing_pages = EXCLUDED.max_landing_pages, max_routers = EXCLUDED.max_routers,
 				max_brand_protections = EXCLUDED.max_brand_protections, custom_qr = EXCLUDED.custom_qr,
 				form_relay = EXCLUDED.form_relay, brand_protection = EXCLUDED.brand_protection, max_blocked_attempts = EXCLUDED.max_blocked_attempts,
-				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens, api_token_ttls = EXCLUDED.api_token_ttls, qr_stats = EXCLUDED.qr_stats, preview_refresh_min_days = EXCLUDED.preview_refresh_min_days, link_passwords = EXCLUDED.link_passwords, max_notification_subscriptions = EXCLUDED.max_notification_subscriptions, audit_days = EXCLUDED.audit_days, max_visitor_period_days = EXCLUDED.max_visitor_period_days, max_upload_mb = EXCLUDED.max_upload_mb, storage_mb = EXCLUDED.storage_mb, assistant_questions_monthly = EXCLUDED.assistant_questions_monthly, city_stats = EXCLUDED.city_stats, conversions_monthly = EXCLUDED.conversions_monthly`,
+				max_qr_codes_per_link = EXCLUDED.max_qr_codes_per_link, stats_history_days = EXCLUDED.stats_history_days, custom_qr_refs = EXCLUDED.custom_qr_refs, max_api_tokens = EXCLUDED.max_api_tokens, api_token_ttls = EXCLUDED.api_token_ttls, qr_stats = EXCLUDED.qr_stats, preview_refresh_min_days = EXCLUDED.preview_refresh_min_days, link_passwords = EXCLUDED.link_passwords, max_notification_subscriptions = EXCLUDED.max_notification_subscriptions, audit_days = EXCLUDED.audit_days, max_visitor_period_days = EXCLUDED.max_visitor_period_days, max_upload_mb = EXCLUDED.max_upload_mb, storage_mb = EXCLUDED.storage_mb, assistant_questions_monthly = EXCLUDED.assistant_questions_monthly, city_stats = EXCLUDED.city_stats, conversions_monthly = EXCLUDED.conversions_monthly, max_monitored_hosts = EXCLUDED.max_monitored_hosts, health_check_minutes = EXCLUDED.health_check_minutes`,
 			id, e.MaxShortURLs, e.CustomKeys, e.MaxCampaigns, e.MaxURLsPerCampaign, e.MaxTTLSeconds, e.StatsLevel, e.SmartRouting,
 			e.MaxSeats, e.MaxOwnedOrganizations, e.MaxLandingPages, e.MaxRouters, e.MaxBrandProtections, e.CustomQR, e.FormRelay, e.BrandProtection, e.MaxBlockedAttempts,
-			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens, e.APITokenTTLs, e.QRStats, e.PreviewRefreshMinDays, e.LinkPasswords, e.MaxNotificationSubscriptions, e.AuditDays, e.MaxVisitorPeriodDays, e.MaxUploadMB, e.StorageMB, e.AssistantQuestionsMonthly, e.CityStats, e.ConversionsMonthly)
+			e.MaxQRCodesPerLink, e.StatsHistoryDays, e.CustomQRRefs, e.MaxAPITokens, e.APITokenTTLs, e.QRStats, e.PreviewRefreshMinDays, e.LinkPasswords, e.MaxNotificationSubscriptions, e.AuditDays, e.MaxVisitorPeriodDays, e.MaxUploadMB, e.StorageMB, e.AssistantQuestionsMonthly, e.CityStats, e.ConversionsMonthly, e.MaxMonitoredHosts, e.HealthCheckMinutes)
 		if err != nil {
 			return fmt.Errorf("failed to upsert default bundle %q: %w", id, err)
 		}

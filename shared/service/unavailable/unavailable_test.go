@@ -83,7 +83,7 @@ func TestRenderEscapes(t *testing.T) {
 func TestRenderEveryReasonEveryLanguage(t *testing.T) {
 	at := time.Date(2027, 1, 2, 3, 4, 0, 0, time.UTC)
 	for lang, c := range catalog {
-		for _, reason := range []Reason{NotFound, Expired, NotYet, Disabled, HourLimit, DayLimit, Exhausted, ServerError} {
+		for _, reason := range []Reason{NotFound, Expired, NotYet, Disabled, HourLimit, DayLimit, Exhausted, ServerError, TargetDown} {
 			txt, ok := c.reasons[reason]
 			assert.True(t, ok, "%s: %s", lang, reason)
 			assert.NotEmpty(t, txt.Title, "%s: %s", lang, reason)
@@ -100,4 +100,15 @@ func TestAppBase(t *testing.T) {
 	assert.Equal(t, "https://short.test", AppBase("https://short.test/"))
 	t.Setenv("APP_BASE_URL", " https://app.test/ ,https://b.test")
 	assert.Equal(t, "https://app.test", AppBase("https://short.test"))
+}
+
+func TestForTargetDown(t *testing.T) {
+	r := ForTargetDown(Visitor{Accept: "text/html", AcceptLanguage: "ru"})
+	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
+	assert.Equal(t, "300", r.Headers["Retry-After"])
+	assert.Contains(t, r.Body, "Страница временно недоступна")
+	r = ForTargetDown(Visitor{Accept: "application/json"})
+	assert.Equal(t, http.StatusServiceUnavailable, r.Status)
+	assert.JSONEq(t, `{"error":"the link's destination is temporarily unavailable"}`, r.Body)
+	assert.Equal(t, "300", r.Headers["Retry-After"])
 }
